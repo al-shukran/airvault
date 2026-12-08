@@ -53,6 +53,8 @@ import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import fr.acinq.bitcoin.psbt.Input
+import fr.acinq.bitcoin.psbt.KeyPathWithMaster
 import fr.acinq.bitcoin.psbt.Psbt
 import app.airvault.core.signer.AppRequest
 import app.airvault.chains.algorand.AlgoAddress
@@ -799,6 +801,29 @@ class VaultSignPortsTest {
 
             assertEquals(BtcRefusal.SeveralAccounts.reason, assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(id, request) }).reason)
             assertEquals(BtcRefusal.SeveralAccounts.reason, assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(other, request) }).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Bitcoin request refused for the key path an input names shows the reason for that input, and not that the wallet could not be read
+     * (#2195). Branch 2 holds no address of the account.
+     */
+    @Test
+    fun aBitcoinKeyPathRefusalShowsItsReason() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
+                .withDerivation(0, KeyPathWithMaster(account.masterFingerprint, account.path.derive(2L).derive(0L)))
+            val ports = VaultSignPorts(context, holderOf(session))
+
+            val prepared = runBlocking { ports.appPrepare(id, bitcoinRequest(psbt, account.masterFingerprint.toInt())) }
+
+            assertEquals(BtcRefusal.InputOutsideAccount(0).reason, assertIs<AppPrepared.Refused>(prepared).reason)
         } finally {
             session.close()
         }
@@ -1728,6 +1753,17 @@ class VaultSignPortsTest {
         val cbor = Cbor.encode(Cbor.Dict(fields))
         return assertIs<ParseOutcome.Parsed>(AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, cbor, ParserLimits())).request
     }
+
+    /** [this] with every derivation of input [index] replaced by [derivation], as a request built in code can carry it. */
+    private fun Psbt.withDerivation(index: Int, derivation: KeyPathWithMaster): Psbt = copy(
+        inputs = inputs.mapIndexed { i, input ->
+            if (i != index) {
+                input
+            } else {
+                assertIs<Input.WitnessInput.PartiallySignedWitnessInput>(input).copy(derivationPaths = input.derivationPaths.mapValues { derivation })
+            }
+        },
+    )
 
     private fun bitcoinRequest(psbt: Psbt, vararg fingerprints: Int, urType: String = "crypto-psbt"): AppRequest = AppRequest(
         RequestHeader(

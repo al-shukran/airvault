@@ -6,6 +6,7 @@ import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.algorandMainnet
 import app.airvault.chains.algorand.algorandTestnet
+import app.airvault.core.model.Approval
 import app.airvault.core.model.Danger
 import app.airvault.core.model.Review
 import app.airvault.core.model.text
@@ -14,6 +15,7 @@ import app.airvault.chains.algorand.AlgoAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AlgorandReviewTest {
@@ -21,9 +23,15 @@ class AlgorandReviewTest {
     private val receiver = ByteArray(32) { 9 }
     private val network = AlgorandNetwork.TESTNET
 
-    private fun payment(lease: ByteArray? = null, group: ByteArray? = null, closeTo: ByteArray? = null, note: ByteArray = ByteArray(0)) = Payment(
+    private fun payment(
+        lease: ByteArray? = null,
+        group: ByteArray? = null,
+        closeTo: ByteArray? = null,
+        note: ByteArray = ByteArray(0),
+        fee: ULong = 1_000UL,
+    ) = Payment(
         sender = sender,
-        fee = 1_000UL,
+        fee = fee,
         firstValid = 100UL,
         lastValid = 200UL,
         genesisId = network.genesisId,
@@ -37,9 +45,11 @@ class AlgorandReviewTest {
         closeTo = closeTo,
     )
 
-    private fun optIn() = AssetTransfer(
+    private fun optIn(fee: ULong = 1_000UL) = assetTransfer(fee = fee, amount = 0UL, receiver = sender)
+
+    private fun assetTransfer(fee: ULong = 1_000UL, amount: ULong = 25UL, receiver: ByteArray = this.receiver) = AssetTransfer(
         sender = sender,
-        fee = 1_000UL,
+        fee = fee,
         firstValid = 100UL,
         lastValid = 200UL,
         genesisId = network.genesisId,
@@ -49,8 +59,8 @@ class AlgorandReviewTest {
         group = null,
         rekeyTo = null,
         assetId = 31_566_704UL,
-        amount = 0UL,
-        receiver = sender,
+        amount = amount,
+        receiver = receiver,
         closeTo = null,
         assetSender = null,
     )
@@ -151,6 +161,60 @@ class AlgorandReviewTest {
     @Test
     fun aRequestWithNoOriginHasNoOriginRow() {
         assertTrue("Claimed by Request (Not Verified)" !in reviewOf(payment()).labels())
+    }
+
+    private fun feeWarnings(review: Review) = review.warnings.filter { it.code == "algorand.high-fee" }
+
+    /** The minimum fee of 1,000 microAlgos is an ordinary fee: no fee warning. */
+    @Test
+    fun anOrdinaryFeeHasNoFeeWarning() {
+        assertEquals(emptyList(), feeWarnings(reviewOf(payment(fee = 1_000UL))))
+    }
+
+    /** Lensly warns above 0.1 ALGO, so a fee of exactly 100,000 microAlgos has no fee warning. */
+    @Test
+    fun aFeeOfExactlyATenthOfAnAlgoHasNoFeeWarning() {
+        assertEquals(emptyList(), feeWarnings(reviewOf(payment(fee = 100_000UL))))
+    }
+
+    /** One microAlgo above 0.1 ALGO is a DANGER on the fee, and the review is approved only with its tick. */
+    @Test
+    fun aFeeJustAboveATenthOfAnAlgoIsADangerThatNeedsItsTick() {
+        val review = reviewOf(payment(fee = 100_001UL))
+        val warning = feeWarnings(review).single()
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals("High fee: this transaction pays 0.100001 ALGO to the network. Lensly warns above 0.1 ALGO.", warning.message)
+        assertEquals("I understand the fee is 0.100001 ALGO.", warning.acknowledge)
+        val feeRow = review.sections.flatMap { it.rows }.single { it.label == "Fee" }
+        assertEquals("0.100001 ALGO", feeRow.value.text())
+        assertEquals(feeRow.field, warning.field)
+
+        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)), "no approval without the fee tick")
+        assertNotNull(Approval.of(review, setOf("I understand the fee is 0.100001 ALGO."), "wallet", 0, ByteArray(0)))
+    }
+
+    /** A fee of 5,000 ALGO names the fee as the Fee row prints it, in the warning and in its tick. */
+    @Test
+    fun aLargeFeeIsADangerThatNamesTheFee() {
+        val warning = feeWarnings(reviewOf(payment(fee = 5_000_000_000UL))).single()
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals("High fee: this transaction pays 5000.000000 ALGO to the network. Lensly warns above 0.1 ALGO.", warning.message)
+        assertEquals("I understand the fee is 5000.000000 ALGO.", warning.acknowledge)
+    }
+
+    /** The fee warning shows on an asset transfer, an opt-in and a close-to payment alike; the close-to DANGER keeps its own tick. */
+    @Test
+    fun theFeeWarningDoesNotDependOnTheTransactionType() {
+        for (txn in listOf(assetTransfer(fee = 100_001UL), optIn(fee = 100_001UL), payment(closeTo = ByteArray(32) { 5 }, fee = 100_001UL))) {
+            val warning = feeWarnings(reviewOf(txn)).single()
+            assertEquals(Danger.DANGER, warning.level, txn.toString())
+            assertEquals("I understand the fee is 0.100001 ALGO.", warning.acknowledge)
+        }
+        val closeTo = reviewOf(payment(closeTo = ByteArray(32) { 5 }, fee = 100_001UL))
+        assertEquals(
+            listOf("I understand this sends the remaining balance to the close-to address.", "I understand the fee is 0.100001 ALGO."),
+            closeTo.warnings.mapNotNull { it.acknowledge },
+        )
     }
 
     /** The chain ID is the first 32 characters of the URL-safe base64 genesis hash: `+` and `/` in standard base64 become `-` and `_`. */

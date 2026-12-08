@@ -26,6 +26,7 @@ import app.lumio.data.provider.Http
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.scan.QueuedJob
 import app.lumio.data.scan.ScanJob
+import app.lumio.data.scan.ScanRunner
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import app.lumio.pair.PairFixtures
@@ -38,6 +39,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -55,6 +57,9 @@ import org.junit.rules.TemporaryFolder
 
 /** The chain tip that the fake Electrum server reports, apart from the 850000 of the fake Esplora. */
 private const val ELECTRUM_TIP = 850_123L
+
+/** The whole coin supply in sats, written out here so these tests do not lean on the constant they check. */
+private const val SUPPLY = 2_100_000_000_000_000L
 
 /**
  * The gap-limit scan through the scheduler, against two local Esplora servers that stand in for mempool.space and blockstream.info. The scan's
@@ -427,12 +432,16 @@ class BtcScanTest {
 
     /**
      * An Electrum server for the account's receive addresses. Index 0 holds 120,000 sats confirmed, in one unspent output. Index 2 holds 30,000 sats
-     * unconfirmed, in one unspent output. [refused] names a method that the server answers with an error.
+     * unconfirmed, in one unspent output. [refused] names a method that the server answers with an error. [override] answers a method for a
+     * receive index in place of the server, when it returns an answer.
      */
-    private fun electrumServer(refused: String? = null): FakeElectrum = FakeElectrum(TestIdentities.server, answer = { method, params ->
+    private fun electrumServer(
+        refused: String? = null,
+        override: (method: String, index: Int?) -> Answer? = { _, _ -> null },
+    ): FakeElectrum = FakeElectrum(TestIdentities.server, answer = { method, params ->
         val index = params.firstOrNull()?.let { indexOfScripthash[it.jsonPrimitive.content] }
         val txid = if (index == 0) "a".repeat(64) else "b".repeat(64)
-        when (method) {
+        override(method, index) ?: when (method) {
             refused -> Answer.Fail("refused")
             "blockchain.headers.subscribe" -> Answer.Reply(
                 buildJsonObject {
@@ -468,9 +477,10 @@ class BtcScanTest {
         }
     })
 
-    private fun historyItem(txid: String, height: Int) = buildJsonObject {
+    private fun historyItem(txid: String, height: Int, fee: Long? = null) = buildJsonObject {
         put("tx_hash", JsonPrimitive(txid))
         put("height", JsonPrimitive(height))
+        if (fee != null) put("fee", JsonPrimitive(fee))
     }
 
     private fun unspentItem(txid: String, vout: Int, height: Int, sats: Long) = buildJsonObject {
@@ -661,6 +671,285 @@ class BtcScanTest {
             val walked = receive.take(BtcAccount.GAP_LIMIT + 1)
             assertEquals(walked, walked.filter { it in asked }, "Esplora was asked for every address of the fallback walk")
         }
+    }
+
+    /**
+     * A scan whose Electrum server answers as [electrumServer] does, except where [override] answers. Esplora holds 70,000 sats at receive index 0,
+     * and Electrum 120,000, so the confirmed balance shows which source the scan read.
+     */
+    private suspend fun scanWithElectrum(override: (method: String, index: Int?) -> Answer?): BtcSnapshot = coroutineScope {
+        fund(sats = 70_000L)
+        electrumServer(override = override).use { fake ->
+            val pool = ElectrumPool(servers = listOf(ElectrumServer("localhost", Trust.Pinned(TestIdentities.server.spkiSha256), port = fake.port)))
+            scanAccount(ref, scheduler(), Priority.VISIBLE, nowMs = 1L, electrum = pool)
+        }
+    }
+
+    /** An Electrum `get_balance` answer for receive index 0 of [confirmed] and [unconfirmed]; the other indexes answer as [electrumServer]. */
+    private fun balanceAtIndex0(confirmed: Long, unconfirmed: Long): (String, Int?) -> Answer? = { method, index ->
+        if (method == "blockchain.scripthash.get_balance" && index == 0) {
+            Answer.Reply(
+                buildJsonObject {
+                    put("confirmed", JsonPrimitive(confirmed))
+                    put("unconfirmed", JsonPrimitive(unconfirmed))
+                },
+            )
+        } else {
+            null
+        }
+    }
+
+    @Test
+    fun electrumBalanceRefusesAnAmountOutsideTheCoinSupply() = runBlocking {
+        val refused = listOf(SUPPLY + 1 to 0L, -1L to 0L, SUPPLY to -SUPPLY - 1, 0L to SUPPLY + 1, SUPPLY to 1L)
+        for ((confirmed, unconfirmed) in refused) {
+            val snapshot = scanWithElectrum(balanceAtIndex0(confirmed, unconfirmed))
+            assertEquals(70_000L, snapshot.confirmedSats, "confirmed $confirmed, unconfirmed $unconfirmed: the Electrum answer is unreadable, Esplora is read")
+        }
+        // The bounds themselves are amounts: the whole supply confirmed, and a pending spend of all of it. Index 2 has nothing pending here, so the
+        // account's confirmed plus pending is the supply itself, not past it.
+        val atSupply = scanWithElectrum { method, index ->
+            if (method == "blockchain.scripthash.get_balance" && index == 2) {
+                Answer.Reply(buildJsonObject { put("confirmed", JsonPrimitive(0L)); put("unconfirmed", JsonPrimitive(0L)) })
+            } else {
+                balanceAtIndex0(SUPPLY, 0L)(method, index)
+            }
+        }
+        assertEquals(SUPPLY, atSupply.confirmedSats)
+        val spentInMempool = scanWithElectrum(balanceAtIndex0(SUPPLY, -SUPPLY))
+        assertEquals(SUPPLY, spentInMempool.confirmedSats)
+        assertEquals(-SUPPLY + 30_000L, spentInMempool.unconfirmedSats)
+    }
+
+    @Test
+    fun electrumUnspentRefusesAnAmountOutsideTheCoinSupply() = runBlocking {
+        fun unspentAtIndex0(sats: Long): (String, Int?) -> Answer? = { method, index ->
+            if (method == "blockchain.scripthash.listunspent" && index == 0) {
+                Answer.Reply(JsonArray(listOf(unspentItem("a".repeat(64), vout = 0, height = 850_000, sats = sats))))
+            } else {
+                null
+            }
+        }
+        for (sats in listOf(SUPPLY + 1, -1L)) {
+            val snapshot = scanWithElectrum(unspentAtIndex0(sats))
+            assertEquals(70_000L, snapshot.confirmedSats, "value $sats: the Electrum answer is unreadable, Esplora is read")
+            assertEquals(listOf(70_000L), snapshot.utxos.map { it.valueSats })
+        }
+        // Index 2 lists nothing here, so the unspent total is the supply itself, not past it (issue #2276).
+        val onlyIndex0 = unspentAtIndex0(SUPPLY)
+        val atSupply = scanWithElectrum { method, index ->
+            if (method == "blockchain.scripthash.listunspent" && index == 2) Answer.Reply(JsonArray(emptyList())) else onlyIndex0(method, index)
+        }
+        assertEquals(120_000L, atSupply.confirmedSats)
+        assertEquals(listOf(SUPPLY), atSupply.utxos.map { it.valueSats })
+    }
+
+    @Test
+    fun electrumHistoryRefusesAnAmountOutsideTheCoinSupply() = runBlocking {
+        fun feeAtIndex2(fee: Long): (String, Int?) -> Answer? = { method, index ->
+            if (method == "blockchain.scripthash.get_history" && index == 2) {
+                Answer.Reply(JsonArray(listOf(historyItem("b".repeat(64), 0, fee = fee))))
+            } else {
+                null
+            }
+        }
+        for (fee in listOf(SUPPLY + 1, -1L)) {
+            assertEquals(70_000L, scanWithElectrum(feeAtIndex2(fee)).confirmedSats, "fee $fee: the Electrum answer is unreadable, Esplora is read")
+        }
+        assertEquals(120_000L, scanWithElectrum(feeAtIndex2(SUPPLY)).confirmedSats)
+        assertEquals(120_000L, scanWithElectrum(feeAtIndex2(0L)).confirmedSats)
+    }
+
+    @Test
+    fun addressReadingRefusesAnAmountOutsideTheCoinSupply() {
+        val refused = listOf(SUPPLY + 1 to 0L, -1L to 0L, 0L to -SUPPLY - 1, SUPPLY to -SUPPLY - 1, 0L to SUPPLY + 1, SUPPLY to 1L)
+        for ((confirmed, unconfirmed) in refused) {
+            assertFailsWith<IllegalArgumentException>("confirmed $confirmed, unconfirmed $unconfirmed") {
+                AddressReading(used = true, confirmedSats = confirmed, unconfirmedSats = unconfirmed)
+            }
+        }
+        for ((confirmed, unconfirmed) in listOf(0L to 0L, SUPPLY to 0L, SUPPLY to -SUPPLY, 0L to SUPPLY)) {
+            assertEquals(confirmed + unconfirmed, AddressReading(used = true, confirmedSats = confirmed, unconfirmedSats = unconfirmed).balance)
+        }
+    }
+
+    @Test
+    fun aCombinedBalanceBelowZeroIsRefusedOnEveryPath() = runBlocking {
+        // Each side is inside its range, and their sum is below zero.
+        assertEquals(70_000L, scanWithElectrum(balanceAtIndex0(100L, -101L)).confirmedSats, "Electrum: the answer is unreadable, Esplora is read")
+        assertFailsWith<IllegalArgumentException> { AddressReading(used = true, confirmedSats = 100L, unconfirmedSats = -101L) }
+        assertFailsWith<EsploraException> {
+            EsploraParse.addressStats(addressJson(chain = side(fundedSum = 100, txCount = 1), mempool = side(spentSum = 101, txCount = 1)))
+        }
+        Unit
+    }
+
+    /**
+     * A complete scan stores 120,000 sats on receive address 0. Then [change] sets what both servers answer, and the next scan of the account must
+     * fail as unreadable, with the words of any failed scan, and leave the stored scan as it was.
+     */
+    private suspend fun CoroutineScope.assertUnreadableAndStoredScanStays(change: () -> Unit) {
+        fund(sats = 120_000L)
+        val store = storeOf()
+        val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.FOREGROUND))
+        scanJob(job, listOf(ref), scheduler(), store, AddressStatsCache(), nowMs = { 1_000L }, step = {})
+        val stored = store.snapshot(ref.key)
+        assertEquals(120_000L, stored?.confirmedSats)
+
+        change()
+        val failed = assertFailsWith<ProviderError.Unreadable> {
+            scanJob(job, listOf(ref), scheduler(), store, AddressStatsCache(), nowMs = { 2_000L }, step = {})
+        }
+
+        assertEquals(ScanRunner.messageOf(Exception()), ScanRunner.messageOf(failed), "no new text: the words of any failed scan")
+        assertEquals(stored, store.snapshot(ref.key), "the stored scan stays")
+    }
+
+    @Test
+    fun aScanWhoseTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        // Receive addresses 0 and 2 each hold the whole supply: each reading is an amount, and their sum is not.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) {
+                server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+                server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+            }
+        }
+        // Electrum: the whole supply confirmed at index 0, and its fake's 30,000 sats pending at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.get_balance" && index == 2) {
+                    Answer.Reply(buildJsonObject { put("confirmed", JsonPrimitive(SUPPLY)); put("unconfirmed", JsonPrimitive(0L)) })
+                } else {
+                    balanceAtIndex0(SUPPLY, 0L)(method, index)
+                }
+            }
+        }
+        // The sum is exact: a sum past Long.MAX_VALUE that a 64-bit sum would wrap back to 0, or below 0, is no amount.
+        assertNull(sumSats(listOf(Long.MAX_VALUE, Long.MAX_VALUE, 2L)))
+        assertNull(sumSats(listOf(-1L)))
+        assertNull(sumUnconfirmedSats(listOf(-SUPPLY, -1L)))
+        assertNull(sumUnconfirmedSats(listOf(SUPPLY, 1L)))
+
+        // No false refusal: two addresses that hold the supply together, and a pending spend of all of it.
+        for (server in listOf(first, second)) {
+            server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = SUPPLY - 1, fundedCount = 1, txCount = 1))
+            server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = 1, fundedCount = 1, txCount = 1))
+        }
+        assertEquals(SUPPLY, scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L).confirmedSats)
+        assertEquals(-SUPPLY, sumUnconfirmedSats(listOf(-SUPPLY + 1, -1L)))
+        assertEquals(0L, sumSats(emptyList()))
+    }
+
+    @Test
+    fun aScanWhoseUnconfirmedTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        // Receive addresses 0 and 2 each have the whole supply pending in: each reading is in range, and their pending sum is not. Below minus the
+        // supply cannot be reached: each balance is at least 0, so such a pending sum needs a confirmed sum above the supply, which is refused first.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) {
+                server.stats[account.receiveAddress(0)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+                server.stats[account.receiveAddress(2)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+            }
+        }
+        // Electrum: the whole supply pending at index 0 and at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.get_balance" && index == 2) {
+                    Answer.Reply(buildJsonObject { put("confirmed", JsonPrimitive(0L)); put("unconfirmed", JsonPrimitive(SUPPLY)) })
+                } else {
+                    balanceAtIndex0(0L, SUPPLY)(method, index)
+                }
+            }
+        }
+
+        // No false refusal: two addresses whose pending sum is the supply itself.
+        for (server in listOf(first, second)) {
+            server.stats[account.receiveAddress(0)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = SUPPLY - 1, fundedCount = 1, txCount = 1))
+            server.stats[account.receiveAddress(2)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = 1, fundedCount = 1, txCount = 1))
+        }
+        assertEquals(SUPPLY, scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L).unconfirmedSats)
+    }
+
+    @Test
+    fun aScanWhoseCombinedTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        // Receive address 0 holds the whole supply confirmed and address 2 has 1 sat pending in: each reading, the confirmed sum and the pending sum
+        // are in range, and confirmed plus pending is not. A stored scan with such a total reads as no scan yet, so the fresh scan must not store it.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) {
+                server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+                server.stats[account.receiveAddress(2)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = 1, fundedCount = 1, txCount = 1))
+            }
+        }
+        // Electrum: the whole supply confirmed at index 0, and 1 sat pending at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.get_balance" && index == 2) {
+                    Answer.Reply(buildJsonObject { put("confirmed", JsonPrimitive(0L)); put("unconfirmed", JsonPrimitive(1L)) })
+                } else {
+                    balanceAtIndex0(SUPPLY, 0L)(method, index)
+                }
+            }
+        }
+
+        // No false refusal: confirmed plus pending equal to the supply itself is read.
+        for (server in listOf(first, second)) {
+            server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = SUPPLY - 1, fundedCount = 1, txCount = 1))
+            server.stats[account.receiveAddress(2)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = 1, fundedCount = 1, txCount = 1))
+        }
+        val read = scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L)
+        assertEquals(SUPPLY, read.confirmedSats + read.unconfirmedSats)
+    }
+
+    @Test
+    fun aScanWhoseUnspentTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        fun outputs(vararg sats: Long) = sats.withIndex().joinToString(",", "[", "]") { (vout, value) ->
+            """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000}}"""
+        }
+        // Address 0 lists two outputs of the whole supply each: each is an amount, and their sum is not.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) server.utxos[account.receiveAddress(0)] = outputs(SUPPLY, SUPPLY)
+        }
+        // Electrum: the whole supply at index 0, and its fake's 30,000 sats at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.listunspent" && index == 0) {
+                    Answer.Reply(JsonArray(listOf(unspentItem("a".repeat(64), vout = 0, height = 850_000, sats = SUPPLY))))
+                } else {
+                    null
+                }
+            }
+        }
+
+        // No false refusal: outputs that add up to the supply itself.
+        for (server in listOf(first, second)) server.utxos[account.receiveAddress(0)] = outputs(SUPPLY - 1, 1L)
+        val atSupply = scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L)
+        assertEquals(listOf(SUPPLY - 1, 1L), atSupply.utxos.map { it.valueSats })
+    }
+
+    @Test
+    fun aScanWithATransactionTotalOutsideTheCoinSupplyIsUnreadable() = runBlocking {
+        val mine = account.receiveAddress(0)
+        val stranger = account.receiveAddress(40)
+        fun tx(inputs: List<Long>, outputs: List<Long>) = EsploraTx(
+            txid = "c".repeat(64),
+            inputs = inputs.map { EsploraInput(EsploraPrevout(mine, it)) } + EsploraInput(EsploraPrevout(stranger, 1_000L)),
+            outputs = outputs.map { EsploraOutput(mine, it) } + EsploraOutput(stranger, 500L),
+            blockHeight = 850_000L,
+            blockTimeSec = 1L,
+        )
+        // Received or spent past the supply: each amount is one, and their sum is not.
+        assertFailsWith<ProviderError.Unreadable> { netSats(tx(inputs = emptyList(), outputs = listOf(SUPPLY, SUPPLY)), setOf(mine)) }
+        assertFailsWith<ProviderError.Unreadable> { netSats(tx(inputs = listOf(SUPPLY, SUPPLY), outputs = emptyList()), setOf(mine)) }
+        // A server that lists such a transaction for the open account: the scan is unreadable. The Esplora parse refuses that answer before any
+        // sum (EsploraParse.checkTotals), so this half held before issue #2276; netSats above is the sum that the scan itself takes.
+        fund(sats = 120_000L)
+        val json = """[{"txid":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","vin":[],"vout":[{"scriptpubkey_address":"$mine","value":$SUPPLY},""" +
+            """{"scriptpubkey_address":"$mine","value":$SUPPLY}],"status":{"confirmed":true,"block_height":850000,"block_time":1}}]"""
+        for (server in listOf(first, second)) server.txs[mine] = json
+        assertFailsWith<ProviderError.Unreadable> { scanAccount(ref, this.scheduler(), Priority.FOREGROUND, nowMs = 1L, detail = true) }
+
+        // No false refusal: received and spent totals at the supply itself.
+        assertEquals(SUPPLY, netSats(tx(inputs = emptyList(), outputs = listOf(SUPPLY - 1, 1L)), setOf(mine)))
+        assertEquals(-SUPPLY, netSats(tx(inputs = listOf(SUPPLY - 1, 1L), outputs = emptyList()), setOf(mine)))
     }
 
     @Test

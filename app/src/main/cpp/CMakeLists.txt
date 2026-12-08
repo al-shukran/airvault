@@ -17,3 +17,11 @@ target_include_directories(brotlienc_jni PRIVATE brotli/include)
 # Stack canaries on every function with a buffer, and a read-only GOT after relocation (RELRO, bound at load).
 target_compile_options(brotlienc_jni PRIVATE -O2 -fvisibility=hidden -ffunction-sections -fdata-sections -fstack-protector-strong)
 target_link_options(brotlienc_jni PRIVATE -Wl,--gc-sections -Wl,-z,relro,-z,now)
+
+# Reproducible bytes (#1944): release.yml signs the APK only when a second runner rebuilt the same bytes. The debug info names the
+# source files and the compile folder (the build folder under app/.cxx), so both are written as "."; the build id is a SHA-1 of the
+# content, so a build from another folder gives the same library. scripts/ci/check-reproducible-build.sh checks it.
+target_compile_options(brotlienc_jni PRIVATE
+    -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=. -fdebug-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.
+    -ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=. -fdebug-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=.)
+target_link_options(brotlienc_jni PRIVATE -Wl,--build-id=sha1)

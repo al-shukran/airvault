@@ -28,7 +28,6 @@ import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.algorand.AlgorandAccount
-import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -46,7 +45,6 @@ import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptFeeDetail
-import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
@@ -760,7 +758,7 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
  */
 internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String) {
     afterBroadcast {
-        val slot = AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
+        val slot = AlgorandSend.attemptSlot(plan)
         val asset = when (plan) {
             is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
                 ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
