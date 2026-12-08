@@ -51,7 +51,8 @@ A hash from the same release page shows that the file matches that page. It does
 For updates:
 
 - Android installs an update only if it is signed with the same certificate as the installed app. A different certificate is refused ([Android app signing](https://developer.android.com/studio/publish/app-signing)).
-- Updating with the same key keeps the app's data. `adb install -r` says so: it reinstalls "an existing app, keeping its data" ([adb reference](https://developer.android.com/tools/adb)).
+- Lensly is air-gapped, so an update is a fresh install. Uninstall the old version first. Its stored data does not carry over, because Lensly has no in-place upgrade.
+- Lumio updates signed with the same key keep Lumio's data. `adb install -r` says so: it reinstalls "an existing app, keeping its data" ([adb reference](https://developer.android.com/tools/adb)).
 
 ### Keeping Android Open
 

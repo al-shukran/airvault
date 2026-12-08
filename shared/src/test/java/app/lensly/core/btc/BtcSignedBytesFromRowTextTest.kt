@@ -46,7 +46,7 @@ import org.junit.Test
  *
  * The fixtures and the signing helper are [BtcSignedFixtures], which [BtcSignedBytesFromReviewTest] shares.
  *
- * Named exclusions: no row shows the version, an input's previous output, or an input's sighash type. Each is named from the request, and the
+ * Named exclusions: no row shows an input's previous output or an input's sighash type. Each is named from the request, and the
  * claim its exclusion makes is checked: the sighash is a standard one (SIGHASH_REASON). An input's spent script is shown as its address (or
  * its bytes) and is not read back here.
  *
@@ -71,6 +71,7 @@ class BtcSignedBytesFromRowTextTest {
         val scriptType: String,
         val inputs: List<ShownInput>,
         val outputs: List<ShownOutput>,
+        val version: Long,
         val locktime: Long,
         val networkFee: Long?,
         val fee: Long?,
@@ -220,7 +221,7 @@ class BtcSignedBytesFromRowTextTest {
             assertContentEquals(spent[i].publicKeyScript.toByteArray(), scripts[i], "input $i does not spend the script of its own key")
         }
         val rebuiltTx = Transaction(
-            version = tx.version,
+            version = shown.version,
             txIn = shown.inputs.indices.map { TxIn(tx.txIn[it].outPoint, ByteVector.empty, shown.inputs[it].sequence) },
             txOut = shown.outputs.map { TxOut(Satoshi(it.amount), ByteVector(it.script)) },
             lockTime = shown.locktime,
@@ -276,11 +277,12 @@ class BtcSignedBytesFromRowTextTest {
         fun row(field: String): ShownRow = rows.single { it.field == field }
         fun optional(text: String, parse: (String) -> Long): Long? = if (text == UNKNOWN) null else parse(text)
         fun whole(text: String, parse: (String) -> Long): Long = if (text == NONE) 0L else parse(text)
+        val version = versionOf(row("bitcoin.version").text)
         val inputs = (0 until rows.count { it.field?.matches(INPUT_AMOUNT) == true }).map { i ->
             val amount = row("bitcoin.input.$i.amount")
             ShownInput(
                 amount = btcOf(amount.text),
-                sequence = sequenceOf(row("bitcoin.input.$i.sequence").text),
+                sequence = sequenceOf(row("bitcoin.input.$i.sequence").text, version),
                 owned = OWNED_NOTE in amount.notes,
                 verified = UNVERIFIED_NOTE !in amount.notes,
             )
@@ -303,6 +305,7 @@ class BtcSignedBytesFromRowTextTest {
             scriptType = row("bitcoin.script-type").text,
             inputs = inputs,
             outputs = outputs,
+            version = version,
             locktime = whole(row("bitcoin.locktime").text) { lockTimeOf(it) },
             networkFee = optional(networkFeeRow) { btcOf(it) },
             fee = optional(feeRow) { satOf(it) },
@@ -373,11 +376,22 @@ class BtcSignedBytesFromRowTextTest {
         return match.groupValues[1].toLong()
     }
 
-    /** "0xFFFFFFFD, replace-by-fee on": the sequence, and its flag, which must agree with the sequence (BIP125). */
-    private fun sequenceOf(text: String): Long {
+    /** "2": the transaction version, in decimal. */
+    private fun versionOf(text: String): Long {
+        val match = requireNotNull(VERSION_TEXT.matchEntire(text)) { "\"$text\" is not a version" }
+        return match.groupValues[1].toLong()
+    }
+
+    /**
+     * "0xFFFFFFFD, replace-by-fee on", with ", relative lock ..." after it when the sequence holds one: the sequence, and its flag, which must
+     * agree with the sequence (BIP125). The relative lock is named exactly when the sequence holds one in a transaction of [version] (BIP68).
+     */
+    private fun sequenceOf(text: String, version: Long): Long {
         val match = requireNotNull(SEQUENCE_TEXT.matchEntire(text)) { "\"$text\" is not a sequence" }
         val sequence = match.groupValues[1].toLong(16)
         require((sequence < RBF_LIMIT) == (match.groupValues[2] == "on")) { "\"$text\" names a replace-by-fee state its sequence does not have" }
+        val locked = version >= 2 && (sequence and (1L shl 31)) == 0L && (sequence and 0xFFFFL) != 0L
+        require(locked == match.groupValues[3].isNotEmpty()) { "\"$text\" names a relative lock its sequence does not hold" }
         return sequence
     }
 
@@ -527,7 +541,8 @@ class BtcSignedBytesFromRowTextTest {
         val SAT_TEXT = Regex("(0|[1-9][0-9]*) sat")
         val TENTHS_TEXT = Regex("(0|[1-9][0-9]*)\\.([0-9]) sat/vB")
         val VSIZE_TEXT = Regex("(0|[1-9][0-9]*) vB")
-        val SEQUENCE_TEXT = Regex("0x([0-9A-F]{8}), replace-by-fee (on|off)")
+        val SEQUENCE_TEXT = Regex("0x([0-9A-F]{8}), replace-by-fee (on|off)(, relative lock .+)?")
+        val VERSION_TEXT = Regex("(0|[1-9][0-9]*)")
         val BLOCK_TEXT = Regex("Block (0|[1-9][0-9]*)")
         val DATE_TEXT = Regex("(\\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\\d{4}) (\\d{2}):(\\d{2}):(\\d{2}) UTC")
         val CHANGE_NOTE = Regex("Your change, at change index (0|[1-9][0-9]*)")

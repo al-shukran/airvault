@@ -1,0 +1,1 @@
+The Bitcoin signing-source option "Lumio Only" is now called "Lumio Mark Only", and its line says that any app can add Lumio's mark, so the option is a filter, not a security check. The refusal for a request without the mark no longer says the request is not from Lumio. What the option signs and refuses is unchanged.

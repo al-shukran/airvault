@@ -1,5 +1,8 @@
 package app.lensly.app
 
+import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RequestAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.core.model.Curve
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.KeyScopeViolation
@@ -19,6 +22,8 @@ import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.lensly.core.btc.BtcUnsignedPsbt
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy.STRICT
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.btc.pathRequestAccounts
+import app.lensly.core.btc.pathRequestClaims
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.lensly.core.ur.PathStep
 import app.lensly.core.ur.UrScanner
@@ -36,12 +41,16 @@ import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.TxOut
+import fr.acinq.bitcoin.psbt.Input
+import fr.acinq.bitcoin.psbt.KeyPathWithMaster
 import fr.acinq.bitcoin.psbt.Psbt
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -565,6 +574,99 @@ class WalletStoreBitcoinTest {
         assertEquals(BtcRefusal.SeveralAccounts, refused.refusal)
     }
 
+    /**
+     * A derivation whose master fingerprint does not fit in four bytes is not one a PSBT can hold, so the request is refused as not a PSBT
+     * before the island, which reads 32 bits, is asked (#2195). The low 32 bits of the fingerprint are the wallet's own and its path is on
+     * branch 2, so an island that read them refused for the address while the review, which reads the whole fingerprint, accepted.
+     */
+    @Test
+    fun aFingerprintWiderThanFourBytesIsRefusedAsNotAPsbt() {
+        val id = newWallet()
+        val account = walletAccount(BtcNetwork.MAINNET, 0)
+        val spends = listOf(
+            BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0),
+            BtcFixtures.Spend(BtcFixtures.funding(account, 0, 1, 50_000L, salt = 2), account, 0, 1),
+        )
+        val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(account, paid = 30_000L, change = 110_000L))
+        val wide = KeyPathWithMaster(account.masterFingerprint + (1L shl 32), account.path.derive(2L).derive(0L))
+
+        val refused = assertFailsWith<BtcRefusedException> {
+            store.bitcoinReview(id, psbt.withDerivation(1, wide), STRICT, SigningSourcePolicy.ANY)
+        }
+
+        assertEquals(BtcRefusal.NotAPsbt, refused.refusal)
+    }
+
+    /**
+     * An island refusal that the review did not give is a refusal about the request, never an unreadable wallet (#2195). The claim names
+     * the wallet's account on branch 2, which holds no address of it, so the island refuses it for the address alone.
+     */
+    @Test
+    fun anIslandRefusalTheReviewDidNotGiveIsARefusalAboutTheRequest() {
+        val verdict = islandVerdict(walletAccount(BtcNetwork.MAINNET, 0), branch = 2L)
+        assertEquals(Islands.ADDRESS_MISMATCH, assertIs<Verdict.Refused>(verdict).reasons)
+
+        val refused = assertFailsWith<BtcRefusedException> { acceptanceOf(verdict) }
+
+        assertEquals(BtcRefusal.KeyOutsideAccount, refused.refusal)
+        assertEquals("An input of this request names a key that is not in this Bitcoin account.", refused.message)
+    }
+
+    /** The island's acceptance of a claim on the receive branch of the account is the acceptance returned, so nothing is refused falsely. */
+    @Test
+    fun anIslandAcceptanceIsTheAcceptanceReturned() {
+        val verdict = islandVerdict(walletAccount(BtcNetwork.MAINNET, 0), branch = 0L)
+
+        assertSame(assertIs<Verdict.Accepted<*>>(verdict).acceptance, acceptanceOf(verdict))
+    }
+
+    /**
+     * The claim of #2195 at `bitcoinReview` itself: an island refusal for the address, on a request the review accepts, is a refusal about
+     * the request, never an IllegalStateException that reads as an unreadable wallet. No request reaches this through the review's own
+     * checks, so the refusal comes in through the seam.
+     */
+    @Test
+    fun anAddressRefusalOnlyTheIslandGivesIsARefusalAboutTheRequestFromTheReview() {
+        val id = newWallet()
+        val account = walletAccount(BtcNetwork.MAINNET, 0)
+        val refusal = assertIs<Verdict.Refused>(islandVerdict(account, branch = 2L))
+        assertEquals(Islands.ADDRESS_MISMATCH, refusal.reasons)
+
+        val refused = assertFailsWith<BtcRefusedException> {
+            WalletStore(session, islandRefusalSeam = { refusal }).bitcoinReview(id, requestFrom(account), STRICT, SigningSourcePolicy.ANY)
+        }
+
+        assertEquals(BtcRefusal.KeyOutsideAccount, refused.refusal)
+    }
+
+    /**
+     * The claim of #2195 at `bitcoinReview` itself, for a wallet or account refusal: when the island refuses the account and the selection
+     * gives no refusal of its own, the request is refused about the request, never with an IllegalStateException. The refusal comes in
+     * through the seam, from an island asked with no stored account.
+     */
+    @Test
+    fun anAccountRefusalTheSelectionDidNotGiveIsARefusalAboutTheRequestFromTheReview() {
+        val id = newWallet()
+        val account = walletAccount(BtcNetwork.MAINNET, 0)
+        val verdict = RequestAcceptance.decideForPaths(account.masterFingerprint.toInt(), IntArray(0), pathRequestClaims(requestFrom(account)))
+        val refusal = assertIs<Verdict.Refused>(verdict)
+        assertEquals(Islands.UNKNOWN_ACCOUNT, refusal.reasons)
+
+        val refused = assertFailsWith<BtcRefusedException> {
+            WalletStore(session, islandRefusalSeam = { refusal }).bitcoinReview(id, requestFrom(account), STRICT, SigningSourcePolicy.ANY)
+        }
+
+        assertEquals(BtcRefusal.KeyOutsideAccount, refused.refusal)
+    }
+
+    /** Without the seam the same request is accepted, so the two tests above fail only on the island's refusal. */
+    @Test
+    fun theSeamRequestIsAcceptedByTheIsland() {
+        val id = newWallet()
+        val reviewed = store.bitcoinReview(id, requestFrom(walletAccount(BtcNetwork.MAINNET, 0)), STRICT, SigningSourcePolicy.ANY)
+        assertNotNull(reviewed.acceptance)
+    }
+
     @Test
     fun aWalletWithNoBitcoinAccountRefusesEveryRequest() {
         val id = newWallet()
@@ -667,6 +769,23 @@ class WalletStoreBitcoinTest {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
         return BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
     }
+
+    /** The island's verdict, as bitcoinReview asks for it, on a request from [account] whose input names the key at [branch]/0 of it. */
+    private fun islandVerdict(account: BtcAccount, branch: Long): Verdict<RequestAcceptance> {
+        val psbt = requestFrom(account).withDerivation(0, KeyPathWithMaster(account.masterFingerprint, account.path.derive(branch).derive(0L)))
+        return RequestAcceptance.decideForPaths(account.masterFingerprint.toInt(), pathRequestAccounts(listOf(account)), pathRequestClaims(psbt))
+    }
+
+    /** [this] with every derivation of input [index] replaced by [derivation], as a request built in code can carry it. */
+    private fun Psbt.withDerivation(index: Int, derivation: KeyPathWithMaster): Psbt = copy(
+        inputs = inputs.mapIndexed { i, input ->
+            if (i != index) {
+                input
+            } else {
+                assertIs<Input.WitnessInput.PartiallySignedWitnessInput>(input).copy(derivationPaths = input.derivationPaths.mapValues { derivation })
+            }
+        },
+    )
 
     private fun hex(text: String): ByteArray = ByteArray(text.length / 2) { i ->
         text.substring(2 * i, 2 * i + 2).toInt(16).toByte()

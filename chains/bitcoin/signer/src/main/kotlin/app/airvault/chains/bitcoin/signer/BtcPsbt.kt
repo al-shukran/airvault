@@ -22,7 +22,8 @@ import java.util.Base64
 
 /**
  * PSBT transport (BIP174): the `ur:crypto-psbt` form that QR codes carry, the base64 form, and the Companion App's marker,
- * which is a global proprietary key.
+ * which is a global proprietary key. Both its key and its value are fixed and public, so any app can add it: the marker is a filter
+ * on a public mark, not a check of the source.
  */
 object BtcPsbt {
     /** The global proprietary key the Companion App writes: type 0xFC, the length-prefixed prefix "airvault", subtype 0. */
@@ -39,7 +40,7 @@ object BtcPsbt {
         return psbt.copy(global = psbt.global.copy(unknown = others + DataEntry(COMPANION_KEY, COMPANION_VALUE)))
     }
 
-    /** True when [psbt] carries the Companion App's marker. */
+    /** True when [psbt] carries the Companion App's marker. Any app can add it, so this says nothing about who wrote [psbt]. */
     fun hasCompanionMarker(psbt: Psbt): Boolean =
         psbt.global.unknown.any { it.key == COMPANION_KEY && it.value == COMPANION_VALUE }
 
