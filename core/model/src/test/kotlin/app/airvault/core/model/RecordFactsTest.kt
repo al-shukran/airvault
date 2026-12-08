@@ -39,8 +39,31 @@ class RecordFactsTest {
     fun theFactsAndRowsKeepTheirOrderTheirTextAndNoHeadings() {
         val facts = review.recordFacts()
 
-        assertEquals(listOf("Cluster" to "testnet", "Fee" to "0.001000 ALGO"), facts.facts)
-        assertEquals(listOf("Receiver" to receiverAddress, "Amount" to "1.500000 ALGO"), facts.rows)
+        assertEquals(listOf(RecordRow("Cluster", "testnet", isAddress = false), RecordRow("Fee", "0.001000 ALGO", isAddress = false)), facts.facts)
+        assertEquals(
+            listOf(RecordRow("Receiver", receiverAddress, isAddress = true), RecordRow("Amount", "1.500000 ALGO", isAddress = false)),
+            facts.rows,
+        )
+    }
+
+    /**
+     * Each record row keeps the kind its review row showed: a text value that reads as an address stays text, and an address value stays an
+     * address, in the characters the review showed. The history shows each row by this kind alone (#2307).
+     */
+    @Test
+    fun aRowKeepsTheKindTheReviewGaveIt() {
+        val evm = ChainId("eip155:1")
+        val looksLikeAnAddress = "0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2"
+        val owner = "0x0BF93ea5a1FA4ce3dD22C7ffd314462d3869777F"
+        val typed = typedReview(
+            ReviewRow("note (string)", DisplayValue.Text(looksLikeAnAddress), FieldPath("eip712.note")),
+            ReviewRow("owner (address)", DisplayValue.Address(evm, owner), FieldPath("eip712.owner")),
+        )
+
+        assertEquals(
+            listOf(RecordRow("note (string)", looksLikeAnAddress, isAddress = false), RecordRow("owner (address)", owner, isAddress = true)),
+            typed.recordFacts().rows,
+        )
     }
 
     @Test
@@ -79,7 +102,11 @@ class RecordFactsTest {
             ReviewRow("deadline (uint256)", DisplayValue.Text("1900000000"), FieldPath("eip712.deadline")),
         )
         assertEquals(
-            listOf("owner (address)" to "0x0bf9", "items (uint256[])" to "(none)", "deadline (uint256)" to "1900000000"),
+            listOf(
+                RecordRow("owner (address)", "0x0bf9", isAddress = false),
+                RecordRow("items (uint256[])", "(none)", isAddress = false),
+                RecordRow("deadline (uint256)", "1900000000", isAddress = false),
+            ),
             topLevel.recordFacts().rows,
         )
 
@@ -94,7 +121,11 @@ class RecordFactsTest {
             ReviewRow("name (string)", DisplayValue.Text("\"a\""), FieldPath("eip712.groups[0].name"), depth = 2),
         )
         assertEquals(
-            listOf("tags (string[])" to "(none)", "ids (uint256[])" to "(none)", "name (string)" to "\"a\""),
+            listOf(
+                RecordRow("tags (string[])", "(none)", isAddress = false),
+                RecordRow("ids (uint256[])", "(none)", isAddress = false),
+                RecordRow("name (string)", "\"a\"", isAddress = false),
+            ),
             nested.recordFacts().rows,
         )
     }
@@ -107,7 +138,7 @@ class RecordFactsTest {
             ReviewRow("[0] (uint256)", DisplayValue.Text("7"), FieldPath("eip712.items[0]"), depth = 1),
         )
 
-        assertEquals(listOf("[0] (uint256)" to "7"), filled.recordFacts().rows)
+        assertEquals(listOf(RecordRow("[0] (uint256)", "7", isAddress = false)), filled.recordFacts().rows)
     }
 
     /** A review of a typed message whose Message section shows [rows]. */
