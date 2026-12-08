@@ -1,0 +1,1 @@
+A stored Bitcoin scan whose balance or coins lie outside the coin supply now reads as no scan yet, so it no longer shows after an update or after a failed scan; the next scan replaces it, and stored scans that pass the checks are read as before.
