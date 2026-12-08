@@ -620,6 +620,53 @@ class WalletStoreBitcoinTest {
         assertSame(assertIs<Verdict.Accepted<*>>(verdict).acceptance, acceptanceOf(verdict))
     }
 
+    /**
+     * The claim of #2195 at `bitcoinReview` itself: an island refusal for the address, on a request the review accepts, is a refusal about
+     * the request, never an IllegalStateException that reads as an unreadable wallet. No request reaches this through the review's own
+     * checks, so the refusal comes in through the seam.
+     */
+    @Test
+    fun anAddressRefusalOnlyTheIslandGivesIsARefusalAboutTheRequestFromTheReview() {
+        val id = newWallet()
+        val account = walletAccount(BtcNetwork.MAINNET, 0)
+        val refusal = assertIs<Verdict.Refused>(islandVerdict(account, branch = 2L))
+        assertEquals(Islands.ADDRESS_MISMATCH, refusal.reasons)
+
+        val refused = assertFailsWith<BtcRefusedException> {
+            WalletStore(session, islandRefusalSeam = { refusal }).bitcoinReview(id, requestFrom(account), STRICT, SigningSourcePolicy.ANY)
+        }
+
+        assertEquals(BtcRefusal.KeyOutsideAccount, refused.refusal)
+    }
+
+    /**
+     * The claim of #2195 at `bitcoinReview` itself, for a wallet or account refusal: when the island refuses the account and the selection
+     * gives no refusal of its own, the request is refused about the request, never with an IllegalStateException. The refusal comes in
+     * through the seam, from an island asked with no stored account.
+     */
+    @Test
+    fun anAccountRefusalTheSelectionDidNotGiveIsARefusalAboutTheRequestFromTheReview() {
+        val id = newWallet()
+        val account = walletAccount(BtcNetwork.MAINNET, 0)
+        val verdict = RequestAcceptance.decideForPaths(account.masterFingerprint.toInt(), IntArray(0), pathRequestClaims(requestFrom(account)))
+        val refusal = assertIs<Verdict.Refused>(verdict)
+        assertEquals(Islands.UNKNOWN_ACCOUNT, refusal.reasons)
+
+        val refused = assertFailsWith<BtcRefusedException> {
+            WalletStore(session, islandRefusalSeam = { refusal }).bitcoinReview(id, requestFrom(account), STRICT, SigningSourcePolicy.ANY)
+        }
+
+        assertEquals(BtcRefusal.KeyOutsideAccount, refused.refusal)
+    }
+
+    /** Without the seam the same request is accepted, so the two tests above fail only on the island's refusal. */
+    @Test
+    fun theSeamRequestIsAcceptedByTheIsland() {
+        val id = newWallet()
+        val reviewed = store.bitcoinReview(id, requestFrom(walletAccount(BtcNetwork.MAINNET, 0)), STRICT, SigningSourcePolicy.ANY)
+        assertNotNull(reviewed.acceptance)
+    }
+
     @Test
     fun aWalletWithNoBitcoinAccountRefusesEveryRequest() {
         val id = newWallet()

@@ -195,6 +195,11 @@ sealed interface WalletSecret {
  */
 class WalletStore(
     private val session: VaultSession,
+    /**
+     * Test seam: a refusal that [bitcoinReview] takes in place of the island's verdict, so a test can reach the handling of an island
+     * refusal that no request reaches through the review's own checks. It can only refuse: null, the default, asks the island.
+     */
+    private val islandRefusalSeam: () -> Verdict.Refused? = { null },
     /** Test seam: called with each secret that [secret] reads, so a test can inspect its arrays after the call. */
     private val secretSeam: (WalletSecret) -> Unit = {},
 ) {
@@ -776,7 +781,7 @@ class WalletStore(
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
             // The island decides the wallet, the account and the address from the key paths the inputs name (FS-661). The selection and
             // the review still give the words: a refusal for the wallet or the account raises the selection's own refusal, as before.
-            val verdict = RequestAcceptance.decideForPaths(
+            val verdict = islandRefusalSeam() ?: RequestAcceptance.decideForPaths(
                 fingerprint = accounts.first().masterFingerprint.toInt(),
                 accounts = pathRequestAccounts(accounts),
                 claims = pathRequestClaims(psbt),
