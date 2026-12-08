@@ -73,6 +73,8 @@ object VaultRecordNames {
         "address-book" to 4096, "lumio-address-books" to 4096, "lumio-custom-tokens" to 4096, "lumio-watchlist" to 4096,
         // One entry of about 100 bytes for each Bitcoin account that a wallet pairs, up to eight a wallet.
         "lumio-btc-used" to 4096,
+        // One entry of about 110 bytes for each EVM send that Lumio broadcast and has not yet seen confirmed.
+        "lumio-evm-sent-nonces" to 4096,
         // Caches that hold one read of about 200 bytes for every address of every paired wallet on every chain.
         "lumio-balance-cache" to 16384, "lumio-native-balance-cache" to 16384, "lumio-token-balances" to 16384,
     )

@@ -19,6 +19,7 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.groupAddress
 import app.lumio.data.config.TransactionSettings
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
 import app.lumio.tokens.Erc20
@@ -26,8 +27,11 @@ import app.lumio.tokens.Token
 import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendFeeSheet
+import app.lumio.ui.send.SET_GAS_LIMIT
+import app.lumio.ui.send.noEstimateAmountNote
 import app.lumio.ui.send.SendLastChancePage
 import app.lumio.ui.send.SendOnItsWayPage
 import app.lumio.ui.send.SendOutcomePage
@@ -247,6 +251,7 @@ class SendScreenshotTest {
                 SummaryRow("Amount", "0.25 MON"),
                 SummaryRow("Max Fee", "0.0034 MON"),
                 SummaryRow("Total at Most", "0.2534 MON"),
+                SummaryRow("Nonce", "7"),
                 SummaryRow("Network", "Monad Testnet · ID 10143"),
                 SummaryRow("From", "PulsarNova #5 · Air 1"),
             ),
@@ -258,6 +263,30 @@ class SendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+        )
+    }
+
+    /** The send uses the nonce of a send Lumio broadcast that is still pending: the warning, the tick box, and Show to Lensly off with its hint (#1894). */
+    @Test
+    fun ethereumSendReviewOwnPending() = compose.lumioSnapshot("ethereum_send_review_own_pending") {
+        SendReviewPage(
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to FelixStone?"),
+            toTitle = "FelixStone",
+            toIndex = "#0",
+            toDetail = "Your account · Air 1",
+            toAddress = frameTo,
+            validLine = "Address is valid on Monad Testnet",
+            firstTime = null,
+            rows = reviewRows(fromName = "PulsarNova #5 · Air 1"),
+            warnings = emptyList(),
+            notice = null,
+            onShow = {},
+            onEdit = {},
+            backLabel = "Amount",
+            offline = null,
+            onBack = {},
+            onLock = {},
+            confirm = SendConfirm(EvmOwnPending.warning(7L), EvmOwnPending.TICK, EvmOwnPending.HINT, ticked = false, onTick = {}),
         )
     }
 
@@ -319,6 +348,7 @@ class SendScreenshotTest {
             rows = listOf(
                 SummaryRow("Amount", "12.5 USDC"),
                 SummaryRow("Max Fee", "0.0033999 MON"),
+                SummaryRow("Nonce", "7"),
                 SummaryRow("Network", "Monad Testnet · ID 10143"),
                 SummaryRow("From", "PulsarNova"),
                 SummaryRow(CALLDATA_HASH_LABEL, calldataHash(calldata), mono = true),
@@ -365,6 +395,36 @@ class SendScreenshotTest {
                 current = feeSend(),
                 timing = "Arrives in about 1 second on Monad Testnet",
                 initiallyAdvanced = true,
+                onApply = {},
+                onClose = {},
+            )
+        }
+    }
+
+    /** The gas could not be estimated (#1927): the Network Fee row asks for a gas limit, an alert note says why, and Review is off. */
+    @Test
+    fun ethereumSendAmountNoGasEstimate() = compose.gestureFrame("ethereum_send_amount_no_gas_estimate") {
+        FrameAmountPage(feeText = SET_GAS_LIMIT, feeAlert = noEstimateAmountNote(BigInteger.valueOf(100_000)), leaves = null, canReview = false)
+    }
+
+    /** The fee sheet as it opens by itself when the gas could not be estimated: Advanced open, the suggested gas limit, and the note. */
+    @Test
+    fun ethereumSendFeeSheetNoGasEstimate() = compose.lumioSnapshot(name = "ethereum_send_fee_sheet_no_gas_estimate", frame = DpSize(360.dp, 740.dp)) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    FrameAmountPage(feeText = SET_GAS_LIMIT, feeAlert = noEstimateAmountNote(BigInteger.valueOf(100_000)), leaves = null, canReview = false)
+                }
+                Box(modifier = Modifier.height(24.dp))
+            }
+            SendFeeSheet(
+                visible = true,
+                suggested = feeSend(gasLimit = 100_000),
+                current = feeSend(gasLimit = 100_000),
+                timing = "Arrives in about 1 second on Monad Testnet",
+                initiallyAdvanced = true,
+                noEstimate = true,
                 onApply = {},
                 onClose = {},
             )
@@ -518,7 +578,14 @@ class SendScreenshotTest {
 
     /** The Amount page of the approved frames: 0.25 MON from PulsarNova to FelixStone, with the Monad Testnet fee and its note. */
     @Composable
-    private fun FrameAmountPage(toTitle: String = "FelixStone", toIndex: String = "#0") {
+    private fun FrameAmountPage(
+        toTitle: String = "FelixStone",
+        toIndex: String = "#0",
+        feeText: String = "Up to 0.0033999 MON",
+        feeAlert: String? = null,
+        leaves: String? = "Leaves 12.2479 MON after the fee",
+        canReview: Boolean = true,
+    ) {
         SendAmountPage(
             symbol = "MON",
             toTitle = toTitle,
@@ -533,13 +600,14 @@ class SendScreenshotTest {
             amount = "0.25",
             onAmount = {},
             amountError = null,
-            leaves = "Leaves 12.2479 MON after the fee",
+            leaves = leaves,
             onUseMax = {},
             networkName = monad.name,
-            feeText = "Up to 0.0033999 MON",
+            feeText = feeText,
             onFee = {},
             note = "Chosen for you: Monad Testnet, the network this account sends on.",
-            canReview = true,
+            feeAlert = feeAlert,
+            canReview = canReview,
             onReview = {},
             onChangeRecipient = {},
             backLabel = "",
@@ -550,14 +618,14 @@ class SendScreenshotTest {
     }
 
     /** The send of the fee sheet: the fee cap and the tip the frame shows under Advanced, 52 and 2 gwei. */
-    private fun feeSend(): PreparedSend = PreparedSend(
+    private fun feeSend(gasLimit: Long = 21_000): PreparedSend = PreparedSend(
         chain = monad,
         index = 0,
         from = from,
         to = to,
         valueWei = BigInteger.valueOf(25).multiply(BigInteger.TEN.pow(16)),
         nonce = 7,
-        gasLimit = BigInteger.valueOf(21_000),
+        gasLimit = BigInteger.valueOf(gasLimit),
         maxFeePerGas = BigInteger.valueOf(52_000_000_000L),
         maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L),
         balanceWei = BigInteger.valueOf(125).multiply(BigInteger.TEN.pow(17)),
@@ -567,6 +635,7 @@ class SendScreenshotTest {
         SummaryRow("Amount", "0.25 MON"),
         SummaryRow("Max Fee", "0.0033999 MON"),
         SummaryRow("Total at Most", "0.2533999 MON"),
+        SummaryRow("Nonce", "7"),
         SummaryRow("Network", "Monad Testnet · ID 10143"),
         SummaryRow("From", fromName),
     )

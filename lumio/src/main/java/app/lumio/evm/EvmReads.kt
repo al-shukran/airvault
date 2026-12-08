@@ -18,6 +18,8 @@ import app.lumio.data.provider.GasQuote
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
+import app.lumio.data.provider.NonceCounts
+import app.lumio.data.provider.PendingNonce
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.TxReceipt
@@ -62,6 +64,10 @@ class EvmReads(
 
     suspend fun nonce(chain: EvmChain, address: String, pending: Boolean, priority: Priority = Priority.VISIBLE): Long =
         run(chain, priority, Nonce(net(chain), address, pending))
+
+    /** The confirmed and the pending transaction counts of [address] on [chain], read from one endpoint. */
+    suspend fun pendingNonce(chain: EvmChain, address: String, priority: Priority = Priority.VISIBLE): NonceCounts =
+        run(chain, priority, PendingNonce(net(chain), address))
 
     /** The receipt of [hash] on [chain], or null while the network has not included it. */
     suspend fun receipt(chain: EvmChain, hash: String, priority: Priority = Priority.BACKGROUND): EvmReceipt? =

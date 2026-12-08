@@ -43,7 +43,7 @@ object EvmAdvanced {
      */
     fun check(suggested: PreparedSend, fields: EvmAdvancedFields): EvmAdvancedCheck {
         val errors = LinkedHashMap<EvmField, String>()
-        val nonce = field(errors, EvmField.NONCE) { nonceOf(fields.nonce) }
+        val nonce = field(errors, EvmField.NONCE) { nonceOf(fields.nonce, suggested.confirmedNonce) }
         val gasLimit = field(errors, EvmField.GAS_LIMIT) { gasLimitOf(fields.gasLimit) }
         val maxFee = field(errors, EvmField.MAX_FEE) { feeCapOf(fields.maxFeeGwei) }
         val priority = field(errors, EvmField.MAX_PRIORITY) { gweiOf(fields.maxPriorityGwei) }
@@ -63,10 +63,18 @@ object EvmAdvanced {
         return EvmAdvancedCheck.Valid(send, warnings(suggested, send))
     }
 
-    /** What the owner should look at before signing [send] instead of [suggested]: a nonce below the pending one, and a fee far above the suggested one. */
+    /**
+     * What the owner should look at before signing [send] instead of [suggested]: a nonce of a pending transaction (from the confirmed count up to
+     * below the pending count), a nonce above the pending count, and a fee far above the suggested one. The pending count itself draws nothing.
+     */
     fun warnings(suggested: PreparedSend, send: PreparedSend): List<String> = buildList {
-        if (send.nonce < suggested.nonce) {
-            add("The nonce is below the pending nonce ${suggested.nonce}. This transaction replaces a pending one.")
+        val pending = suggested.nonce
+        val n = send.nonce
+        when {
+            n >= suggested.confirmedNonce && n < pending ->
+                add("Nonce $n belongs to a transaction that is still pending. This send can replace it if it pays a higher fee.")
+            n > pending && n - 1 == pending -> add("Nonce $pending is not used yet. This send can wait until it is.")
+            n > pending -> add("Nonces $pending to ${n - 1} are not used yet. This send can wait until they are.")
         }
         if (farAbove(send.maxFeePerGas, suggested.maxFeePerGas) || farAbove(send.maxPriorityFeePerGas, suggested.maxPriorityFeePerGas)) {
             add("The fee is more than $FAR_ABOVE times the suggested fee.")
@@ -75,9 +83,11 @@ object EvmAdvanced {
 
     private fun farAbove(value: BigInteger, suggested: BigInteger): Boolean = value > suggested * BigInteger.valueOf(FAR_ABOVE)
 
-    private fun nonceOf(text: String): Long {
+    /** The nonce: a whole number, 0 or more, and not below [confirmed], the count of nonces already in a block. */
+    private fun nonceOf(text: String, confirmed: Long): Long {
         val nonce = text.trim().takeIf { NUMBER.matches(it) }?.toLongOrNull()
         require(nonce != null) { "Enter the nonce as a whole number, 0 or more." }
+        require(nonce >= confirmed) { "Nonce $nonce is already used by a confirmed transaction. Use $confirmed or more." }
         return nonce
     }
 

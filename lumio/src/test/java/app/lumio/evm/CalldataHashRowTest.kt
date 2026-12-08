@@ -68,7 +68,7 @@ class CalldataHashRowTest {
 
         assertFalse(showsCalldataHash(Numeric.hexStringToByteArray(send(null).tx.data)))
         assertNull(rows.singleOrNull { it.label == CALLDATA_HASH_LABEL })
-        assertEquals(listOf("Amount", "Max Fee", "Total at Most", "Network", "From"), rows.map { it.label })
+        assertEquals(listOf("Amount", "Max Fee", "Total at Most", "Nonce", "Network", "From"), rows.map { it.label })
         assertEquals("\u2068PulsarNova\u2069 (${groupAddress(from)})", rows.single { it.label == "From" }.value)
     }
 
