@@ -124,7 +124,7 @@ The core validates every `KeyScope` when it loads an app. Loading fails if any r
 6. Every signing call is checked against the scope at run time, not only at load time. A path outside the scope throws `KeyScopeViolation`, and the core logs it in the review record.
 7. The purpose level (index 0, the first level after `m`) is hardened and is one of 44, 49, 84 or 86, for BIP-44, BIP-49, BIP-84 and BIP-86. A path with any other purpose, such as `m/45'/…`, is refused, because an app must not start a key tree of its own under an unlisted purpose.
 8. Each key scope's curve must be one that the namespace of every network of the app allows: `SECP256K1` for `bip122` and `eip155`, `ED25519_SLIP10` for `solana`, and `ED25519_BIP32` for `algorand`. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`. A curve outside a network's list is refused, and so is a network whose namespace is not in the table, so a new namespace needs its row added there. Each chain derives its keys on one curve, so a key on another curve is not that chain's key.
-9. Each network's `slip44` must be a coin type that its CAIP-2 namespace allows, as the table below lists. The table is `COIN_TYPES_BY_NAMESPACE` in `ChainRegistry.kt` and holds the coin types the bundled apps use. A coin type outside its namespace's entry is refused, and so is a network whose namespace has no entry. A new coin type is one table line with its test; an EVM chain app uses 60, as the bundled EVM app does. The core checks rule 9 before rules 1 to 8. With rule 2 (a key path's coin type is one of the app's own) and rule 8 (the curve its namespace allows), it binds every key scope to a coin type and a curve of the app's own namespace, so an app cannot derive keys on another chain's path or curve.
+9. Each network's `slip44` must be a coin type that its CAIP-2 namespace allows, as the table below lists. The table is `COIN_TYPES_BY_NAMESPACE` in `ChainRegistry.kt` and holds the coin types the bundled apps use. A coin type outside its namespace's entry is refused, and so is a network whose namespace has no entry. A new coin type is one table line with its test; an EVM chain app uses 60, as the bundled EVM app does. The core checks rule 9 before rules 1 to 8. With rule 2 (a key path's coin type is one of the app's own) and rule 8 (the curve its namespace allows), it binds every key scope to a coin type and a curve of the app's own namespace, so an app cannot derive keys on another namespace's coin type, or on a curve its own namespace does not allow. Rule 9 does not tell apart the chains of one namespace: a network of any `bip122` chain may use coin type 0 or 1. Two installed apps with overlapping keys on one curve are refused by rule 5 unless one links the other.
 
 | Namespace | Coin types (rule 9) | Curves (rule 8) |
 |---|---|---|
@@ -906,7 +906,7 @@ Fixtures live in `chains/<id>/common/src/testFixtures/`: request payloads (CBOR 
 
 ### 10.1 Add a new chain: Litecoin
 
-Litecoin is close to Bitcoin: UTXOs, PSBT, secp256k1. The point of this walkthrough is that the work stays inside `chains/litecoin/`, plus one line per phone app.
+Litecoin is close to Bitcoin: UTXOs, PSBT, secp256k1. The point of this walkthrough is that the work stays inside `chains/litecoin/`, plus one line per phone app and one line in the rule 9 table.
 
 Facts checked: SLIP-44 coin type 2 (<https://github.com/satoshilabs/slips/blob/master/slip-0044.md>); CAIP-2 `bip122:12a765e31ffd4059bada1e25190f6e98` (<https://github.com/ChainAgnostic/namespaces/blob/master/bip122/caip2.md>); bech32 HRP `ltc` and P2PKH version 48 (<https://github.com/litecoin-project/litecoin/blob/master/src/chainparams.cpp>). P2SH version bytes are 5 (legacy) and 50 (`SCRIPT_ADDRESS2`, leading `M`) (same source). Still **[UNVERIFIED]** before coding: whether bitcoin-kmp supports Litecoin network parameters, and whether MWEB outputs can appear in a PSBT (section 12.1, item 3).
 
@@ -949,9 +949,9 @@ Why the envelope and not `crypto-psbt`: `crypto-psbt` is already owned by the `b
 
 **Step 6. Tests.** Run the conformance kit. Add derivation and address vectors, a golden review for a two-output send, and a negative test for a PSBT input on coin type 0 (must be refused).
 
-**Step 7. Register.** Add `LitecoinSigner` to `InstalledSigners.kt` and the `LitecoinWallet` dependency to `lumio/build.gradle.kts`.
+**Step 7. Register.** Add `LitecoinSigner` to `InstalledSigners.kt` and the `LitecoinWallet` dependency to `lumio/build.gradle.kts`. Add coin type 2 to the `bip122` entry of `COIN_TYPES_BY_NAMESPACE` in `ChainRegistry.kt`, with its test: without it the core refuses the app by spec 2.2 rule 9.
 
-Core files touched: `settings.gradle.kts`, `InstalledSigners.kt`, `lumio/build.gradle.kts`. Nothing else. If a step needs a core change, the contract is missing something; raise it rather than adding a `when`.
+Core files touched: `settings.gradle.kts`, `InstalledSigners.kt`, `lumio/build.gradle.kts`, and the rule 9 table line in `ChainRegistry.kt`. Nothing else. If a step needs a core change, the contract is missing something; raise it rather than adding a `when`.
 
 ### 10.2 Short example: Tron with TRC-20
 
