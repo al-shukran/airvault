@@ -186,6 +186,32 @@ class PendingPhotoKeyTest {
         assertFalse(layout.pendingKeyFile.exists(), "the pending key survived an overwrite that threw an Error")
     }
 
+    @Test
+    fun anEraseTriesEveryPhotoAndTheStepsAfterThemWhenEachOverwriteThrowsAnError() {
+        // #2956: the first photo whose overwrite threw an Error ended the erase, so the later photos, the public half and the pending
+        // private half with its Keystore key stayed.
+        shoot(Random(12).nextBytes(300))
+        shoot(Random(13).nextBytes(300))
+        val photos = layout.photoDir(side = 0).listFiles().orEmpty().filter { it.isFile }
+        assertEquals(2, photos.size)
+        val error = InternalError("vm")
+        val tried = mutableSetOf<File>()
+
+        val thrown = assertFailsWith<InternalError> {
+            PendingPhotoKey.erase(layout, keys) {
+                tried += it
+                throw error
+            }
+        }
+
+        assertSame(error, thrown)
+        assertTrue(tried.containsAll(photos), "every photo is handed to the overwrite")
+        assertTrue(photos.none { it.exists() }, "a photo survived")
+        assertFalse(layout.photoKeyFile(side = 0).exists(), "the public half survived")
+        assertFalse(layout.pendingKeyFile.exists(), "the pending key survived")
+        assertNull(keys.pendingPhotoKey(), "the Keystore key of the pending key survived")
+    }
+
     /** What a shot does before the first setup: make the pair if there is none, then seal the photo to it. */
     private fun shoot(photo: ByteArray) {
         PendingPhotoKey.ensure(layout, keys)
