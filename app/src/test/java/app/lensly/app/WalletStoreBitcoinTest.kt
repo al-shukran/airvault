@@ -1,5 +1,7 @@
 package app.lensly.app
 
+import app.airvault.core.model.Curve
+import app.airvault.core.signer.KeyScopeViolation
 import app.airvault.core.signer.Path
 import app.lensly.app.export.LabelledPairingGolden
 import app.lensly.app.export.PairingAccount
@@ -25,6 +27,7 @@ import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.BulkCap
 import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
+import app.lensly.core.wallet.WalletKeyAccess
 import fr.acinq.bitcoin.Bitcoin
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.DeterministicWallet
@@ -434,6 +437,44 @@ class WalletStoreBitcoinTest {
         // The inputs hold 100,000 sat, the outputs 90,000 sat, so the fee is 10,000 sat.
         assertEquals(10_000L, reviewed.review.feeSats)
     }
+
+    /**
+     * The key access a Bitcoin review hands to `BtcSigner` refuses every curve and path outside the Bitcoin key scopes
+     * (purposes 44, 49, 84 and 86, coin types 0 and 1, a hardened account, on secp256k1) with `KeyScopeViolation`, and answers a path inside them with the wallet's own key (#2656).
+     */
+    @Test
+    fun theReviewReadsKeysOnlyInsideTheBitcoinKeyScope() {
+        val seed = Mnemonic.toSeed(words)
+        val keys = bitcoinReviewKeys(seed)
+        val outside = listOf(
+            Curve.ED25519_SLIP10 to "m/44'/501'/0'", // a Solana key
+            Curve.ED25519_BIP32 to "m/44'/283'/0'/0/0", // an Algorand key
+            Curve.ED25519_SLIP10 to "m/84'/0'/0'", // a Bitcoin path on another curve
+            Curve.SECP256K1 to "m/44'/60'/0'/0/0", // an Ethereum key
+            Curve.SECP256K1 to "m/85'/0'/0'", // a purpose outside 44, 49, 84 and 86
+            Curve.SECP256K1 to "m/84'/2'/0'", // a coin type outside 0 and 1
+            Curve.SECP256K1 to "m/84'/0'/0/0/0", // an unhardened account level
+            Curve.SECP256K1 to "m/84'/0'", // one level short of an account
+        )
+        for ((curve, text) in outside) {
+            assertFailsWith<KeyScopeViolation>("$curve $text") { keys.publicKey(curve, keyPath(text)) }
+        }
+        // No false refusal: a receive and a change key of each purpose and coin type are the wallet's own keys.
+        val wallet = WalletKeyAccess(seed)
+        for (purpose in listOf(44, 49, 84, 86)) {
+            for (coin in 0..1) {
+                for (text in listOf("m/$purpose'/$coin'/0'/0/0", "m/$purpose'/$coin'/7'/1/3")) {
+                    val path = keyPath(text)
+                    assertTrue(wallet.publicKey(Curve.SECP256K1, path).bytes.contentEquals(keys.publicKey(Curve.SECP256K1, path).bytes), text)
+                }
+            }
+        }
+    }
+
+    /** A key path such as `m/84'/1'/0'/1/3`. */
+    private fun keyPath(text: String): Path = Path(
+        text.removePrefix("m/").split('/').map { PathStep(it.removeSuffix("'").toInt(), hardened = it.endsWith("'")) },
+    )
 
     /**
      * The request the Lumio companion builds from an account of the pairing, for each Script Type at index 0 of a vault that stores only a
