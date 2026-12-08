@@ -67,6 +67,7 @@ import app.airvault.core.signer.ParseOutcome
 import app.lensly.app.VaultGate
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressBookStore
+import app.lensly.app.WalletRecords
 import app.lensly.app.WalletStore
 import app.lensly.app.notesOf
 import app.lensly.app.installAll
@@ -389,6 +390,136 @@ class VaultSignPortsTest {
         }
     }
 
+    /**
+     * An Algorand request that names another wallet is refused when it is signed, with the reason appPrepare gives, even when it comes in a
+     * [AppPrepared.Ready] of this wallet with an approval made for exactly that request, wallet and account (#2192).
+     */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addAlgorandAccounts(id, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, algorandRequest(fingerprintOf(ports)))
+
+            assertNotSignedWithItsApproval(ports, session, ready, algorandRequest(fingerprintOf(ports) xor 1))
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The same as [aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand], for a Solana request that names another wallet. */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForSolana() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addSolanaAccounts(id, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val message = legacyTransfer(SolanaAccount.publicKey(seed(), 0))
+            val ready = reviewed(ports, id, solanaRequest(message, fingerprintOf(ports)))
+
+            assertNotSignedWithItsApproval(ports, session, ready, solanaRequest(message, fingerprintOf(ports) xor 1))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * The same as [aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand], for a Bitcoin request that claims inputs of two vault
+     * wallets, which appPrepare refuses as several accounts.
+     */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForBitcoin() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val store = WalletStore(session)
+            val other = store.create(name = "OTHER", deviceGenerated = false, words = words, passphrase = otherPassphrase, nowMs = 2L)
+            store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            store.addBitcoinAccounts(other, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ours = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val theirs = BtcAccount.fromSeed(Mnemonic.of(words).use { it.deriveSeed(otherPassphrase) }, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, bitcoinRequest(paidPsbt(ours), ours.masterFingerprint.toInt()))
+            val spends = listOf(
+                BtcFixtures.Spend(BtcFixtures.funding(ours, 0, 0, 100_000L), ours, 0, 0),
+                BtcFixtures.Spend(BtcFixtures.funding(theirs, 0, 0, 100_000L), theirs, 0, 0),
+            )
+            val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 150_000L))
+            val refused = bitcoinRequest(psbt, ours.masterFingerprint.toInt(), theirs.masterFingerprint.toInt())
+
+            assertNotSignedWithItsApproval(ports, session, ready, refused)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The same as [aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand], for an Ethereum request that names another wallet. */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForEthereum() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+
+            assertNotSignedWithItsApproval(ports, session, ready, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports) xor 1))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A [AppPrepared.Ready] whose request prepares again as ready, but for another account or signer than the one it holds, is refused as a changed
+     * request, even with an approval made for that account, and no key is opened (#2192).
+     */
+    @Test
+    fun aReadyThatNamesAnotherAccountThanItsRequestIsNotSigned() {
+        val (session, id) = sessionWithTwoAccounts()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+            val accountOne = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports), account = 1L))
+            val otherAccount = ready.copy(accountIndex = accountOne.accountIndex)
+            val otherSigner = ready.copy(signer = accountOne.signer)
+            val approvals = listOf(otherAccount, otherSigner).map {
+                assertNotNull(Approval.of(it.review, it.review.checkLabels().toSet(), it.walletId, it.accountIndex, it.request.canonicalBytes()))
+            }
+            assertNotEquals(ready.accountIndex, otherAccount.accountIndex)
+            assertNotEquals(ready.signer, otherSigner.signer)
+            withoutSecret(session, id)
+
+            val refusals = listOf(otherAccount, otherSigner).zip(approvals).map { (forged, approval) ->
+                assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(forged, approval) } }.message
+            }
+
+            assertEquals(List(2) { "This request changed after you approved it. Nothing was signed." }, refusals)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * Asserts that [ports] does not sign [refused], a request that appPrepare refuses for the wallet of [ready], when it comes as [ready] with
+     * [refused] in it and an approval made for exactly that request, wallet and account. The refusal is the reason appPrepare gives. The wallet's
+     * secret is removed first, so a key opened before the refusal would fail on the missing secret with another message: no key is opened, and
+     * nothing is signed.
+     */
+    private fun assertNotSignedWithItsApproval(ports: VaultSignPorts, session: VaultSession, ready: AppPrepared.Ready, refused: AppRequest) {
+        val reason = assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(ready.walletId, refused) }).reason
+        val forged = ready.copy(request = refused)
+        val approval = assertNotNull(Approval.of(forged.review, forged.review.checkLabels().toSet(), forged.walletId, forged.accountIndex, forged.request.canonicalBytes()))
+        withoutSecret(session, forged.walletId)
+
+        val thrown = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(forged, approval) } }
+
+        assertEquals(reason, thrown.message)
+    }
+
+    /** Removes the secret of wallet [id], so any key opened for it fails. The review reads only public keys, so it still runs. */
+    private fun withoutSecret(session: VaultSession, id: String) {
+        session.deleteRecord(id, WalletRecords.SECRET)
+        assertEquals(null, WalletStore(session).secret(id))
+    }
+
     /** The sign prompt takes the App Password of the real vault, and refuses its Duress Password, which opens only the decoy. */
     @Test
     fun theSignPromptInTheRealVaultRejectsTheDuressPassword() {
@@ -417,7 +548,7 @@ class VaultSignPortsTest {
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray(), DecoyVault::populate) { DecoyVault.fillRecords(it, AppSettings()) })
             real.close()
         }
         return vault

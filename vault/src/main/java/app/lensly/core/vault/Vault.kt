@@ -127,8 +127,8 @@ class Vault constructor(
     /** Asks the owner for a device authentication when the hardware key needs one. True when they pass. */
     private val authorize: suspend () -> Boolean = { false },
     /**
-     * Runs after the vault erases itself, on the owner's last allowed wrong try or on an unverifiable file (see [unlock]). An explicit [wipe]
-     * does not run it, since its caller already knows the vault is gone.
+     * Runs after the vault erases itself, on the owner's last allowed wrong try or on an unverifiable file (see [unlock]), once the erase is
+     * recorded (see [eraseLocked]). An explicit [wipe] does not run it, since its caller already knows the vault is gone.
      */
     private val onErased: () -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
@@ -182,13 +182,40 @@ class Vault constructor(
     /** Syncs the folder after the promotion marker is renamed, the claimed mark included. Tests swap it to fail, or to see the order. */
     internal var syncMarkerFolder: (File) -> Unit = ::syncDirectory
 
+    /** Runs right after a promotion's commit, before the sealed key of biometric unlock is sealed again. Tests swap it to die there. */
+    internal var promotionCommitted: () -> Unit = {}
+
     /**
-     * Waits for the cleanup that the last unlock started. A caller that opens a session only to read from it keeps the session open until
-     * this returns, since the cleanup needs that session (see [startPromotionCleanup]).
+     * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
+     * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
+     * needs that session (see [startPromotionCleanup]).
      */
     suspend fun awaitCleanup() {
         cleanup?.join()
     }
+
+    /**
+     * Closes [session] once the cleanup that the last unlock started has ended, or at once when no cleanup was started or it has ended. A
+     * caller that opens a session only to read from it calls this instead of waiting in [awaitCleanup], so it returns as soon as the unlock
+     * has, for every password, while the cleanup still has the session it needs (see [startPromotionCleanup]). A cleanup that fails still
+     * closes the session.
+     */
+    fun closeAfterCleanup(session: VaultSession) {
+        val close = {
+            session.close()
+            sessionClosedForTesting?.invoke(session)
+        }
+        val job = cleanup
+        if (job == null) close() else job.invokeOnCompletion { close() }
+    }
+
+    /** Runs at the start of a promotion cleanup, under the vault's lock. Tests hold the cleanup open with it, or make it fail. For tests only. */
+    @Volatile
+    var cleanupStartForTesting: (() -> Unit)? = null
+
+    /** Runs after [closeAfterCleanup] has closed a session, with that session. For tests only. */
+    @Volatile
+    var sessionClosedForTesting: ((VaultSession) -> Unit)? = null
 
     /** The job that clears the mark of the last Duress Password set's photo copies (see [clearMarkAfter]). */
     @Volatile
@@ -249,7 +276,8 @@ class Vault constructor(
      *
      * Returns [UnlockResult.Rejected] for a password that opens neither, and for any attempt made during a failure delay.
      * A delay attempt does not check the password and does not add to the failure count, but it spends the same Argon2
-     * time as a real check. A wrong try that is the owner's last allowed one erases the vault and returns [UnlockResult.Erased].
+     * time as a real check. A wrong try that is the owner's last allowed one erases the vault and returns [UnlockResult.Erased], once the
+     * erase is recorded; an erase that left no record returns [UnlockResult.Rejected], and the next try runs it again (see [eraseLocked]).
      * A try whose count cannot be saved is refused the same way, before its password is checked.
      *
      * @throws VaultException if the password is correct but the stored state is damaged or the hardware key is gone.
@@ -276,6 +304,11 @@ class Vault constructor(
     suspend fun unlockWithVaultKey(vaultKey: ByteArray, side: Int): VaultSession? =
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                // An erase that left no record runs again before the key is looked at, as it does before a password is checked.
+                if (eraseOwed) {
+                    eraseLocked()
+                    return@withLock null
+                }
                 // Biometric tries do not count toward the failure delay or erase count: the OS BIOMETRIC_STRONG lockout already limits them.
                 if (!layout.exists()) return@withLock null
                 // An unverifiable header is erased before the key is looked at, as it is before a password is checked.
@@ -292,6 +325,11 @@ class Vault constructor(
                 } catch (e: IOException) {
                     null
                 }
+                // A count above the erase count is an erase that is owed, here or before a restart: it runs again.
+                if (state != null && !FailureDelay.unverified(state) && FailureDelay.eraseOwed(state)) {
+                    eraseLocked()
+                    return@withLock null
+                }
                 state?.let { recoverPromotionLocked(it.keyFileDigest) }
                 val contents = verifiedKeyFile(state) ?: run {
                     eraseLocked()
@@ -305,6 +343,35 @@ class Vault constructor(
                     return@withLock null
                 }
                 openSessionLocked(OpenGate.KeyOnly(vaultKey, side), finishPromotion = false)
+            }
+        }
+
+    /**
+     * True when a promotion marker is present once this vault's own recovery of a promotion that a stop cut short has run (see
+     * [recoverPromotionLocked]): the marker is pending or claimed for the `unlock.bin` in place or for a temp file beside it, or it cannot be
+     * read. The sealed Vault Key of biometric unlock may then still be the one sealed before the promotion, so [BiometricUnlock.unlock] deletes
+     * it unopened. A promotion that never committed is undone by the recovery, so it answers false and biometric unlock stays on.
+     */
+    internal suspend fun promotionMarkerPresent(): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (!layout.exists()) return@withLock false
+                try {
+                    val state = try {
+                        failureStore().load(clock)
+                    } catch (e: VaultException) {
+                        null
+                    } catch (e: IOException) {
+                        null
+                    }
+                    state?.let { recoverPromotionLocked(it.keyFileDigest) }
+                    markerState(inPlaceDigest()) != PromotionMarker.NONE ||
+                        keyFileTemps().any { markerState(VaultKeyFile.digestOf(it.readBytes())) != PromotionMarker.NONE }
+                } catch (e: VaultException) {
+                    true
+                } catch (e: IOException) {
+                    true
+                }
             }
         }
 
@@ -391,6 +458,10 @@ class Vault constructor(
      * the new decoy is complete. A failure removes what [populate] wrote, so the vault is as it was. [populate] must not use
      * the real session. Call this from a non-cancellable context, so that a cancelled call cannot leave decoy wallets behind.
      *
+     * [fillRecords] receives a decoy session once the decoy owns its record files and they hold no value, and writes the decoy's
+     * records there: a record that [populate] writes is reset before the setup ends. A [fillRecords] that throws fails the setup, and
+     * the decoy is dropped. [fillRecords] must not use the real session.
+     *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
      */
@@ -398,10 +469,15 @@ class Vault constructor(
         session: VaultSession,
         duressPassword: CharArray,
         populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
     ): DuressResult =
         withContext(Dispatchers.IO) {
-            mutex.withLock { setDuressLocked(session, duressPassword, populate) }
+            mutex.withLock { setDuressLocked(session, duressPassword, populate, fillRecords) }
         }
+
+    /** Like [setDuress], with no record written into the decoy: each of its records holds no value. */
+    suspend fun setDuress(session: VaultSession, duressPassword: CharArray, populate: (VaultSession) -> Unit): DuressResult =
+        setDuress(session, duressPassword, populate) {}
 
     /**
      * Removes the Duress Password. The decoy slot becomes random bytes again, so the Duress Password opens nothing from then on,
@@ -421,7 +497,16 @@ class Vault constructor(
      */
     fun wipe() {
         wipeVault(layout) { keys.deleteAll() }
+        // Nothing is left on disk, so no erase is owed.
+        eraseOwed = false
     }
+
+    /**
+     * True when the last erase of this process left no durable record of itself (see [eraseLocked]): the vault may still be on disk, so every
+     * later gate runs the erase again before it looks at a password or a key, and nothing opens until an erase is recorded. A [wipe] that
+     * finishes and a [create] clear it, since neither leaves anything that owes an erase. A new process reads the owed count instead.
+     */
+    private var eraseOwed = false
 
     /**
      * Finishes an erase that stopped half way, which [wipeVault] left a marker for, and erases vault files that are left without a whole
@@ -547,6 +632,8 @@ class Vault constructor(
                             session.close()
                         }
                     }
+                    // A vault made now owes no erase.
+                    eraseOwed = false
                     return CreateResult.Created
                 } finally {
                     Arrays.fill(softKey, 0)
@@ -569,8 +656,9 @@ class Vault constructor(
             try {
                 // Only [promote] lets a decoy slot through the check. Its vault becomes the vault, on the side it already has.
                 if (VaultRole.isDecoy(opened.role) && !promoteLocked(opened)) return UnlockResult.Rejected
+                // A null session is an erase (see [openSessionLocked]): it is reported only once it is recorded.
                 val session = openSessionLocked(OpenGate.Password(opened), finishPromotion = promote)
-                    ?: return UnlockResult.Erased
+                    ?: return if (eraseOwed) UnlockResult.Rejected else UnlockResult.Erased
                 return UnlockResult.Unlocked(session)
             } finally {
                 opened.close()
@@ -611,14 +699,12 @@ class Vault constructor(
             dropPromotionMarker()
             return false
         }
+        promotionCommitted()
         // The sealed Vault Key of biometric unlock holds the old vault's key, which the commit has made useless. It is sealed again for the
-        // promoted vault now, not with the cleanup, so no window is left in which the old one exists.
-        val sealedPlain = opened.vaultKey + VaultRole.sideOf(opened.role).toByte()
-        try {
-            resealBiometricUnlock(sealedPlain)
-        } finally {
-            Arrays.fill(sealedPlain, 0.toByte())
-        }
+        // promoted vault now, before anything drops the marker, so a marker on disk always means the sealed key may be stale: a stop before
+        // this line is repaired by the next password unlock (see [openSessionLocked]), and biometric unlock deletes it unopened meanwhile
+        // (see [promotionMarkerPresent]).
+        resealBiometricUnlock(opened.vaultKey, VaultRole.sideOf(opened.role))
         // The state is written even when it cannot be read back: the commit stands, and a count that stays is the stricter one.
         bestEffort { opened.store.recordSuccess(opened.store.load(clock), clock) }
         return true
@@ -705,20 +791,24 @@ class Vault constructor(
     }
 
     /**
-     * Seals [plain], the promoted Vault Key and its side, in place of the old vault's sealed key, when there is one. A seal that fails
-     * drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock is off.
+     * Seals the promoted [vaultKey] and its [side] in place of the old vault's sealed key, when there is one. A seal that fails, with any
+     * exception, drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock
+     * is off.
      */
-    private fun resealBiometricUnlock(plain: ByteArray) {
+    private fun resealBiometricUnlock(vaultKey: ByteArray, side: Int) {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (!sealedKey.exists()) return
-        val sealed = keystoreOrNull { keys.biometricSeal(plain) }
-        if (sealed != null) {
-            try {
+        val plain = vaultKey + side.toByte()
+        try {
+            val sealed = keys.biometricSeal(plain)
+            if (sealed != null) {
                 writeAtomically(sealedKey, sealed)
                 return
-            } catch (e: IOException) {
-                // Dropped below, as a seal that fails is.
             }
+        } catch (e: Exception) {
+            // Dropped below, as a seal that fails is.
+        } finally {
+            Arrays.fill(plain, 0.toByte())
         }
         bestEffort { dropBiometricUnlock() }
     }
@@ -764,6 +854,9 @@ class Vault constructor(
         // A promoted decoy that a kill left without record files takes spares over before anything writes a record, so none is added.
         if (finishPromotion && state != null && state != PromotionMarker.NONE) {
             session.promotionPending = true
+            // A stop between the commit and the seal of [promoteLocked] left the sealed key of the old vault. It is sealed again for this
+            // vault, or dropped, before anything clears the marker.
+            resealBiometricUnlock(vaultKey, side)
             // Only the first unlock after the commit claims and resets. A marker that outlives it is not a reason to patch a record
             // that has been damaged since: that record is unverifiable, as in any other vault.
             // A claim that throws at any step stays unmarked, because [bestEffort] swallows the throw before [markClaimed] runs.
@@ -874,6 +967,7 @@ class Vault constructor(
         cleanup = cleanupScope.launch {
             mutex.withLock {
                 try {
+                    cleanupStartForTesting?.invoke()
                     finishPromotionLocked(session)
                 } catch (e: CancellationException) {
                     throw e
@@ -1018,7 +1112,7 @@ class Vault constructor(
         /** The password opened neither slot, a Failure Delay refused it, or the try could not be counted. Nothing was erased. */
         data object Refused : Checked
 
-        /** The wrong try erased the vault. Nothing is left to open. */
+        /** The vault was erased, and the erase is recorded (see [eraseLocked]). Nothing is left to open. */
         data object Erased : Checked
     }
 
@@ -1074,8 +1168,11 @@ class Vault constructor(
         /** A Failure Delay refuses the try, or its count cannot be saved. The password is not checked, and nothing is erased. */
         class Refused(val header: VaultHeader) : FailureCheck
 
-        /** The state does not verify, so the vault was erased before any password was stretched. */
+        /** The state does not verify, or its count owes an erase, so the vault was erased before any password was stretched. */
         data object Erased : FailureCheck
+
+        /** As [Erased], but the erase left no record (see [eraseLocked]), so it is still owed. Nothing opens, and the try is refused. */
+        data object EraseOwed : FailureCheck
     }
 
     /**
@@ -1107,6 +1204,8 @@ class Vault constructor(
      * opening. A vault made now holds the NFC form.
      */
     private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
+        // An erase that left no record runs again before anything else, and no password is tried until it is recorded.
+        if (eraseOwed) return erasedCheck()
         if (!layout.exists()) return Checked.Refused
         // The saved state is checked, and the try counted, before any password is stretched. Only that check makes the token the stretch
         // takes (see [FailureChecked]), so a stretch cannot come first.
@@ -1117,6 +1216,7 @@ class Vault constructor(
             // once, on a fixed input, so a refused attempt takes as long as a real one.
             is FailureCheck.Refused -> return refusedAfterSpendingKdfTime(check, derivations)
             FailureCheck.Erased -> return Checked.Erased
+            FailureCheck.EraseOwed -> return Checked.Refused
         }
         val contents = token.contents
         val store = token.store
@@ -1126,8 +1226,7 @@ class Vault constructor(
         val typedKey = try {
             withContext(Dispatchers.Default) { unlockSoftKey(token, password) }
         } catch (e: VaultKeyInvalidatedException) {
-            eraseLocked()
-            return Checked.Erased
+            return erasedCheck()
         }
         var nfcKey: ByteArray? = null
         var handedKey: ByteArray? = null
@@ -1140,8 +1239,7 @@ class Vault constructor(
             val opened = if (useNfc) nfcOpened else typedOpened
             if (opened.size > 1) {
                 // Two slots opening under one password is a damaged file, which is unverifiable, so the vault is erased.
-                eraseLocked()
-                return Checked.Erased
+                return erasedCheck()
             }
             if (opened.isEmpty()) return wrongTry(counted)
             // The software layer authenticated, so the password is right. Which vault it opened is known only from the hardware step, so the
@@ -1152,10 +1250,7 @@ class Vault constructor(
                 val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
                 unwrapOpened(key, opened.single().second)
             }
-            if (unwrapped == null) {
-                eraseLocked()
-                return Checked.Erased
-            }
+            if (unwrapped == null) return erasedCheck()
             val (vaultKey, role) = unwrapped
             if (VaultRole.isDecoy(role) && !promote) {
                 // Not this vault's password: it is a wrong try, and it promotes nothing.
@@ -1167,8 +1262,7 @@ class Vault constructor(
             return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, success))
         } catch (e: VaultKeyInvalidatedException) {
             // A key that is gone for good, whichever step finds it, leaves a vault that no password opens.
-            eraseLocked()
-            return Checked.Erased
+            return erasedCheck()
         } finally {
             if (handedKey !== typedKey) Arrays.fill(typedKey, 0)
             if (nfcKey != null && handedKey !== nfcKey) Arrays.fill(nfcKey, 0)
@@ -1187,20 +1281,17 @@ class Vault constructor(
         // are checked at their own steps. The null test narrows the type, and it erases too: no password is checked without a header.
         val header = verifiedHeader()
         val eraseOnHeader = FailureDelay.erasesBeforePassword(headerVerified = header != null, keyFileVerified = true, failures = 0)
-        if (eraseOnHeader || header == null) {
-            eraseLocked()
-            return FailureCheck.Erased
-        }
+        if (eraseOnHeader || header == null) return erasedFailureCheck()
         val store = failureStore()
         // The Failure Delay check. While the wait runs, the time it has served is saved, so a reboot continues the wait.
         val check = store.checkDelay(clock, header.createdAtWallMs)
         // No copy of the failure state verifies, so the count is unknown and the erase threshold counts as reached. The vault is
         // erased before the password is checked (FailureDelay threat 15). A vault that does not exist returned above, so a fresh
         // install is not erased.
-        if (FailureDelay.unverified(check.state)) {
-            eraseLocked()
-            return FailureCheck.Erased
-        }
+        if (FailureDelay.unverified(check.state)) return erasedFailureCheck()
+        // A count above the erase count is an erase that is owed, saved before it started (see [eraseLocked]). It runs again before any
+        // password is tried, and before a delay could refuse the try. A count at the erase count is not owed: it gets one verdict below.
+        if (FailureDelay.eraseOwed(check.state)) return erasedFailureCheck()
         // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
         recoverPromotionLocked(check.state.keyFileDigest)
         // A key file that is not the one last written, or that cannot be read as a key file, is unverifiable too (see [verifiedKeyFile]).
@@ -1211,10 +1302,7 @@ class Vault constructor(
             keyFileVerified = contents != null,
             failures = check.state.failures,
         )
-        if (eraseOnKeyFile || contents == null) {
-            eraseLocked()
-            return FailureCheck.Erased
-        }
+        if (eraseOnKeyFile || contents == null) return erasedFailureCheck()
         // A refused try is not counted, so it makes no token.
         if (check.blocked) return FailureCheck.Refused(header)
         // The try is counted before the KDF and the verdict, so a try that a restart or an error cuts short still counts (FailureDelay
@@ -1231,12 +1319,15 @@ class Vault constructor(
 
     /** The wrong try that [counted] holds: the owner's last allowed one erases the vault, and any other is refused. */
     private fun wrongTry(counted: FailureState): Checked {
-        if (FailureDelay.erases(counted)) {
-            eraseLocked()
-            return Checked.Erased
-        }
+        if (FailureDelay.erases(counted)) return erasedCheck()
         return Checked.Refused
     }
+
+    /** [eraseLocked], as the result of a password check: [Checked.Erased] once the erase is recorded, and a refusal until then. */
+    private fun erasedCheck(): Checked = if (eraseLocked()) Checked.Erased else Checked.Refused
+
+    /** [eraseLocked], as the result of the failure check: [FailureCheck.Erased] once the erase is recorded, [FailureCheck.EraseOwed] until then. */
+    private fun erasedFailureCheck(): FailureCheck = if (eraseLocked()) FailureCheck.Erased else FailureCheck.EraseOwed
 
     /** The slots [softKey] opens, as their index and hardware-wrapped blob. One key opens at most one. */
     private fun slotsOpenedBy(softKey: ByteArray, contents: VaultKeyFile.Contents): List<Pair<Int, ByteArray>> =
@@ -1244,17 +1335,33 @@ class Vault constructor(
 
     /**
      * Erases the vault after the owner's last allowed wrong try: the same wipe as [wipe], then [onErased], so the app can remove what the
-     * wipe does not reach. A failure is not reported here: the wipe has already tried the keys and every file, even when its marker could
-     * not be written, and the result is the erased outcome either way. A file that could not be deleted, such as the plain recording, is not
-     * kept silently: the marker stays, so the next gate finishes the erase (see [finishPendingWipe]), and the app start shreds the recording.
+     * wipe does not reach. Returns true when the erase is recorded for good: the erase marker is there ([VaultLayout.wipeMarker]), or the key
+     * file is gone, without which nothing opens. Only then does [onErased] run, and only then may a caller report the vault as erased. A file
+     * that could not be deleted, such as the plain recording, is not kept silently: the marker stays, so the next gate finishes the erase
+     * (see [finishPendingWipe]), and the app start shreds the recording. Before the wipe, the erase is saved as owed: the failure count goes
+     * above the erase count (see [FailureStore.recordEraseOwed]), so a new process erases before any password or key is tried (see
+     * [checkFailureStateLocked] and [unlockWithVaultKey]). An erase that left neither record is owed in this process too ([eraseOwed]):
+     * every later gate runs it again before it tries a password or a key.
      */
-    private fun eraseLocked() {
+    private fun eraseLocked(): Boolean {
+        // The erase is saved as owed before it starts, so a new process erases first even when the erase below leaves no record. Any failure
+        // of that save, not only a Keystore or storage one, still lets the erase run.
+        if (layout.exists()) {
+            try {
+                failureStore().recordEraseOwed(clock)
+            } catch (e: Exception) {
+                // The erase runs below whatever happened; this process keeps it owed if it leaves no record.
+            }
+        }
         try {
             wipe()
         } catch (e: VaultException) {
-            // The wipe went as far as it could. The files are removed even when a key is not.
+            // The wipe went as far as it could. The files are removed even when a key is not. What it left is read below.
         }
-        onErased()
+        val recorded = layout.wipeMarker.exists() || !layout.vaultKey.exists()
+        eraseOwed = !recorded
+        if (recorded) onErased()
+        return recorded
     }
 
     private suspend fun rekeyLocked(session: VaultSession, newPassword: CharArray): CreateResult {
@@ -1300,6 +1407,7 @@ class Vault constructor(
         session: VaultSession,
         duressPassword: CharArray,
         populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
     ): DuressResult {
         try {
             val policy = PasswordPolicy.check(duressPassword)
@@ -1317,7 +1425,7 @@ class Vault constructor(
                 try {
                     // The Duress Password may not open the slot of the session that sets it: one password must never open both vaults.
                     if (opensSlot(duressPassword, softKey, header, contents, own)) return DuressResult.SameAsAppPassword
-                    return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, populate)
+                    return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, populate, fillRecords)
                 } finally {
                     Arrays.fill(softKey, 0)
                 }
@@ -1335,7 +1443,8 @@ class Vault constructor(
     /**
      * Makes the new decoy with [populate], then commits its slot in place of the old one. The decoy sits on the side that the vault on
      * [side] does not use. Nothing is committed unless the decoy holds a wallet, and a failure deletes the new decoy's files and nothing
-     * else. After a commit, the old decoy's files are purged, since no password opens them any longer.
+     * else. After a commit, the decoy's record files are claimed and reset, and [fillRecords] writes its records. Then the old decoy's
+     * files are purged, since no password opens them any longer.
      */
     private suspend fun installDecoy(
         vaultKey: ByteArray,
@@ -1345,6 +1454,7 @@ class Vault constructor(
         contents: VaultKeyFile.Contents,
         real: Int,
         populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
     ): DuressResult {
         // The new decoy starts with unused slots lent from the real vault, so populating it does not grow the store.
         val decoySide = 1 - side
@@ -1383,14 +1493,21 @@ class Vault constructor(
         }
         // The decoy takes the spare record files over only now, so a try that fails touches no record file of the old decoy, and writing a
         // record never adds one. They start with no value under its key. No unlock can repeat this (it holds one key, and the spares are
-        // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails.
+        // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
+        // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
         try {
             claimSpareRecords(vaultKey, decoyKey)
             resetDecoyRecords(decoyKey)
+            val filling = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
+            try {
+                fillRecords(filling)
+            } finally {
+                filling.close()
+            }
         } catch (e: Exception) {
             return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
         }
-        // The decoy is whole unless its photo key or photo mark cannot be made (see below). A purge that fails leaves the old decoy's files
+        // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's files
         // for a later one.
         var setupFails = false
         bestEffort {
@@ -1418,31 +1535,34 @@ class Vault constructor(
             // The copies are only in the sealer's queue, which a kill empties. The real vault holds a mark first, which the last copy clears
             // and the next unlock finds (see [resumePhotoCopies]). Without a mark the setup waits for the copies, as it would for a file it
             // must not lose. The mark of an earlier Duress Password must not outlive this decoy, so when the new mark is not written, that
-            // one is cleared first, and when it cannot be cleared the setup fails.
+            // one is cleared first, and when it cannot be cleared the setup fails. A real photo key that cannot be read, whatever the
+            // failure, fails the setup too: the copies could not be made. The mark step runs after the read for every outcome of it.
             var marked = false
             val realPhotoKey = try {
-                realSession.photoPrivateKey()?.tracked()?.also {
-                    marked = photoKey != null && setPhotoCopiesMark(realSession, photoKey)
-                    if (!marked && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                val key = try {
+                    realSession.photoPrivateKey()?.tracked()
+                } catch (e: Exception) {
+                    setupFails = true
+                    null
                 }
-            } catch (e: IOException) {
-                null
-            } catch (e: GeneralSecurityException) {
-                null
-            } catch (e: VaultException) {
-                null
+                marked = key != null && photoKey != null && setPhotoCopiesMark(realSession, photoKey)
+                if (!marked && hasPhotoCopiesMark(realSession) && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                key
             } finally {
                 realSession.close()
             }
             // No copy is queued when the setup fails: the decoy is dropped below.
             if (photoKey == null || setupFails) {
                 setupFails = true
+                realPhotoKey?.fill(0)
                 return@bestEffort
             }
             try {
                 dropSidePhotos(layout, decoySide, photoKey, realPhotoKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
             } catch (e: RejectedExecutionException) {
-                // The decoy is whole and the keys are zeroed. The mark stays, so the next unlock of the real vault makes the copies.
+                // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
+                // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
+                if (!marked) setupFails = true
             }
             if (realPhotoKey != null && !marked) while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {}
         }
@@ -1465,10 +1585,21 @@ class Vault constructor(
         false
     }
 
+    /** Whether the real vault holds a photo copies mark. True when the mark cannot be read, so the caller clears it or fails. */
+    private fun hasPhotoCopiesMark(session: VaultSession): Boolean = try {
+        session.photoCopiesPending()?.also { it.fill(0) } != null
+    } catch (e: Exception) {
+        true
+    }
+
     /**
-     * Undoes a committed decoy whose record files, photo key or photo mark could not be made or cleared: the decoy slot becomes random
-     * bytes, and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be replaced leaves a
-     * decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept.
+     * Undoes a committed decoy whose record files, photo key, photo mark or photo copies could not be made or cleared: the decoy slot
+     * becomes random bytes, and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be
+     * replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept.
+     *
+     * No slot opens the decoy's key any longer, so the photo copies mark of the real vault is cleared too: the next unlock would otherwise
+     * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
+     * is: the next unlock makes one round of copies for the dead key, and that round clears the mark (see [resumePhotoCopies]).
      */
     private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray): DuressResult {
         try {
@@ -1477,8 +1608,21 @@ class Vault constructor(
             eraseLocked()
             return DuressResult.Failed
         }
+        if (!clearPhotoCopiesMark(vaultKey, side)) clearPhotoCopiesMark(vaultKey, side)
         bestEffort { purgeUnowned(listOf(vaultKey), side) }
         return DuressResult.Failed
+    }
+
+    /** Clears the photo copies mark of the real vault of [vaultKey] in a session of its own. True when no mark is left. */
+    private fun clearPhotoCopiesMark(vaultKey: ByteArray, side: Int): Boolean = try {
+        val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side)
+        try {
+            !hasPhotoCopiesMark(session) || setPhotoCopiesMark(session, null)
+        } finally {
+            session.close()
+        }
+    } catch (e: Exception) {
+        false
     }
 
     private fun removeDuressLocked(session: VaultSession) {
@@ -1523,8 +1667,7 @@ class Vault constructor(
         spendKdfTime(refused, derivations)
         Checked.Refused
     } catch (e: VaultKeyInvalidatedException) {
-        eraseLocked()
-        Checked.Erased
+        erasedCheck()
     }
 
     /**
@@ -1642,9 +1785,11 @@ class Vault constructor(
         }
         try {
             onDigest(digest)
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // Whatever the failure, the new file was never put in place, so no temp copy of it stays behind.
             temp.delete()
-            throw VaultException("The new vault key file could not be announced, so the vault was not changed.", e)
+            if (e is IOException) throw VaultException("The new vault key file could not be announced, so the vault was not changed.", e)
+            throw e
         }
         // The failure state names the new file before the file replaces the old one, so an older copy put back later does not match. A
         // failed save or replace names the old file again, as far as it can: a save that wrote one copy leaves the new name behind. A crash
@@ -1718,8 +1863,7 @@ class Vault constructor(
      */
     private fun recoverPromotionLocked(stateDigest: String) {
         // Only a temp file is left to finish or undo. Without one the marker is not read, so a password check makes no Keystore call.
-        val prefix = "${layout.vaultKey.name}."
-        val temps = layout.root.listFiles().orEmpty().filter { file -> file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".tmp") }
+        val temps = keyFileTemps()
         if (temps.isEmpty()) return
         val inPlace = inPlaceDigest()
         if (markerState(inPlace) != PromotionMarker.NONE) return
@@ -1744,6 +1888,12 @@ class Vault constructor(
             dropPromotionMarker()
             temp.delete()
         }
+    }
+
+    /** The temp files that a commit of `unlock.bin` leaves beside it until its rename. */
+    private fun keyFileTemps(): List<File> {
+        val prefix = "${layout.vaultKey.name}."
+        return layout.root.listFiles().orEmpty().filter { file -> file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".tmp") }
     }
 
     /**
@@ -2122,6 +2272,18 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
         // Any failure, not only a Keystore one, still lets the files go.
         e as? VaultException ?: VaultException("The vault keys could not be deleted.", e)
     }
+    // The promotion marker and the key file go next, before the wait below and the other files. Without the marker no unlock runs a
+    // promotion over what is left, and without the key file nothing opens, so its absence records the erase as the marker does (see
+    // [Vault.eraseLocked]). The folder is synced so the delete outlives a power cut; one that cannot be synced does not stop the erase.
+    listOf(layout.promotionMarker, layout.vaultKey).forEach {
+        overwriteBestEffort(it)
+        it.delete()
+    }
+    try {
+        syncDirectory(layout.root)
+    } catch (e: IOException) {
+        // Best effort, as in [markWipe].
+    }
     // A copy that is already past that check cannot be stopped, so the erase waits for it: it could otherwise write a twin between the
     // overwrite of the photos folder and its deletion, and that file would be deleted without being overwritten. The keys are already gone,
     // so a long video seal delays only the files, and a sealer that fails to drain never keeps the vault.
@@ -2136,7 +2298,6 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
         overwriteFiles(layout.root)
         overwriteFiles(layout.photos)
     }
-    FailureStore.forget(layout.root)
     val rootGone = VaultRecordNames.underFolderLock {
         // A root that exists but cannot be listed still holds files that could not be deleted, so it does not count as empty.
         val rootFiles = layout.root.listFiles()
@@ -2152,6 +2313,8 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     if (!rootGone || !photosGone || !recordingGone || !(layout.wipeMarker.delete() || !layout.wipeMarker.exists())) {
         throw VaultException("Some vault files could not be deleted.", keyFailure ?: markerFailure)
     }
+    // No file is left, so the count this process holds goes too. Until here it stays: an erase that stopped keeps the count that called for it.
+    FailureStore.forget(layout.root)
     layout.root.delete()
     // Nothing is left that the keys protect. A key that could not be deleted is inert, and the next create replaces it.
     if (keyFailure != null) throw keyFailure

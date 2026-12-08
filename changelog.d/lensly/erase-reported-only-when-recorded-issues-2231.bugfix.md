@@ -1,0 +1,1 @@
+An erase that cannot finish, after the last allowed wrong password or on a vault that cannot be checked, is no longer reported as done: the vault stays shut, no password opens it, and the next unlock finishes the erase first.
