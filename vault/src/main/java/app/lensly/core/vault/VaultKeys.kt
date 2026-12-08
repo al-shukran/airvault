@@ -46,8 +46,17 @@ interface VaultKeys : KeystoreBackend {
     /** Removes every key the vault uses on this device. Registry keys are not vault keys, and it leaves them. */
     fun deleteAll()
 
-    /** Deletes the key that seals the Vault Key for biometric unlock, if there is one. A backend without one has nothing to delete. */
+    /**
+     * Deletes the key that seals the Vault Key for biometric unlock, in both forms (the current one and Lumio 1.1.0's), if there is one. A
+     * backend without one has nothing to delete.
+     */
     fun deleteBiometricKey() {}
+
+    /** Creates the current key that seals the Vault Key for biometric unlock, replacing any key under its name. */
+    fun createBiometricKey()
+
+    /** Deletes Lumio 1.1.0's biometric unlock key, if there is one. The current key stays. */
+    fun deleteReleasedBiometricKey() {}
 
     /**
      * The bytes that the biometric unlock file holds for [plain], sealed under the biometric key without a prompt. Null when there is no
@@ -112,6 +121,10 @@ class AndroidKeystoreBackend(
     override fun deleteAll() = VaultKeystore.deleteAll()
 
     override fun deleteBiometricKey() = VaultKeystore.deleteBiometricKey()
+
+    override fun createBiometricKey() = VaultKeystore.createBiometricKey()
+
+    override fun deleteReleasedBiometricKey() = VaultKeystore.deleteReleasedBiometricKey()
 
     override fun biometricSeal(plain: ByteArray): ByteArray? = VaultKeystore.sealBiometric(plain)
 
