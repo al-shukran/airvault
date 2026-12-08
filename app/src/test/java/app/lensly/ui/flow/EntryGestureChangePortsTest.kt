@@ -60,7 +60,7 @@ class EntryGestureChangePortsTest {
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = open(APP)
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray(), DecoyVault::populate) { DecoyVault.fillRecords(it, AppSettings()) })
             real.close()
         }
         ports = EntryGestureChangePorts(gate, gestures)

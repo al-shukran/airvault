@@ -328,7 +328,7 @@ private fun ChangePasswordRoute(navController: NavHostController, gate: VaultGat
 }
 
 /**
- * Sets the Duress Password from the open session, with the decoy's first wallet made by [DecoyVault]. NonCancellable, so a set that has started runs to its outcome. The vault zeroes [password] on every path.
+ * Sets the Duress Password from the open session, with the decoy's first wallet and its copy of the settings made by [DecoyVault]. NonCancellable, so a set that has started runs to its outcome. The vault zeroes [password] on every path.
  */
 private suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeOutcome =
     withContext(NonCancellable) {
@@ -339,7 +339,7 @@ private suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeO
         }
         try {
             val settings = SettingsStore(session).load()
-            when (val result = gate.setDuress(session, password) { DecoyVault.populate(it, settings) }) {
+            when (val result = gate.setDuress(session, password, DecoyVault::populate) { DecoyVault.fillRecords(it, settings) }) {
                 DuressResult.Enabled -> ChangeOutcome.Changed
                 is DuressResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 DuressResult.SameAsAppPassword -> ChangeOutcome.SameAsApp

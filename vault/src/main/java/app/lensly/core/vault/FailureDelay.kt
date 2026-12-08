@@ -55,6 +55,13 @@ import app.airvault.core.islands.Islands
  *     decoy to be the vault. Its success clears the count like any right password, once the promotion is committed, so a promotion
  *     that fails keeps its counted try (item 15). Every success sets the succeeded flag, which hides the tries-left warning until the
  *     next wrong try.
+ * 18. Make the erase fail after the last allowed try: every erase the vault starts first saves the count as the erase count plus one,
+ *     and a count above the erase count erases before any password or key is tried, in this process or a new one (see
+ *     [FailureDelay.eraseOwed]). A count at the erase count is not owed: the try that reached it may have been cut short, or been right
+ *     with a reset that could not be saved, so it gets one verdict, counted first. When every write fails right after the last allowed
+ *     try is counted, this process keeps the erase owed in memory, and a new process gives that one verdict; its count puts the state
+ *     above the erase count, so at most one verdict follows the last allowed try. Two faults in a row on right last tries (a reset that
+ *     is not saved, or a crash) can erase the vault on the right password: an accepted cost, as in item 15.
  */
 
 /**
@@ -157,6 +164,13 @@ class FailureDelay(
          * erases an erase count outside the range the owner may choose (islands/src/vault.rs).
          */
         fun erases(state: FailureState): Boolean = Islands.afterWrongTry(state.failures, state.wipeAfter) == Islands.ERASE
+
+        /**
+         * True when [state]'s count is above the erase count: the try that reached the erase count was answered and its erase is owed, so
+         * the vault is erased before any password or key is tried. A count at the erase count is not owed: that try may have been cut short,
+         * or been right with a reset that was not saved, so it gets one more verdict. The island decides it on the count before the last one.
+         */
+        fun eraseOwed(state: FailureState): Boolean = state.failures > 0 && erases(state.copy(failures = state.failures - 1))
 
         /**
          * True for the state that no copy verifies, which [FailureStore] gives the tamper count. The unlock attempt erases the vault

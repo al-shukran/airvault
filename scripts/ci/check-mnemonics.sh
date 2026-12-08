@@ -22,12 +22,28 @@ done
 
 # Every line of every tracked text file as file:line:text. grep -I skips binary files, and the wordlist is left out.
 scan=$(mktemp)
-trap 'rm -f "$scan"' EXIT
+index=$(mktemp)
+tokens=$(mktemp)
+trap 'rm -f "$scan" "$index" "$tokens"' EXIT
 git grep -I -n -e . -- . ":(exclude)$wordlist" > "$scan" || [ $? -eq 1 ]
 
-awk -v wordlist="$wordlist" -v allowlist="$allowlist" -v q="'" '
+# Each scan line becomes a header record (a control-A byte and its number) and one record per run of letters or
+# of non-letters. The header's file and line go to $index. awk's split() is too slow on a 7 MB line
+# (design/approved/large-text/review.html), so sed does the splitting, which takes about 2 s.
+awk -v idxfile="$index" '
+  match($0, /^[^:]*:[0-9]+:/) {
+    split(substr($0, 1, RLENGTH - 1), where, ":")
+    print (NR "\t" where[1] "\t" where[2]) > idxfile
+    text = substr($0, RLENGTH + 1)
+    gsub(/\001/, "#", text)
+    printf "\001%d\n%s\n", NR, text
+  }
+' "$scan" | LC_ALL=C sed -E 's/[A-Za-z]+/\n&\n/g' > "$tokens"
+
+awk -v wordlist="$wordlist" -v allowlist="$allowlist" -v idxfile="$index" -v q="'" '
   BEGIN {
     joinable = "^[[:space:]\"" q "+]*$"
+    nonjoin = "[^[:space:]\"" q "+]"
     while ((getline w < wordlist) > 0) bip[w] = 1
     close(wordlist)
     while ((getline a < allowlist) > 0) {
@@ -38,13 +54,18 @@ awk -v wordlist="$wordlist" -v allowlist="$allowlist" -v q="'" '
       allowed[tolower(a)] = 1
     }
     close(allowlist)
+    while ((getline row < idxfile) > 0) {
+      split(row, p, "\t")
+      ifile[p[1]] = p[2]
+      iline[p[1]] = p[3]
+    }
+    close(idxfile)
   }
-  {
-    if (!match($0, /^[^:]*:[0-9]+:/)) next
-    split(substr($0, 1, RLENGTH - 1), where, ":")
-    file = where[1]
-    line = where[2]
-    text = substr($0, RLENGTH + 1)
+  # A header record starts a scan line. Its gap is a newline, which joins words, unless the line is in the allowlist.
+  substr($0, 1, 1) == "\001" {
+    n = substr($0, 2)
+    file = ifile[n]
+    line = iline[n]
     if (file != current) {
       flush()
       current = file
@@ -52,16 +73,22 @@ awk -v wordlist="$wordlist" -v allowlist="$allowlist" -v q="'" '
       files++
     } else {
       # Lines of the allowlist are separate mnemonics, so a line never joins the next one.
-      gap = (file == allowlist) ? "|" : gap "\n"
+      keep((file == allowlist) ? "#" : "\n")
     }
-    rest = text
-    while (match(rest, /[A-Za-z]+/)) {
-      gap = gap substr(rest, 1, RSTART - 1)
-      word = tolower(substr(rest, RSTART, RLENGTH))
-      rest = substr(rest, RSTART + RLENGTH)
-      token(word, line, file)
-    }
-    gap = gap rest
+    next
+  }
+  /^[A-Za-z]+$/ {
+    token(tolower($0), line, file)
+    next
+  }
+  {
+    keep($0)
+  }
+  # gap is the text between two BIP39 words. Only whitespace, quotes and "+" can join two words, so the first
+  # other character turns the gap into the sentinel "#", which never joins and stops the gap from growing.
+  function keep(s) {
+    if (gap == "#") return
+    gap = (s ~ nonjoin) ? "#" : gap s
   }
   function token(word, line, file) {
     if ((word in bip) && gap ~ joinable && inrun > 0) {
@@ -91,4 +118,4 @@ awk -v wordlist="$wordlist" -v allowlist="$allowlist" -v q="'" '
     if (bad) exit 1
     printf "check-mnemonics: %d text files checked, no BIP39 mnemonic outside %s\n", files, allowlist
   }
-' "$scan"
+' "$tokens"
