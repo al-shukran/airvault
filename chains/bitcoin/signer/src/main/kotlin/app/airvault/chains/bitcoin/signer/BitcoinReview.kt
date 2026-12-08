@@ -309,8 +309,11 @@ fun warningText(warning: BtcWarning): String = when (warning) {
     is BtcWarning.RiskUnchecked -> "Inputs were not checked for inscriptions or runes."
 }
 
-/** Tenths as the review writes them: 2001 is "200.1". Whole numbers only, so no decimal rounding happens here. */
-internal fun tenthsText(tenths: Long): String = "${tenths / 10}.${tenths % 10}"
+/**
+ * Tenths as the review writes them: 2001 is "200.1". Whole numbers only, so no decimal rounding happens here. Lensly's history prints a
+ * recorded fee rate with it too, so the history shows the review's own text.
+ */
+fun tenthsText(tenths: Long): String = "${tenths / 10}.${tenths % 10}"
 
 /** The point a locktime holds the transaction until: "block N" for a block height, else the UTC date and time of a Unix time. */
 internal fun lockTimePoint(lockTime: Long): String =
