@@ -29,12 +29,14 @@ import org.junit.Test
  * [SolanaSignedBytesFromReviewTest], which covers property 1. The rebuild is [SolanaTestEncoder], which frames the message with the
  * production [SolanaMessageEncoder.encode], so the framing is not checked here.
  *
- * Read back from the rows: the recent blockhash, the base fee (as a signature count), each amount, count, seed, authority and data, and the
- * fee payer, signer and other signers, which must name accounts of the message. An account row of an instruction must name an account of
- * that instruction, and a raw instruction's account rows must name its accounts in the order of their indices.
+ * Read back from the rows: the recent blockhash, each amount, count, seed, authority and data, and the fee payer, signer and other signers,
+ * which must name accounts of the message. The required-signature count is the number of distinct addresses those signer rows show
+ * ([theNumberOfSignerRowsIsTheRequiredSignatureCount]); the base fee is checked as a fee, never read as that count. An account row of an
+ * instruction must name an account of that instruction, and a raw instruction's account rows must name its accounts in the order of their
+ * indices.
  *
- * Named exclusions, taken from the decoder: the version, the header counts, the key table, the lookup tables, the program and account
- * indices of each instruction, and its kind. Their values are not on screen, so the test does not read them back.
+ * Named exclusions, taken from the decoder: the version, the read-only header counts, the key table, the lookup tables, the program and
+ * account indices of each instruction, and its kind. Their values are not on screen, so the test does not read them back.
  *
  * A token amount is read back in base units. A plain row shows base units. A checked row for a token the list does not hold names its decimal
  * places in brackets, and the test scales the amount by them (see [Rows.tokenAmount]).
@@ -72,6 +74,31 @@ class SolanaSignedBytesFromRowTextTest {
             shown.textOf("Create Token Account")
         }
         assertEquals(listOf("fails if it exists", "fails if it exists (form 0)", "only if missing"), texts)
+    }
+
+    /**
+     * The review leaves the header's required-signature count out under the reason that the count is the number of signer addresses it
+     * shows. For every transaction fixture of this test and of [SolanaReviewSnapshotTest], the distinct addresses of the signer, fee payer
+     * and other required signer rows are the header's required signers, as many as the header counts. One address under two labels is
+     * one signer.
+     */
+    @Test
+    fun theNumberOfSignerRowsIsTheRequiredSignatureCount() {
+        val reviewedNames = ArrayList<String>()
+        for ((name, request) in SolanaReviewSnapshotTest().cases()) {
+            if (request.signType != SolSignType.TRANSACTION) continue
+            val outcome = SolanaRequestCheck.check(request, listOf(payer))
+            val review = (outcome as? SolanaRequestCheck.Result.Ok)?.review ?: continue
+            reviewedNames += name
+            val message = checkNotNull(review.message) { "$name: not a transaction" }
+            val shown = review.toReview()
+            val signers = shown.signerAddresses()
+            assertEquals(message.header.numRequiredSignatures, signers.size, "$name: signer addresses shown $signers")
+            val required = (0 until message.header.numRequiredSignatures).mapTo(HashSet()) { Base58.encode(message.accountKeys[it]) }
+            assertEquals(required, signers, "$name: the signer rows name accounts other than the required signers")
+            assertEquals(REQUIRED_SIGNATURES_REASON, shown.coverage.excluded[FieldPath("solana.numRequiredSignatures")], "$name: exclusion reason")
+        }
+        assertTrue(reviewedNames.containsAll(listOf(VERIFY_FIXTURE, TWO_SIGNER_FIXTURE)), "reviewed: $reviewedNames")
     }
 
     /** One character of a shown recipient changed names no account of its instruction, so the rebuild refuses. */
@@ -196,7 +223,7 @@ class SolanaSignedBytesFromRowTextTest {
 
         val values = HashMap<FieldPath, Any>()
         values.field("solana.version", message.version == SolanaMessage.Version.V0)
-        values.field("solana.numRequiredSignatures", (base / lamportsPerSignature).toInt())
+        values.field("solana.numRequiredSignatures", shown.signerAddresses().size)
         values.field("solana.numReadonlySignedAccounts", message.header.numReadonlySignedAccounts)
         values.field("solana.numReadonlyUnsignedAccounts", message.header.numReadonlyUnsignedAccounts)
         values.field("solana.accountKeys", message.accountKeys)
@@ -367,6 +394,10 @@ class SolanaSignedBytesFromRowTextTest {
         is SolanaMessageAccount.Lookup -> "lookup table ${account.tableAddress}, index ${account.tableIndex} (can't be checked offline)"
     }
 
+    /** The distinct addresses the signer, fee payer and other required signer rows show. One address under two labels counts once. */
+    private fun Review.signerAddresses(): Set<String> =
+        sections.single().rows.filter { it.label in SIGNER_LABELS }.mapTo(HashSet()) { it.value.text() }
+
     private fun Review.textOf(label: String): String = sections.single().rows.single { it.label == label }.value.text()
 
     /** The review with the text of every row labelled [label] replaced by [text]. */
@@ -440,6 +471,12 @@ class SolanaSignedBytesFromRowTextTest {
         /** The fixture with a compute limit of 300,000 units and a price of 25,000 micro-lamports per unit, and a checked transfer of an unknown token. */
         const val PRICE_FIXTURE = "spl-compute-transfer-checked"
 
+        /** A transfer behind an Ed25519 verify instruction of 2 signatures: 1 required signer, and a base fee of 3 signatures. */
+        const val VERIFY_FIXTURE = "ed25519-verify-transfer"
+
+        /** A token transfer whose authority is a second required signer. */
+        const val TWO_SIGNER_FIXTURE = "spl-two-signer-transfer-checked"
+
         const val LAMPORT_DECIMALS = 9
         const val UP_TO = "up to "
         const val NO_NEW_AUTHORITY = "None (the authority is removed for good)"
@@ -447,6 +484,12 @@ class SolanaSignedBytesFromRowTextTest {
 
         /** A checked amount of a token the list does not hold: its number, and the decimal places in brackets. */
         val UNKNOWN_TOKEN_AMOUNT = Regex("([0-9.]+) of an unknown token \\((\\d+) decimals?\\)")
+
+        /** The exclusion reason of the required-signature count, word for word (#2219). */
+        const val REQUIRED_SIGNATURES_REASON = "the count of required signers is the number of signer addresses this review shows"
+
+        /** The rows that show the address of a required signer. */
+        val SIGNER_LABELS = setOf("Signer", "Fee Payer", "Other Required Signer")
 
         /** The rows that name an account of the message as a whole. */
         val ACCOUNT_LABELS = setOf("Signer", "Fee Payer", "Other Required Signer", "Unused Account", "Unused Lookup Account")

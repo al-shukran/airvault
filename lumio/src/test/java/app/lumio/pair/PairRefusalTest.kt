@@ -1,6 +1,10 @@
 package app.lumio.pair
 
+import app.airvault.chains.algorand.algorandMainnet
 import app.airvault.chains.bitcoin.bitcoinMainnet
+import app.airvault.chains.evm.ethereumMainnet
+import app.airvault.chains.solana.SOLANA_MAINNET
+import app.airvault.core.model.Curve
 import app.airvault.core.model.ChainId
 import app.airvault.core.signer.AccountExport
 import app.airvault.core.signer.PublicKey
@@ -9,20 +13,88 @@ import app.lensly.app.export.PairingAccount
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.export.accountSteps
+import app.lensly.app.export.keyExport
+import app.lensly.app.export.watchOnlyExportOf
+import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
+import app.lensly.core.wallet.toHex
 import app.lumio.data.net.Networks
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.UREncoder
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** Codes that Lumio refuses, with the reason it shows. Each one holds more than public data, or breaks a rule of the pairing. */
 class PairRefusalTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /**
+     * A pairing with the fingerprint of a paired wallet that gives one of its stored account paths another key is refused with the decided text, which
+     * names the stored wallet, and the wallet, its records and its Address Book stay as they were (issue #1901). One case per app.
+     */
+    @Test
+    fun aPairingOfAPairedFingerprintWithAChangedKeyIsRefusedAndNothingIsSaved() {
+        val seed = PairFixtures.seed
+        val fingerprint = PairFixtures.fingerprint(seed)
+        val other = PairFixtures.otherSeed
+        val bitcoin = { from: ByteArray ->
+            PairingAccount(watchOnlyExportOf(PairFixtures.account(from, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT), fingerprint), "Demo 0", null, null)
+        }
+        val solana = { from: ByteArray ->
+            PairingAccount(keyExport(SOLANA_MAINNET, fingerprint, accountSteps(44, 501, 0), Curve.ED25519_SLIP10, SolanaAccount.publicKey(from, 0)), "Demo 0", null, null)
+        }
+        val algorand = { from: ByteArray ->
+            PairingAccount(keyExport(algorandMainnet, fingerprint, accountSteps(44, 283, 0, 0, 0), Curve.ED25519_BIP32, AlgorandAccount.publicKey(from, 0)), "Demo 0", null, null)
+        }
+        val ethereum = { from: ByteArray ->
+            PairingAccount(keyExport(ethereumMainnet, fingerprint, accountSteps(44, 60, 0, 0, 0), Curve.SECP256K1, PairFixtures.ethereumKey(from, 0)), "Demo 0", null, null)
+        }
+        val cases = mapOf(
+            "Ethereum" to (listOf(ethereum(seed)) to listOf(ethereum(other))),
+            "Bitcoin" to (listOf(ethereum(seed), bitcoin(seed)) to listOf(ethereum(seed), bitcoin(other))),
+            "Solana" to (listOf(ethereum(seed), solana(seed)) to listOf(ethereum(seed), solana(other))),
+            "Algorand" to (listOf(ethereum(seed), algorand(seed)) to listOf(ethereum(seed), algorand(other))),
+        )
+        for ((app, accounts) in cases) {
+            val (paired, changed) = accounts
+            val session = VaultSession(VaultLayout(tmp.newFolder()), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() })
+            val saved = PairedWallets.save(session, PairFixtures.payloadOf(paired).copy(addressBook = listOf(ADDRESS_BOOK_ALICE)), nowMs = 1L)
+            val before = stateOf(session, saved.id)
+            val attack = PairFixtures.payloadOf(changed, name = "Other").copy(addressBook = listOf(ADDRESS_BOOK_COLD))
+
+            val refusal = assertFailsWith<PairingRefusal>(app) { PairedWallets.save(session, attack, nowMs = 2L) }
+
+            assertEquals(
+                "This code has the same wallet ID as Demo, but different keys. Lumio did not update the wallet. If this is your Lensly, remove the wallet in Lumio and pair again.",
+                refusal.message,
+                app,
+            )
+            assertEquals(refusal.message, PairedWallets.refusalOf(session, attack), app)
+            assertEquals(before, stateOf(session, saved.id), app)
+        }
+    }
+
+    /** What a vault holds for wallet [id]: the folders, every record of the wallet, and the Address Books, so a test can tell that nothing changed. */
+    private fun stateOf(session: VaultSession, id: String): List<Any> {
+        val names = listOf(WalletRecordNames.META, WalletRecordNames.BITCOIN, WalletRecordNames.SOLANA, WalletRecordNames.ALGORAND) +
+            (0 until PairingCodec.MAX_ETHEREUM_ACCOUNTS).map { WalletRecordNames.account(it) }
+        val records = session.getRecords(id, names).mapValues { it.value.toHex() }
+        return listOf(session.listWallets(), records, PairAddressBooks.load(session))
+    }
 
     @Test
     fun aSeedIsRefusedAsPrivateMaterial() {

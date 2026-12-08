@@ -16,7 +16,7 @@ form with `0`; the injectivity proof needs that fact.
 `typedText` adds the text of the empty typed string, `(empty)` (the `TextValue` branch of `EvmTypedReview.kt`), to these forms:
 `empty_not_other` and `typedText_injective` show that no other string shows that text.
 
-The printable test is kept abstract: `printable` stands for `isPrintableText` (`core/model/.../Printable.kt:46`), a predicate on
+The printable test is kept abstract: `printable` stands for `isPrintableText` (`core/model/.../Printable.kt:74`), a predicate on
 the whole string (code point categories and a run of at most four marks). Every theorem holds for both answers of `printable`,
 so the proof only uses that the Kotlin branches on it, and the pin below checks that.
 

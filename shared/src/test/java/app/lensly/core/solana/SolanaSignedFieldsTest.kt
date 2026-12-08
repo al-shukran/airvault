@@ -35,7 +35,7 @@ class SolanaSignedFieldsTest {
                 }
             }
         }
-        assertEquals(12, rebuilt, "the reviewed fixtures")
+        assertEquals(14, rebuilt, "the reviewed fixtures")
     }
 
     /**

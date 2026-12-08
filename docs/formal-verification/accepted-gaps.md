@@ -9,7 +9,7 @@
 - superseded 2026-12-05, new text waits for the owner: fs-655-vault-fail-closed-wipe.md P3 2026-12-05 Nothing a remote app, QR code, or network message sends can cause the wipe.
 - fs-655-vault-fail-closed-wipe.md P4 2026-12-05 Wrong tries wipe the vault at the user's chosen limit, and changing the phone clock or reboot count cannot prevent it.
 - fs-656-shown-equals-signed.md P1 2026-12-05 Every field in the bytes that get signed appears in the review rows, or is explicitly excluded with a reason.
-- fs-656-shown-equals-signed.md P2 2026-12-05 Every row shows the correct value for its field, not just the correct field name.
+- fs-656-shown-equals-signed.md P2 2026-12-07 Every row shows the correct value for its field, not just the correct field name. Two different texts that look the same on screen are not detected.
 - fs-656-shown-equals-signed.md P3 2026-12-05 A request cannot be signed unless that same request was reviewed and approved.
 - fs-657-key-scope-boundaries.md P1 2026-12-05 A chain app can only request signatures under account paths that belong to its own blockchain.
 - fs-657-key-scope-boundaries.md P2 2026-12-05 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve.

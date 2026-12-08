@@ -1,0 +1,1 @@
+A Bitcoin send whose coins a pending send holds now says: "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send." Lumio keeps the coins of each pending send, so a new send can spend them to replace it (BIP125); the Network Fee sheet offers this in a later change.

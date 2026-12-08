@@ -99,8 +99,30 @@ class ChainRegistryTest {
     }
 
     @Test
-    fun rejectsANamespaceWithNoKeyCurve() {
-        assertRejected("no key curve", baseline(namespace = "cosmos", chain = "cosmos:1"))
+    fun rejectsACoinTypeItsNamespaceDoesNotAllow() {
+        // Each app passes rules 1 to 8: its key path uses its own coin type, on its namespace's curve. Only the coin type is foreign.
+        assertRejectedExactly(
+            "testapp: network solana:1 has coin type 0, which namespace solana does not allow; it allows [501] (spec 2.2 rule 9)",
+            onChain("solana:1", 0, "m/44'/0'/*'", Curve.ED25519_SLIP10),
+        )
+        assertRejectedExactly(
+            "testapp: network eip155:1 has coin type 501, which namespace eip155 does not allow; it allows [60] (spec 2.2 rule 9)",
+            onChain("eip155:1", 501, "m/44'/501'/*'/0/0", Curve.SECP256K1),
+        )
+        assertRejectedExactly(
+            "testapp: network bip122:000000000019d6689c085ae165831e93 has coin type 501, which namespace bip122 does not allow; " +
+                "it allows [0, 1] (spec 2.2 rule 9)",
+            onChain("bip122:000000000019d6689c085ae165831e93", 501, "m/84'/501'/*'", Curve.SECP256K1),
+        )
+    }
+
+    @Test
+    fun rejectsANamespaceWithNoCoinType() {
+        // Rule 9 comes before rule 8, so a namespace with no table entry is refused for its coin type first.
+        assertRejectedExactly(
+            "testapp: network cosmos:1 uses namespace cosmos, which has no coin type in COIN_TYPES_BY_NAMESPACE (spec 2.2 rule 9)",
+            baseline(namespace = "cosmos", chain = "cosmos:1"),
+        )
     }
 
     @Test
@@ -125,13 +147,13 @@ class ChainRegistryTest {
         ChainRegistry(listOf(FakeApp(first), FakeApp(second.copy(sharesKeysWith = setOf(first.id)))))
         // A different branch of the same coin type does not overlap.
         ChainRegistry(listOf(FakeApp(first), FakeApp(second.copy(keys = listOf(scope("m/44'/283'/0'/1/0"))))))
-        // The same path on another curve does not overlap. Secp256k1 belongs to eip155, so this app is an EVM app.
+        // The same path on another curve needs an app of another namespace on this coin type, which rule 9 refuses.
         val evm = baseline(id = "second", namespace = "eip155", chain = "eip155:2").copy(
             requestTypes = second.requestTypes,
             responseTypes = second.responseTypes,
             keys = listOf(scope("m/44'/283'/*'/0/0", Curve.SECP256K1)),
         )
-        ChainRegistry(listOf(FakeApp(first), FakeApp(evm)))
+        assertRejectedPair("rule 9", first, evm)
     }
 
     @Test
@@ -179,6 +201,11 @@ class ChainRegistryTest {
     private fun assertRejected(expected: String, manifest: ChainManifest) {
         val error = assertFailsWith<IllegalArgumentException> { ChainRegistry(listOf(FakeApp(manifest))) }
         assertContains(error.message.orEmpty(), expected)
+    }
+
+    private fun assertRejectedExactly(expected: String, manifest: ChainManifest) {
+        val error = assertFailsWith<IllegalArgumentException> { ChainRegistry(listOf(FakeApp(manifest))) }
+        assertEquals(expected, error.message)
     }
 
     private fun assertRejectedPair(expected: String, first: ChainManifest, second: ChainManifest) {

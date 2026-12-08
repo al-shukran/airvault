@@ -3,7 +3,7 @@ package app.airvault.core.model
 import kotlin.random.Random
 
 // The spec 2.2 reference of the key-scope property (FS-657 property 1), shared by ChainRegistryKeyScopePropertyTest and the island
-// differential test. specViolations states rules 1 to 5, 7 and 8 from the spec text and never calls the registry.
+// differential test. specViolations states rules 1 to 5 and 7 to 9 from the spec text and never calls the registry.
 
 /**
  * The rules of spec 2.2 that [apps] break, judged from the spec text alone. Rule 5 applies to each pair of apps that does not link
@@ -14,6 +14,7 @@ internal fun specViolations(apps: List<ChainManifest>): Set<Int> {
     for (app in apps) {
         val coinTypes = app.networks.map { it.slip44 }.toSet()
         for (network in app.networks) {
+            if (network.slip44 !in SPEC_COIN_TYPES[network.chainId.namespace].orEmpty()) broken += 9
             if (network.chainId.namespace !in SPEC_CURVES) broken += 8
             for (scope in app.keys) if (SPEC_CURVES[network.chainId.namespace] != scope.curve) broken += 8
         }
@@ -41,13 +42,15 @@ internal fun specViolations(apps: List<ChainManifest>): Set<Int> {
 }
 
 /**
- * The first rule of spec 2.2 that [apps] break, in the order `ChainRegistry` checks them: for each app in order, rules 1, 2, 3, 4 and 7 on
+ * The first rule of spec 2.2 that [apps] break, in the order `ChainRegistry` checks them: for each app in order, rule 9 on each network,
+ * then rules 1, 2, 3, 4 and 7 on
  * each prefix (scope by scope), then rule 8 on each network and each key scope; then rule 5 on each pair of apps, in order, that does not
  * link its keys, with the scopes of the pair in order and then their prefixes. Returns 0 when no rule is broken.
  */
 internal fun firstViolation(apps: List<ChainManifest>): Int {
     for (app in apps) {
         val coinTypes = app.networks.map { it.slip44 }.toSet()
+        if (app.networks.any { it.slip44 !in SPEC_COIN_TYPES[it.chainId.namespace].orEmpty() }) return 9
         for (scope in app.keys) for (prefix in scope.pathPrefixes) {
             firstPrefixViolation(scope.curve, prefix, coinTypes)?.let { return it }
         }
@@ -103,7 +106,9 @@ internal fun randomRegistry(random: Random): List<ChainManifest> {
             }
             chainNumber++
             val chain = ChainId("$namespace:$chainNumber")
-            val slip44 = COIN_POOL.random(random)
+            // Most networks take a coin type their namespace allows (rule 9); one in ten takes any from the pool.
+            val allowed = SPEC_COIN_TYPES[namespace]
+            val slip44 = if (allowed == null || random.nextInt(10) == 0) COIN_POOL.random(random) else allowed.random(random)
             NetworkSpec(
                 chainId = chain,
                 name = "Generated network $chainNumber",
@@ -196,6 +201,14 @@ private val SPEC_CURVES = mapOf(
     "eip155" to Curve.SECP256K1,
     "solana" to Curve.ED25519_SLIP10,
     "algorand" to Curve.ED25519_BIP32,
+)
+
+/** Spec 2.2 rule 9: the coin types each namespace allows its networks. */
+private val SPEC_COIN_TYPES = mapOf(
+    "bip122" to listOf(0, 1),
+    "eip155" to listOf(60),
+    "solana" to listOf(501),
+    "algorand" to listOf(283),
 )
 
 /** Spec 2.2 rule 7: the purpose levels BIP-44, BIP-49, BIP-84 and BIP-86. */

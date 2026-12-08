@@ -273,9 +273,12 @@ internal fun ReviewField(
     }
 }
 
-/** A message the owner reads whole: its label above it, and its text in the monospace face on a raised block, so each character is checkable. */
+/**
+ * A message the owner reads whole: its label above it, and its text in the monospace face on a raised block, so each character is checkable.
+ * [lines] are the notes of its row, under the block.
+ */
 @Composable
-internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modifier) {
+internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modifier, lines: List<String> = emptyList()) {
     Column(modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs)) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(LenslySpacing.xxs))
@@ -292,6 +295,7 @@ internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modi
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
+        lines.forEach { NoteText(it) }
     }
 }
 

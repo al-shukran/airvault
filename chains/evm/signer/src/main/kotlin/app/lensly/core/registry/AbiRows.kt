@@ -26,8 +26,8 @@ import org.web3j.crypto.Keys
  * top-level uint marked tokenRef, and returns null to keep it.
  */
 object AbiRows {
-    /** One row: its [label] and [text], and whether [text] is an address, so a review can show it as one. */
-    data class Row(val label: String, val text: String, val isAddress: Boolean = false)
+    /** One row: its [label] and [text], whether [text] is an address, so a review can show it as one, and whether it is the text of a string. */
+    data class Row(val label: String, val text: String, val isAddress: Boolean = false, val isText: Boolean = false)
 
     private const val PREVIEW_BYTES = 32
     private const val ADDRESS_HEX = 40
@@ -57,7 +57,7 @@ object AbiRows {
     private fun node(label: String, type: AbiType, shape: WhitelistParam?, value: AbiValue, rows: MutableList<Row>) {
         when (type) {
             is AtomicType -> rows += Row("$label (${type.canonical})", wordText(type.canonical, (value as AbiValue.Word).hex), type.canonical == "address")
-            is DynamicBytes -> rows += Row("$label (${type.canonical})", dynamicText(type.canonical, (value as AbiValue.Dynamic).hex))
+            is DynamicBytes -> rows += Row("$label (${type.canonical})", dynamicText(type.canonical, (value as AbiValue.Dynamic).hex), isText = type.canonical == "string")
             is ArrayType -> {
                 val items = (value as AbiValue.Items).items
                 rows += Row("$label (${typeName(type)})", itemCount(items.size))

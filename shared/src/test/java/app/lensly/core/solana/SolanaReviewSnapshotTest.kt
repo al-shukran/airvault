@@ -16,6 +16,7 @@ import app.airvault.chains.solana.signer.SolanaSignedField
 import app.airvault.chains.solana.signer.signedFields
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Coverage
+import app.airvault.core.model.FieldPath
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import app.airvault.core.signer.ParseOutcome
@@ -119,6 +120,24 @@ class SolanaReviewSnapshotTest {
         assertContentEquals(request.signData, SolanaSigned(review.signedFields()).bytes)
     }
 
+    /** The Base Fee row shows the fee, so it is not the row of the header's required-signature count, which the review excludes (#2219). */
+    @Test
+    fun theBaseFeeRowIsNotTheRowOfTheSignatureCount() {
+        val count = FieldPath("solana.numRequiredSignatures")
+        var checkedCount = 0
+        for ((name, request) in cases()) {
+            if (request.signType != SolSignType.TRANSACTION) continue
+            val outcome = SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))
+            val review = (outcome as? SolanaRequestCheck.Result.Ok)?.review?.toReview() ?: continue
+            val baseFee = review.facts.single { it.label == "Base Fee" }
+            assertTrue(baseFee.field != count, "$name: the Base Fee row is the row of the signature count")
+            assertTrue((review.facts + review.sections.flatMap { it.rows }).none { it.field == count }, "$name: a row shows the signature count")
+            assertTrue(count in review.coverage.excluded, "$name: the signature count is not excluded")
+            checkedCount++
+        }
+        assertTrue(checkedCount > 0, "no transaction case was reviewed")
+    }
+
     /** Every case the check reviews decodes as Ok: the request-only rules that the signer's decode runs refuse none of them (#2250). */
     @Test
     fun decodeAcceptsEveryReviewedFixture() {
@@ -158,10 +177,10 @@ class SolanaReviewSnapshotTest {
         }
 
     /**
-     * Every case in the order the snapshot records them: 14 vectors, 4 built messages, 15 instruction kinds, the tag-0 form of an Associated
+     * Every case in the order the snapshot records them: 16 vectors, 4 built messages, 15 instruction kinds, the tag-0 form of an Associated
      * Token Account create and 1 off-chain message.
      */
-    private fun cases(): List<Pair<String, SolSignRequest>> = buildList {
+    internal fun cases(): List<Pair<String, SolSignRequest>> = buildList {
         for (name in SolanaVectors.WELL_FORMED + NONCE_VECTORS) add(name to request(SolanaVectors[name]))
 
         add("zero-instructions" to request(transaction(LEGACY, SolanaMessage.Header(1, 0, 1), listOf(SolanaVectors.PAYER, SolanaVectors.RECIPIENT), emptyList())))

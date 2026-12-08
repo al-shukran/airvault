@@ -53,6 +53,8 @@ case "$kind" in
         # instrumented run skips that package instead of failing on the runner check.
         ./gradlew :app:connectedDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.notPackage=app.lensly.benchmark
+        # Lumio's device tests (the database on the device's own SQLite).
+        ./gradlew :lumio:connectedDebugAndroidTest
         ;;
     e2e)
         [ -d "$ROOT/app/src/androidTest/java/app/lensly/e2e" ] ||

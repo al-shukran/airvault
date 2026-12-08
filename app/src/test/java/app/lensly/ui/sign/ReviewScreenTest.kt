@@ -210,6 +210,15 @@ class ReviewScreenTest {
         compose.onNodeWithText(message).assertExists()
     }
 
+    /** A message row shows its notes under the block, as any other row does (#2396). */
+    @Test
+    fun aMessageShowsItsNotes() {
+        val note = "Has letters or marks outside basic Latin. Other text can look the same."
+        val row = ReviewRow("Message (Text)", DisplayValue.Message("Sign in to Ex\u0430mple"), FieldPath("evm.message"), notes = listOf(note))
+        setScreen(review(sections = listOf(ReviewSection("Transaction", listOf(row)))))
+        compose.onNodeWithText(note).assertExists()
+    }
+
     /** The "(none)" row of an empty array is one node that a screen reader reads as "items, none", so it names the field. */
     @Test
     fun anEmptyArrayNoneRowIsOneNodeReadAsItsFieldAndNone() {

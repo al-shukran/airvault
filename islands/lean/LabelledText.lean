@@ -207,8 +207,8 @@ def transcribed : List (String × String) := [
 }
 "#),
   ("../chains/algorand/signer/src/main/kotlin/app/airvault/chains/algorand/signer/AlgorandReview.kt",
-    "listOfNotNull(noteValue(field.note)?.let { ReviewRow(if (it is DisplayValue.Text) \"" ++ noteTextLabel ++
-      "\" else \"" ++ noteHexLabel ++ "\", it, Fields.note) }),"),
+    "noteValue(field.note)?.let {\n                ReviewRow(if (it is DisplayValue.Text) \"" ++ noteTextLabel ++
+      "\" else \"" ++ noteHexLabel ++ "\", it, Fields.note, notes = basicLatinNotes(it))\n            },"),
   ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", r#"private fun messageValue(bytes: ByteArray): DisplayValue =
     printableMessage(bytes)?.let { DisplayValue.Message(it) } ?: DisplayValue.Bytes(bytes)
 "#),
@@ -412,7 +412,7 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 
 /-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
 def pinWithin : List (String × String) :=
-  [("listOfNotNull(noteValue(field.note)?.let { ReviewRow(if (it is DisplayValue.Text) \"Note (Text)\" else \"Note (Hex)\", it, Fields.note) }),",
+  [("noteValue(field.note)?.let {",
    "private fun AlgorandRequestReview.accounted(field: AlgoSignedField, chain: ChainId): Accounted = when (field) {"),
   ("val label = if (value is DisplayValue.Message) \"Message (Text)\" else \"Message (Hex)\"",
    "        private fun message(): Review {")]

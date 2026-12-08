@@ -10,6 +10,7 @@ import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
+import app.airvault.core.model.OUTSIDE_BASIC_LATIN_NOTE
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.ReviewSection
@@ -20,6 +21,7 @@ import app.airvault.core.model.boolText
 import app.airvault.core.model.checked
 import app.airvault.core.model.isPrintableText
 import app.airvault.core.model.isSingleLinePrintable
+import app.airvault.core.model.outsideBasicLatin
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.AbiRows
@@ -183,9 +185,11 @@ class EvmReviewBuilder(
             }
             val value = messageValue(bytes)
             val label = if (value is DisplayValue.Message) "Message (Text)" else "Message (Hex)"
+            // A message shown as text that holds a character outside basic Latin can look the same as other text, so its row says so.
+            val notes = if (value is DisplayValue.Message && outsideBasicLatin(value.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
             sections += ReviewSection(
                 "Message",
-                listOf(ReviewRow(label, value, message.path)) + hashRows +
+                listOf(ReviewRow(label, value, message.path, notes = notes)) + hashRows +
                     ReviewRow("Size", DisplayValue.Text(sizeText(bytes)), message.path),
             )
             printableMessage(bytes)?.let(::lighterReview)?.let { lighter ->
@@ -608,7 +612,8 @@ class EvmReviewBuilder(
                 }.map { row ->
                     // An address argument is shown as an address, so it gets the grouping, its names and the lookalike check.
                     val shown = if (row.isAddress) DisplayValue.Address(chain, row.text) else DisplayValue.Text(row.text)
-                    ParamRow(row.label, shown, "arg[$index]")
+                    // A string argument is signed text: outside basic Latin it carries the note (#2396).
+                    ParamRow(row.label, shown, "arg[$index]", if (row.isText && outsideBasicLatin(row.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList())
                 }
             } + steps.addresses.map { ParamRow("Recipient", DisplayValue.Address(chain, checksum(it)), null) }
             return Gap.Approved(
@@ -892,7 +897,7 @@ class EvmReviewBuilder(
 
         /** The rows of [params], each shown under [prefix] at [depth]. A row with no field shows no decoded field. */
         private fun rowsOf(params: List<ParamRow>, prefix: String, depth: Int): List<ReviewRow> = params.map { param ->
-            ReviewRow(param.label, param.value, param.field?.let { FieldPath("$prefix.$it") }, depth)
+            ReviewRow(param.label, param.value, param.field?.let { FieldPath("$prefix.$it") }, depth, notes = param.notes)
         }
 
         /** The native value of a transaction. A call that sends none shows no amount, and its coverage says why. */
@@ -1015,7 +1020,7 @@ class EvmReviewBuilder(
 }
 
 /** A row of a call's details: a label, its value, and the name of the field it shows relative to the call. A row with no field shows none. */
-private class ParamRow(val label: String, val value: DisplayValue?, val field: String?)
+private class ParamRow(val label: String, val value: DisplayValue?, val field: String?, val notes: List<String> = emptyList())
 
 /** A warning on a call, with its field named relative to the call, so the batch can place it under the call's own prefix. */
 private class CallWarning(val level: Danger, val code: String, val message: String, val acknowledge: String, val field: String) {
@@ -1304,7 +1309,14 @@ internal const val ACK_FOREIGN_FROM = "I understand these tokens move out of ano
 /** The check the owner ticks for a whitelisted proxy under Warn and confirm. */
 internal const val ACK_UPGRADE = "I accept that this proxy's code cannot be checked offline."
 
+/** The DANGER on a typed message whose primary type names a permit that matches no layout Lensly reads (#1948). */
+internal const val UNREAD_PERMIT_WARNING = "Lensly cannot read this permit. It can let another address spend your tokens."
+
+/** The check ticked for [UNREAD_PERMIT_WARNING], by name. */
+internal const val ACK_UNREAD_PERMIT = "I understand Lensly cannot read this permit."
+
 internal const val CODE_UNLIMITED = "evm.unlimited-approval"
+internal const val CODE_UNREAD_PERMIT = "evm.unread-permit"
 internal const val CODE_ALL_NFTS = "evm.approval-for-all"
 internal const val CODE_FOREIGN_FROM = "evm.foreign-from"
 internal const val CODE_UNKNOWN_CALL = "evm.unknown-call"

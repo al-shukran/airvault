@@ -10,12 +10,14 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.NetworkLabel
+import app.airvault.core.model.OUTSIDE_BASIC_LATIN_NOTE
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.outsideBasicLatin
 import app.airvault.core.model.printableEscaped
 import app.airvault.core.model.trimmedText
 import app.airvault.core.model.unsignedBig
@@ -57,6 +59,7 @@ internal object Fields {
     val format = FieldPath("solana.format")
     val recentBlockhash = FieldPath("solana.recentBlockhash")
     val numRequiredSignatures = FieldPath("solana.numRequiredSignatures")
+    val baseFee = FieldPath("solana.baseFee")
     val instructions = FieldPath("solana.instructions")
     val maxFee = FieldPath("solana.maxFee")
     val program = FieldPath("solana.program")
@@ -234,7 +237,7 @@ private fun SolanaRequestReview.facts(): List<ReviewRow> {
     return buildList {
         add(ReviewRow("Instructions", DisplayValue.Text(messageInstructionCount().toString()), Fields.instructions))
         add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
-        add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.numRequiredSignatures))
+        add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.baseFee))
         add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.microLamports))
         add(ReviewRow("Max Fee", DisplayValue.Text("$bound${unsignedText(maxFeeLamports)} lamports", mono = true), Fields.maxFee))
         mints.singleOrNull()?.let { add(ReviewRow("Mint", DisplayValue.Text(mintText(it), mono = true), Fields.mint)) }
@@ -408,11 +411,15 @@ private fun textRow(label: String, value: String, field: FieldPath) = ReviewRow(
 
 /**
  * The nonce seed as the review shows it: its text with a backslash, line break, tab and Unicode line or paragraph separator escaped, so a
- * seed cannot wrap the row or look like other text. Otherwise its UTF-8 bytes in hex, with the note that says so.
+ * seed cannot wrap the row. A seed with a character outside basic Latin carries the note that other text can look the same. Otherwise its
+ * UTF-8 bytes in hex, with the note that says so.
  */
 private fun seedRow(seed: String): ReviewRow =
-    printableEscaped(seed)?.let { textRow("Seed", it, Fields.seedText) }
+    printableEscaped(seed)?.let { ReviewRow("Seed", DisplayValue.Text(it), Fields.seedText, notes = basicLatinNotes(seed)) }
         ?: ReviewRow("Seed", DisplayValue.Text(utf8Hex(seed)), Fields.seedText, notes = listOf(NOT_PRINTABLE_NOTE))
+
+/** The note of a row that shows the signed [text] as text: when it holds a character outside basic Latin, other text can look the same. */
+private fun basicLatinNotes(text: String): List<String> = if (outsideBasicLatin(text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
 
 private fun accountRow(label: String, chain: ChainId, account: SolanaMessageAccount, field: FieldPath) =
     ReviewRow(label, accountValue(chain, account), field)
@@ -526,7 +533,7 @@ private fun SolanaRequestReview.accounted(field: SolanaSignedField, chain: Chain
     } else {
         Accounted(emptyList(), mapOf(Fields.version to VERSION_REASON))
     }
-    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList())
+    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList(), mapOf(Fields.numRequiredSignatures to REQUIRED_SIGNATURES_REASON))
     is SolanaSignedField.ReadonlySigned -> Accounted(emptyList(), mapOf(Fields.numReadonlySigned to ROLE_REASON))
     is SolanaSignedField.ReadonlyUnsigned -> Accounted(emptyList(), mapOf(Fields.numReadonlyUnsigned to ROLE_REASON))
     is SolanaSignedField.AccountKeys -> keysAccounted(field, chain)
@@ -577,7 +584,7 @@ private fun SolanaRequestReview.offchainRows(field: SolanaOffchainField, chain: 
     is SolanaOffchainField.Signers -> offchainOtherSigners(field.keys).map {
         ReviewRow("Other Signer", DisplayValue.Address(chain, Base58.encode(it)), Fields.otherSigner)
     }
-    is SolanaOffchainField.Text -> listOf(ReviewRow("Message", DisplayValue.Text(field.text), Fields.text))
+    is SolanaOffchainField.Text -> listOf(ReviewRow("Message", DisplayValue.Text(field.text), Fields.text, notes = basicLatinNotes(field.text)))
 }
 
 /** The exclusions of an instruction: each of its decoded paths that the review does not show, under its reason. */
@@ -594,12 +601,18 @@ private const val DECIMALS_REASON =
         "a known token by its symbol, an unknown token as 'an unknown token' with its decimal count in brackets"
 
 /**
- * The reason for the header counts, the account roles and the writable flags. They decide only whether an account may be written. The
- * decoded programs never branch on the flag, so another flag makes the transaction fail or leaves its effect unchanged.
+ * The reason for the read-only header counts, the account roles and the writable flags. They decide only whether an account may be
+ * written. The decoded programs never branch on the flag, so another flag makes the transaction fail or leaves its effect unchanged.
  */
 private const val ROLE_REASON =
     "these decide only whether an account may be written; the shown program, data and accounts decide what each instruction does, " +
         "so another flag either makes the transaction fail or leaves its effect unchanged; it cannot change where value goes"
+
+/**
+ * The reason for the header's count of required signatures: the signer, fee payer and other required signer rows show each required
+ * signer's address once, so their number is the count (#2219).
+ */
+private const val REQUIRED_SIGNATURES_REASON = "the count of required signers is the number of signer addresses this review shows"
 
 /** The reason for the key table and the indices: each key is shown by its row or excluded under its own reason. */
 private const val KEY_ORDER_REASON =

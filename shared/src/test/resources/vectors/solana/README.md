@@ -37,6 +37,8 @@ result is checked against the transaction tail.
 | `spl-compute-transfer-checked` | Legacy. Compute limit 300,000 and price 25,000 (priority fee 7,500 lamports), then TransferChecked of 2,000,000 USDC units. No ATA. |
 | `spl-token2022-transfer-checked` | Legacy. Token-2022 TransferChecked of 42 units (9 decimals) of a mint that is not in the token list. |
 | `spl-unknown-program-usdc` | Legacy. TransferChecked of 1,234,567 USDC units, then an unknown program with data `deadbeef`. |
+| `ed25519-verify-transfer` | Legacy. An Ed25519 verify instruction of 2 signatures (keys `SHA-256("lensly verify key 0")` and `... 1"`, messages `lensly verify message 0` and `1`), then a System transfer of 1,000,000 lamports, payer to recipient. 1 required signer; the network charges 3 signatures. |
+| `spl-two-signer-transfer-checked` | Legacy. TransferChecked of 1,500,000 USDC units (6 decimals) from `source-token-account` to `destination-2`, authority `owner`. 2 required signers: the payer and `owner`. |
 | `ed25519-seed`, `ed25519-pubkey`, `ed25519-signature-spl-compute-transfer-checked` | The 32-byte seed of an Ed25519 key, its public key, and the 64-byte signature of `spl-compute-transfer-checked` by that key. Ed25519 is deterministic, so the signature is exact. |
 
 The `spl-*` and `ed25519-*` rows are printed by `scripts/solana/gen_spl_vectors.py` (solders 0.29.0): `python3 -I scripts/solana/gen_spl_vectors.py`. The USDC mint is `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, and the associated token account of `owner` for it is `8qYoe3sc4zgkEBwnbpTKtGrg81KJ7EBx7bHy7RiSbxfj`. Both are the real addresses, and the ATA is derived by solders as the ATA program derives it. The other keys are labels, as above.

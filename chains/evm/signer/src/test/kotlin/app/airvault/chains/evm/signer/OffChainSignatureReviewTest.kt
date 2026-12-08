@@ -166,6 +166,9 @@ private val NESTED_BATCH = """{"types":{"Batch":[{"name":"memo","type":"string"}
     """"message":{"memo":"$MEMO","legs":[{"asset":"$SENDER","note":"$NOTE"},{"asset":"$AGENT","note":"short"}],""" +
     """"terms":{"reference":"$REFERENCE","text":"$TERMS"}}}"""
 
+/** The note of a row whose signed text holds a character outside basic Latin. */
+private const val BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
 private val REGISTRY = Registry(
     networks = listOf(
         NetworkEntry(1, "Ethereum", "ETH", 18, FeeModel.L1, "Etherscan", testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null),
@@ -831,6 +834,53 @@ class OffChainSignatureReviewTest {
             ),
             notSigned,
         )
+    }
+
+    @Test
+    fun aTextWithACharacterThatDrawsNothingIsShownAsHex() {
+        for (codePoint in listOf(0x00A0, 0x3164, 0xFE0F)) {
+            val character = String(Character.toChars(codePoint))
+            val hex = "0x" + character.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+            val name = "U+" + codePoint.toString(16)
+            // An unsigned (Not Signed) member: its value shows as hex with the note, as other non-printable text does.
+            val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"hi$character\"")
+            val notSigned = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.associate { it.label to it.value.text() }
+            assertEquals("0x6869" + hex.removePrefix("0x") + " (not printable)", notSigned["Unsigned: memo"], name)
+
+            // A personal message: its bytes, not its text.
+            val message = "Sign in$character".toByteArray(Charsets.UTF_8)
+            val review = assertIs<EvmReviewResult.Ok>(reviewOf(message, null, DataType.PERSONAL_MESSAGE)).review
+            val row = review.sections.flatMap { it.rows }.single { it.field == FieldPath("evm.message") && it.label.startsWith("Message (") }
+            assertEquals("Message (Hex)", row.label, name)
+            assertTrue(assertIs<DisplayValue.Bytes>(row.value, name).bytes.contentEquals(message), name)
+        }
+    }
+
+    @Test
+    fun aMessageOutsideBasicLatinHasTheNote() {
+        fun messageRow(text: String): ReviewRow {
+            val review = assertIs<EvmReviewResult.Ok>(reviewOf(text.toByteArray(Charsets.UTF_8), null, DataType.PERSONAL_MESSAGE)).review
+            return review.sections.flatMap { it.rows }.single { it.field == FieldPath("evm.message") && it.label.startsWith("Message (") }
+        }
+        val cyrillic = messageRow("Sign in to Ex\u0430mple") // the Cyrillic a, U+0430
+        val latin = messageRow("Sign in to Example")
+
+        assertEquals("Message (Text)", cyrillic.label)
+        assertEquals("Sign in to Ex\u0430mple", cyrillic.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), cyrillic.notes)
+        assertEquals("Message (Text)", latin.label)
+        assertEquals(emptyList(), latin.notes)
+    }
+
+    /** A Not Signed member is not signed text, so it never carries the basic Latin note, whatever its letters. */
+    @Test
+    fun anUnsignedMemberNeverHasTheBasicLatinNote() {
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"P\u0430y caf\u00e9\"")
+
+        val memo = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.single { it.label == "Unsigned: memo" }
+
+        assertEquals("P\u0430y caf\u00e9", memo.value.text())
+        assertFalse(BASIC_LATIN_NOTE in memo.notes)
     }
 
     @Test

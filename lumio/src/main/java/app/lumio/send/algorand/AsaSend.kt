@@ -133,7 +133,8 @@ object AsaSend {
         )
     }
 
-    private fun template(
+    /** The asset transfer of [amount] units of [assetId] at [fee]. An amount that a transaction cannot carry is refused, not narrowed. */
+    internal fun template(
         params: AlgorandSuggestedParams,
         signer: ByteArray,
         to: ByteArray,
@@ -142,6 +143,7 @@ object AsaSend {
         fee: ULong,
         lease: ByteArray,
     ): AssetTransfer {
+        require(amount.signum() >= 0 && amount.bitLength() < Long.SIZE_BITS) { AlgorandSend.OUTSIDE_SIGNED_RANGE }
         val first = params.lastRound.toULong()
         return AssetTransfer(
             sender = signer,
