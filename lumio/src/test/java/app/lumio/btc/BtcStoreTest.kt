@@ -9,6 +9,7 @@ import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CacheKeys
 import app.lumio.data.cache.CachePolicy
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -96,6 +97,34 @@ class BtcStoreTest {
         }
         val atSupply = scan(values = listOf(SUPPLY - 1, 1L))
         assertEquals(atSupply.copy(highestUsed = BtcUsed.NONE), storedThenRead(atSupply), "coins that sum to the supply itself are read")
+    }
+
+    @Test
+    fun aStoredTransactionTotalOutsideTheCoinSupplyReadsAsNoScan() = runBlocking {
+        fun withTotal(net: Long) = scan().copy(transactions = listOf(BtcTx("c".repeat(64), 1_000L, 849_990L, 1L), BtcTx("d".repeat(64), net, null, null)))
+        val outside = mapOf(
+            "a transaction total above the supply" to withTotal(SUPPLY + 1),
+            "a transaction total below minus the supply" to withTotal(-SUPPLY - 1),
+            "a transaction total at Long.MAX_VALUE" to withTotal(Long.MAX_VALUE),
+            "a transaction total at Long.MIN_VALUE" to withTotal(Long.MIN_VALUE),
+        )
+        for ((name, snapshot) in outside) {
+            assertNull(storedThenRead(snapshot), "a stored scan with $name reads as no scan yet")
+        }
+        for (net in listOf(SUPPLY, -SUPPLY)) {
+            assertEquals(withTotal(net).copy(highestUsed = BtcUsed.NONE), storedThenRead(withTotal(net)), "a transaction total of $net is read")
+        }
+    }
+
+    @Test
+    fun aStoredScanOfAnAccountNoLongerPairedIsDroppedEvenWhenItsAmountsFailTheChecks() = runBlocking {
+        store.save(scan(confirmed = SUPPLY + 1, unconfirmed = 0L))
+
+        store.retain(setOf(key))
+        assertNotNull(cache.get(CachePolicy.LastKnown, "btc-scan/$key"), "the scan of a paired account stays")
+
+        store.retain(emptySet())
+        assertNull(cache.get(CachePolicy.LastKnown, "btc-scan/$key"), "the scan of an account no longer paired is dropped, though its amounts fail the checks")
     }
 
     @Test

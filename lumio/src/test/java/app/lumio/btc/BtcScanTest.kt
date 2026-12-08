@@ -834,6 +834,35 @@ class BtcScanTest {
     }
 
     @Test
+    fun aScanWhoseUnconfirmedTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        // Receive addresses 0 and 2 each have the whole supply pending in: each reading is in range, and their pending sum is not. Below minus the
+        // supply cannot be reached: each balance is at least 0, so such a pending sum needs a confirmed sum above the supply, which is refused first.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) {
+                server.stats[account.receiveAddress(0)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+                server.stats[account.receiveAddress(2)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+            }
+        }
+        // Electrum: the whole supply pending at index 0 and at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.get_balance" && index == 2) {
+                    Answer.Reply(buildJsonObject { put("confirmed", JsonPrimitive(0L)); put("unconfirmed", JsonPrimitive(SUPPLY)) })
+                } else {
+                    balanceAtIndex0(0L, SUPPLY)(method, index)
+                }
+            }
+        }
+
+        // No false refusal: two addresses whose pending sum is the supply itself.
+        for (server in listOf(first, second)) {
+            server.stats[account.receiveAddress(0)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = SUPPLY - 1, fundedCount = 1, txCount = 1))
+            server.stats[account.receiveAddress(2)] = addressJson(chain = side(txCount = 1), mempool = side(fundedSum = 1, fundedCount = 1, txCount = 1))
+        }
+        assertEquals(SUPPLY, scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L).unconfirmedSats)
+    }
+
+    @Test
     fun aScanWhoseUnspentTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
         fun outputs(vararg sats: Long) = sats.withIndex().joinToString(",", "[", "]") { (vout, value) ->
             """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000}}"""

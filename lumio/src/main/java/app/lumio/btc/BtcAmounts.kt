@@ -17,6 +17,11 @@ internal fun requireUnconfirmed(sats: Long, name: String): Long = sats.also { re
 /** [sats] when it is a combined balance, confirmed plus unconfirmed: between 0 and the coin supply. */
 internal fun requireBalance(sats: Long, name: String): Long = sats.also { require(it in 0..MAX_SATS) { "$name is out of range" } }
 
+/**
+ * [sats] when it is what one transaction does to an account: what it receives less what it spends, each between 0 and the coin supply, so between minus
+ * the supply and the supply.
+ */
+internal fun requireNet(sats: Long, name: String): Long = sats.also { require(it in -MAX_SATS..MAX_SATS) { "$name is out of range" } }
 
 /**
  * The exact sum of [values] when it is an amount: between 0 and the coin supply. Null when it is not. The sum never overflows, so a total past
