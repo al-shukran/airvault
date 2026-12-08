@@ -11,6 +11,13 @@ class FailureDelayTest {
     private val afterLearning = created + FailureDelay.LEARNING_PERIOD_MS
 
     @Test
+    fun anEraseIsOwedOnlyAboveTheEraseCount() {
+        val state = FailureState(seq = 1, failures = 0, lastFailureWallMs = 0, lastFailureElapsedMs = 0, wipeAfter = 3)
+        assertEquals(listOf(false, false, false, false, true, true), (0..5).map { FailureDelay.eraseOwed(state.copy(failures = it)) })
+        assertTrue(FailureDelay.eraseOwed(state.copy(failures = FailureStore.TAMPER_FAILURES)))
+    }
+
+    @Test
     fun noFailuresMeansNoDelay() {
         assertEquals(0L, FailureDelay(created).delayFor(0, learningWeek = false))
     }

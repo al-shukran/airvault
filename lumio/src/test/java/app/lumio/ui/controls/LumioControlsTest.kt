@@ -29,6 +29,7 @@ import app.lumio.ui.kit.ClearAirSegmented
 import app.lumio.ui.network.label
 import app.lumio.ui.settings.EvmSettingsSection
 import app.lumio.ui.settings.ProviderPage
+import app.lumio.ui.settings.ProviderStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -100,10 +101,10 @@ class LumioControlsTest {
             ClearAirTheme {
                 ProviderPage(
                     name = "mempool.space",
-                    status = "✓ Working",
-                    statusNote = null,
+                    status = ProviderStatus.Ready,
                     enabled = true,
                     onEnabled = {},
+                    info = null,
                     tags = emptyList(),
                     networks = emptyList(),
                     keyed = false,
