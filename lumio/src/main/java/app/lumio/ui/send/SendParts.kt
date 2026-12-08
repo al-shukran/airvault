@@ -2,6 +2,7 @@ package app.lumio.ui.send
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -187,7 +188,8 @@ internal fun SendGroupHeading(text: String, top: Dp, note: String? = null) {
 
 /**
  * A fact of a send as a label at the start and its [value] at the end, over a hairline. [text] sets the value in the heading face, as a network or
- * an account is, and otherwise it is a figure in the mono face. [figureSize] sets the value's size when the mock sets it larger. A row with [onClick] ends in a chevron, and [spoken] is what a screen reader says of [value] when it is not the mint spelled out.
+ * an account is, and otherwise it is a figure in the mono face. [figureSize] sets the value's size when the mock sets it larger. A row with [onClick] ends in a chevron, and [spoken] is what a screen reader says of [value] when it is not the mint spelled out. [note], when there is one,
+ * is a line under the label and the value that says why the value is what it is.
  */
 @Composable
 internal fun SendFactRow(
@@ -199,13 +201,14 @@ internal fun SendFactRow(
     figureSize: Float = 0f,
     hairline: Boolean = true,
     spoken: AnnotatedString? = null,
+    note: String? = null,
     padTop: Dp = 9.dp,
     padBottom: Dp = 9.dp,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val base = if (text) ClearAirType.rowTitle.copy(fontSize = 14.sp, lineHeight = 20.sp) else ClearAirType.rowValue.copy(fontSize = 13.5.sp)
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
@@ -226,24 +229,32 @@ internal fun SendFactRow(
                 },
             )
             .padding(top = padTop, bottom = padBottom),
-        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
-        verticalAlignment = Alignment.Top,
     ) {
-        LabelAmount(modifier = Modifier.weight(1f), amount = amount) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm), verticalAlignment = Alignment.Top) {
+            LabelAmount(modifier = Modifier.weight(1f), amount = amount) {
+                Text(
+                    text = label,
+                    style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                    color = palette.ink2,
+                )
+                Text(
+                    text = value,
+                    modifier = Modifier.let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
+                    style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
+                    color = palette.ink,
+                    textAlign = TextAlign.End,
+                )
+            }
+            if (onClick != null) ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink, size = 18.dp)
+        }
+        note?.let {
             Text(
-                text = label,
-                style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                text = it,
+                modifier = Modifier.padding(top = ClearAirSpacing.xxs),
+                style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
                 color = palette.ink2,
             )
-            Text(
-                text = value,
-                modifier = Modifier.let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
-                style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
-                color = palette.ink,
-                textAlign = TextAlign.End,
-            )
         }
-        if (onClick != null) ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink, size = 18.dp)
     }
 }
 
