@@ -3,6 +3,7 @@ package app.lumio.home
 import app.lensly.core.btc.BtcNetwork
 import app.lumio.btc.BtcRow
 import app.lumio.btc.networkId
+import app.lumio.btc.sumSats
 import app.lumio.chains.CachedNativeBalance
 import app.lumio.chains.NativeBalances
 import app.lumio.chains.NativeCoin
@@ -39,15 +40,16 @@ object HomeBalances {
 
     /**
      * The Bitcoin coin of each network that has a scan in [rows]. Its balance is the confirmed balance of the scanned accounts, the figure the Bitcoin
-     * pages show first. The pending amounts stay on those pages.
+     * pages show first. The pending amounts stay on those pages. A network whose accounts add up past the coin supply has no asset, as before a
+     * first scan: such a total is no amount, though each account, listed on its own, keeps its balance.
      */
     fun bitcoin(rows: List<BtcRow>): List<NativeAsset> = rows
         .filter { it.snapshot != null }
         .groupBy { it.ref.account.network }
         .entries
         .sortedBy { it.key.ordinal }
-        .map { (network, scanned) ->
-            val sats = scanned.sumOf { row -> row.snapshot?.confirmedSats ?: 0L }
+        .mapNotNull { (network, scanned) ->
+            val sats = sumSats(scanned.map { row -> row.snapshot?.confirmedSats ?: 0L }) ?: return@mapNotNull null
             val id = network.networkId()
             NativeAsset(
                 id = NativeAsset.idOf(id),

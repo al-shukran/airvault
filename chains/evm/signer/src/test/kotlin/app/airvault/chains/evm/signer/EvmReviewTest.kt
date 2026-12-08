@@ -69,6 +69,10 @@ private const val ACK_WHITELIST = "I have read what this call is approved to do.
 private const val ACK_UPGRADE = "I accept that this proxy's code cannot be checked offline."
 private const val IMPLEMENTATION = "0x4444444444444444444444444444444444444444"
 
+/** The banner of a cancel of nonce 7 on Ethereum, word for word from the approved frame lensly-eth (#2807). */
+private const val CANCEL_ETH_NONCE_7 = "Cancel of nonce 7. This sends 0 ETH to this same account. It can stop a pending transaction that uses " +
+    "nonce 7, but only if this one confirms first."
+
 private val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
 private val PATH = listOf(
     PathStep(44, true),
@@ -780,6 +784,81 @@ class EvmReviewTest {
 
         assertEquals(NetworkLabel("Any Chain", testnet = false, detail = null), review.network)
         assertTrue(review.sections.single { it.heading == "Request" }.rows.any { it.label == "Signature for Any Chain" })
+    }
+
+    // #2807 T1: a cancel has one exact shape, a transaction of value 0 and no calldata to the account that signs it. Anything else keeps
+    // today's review, with no cancel banner.
+    @Test
+    fun aTransactionOfNothingToTheSigningAccountIsReviewedAsACancel() {
+        val review = reviewOf(txParsed(SENDER, ByteArray(0)))
+
+        assertEquals("Cancel Transaction", review.title)
+        val cancel = review.warnings.single { it.code == "evm.cancel" }
+        assertEquals(Danger.CAUTION, cancel.level)
+        assertNull(cancel.acknowledge)
+        assertEquals(CANCEL_ETH_NONCE_7, cancel.message)
+        assertEquals("0 ETH", review.sections.single { it.heading == "Transaction" }.rows.single { it.label == "Amount" }.value.text())
+    }
+
+    @Test
+    fun aCancelMatchesTheSigningAccountInAnyLetterCaseAndNamesTheNetworksCoin() {
+        val signer = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+        val parsed = txParsed(signer, ByteArray(0), chainId = 10143)
+
+        val review = assertIs<EvmReviewResult.Ok>(builder().review(parsed, signer.lowercase())).review
+
+        assertEquals("Cancel Transaction", review.title)
+        assertEquals(
+            "Cancel of nonce 7. This sends 0 MON to this same account. It can stop a pending transaction that uses nonce 7, but only if " +
+                "this one confirms first.",
+            review.warnings.single { it.code == "evm.cancel" }.message,
+        )
+    }
+
+    @Test
+    fun aSendOfOneWeiToTheSigningAccountIsNotACancel() {
+        val review = reviewOf(txParsed(SENDER, ByteArray(0), BigInteger.ONE))
+
+        assertEquals("Native Transfer", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" })
+    }
+
+    @Test
+    fun aTransactionWithOneDataByteToTheSigningAccountIsNotACancel() {
+        val review = reviewOf(txParsed(SENDER, byteArrayOf(0)), builder(unknownCalls = UnknownCallPolicy.WARN))
+
+        assertNotEquals("Cancel Transaction", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" }, review.warnings.joinToString { it.message })
+    }
+
+    @Test
+    fun aSendOfNothingToAnotherAddressIsNotACancel() {
+        val review = reviewOf(txParsed(SPENDER, ByteArray(0)))
+
+        assertEquals("Native Transfer", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" })
+    }
+
+    @Test
+    fun typedDataThatDescribesACancelIsNotACancel() {
+        val json = """{"types":{"Tx":[{"name":"to","type":"address"},{"name":"value","type":"uint256"},{"name":"nonce","type":"uint256"}],""" +
+            """"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"}]},""" +
+            """"primaryType":"Tx","domain":{"name":"Lensly","chainId":1},"message":{"to":"$SENDER","value":"0","nonce":"7"}}"""
+        val request = EthSignRequest(
+            requestId = null,
+            signData = json.toByteArray(Charsets.UTF_8),
+            dataType = DataType.TYPED_DATA,
+            chainId = 1,
+            derivationPath = PATH,
+            sourceFingerprint = null,
+            address = null,
+            origin = "dapp.example",
+        )
+
+        val review = reviewOf(EvmRequestParser.parsedOf(request))
+
+        assertEquals("Tx", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" })
     }
 
     @Test
