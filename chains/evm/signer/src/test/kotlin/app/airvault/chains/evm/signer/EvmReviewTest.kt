@@ -891,7 +891,8 @@ class EvmReviewTest {
             origin = "dapp.example",
         )
 
-        assertEquals("The request does not name a network", refusalOf(EvmRequestParser.parsedOf(request)).reason)
+        // Its data does not decode, so the reader's reason is shown, as with the chain field (#2933).
+        assertEquals("trailing bytes after RLP item", refusalOf(EvmRequestParser.parsedOf(request)).reason)
     }
 
     @Test
