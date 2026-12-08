@@ -223,9 +223,11 @@ suspend fun scanAccount(
         val owned = used.map { it.address }.toSet()
         val usedReceive = receiveUsed.map { it.index }.toSet()
         val nextIndex = generateSequence(0) { it + 1 }.first { it !in usedReceive }
-        // A balance or unspent total outside the coin supply is not real: the scan is unreadable, and nothing of it is kept.
+        // A balance or unspent total outside the coin supply is not real: the scan is unreadable, and nothing of it is kept. Confirmed plus pending
+        // is checked as [BtcStore.snapshot] checks a stored scan, so a scan that would read back as no scan yet is never stored.
         val confirmed = sumSats(used.map { it.reading.confirmedSats }) ?: throw totalOutsideSupply()
         val unconfirmed = sumUnconfirmedSats(used.map { it.reading.unconfirmedSats }) ?: throw totalOutsideSupply()
+        if (confirmed + unconfirmed !in 0..MAX_SATS) throw totalOutsideSupply()
         sumSats(utxos.map { it.valueSats }) ?: throw totalOutsideSupply()
         return BtcSnapshot(
             key = ref.key,
