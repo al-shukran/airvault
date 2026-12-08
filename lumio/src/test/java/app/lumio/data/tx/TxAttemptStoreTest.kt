@@ -40,6 +40,7 @@ import java.io.File
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -123,6 +124,21 @@ class TxAttemptStoreTest {
         store.record(OTHER, ACCOUNT, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3_000L)
 
         assertEquals(mapOf(hashOf(1) to 2, hashOf(2) to 2, hashOf(3) to 1), store.countsByTxid())
+    }
+
+    @Test
+    fun attemptOfGivesTheAttemptOfATransactionWithTheAttemptsOfItsSendAndItsMaxFee() = runBlocking {
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(7), 1_000L, maxFeePerGas = BigInteger.valueOf(2_400_000_000L))
+        store.record(SEND, ACCOUNT, ETH, hashOf(2), fee * BigInteger.valueOf(2), AttemptSlot.Evm(7), 2_000L, maxFeePerGas = BigInteger.valueOf(4_800_000_000L))
+        store.record(OTHER, ACCOUNT, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3_000L)
+
+        val second = assertNotNull(store.attemptOf(hashOf(2)))
+        assertEquals(1, second.attempt.index)
+        assertEquals(2, second.attempts)
+        assertEquals(fee * BigInteger.valueOf(2), second.attempt.plannedFee)
+        assertEquals(BigInteger.valueOf(4_800_000_000L), second.attempt.maxFeePerGas)
+        assertEquals(1, assertNotNull(store.attemptOf(hashOf(3))).attempts)
+        assertNull(store.attemptOf(hashOf(9)))
     }
 
     @Test
@@ -210,11 +226,12 @@ class TxAttemptStoreTest {
 
 @Test
     fun aCancelAttemptReadsBackWithItsKindAndFields() = runBlocking {
-        val evm = AttemptFeeDetail.Evm(BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L), BigInteger.valueOf(21_000L), legacy = false)
+        val evm = AttemptFeeDetail.Evm(BigInteger.valueOf(2_000_000_000L), BigInteger.valueOf(21_000L), legacy = false)
         store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(41), 1_000L)
         store.record(
             SEND, ACCOUNT, ETH, hashOf(2), fee, AttemptSlot.Evm(41), 2_000L,
             kind = AttemptKind.CANCEL, amount = BigInteger.ZERO, asset = ETH_ASSET, recipient = ACCOUNT, feeDetail = evm,
+            maxFeePerGas = BigInteger.valueOf(14_000_000_000L),
         )
 
         val attempts = store.attempts(SEND)
@@ -224,12 +241,13 @@ class TxAttemptStoreTest {
         assertEquals(ETH_ASSET, cancel.asset)
         assertEquals(ACCOUNT, cancel.recipient)
         assertEquals(evm, cancel.feeDetail)
+        assertEquals(BigInteger.valueOf(14_000_000_000L), cancel.maxFeePerGas)
     }
 
     @Test
     fun eachChainsFeeDetailReadsBack() = runBlocking {
         val details = listOf(
-            AttemptFeeDetail.Evm(BigInteger.valueOf(3), BigInteger.valueOf(3), BigInteger.valueOf(21_000L), legacy = true),
+            AttemptFeeDetail.Evm(BigInteger.valueOf(3), BigInteger.valueOf(21_000L), legacy = true),
             AttemptFeeDetail.Bitcoin(vsize = 209L),
             AttemptFeeDetail.Solana(priorityLamports = 100_000L),
             AttemptFeeDetail.Algorand,
@@ -275,8 +293,9 @@ class TxAttemptStoreTest {
         assertEquals(BigInteger.valueOf(4_850_000L), attempt.amount)
         assertEquals(TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18), attempt.asset)
         assertEquals(EVM_TO, attempt.recipient)
-        val expected = AttemptFeeDetail.Evm(BigInteger.valueOf(2_400_000_000L), BigInteger.valueOf(1_000_000_000L), BigInteger.valueOf(65_000L), legacy = false)
+        val expected = AttemptFeeDetail.Evm(BigInteger.valueOf(1_000_000_000L), BigInteger.valueOf(65_000L), legacy = false)
         assertEquals(expected, attempt.feeDetail)
+        assertEquals(BigInteger.valueOf(2_400_000_000L), attempt.maxFeePerGas)
     }
 
     @Test

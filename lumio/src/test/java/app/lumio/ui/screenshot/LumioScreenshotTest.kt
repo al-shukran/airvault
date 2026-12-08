@@ -483,16 +483,17 @@ class LumioScreenshotTest {
         AboutSettingsPage(version = "0.1.0", onLicences = {}, onAirGap = {}, offline = null, onLock = {}, onBack = {})
     }
 
-    @Test
-    fun dataProviders() = compose.lumioSnapshot("data_providers") {
+    /** The Data providers page with the rows of the approved frame p2-44. The frame's Solana group is not built, so the page ends at the Bitcoin group. */
+    private val dataProvidersScreen: @Composable () -> Unit = {
         DataProvidersScreen(
             data = listOf(
+                providerRow("blockscout", acceptsKey = false, status = ProviderStatus.Ready),
+                providerRow("publicnode", acceptsKey = false, status = ProviderStatus.Ready),
                 providerRow("etherscan", acceptsKey = true, status = ProviderStatus.NeedsKey),
-                providerRow("mempool", acceptsKey = false, status = ProviderStatus.Ready),
+                providerRow("mempool", acceptsKey = false, status = ProviderStatus.CircuitOpen(retryInMs = 20_000L)),
+                providerRow("blockstream", acceptsKey = false, status = ProviderStatus.Ready),
             ),
-            rpc = listOf(
-                providerRow("1rpc", acceptsKey = true, status = ProviderStatus.Healthy(120.0), apiKey = "k-1"),
-            ),
+            rpc = emptyList(),
             offline = null,
             onBack = {},
             onLock = {},
@@ -500,6 +501,13 @@ class LumioScreenshotTest {
             onReorder = { _, _ -> },
         )
     }
+
+    @Test
+    fun dataProviders() = compose.lumioSnapshot("data_providers", frame = frameSize, content = dataProvidersScreen)
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun dataProvidersLight() = compose.lumioSnapshot("data_providers_light", frame = frameSize, content = dataProvidersScreen)
 
     /** The Prices group alone, first on screen so the capture shows it: CoinGecko needs its key, DefiLlama is keyless and healthy. */
     @Test

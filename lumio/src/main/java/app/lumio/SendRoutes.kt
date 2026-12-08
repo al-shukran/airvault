@@ -838,7 +838,6 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
         ?: TxAsset(contract = null, symbol = chain.symbol, name = chain.name, decimals = chain.decimals)
     val gasPrice = send.tx.gasPrice
     val fee = AttemptFeeDetail.Evm(
-        maxFeePerGas = gasPrice ?: send.maxFeePerGas,
         maxPriorityFeePerGas = gasPrice ?: send.maxPriorityFeePerGas,
         gasLimit = send.gasLimit,
         legacy = gasPrice != null,
@@ -846,6 +845,6 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
     val network = NetworkId(Networks.evm(chain.chainId), chain.testnet)
     recordBroadcast(
         send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce),
-        amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee,
+        amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
     )
 }

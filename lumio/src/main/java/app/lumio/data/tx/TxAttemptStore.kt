@@ -43,8 +43,8 @@ sealed interface AttemptSlot {
 }
 
 /**
- * The fee terms of an attempt, beyond its planned fee. [Evm] holds the fee cap and the priority fee per gas, in wei, and the gas limit; a [Evm.legacy]
- * transaction pays one gas price, held in both fields. [Bitcoin] holds the virtual size in vbytes. [Solana] holds the priority fee in lamports, zero when the
+ * The fee terms of an attempt, beyond its planned fee. [Evm] holds the priority fee per gas, in wei, and the gas limit; the fee cap per gas is
+ * [SendAttempt.maxFeePerGas]. A [Evm.legacy] transaction pays one gas price, held in both fields. [Bitcoin] holds the virtual size in vbytes. [Solana] holds the priority fee in lamports, zero when the
  * Priority Fee switch was off. [Algorand] holds nothing more.
  */
 @Serializable
@@ -52,7 +52,6 @@ sealed interface AttemptFeeDetail {
     @Serializable
     @SerialName("evm")
     data class Evm(
-        @Serializable(with = BigIntegerSerializer::class) val maxFeePerGas: BigInteger,
         @Serializable(with = BigIntegerSerializer::class) val maxPriorityFeePerGas: BigInteger,
         @Serializable(with = BigIntegerSerializer::class) val gasLimit: BigInteger,
         val legacy: Boolean,
@@ -88,7 +87,12 @@ data class SendAttempt(
     val asset: TxAsset? = null,
     val recipient: String? = null,
     val feeDetail: AttemptFeeDetail? = null,
+    /** The max fee per gas of an EVM attempt, in wei. It is null for the other chains. */
+    val maxFeePerGas: BigInteger? = null,
 )
+
+/** The attempt that broadcast a transaction, and how many attempts its send has. */
+data class AttemptOfTx(val attempt: SendAttempt, val attempts: Int)
 
 /**
  * The payload of an attempt, sealed as a whole. [plannedFee] is the decimal count of base units of the chain's native coin, and [amount] the decimal count
@@ -107,6 +111,7 @@ private class AttemptPayload(
     val asset: TxAsset? = null,
     val recipient: String? = null,
     val feeDetail: AttemptFeeDetail? = null,
+    val maxFeePerGas: String? = null,
 )
 
 /**
@@ -129,6 +134,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
         asset: TxAsset? = null,
         recipient: String? = null,
         feeDetail: AttemptFeeDetail? = null,
+        maxFeePerGas: BigInteger? = null,
     ) {
         val sendKey = sendKeyOf(sendId)
         val accountKey = keys.accountKey(account)
@@ -144,6 +150,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             asset = asset,
             recipient = recipient,
             feeDetail = feeDetail,
+            maxFeePerGas = maxFeePerGas?.toString(),
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
@@ -171,6 +178,16 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
     }
 
     /**
+     * The attempt that broadcast the transaction [txid], with the number of attempts its send has, or null when no attempt that opens under the key holds it.
+     * A transaction row reads its attempt here by its hash, as it reads [countsByTxid].
+     */
+    suspend fun attemptOf(txid: String): AttemptOfTx? {
+        val opened = dao.all().mapNotNull { row -> open(row)?.let { row.sendKey.toList() to it } }
+        val (send, attempt) = opened.firstOrNull { it.second.txid == txid } ?: return null
+        return AttemptOfTx(attempt = attempt, attempts = opened.count { it.first == send })
+    }
+
+    /**
      * Deletes every attempt that does not open under the key: those of a vault that a Duress Password unlock replaced, whose key no session holds.
      * The caller truncates the log after it, as TxStore.purgeUnreadable does.
      */
@@ -194,6 +211,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             asset = payload.asset,
             recipient = payload.recipient,
             feeDetail = payload.feeDetail,
+            maxFeePerGas = payload.maxFeePerGas?.let { BigInteger(it) },
         )
     } catch (e: GeneralSecurityException) {
         null
@@ -231,10 +249,11 @@ internal suspend fun TxAttemptStore?.recordBroadcast(
     asset: TxAsset? = null,
     recipient: String? = null,
     feeDetail: AttemptFeeDetail? = null,
+    maxFeePerGas: BigInteger? = null,
 ) {
     val store = this ?: return
     try {
-        store.record(sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail)
+        store.record(sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail, maxFeePerGas)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
