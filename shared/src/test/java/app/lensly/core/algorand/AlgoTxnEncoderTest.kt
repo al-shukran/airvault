@@ -1,5 +1,6 @@
 package app.lensly.core.algorand
 
+import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.airvault.chains.algorand.signer.AlgoTxnException
@@ -83,6 +84,16 @@ class AlgoTxnEncoderTest {
         val encoded = AlgoTxnEncoder.encodePayment(payment(amount = 0UL).copy(receiver = ByteArray(32)))
         assertFalse(AlgoTxnEncoder.writtenKeys(AlgoTxnDecoder.decode(encoded)).contains("rcv"))
         assertContentEquals(ByteArray(32), (AlgoTxnDecoder.decode(encoded) as Payment).receiver)
+    }
+
+    @Test
+    fun `an amount to the zero address is not encoded`() {
+        // Sent there it could never be spent again: the writer refuses it, as it did when every receiver was written out.
+        val payment = assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodePayment(payment().copy(receiver = ByteArray(32))) }
+        assertTrue(checkNotNull(payment.message).contains("zero or empty field"))
+        val transfer = AlgoTxnVectors.valid().filter { it.name.startsWith("axfer") }.map { AlgoTxnDecoder.decode(it.raw) }
+            .filterIsInstance<AssetTransfer>().first { it.amount > 0UL }
+        assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodeAssetTransfer(transfer.copy(receiver = ByteArray(32))) }
     }
 
     @Test

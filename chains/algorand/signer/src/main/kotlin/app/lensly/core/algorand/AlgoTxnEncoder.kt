@@ -4,12 +4,14 @@ import app.airvault.chains.algorand.AlgoTxn
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.airvault.chains.algorand.signer.AlgoTxnException
 
 /**
  * Encodes an unsigned payment as the canonical msgpack that an Algorand account signs. It is the writing side of
  * [AlgoTxnDecoder], and it follows the same rules: keys in lexicographic order, the shortest header for every integer,
  * string, binary value and map, and no zero or empty optional field (go-algorand's codec leaves those out). A receiver that is
- * the zero address is a zero value too, so it is left out, as the decoder reads an omitted receiver.
+ * the zero address is a zero value too, so it is left out, as the decoder reads an omitted receiver; with an amount above zero it is
+ * refused, since funds sent there cannot be spent again.
  *
  * The encoding is decoded again before it is returned, so a payment that the decoder would refuse throws
  * [AlgoTxnException] and is never encoded. A payment decoded from an SDK encoding encodes back to the same bytes.
@@ -44,7 +46,7 @@ object AlgoTxnEncoder {
         txn.lease?.takeIf { it.isNotEmpty() }?.let { fields += "lx" to msgpackBin(it) }
         txn.group?.takeIf { it.isNotEmpty() }?.let { fields += "grp" to msgpackBin(it) }
         txn.rekeyTo?.takeIf { it.isNotEmpty() }?.let { fields += "rekey" to msgpackBin(it) }
-        if (!txn.receiver.isZeroAddress()) fields += "rcv" to msgpackBin(txn.receiver)
+        if (!txn.receiver.isZeroAddress()) fields += "rcv" to msgpackBin(txn.receiver) else noAmountToZeroAddress(txn.amount)
         if (txn.amount != 0UL) fields += "amt" to msgpackUInt(txn.amount)
         txn.closeTo?.takeIf { it.isNotEmpty() }?.let { fields += "close" to msgpackBin(it) }
         return fields
@@ -66,7 +68,7 @@ object AlgoTxnEncoder {
         txn.rekeyTo?.takeIf { it.isNotEmpty() }?.let { fields += "rekey" to msgpackBin(it) }
         fields += "xaid" to msgpackUInt(txn.assetId)
         if (txn.amount != 0UL) fields += "aamt" to msgpackUInt(txn.amount)
-        if (!txn.receiver.isZeroAddress()) fields += "arcv" to msgpackBin(txn.receiver)
+        if (!txn.receiver.isZeroAddress()) fields += "arcv" to msgpackBin(txn.receiver) else noAmountToZeroAddress(txn.amount)
         txn.closeTo?.takeIf { it.isNotEmpty() }?.let { fields += "aclose" to msgpackBin(it) }
         txn.assetSender?.takeIf { it.isNotEmpty() }?.let { fields += "asnd" to msgpackBin(it) }
         return fields
@@ -82,6 +84,11 @@ object AlgoTxnEncoder {
 
 /** The zero address, 32 zero bytes, which canonical encoding leaves out as it leaves out every zero value. */
 private fun ByteArray.isZeroAddress(): Boolean = size == 32 && all { it == 0.toByte() }
+
+/** Refuses an [amount] above zero to the zero address, as a zero receiver written out is refused: no writer builds a send that burns funds. */
+private fun noAmountToZeroAddress(amount: ULong) {
+    if (amount != 0UL) throw AlgoTxnException(AlgoTxnDecoder.ZERO_OR_EMPTY)
+}
 
 /** An unsigned integer in its shortest msgpack format: a positive fixint, uint8, uint16, uint32 or uint64. */
 internal fun msgpackUInt(value: ULong): ByteArray = when {
