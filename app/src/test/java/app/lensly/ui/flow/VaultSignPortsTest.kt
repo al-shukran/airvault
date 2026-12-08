@@ -67,7 +67,10 @@ import app.airvault.core.signer.ParseOutcome
 import app.lensly.app.VaultGate
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressBookStore
+import app.lensly.app.WalletRecords
 import app.lensly.app.WalletStore
+import app.lensly.app.secretReadSeam
+import app.airvault.core.model.DisplayValue
 import app.lensly.app.notesOf
 import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
@@ -757,6 +760,81 @@ class VaultSignPortsTest {
             val request = evmRequest(signData, MONAD, account = 5L, address = Numeric.hexStringToByteArray(AccountAddresses.addressOfPrivateKey(key)))
 
             assertEquals(expectedEvmFrames(signData, key), signedFrames(ports, id, request))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Single Key wallet's review reads no private key: its address is the one its metadata stores. The key is read once, when the approved request
+     * is signed (#2661).
+     */
+    @Test
+    fun aSingleKeyWalletIsReviewedWithoutReadingItsKey() {
+        val key = walletKey(3)
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val reads = mutableListOf<String>()
+        try {
+            val id = WalletStore(session).createSingleKey("KEY", key.copyOf(), nowMs = 1L)
+            secretReadSeam = { wallet -> synchronized(reads) { reads += wallet } }
+            val ports = VaultSignPorts(context, holderOf(session))
+            val request = evmRequest(transfer(MONAD), MONAD, address = Numeric.hexStringToByteArray(AccountAddresses.addressOfPrivateKey(key)))
+
+            val ready = reviewed(ports, id, request)
+            assertEquals(emptyList(), synchronized(reads) { reads.toList() }, "the review read a secret")
+
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+            runBlocking { ports.appSign(ready, approval) }
+            assertEquals(listOf(id), synchronized(reads) { reads.toList() }, "signing reads the key once")
+        } finally {
+            secretReadSeam = null
+            session.close()
+        }
+    }
+
+    /** The review of a Mnemonic wallet's request reads the private key of no Single Key wallet the vault also holds (#2661). */
+    @Test
+    fun aReviewOfAnotherWalletReadsNoSingleKey() {
+        val (session, id) = sessionWithWallet()
+        val reads = mutableListOf<String>()
+        try {
+            val single = WalletStore(session).createSingleKey("KEY", walletKey(3), nowMs = 2L)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val fingerprint = checkNotNull(runBlocking { ports.wallets() }.single { it.id == id }.masterFingerprint)
+            secretReadSeam = { wallet -> synchronized(reads) { reads += wallet } }
+
+            reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
+
+            assertFalse(single in synchronized(reads) { reads.toList() }, "the review read the Single Key's secret")
+        } finally {
+            secretReadSeam = null
+            session.close()
+        }
+    }
+
+    /**
+     * A Single Key wallet whose stored address is not its key's address is reviewed with the stored address, and its signature is refused as a
+     * sender mismatch: nothing is signed for an address the review did not show (#2661).
+     */
+    @Test
+    fun aStoredAddressThatIsNotTheKeysSignsNothing() {
+        val key = walletKey(3)
+        val stored = AccountAddresses.addressOfPrivateKey(walletKey(4))
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        try {
+            val store = WalletStore(session)
+            val id = store.createSingleKey("KEY", key.copyOf(), nowMs = 1L)
+            val damaged = assertNotNull(store.meta(id)).copy(singleKeyAddress = stored)
+            session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(damaged))
+            val ports = VaultSignPorts(context, holderOf(session))
+
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, address = Numeric.hexStringToByteArray(stored)))
+            val from = ready.review.sections.flatMap { it.rows }.single { it.label == "From" }
+            assertEquals(stored.lowercase(), assertIs<DisplayValue.Address>(from.value).address.lowercase())
+
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+            val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
+            assertEquals("Key does not match account", refused.message)
         } finally {
             session.close()
         }

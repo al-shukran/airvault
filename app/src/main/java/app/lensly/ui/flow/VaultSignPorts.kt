@@ -573,8 +573,8 @@ internal class VaultSignPorts(
 
     /**
      * The view of wallet [meta], which sits at [position] in the list the owner sees. Its name and Visual Identity, and the
-     * Visual Identity of each account, come from the owner's profile records. A Single Key's address is read from its key,
-     * which is zeroed again. Null when the wallet's records cannot be read, so a scan of every wallet skips it.
+     * Visual Identity of each account, come from the owner's profile records. A Single Key's address is the one its metadata
+     * stores, so its key is not read. Null when the wallet's records cannot be read, so a scan of every wallet skips it.
      */
     private fun viewOf(session: VaultSession, meta: WalletMeta, position: Int): WalletView? {
         val store = WalletStore(session)
@@ -607,7 +607,7 @@ internal class VaultSignPorts(
                         )
                     }
                 }
-                // The address is the only public fact a Single Key has, so the key is read once, for its address.
+                // The address is the only public fact a Single Key has. Its metadata stores it, so the key is not read (#2661).
                 WalletKind.SINGLE_KEY -> WalletView.singleKey(
                     id = meta.id,
                     address = store.addresses(meta.id, 1).single(),

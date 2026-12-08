@@ -109,6 +109,40 @@ class GuardedDecodeSitesTest {
         assertEquals(emptyList<String>(), callsWithin(code, solanaSignDecoders, listOf(checkSigner)), "$path decodes in its sign-time checkSigner")
     }
 
+    /**
+     * A Single Key secret is read only to sign or to reveal it (#2661). In every non-test source set of the app, `WalletStore.secret` is called only by
+     * `withKeys` (signing), by `loadSecret` of the reveal path and by `mnemonicSecret`, which refuses a Single Key secret and serves the seed reads
+     * of Mnemonic wallets. The secret record is read and decoded only inside `secret`; wallet creation only writes it.
+     */
+    @Test
+    fun theSingleKeySecretIsReadOnlyToSignOrReveal() {
+        val sources = listOf("src/main", "src/debug").map(::File).filter { it.isDirectory }
+            .flatMap { root -> root.walk().filter { it.isFile && it.extension == "kt" }.toList() }
+        assertTrue(sources.any { it.name == "WalletStore.kt" }, "WalletStore.kt is not found from ${File("").absolutePath}")
+        val found = sources.flatMap { file ->
+            val code = codeOf(file.readText())
+            secretReads.flatMap { (call, _) ->
+                callsOf(code, call).filter { at -> at == 0 || !code[at - 1].isLetterOrDigit() }
+                    .filterNot { at -> code.startsWith("fun ", maxOf(0, at - 4)) }
+                    .map { at -> "${file.name} ${enclosingFunction(code, at)}: $call" }
+            }
+        }.toSet()
+        val allowed = secretReads.flatMap { (call, callers) -> callers.map { "$it: $call" } }.toSet()
+        assertEquals(emptySet(), found - allowed, "a secret is read outside the sign and reveal paths, as file function: call")
+        assertEquals(emptySet(), allowed - found, "the list of secret readers is out of date")
+    }
+
+    /** Each call that reads a wallet's secret record, and the functions allowed to make it, as "file function". */
+    private val secretReads = mapOf(
+        "secret(" to listOf("WalletStore.kt withKeys", "WalletStore.kt mnemonicSecret", "VaultRevealPorts.kt loadSecret"),
+        "getRecord(id, WalletRecords.SECRET" to listOf("WalletStore.kt secret"),
+        "decodeSecret(" to listOf("WalletStore.kt secret"),
+    )
+
+    /** The name of the last function declared in [code] before [at]. */
+    private fun enclosingFunction(code: String, at: Int): String =
+        Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(""").findAll(code.substring(0, at)).lastOrNull()?.groupValues?.get(1) ?: "(top level)"
+
     /** The decoders that each file calls on request bytes before a signature, by path from the module directory. */
     private val decodeSites = mapOf(
         "src/main/java/app/lensly/ui/flow/VaultSignPorts.kt" to listOf(

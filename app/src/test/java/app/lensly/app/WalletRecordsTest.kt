@@ -11,6 +11,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
+private const val SAMPLE_ADDRESS = "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23"
+
 class WalletRecordsTest {
     private val id = "11111111-2222-3333-4444-555555555555"
     private val words = List(23) { "abandon" } + "art"
@@ -61,6 +63,7 @@ class WalletRecordsTest {
             masterFingerprintHex = null,
             accountKeys = emptyList(),
             kind = WalletKind.SINGLE_KEY,
+            singleKeyAddress = SAMPLE_ADDRESS,
         )
 
         val decoded = WalletRecords.decodeMeta(id, WalletRecords.encodeMeta(meta))
@@ -84,6 +87,7 @@ class WalletRecordsTest {
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
+                singleKeyAddress = SAMPLE_ADDRESS,
             ),
         )
         // The account count is the int after the name, the creation time and the device flag: its last byte is at offset 24.
@@ -105,6 +109,7 @@ class WalletRecordsTest {
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
+                singleKeyAddress = SAMPLE_ADDRESS,
             ),
         )
         bytes[1] = 7

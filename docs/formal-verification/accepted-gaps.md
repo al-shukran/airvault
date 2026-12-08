@@ -201,4 +201,3 @@ The owner said yes to every line below with the question tool on 2026-12-05 at 1
 
 - fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request, and `appSign` checks it before `appSign` opens any key.
 - fs-656-shown-equals-signed.md P3.5 2026-12-05 `WalletStore.bitcoinReview` opens the seed and gives `BtcSigner.review` keys that can sign, before any approval exists; `review` calls no signing member of `KeyAccess`.
-- fs-656-shown-equals-signed.md P3.6 2026-12-05 `WalletStore.addresses` reads a Single Key wallet's private key and derives its address, also while a review is built and no approval exists; it builds no `KeyAccess` and makes no signature.
