@@ -201,3 +201,9 @@ The owner said yes to every line below with the question tool on 2026-12-05 at 1
 
 - fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request, and `appSign` checks it before `appSign` opens any key.
 - fs-656-shown-equals-signed.md P3.5 2026-12-05 `WalletStore.bitcoinReview` opens the seed and gives `BtcSigner.review` keys that can sign, before any approval exists; `review` calls no signing member of `KeyAccess`.
+
+## Decision on #2391, 2026-12-07
+
+The owner's decision of 2026-12-07 on issue #2391 accepts this line.
+
+- fs-656-shown-equals-signed.md P2.3b 2026-12-07 An Algorand asset with no catalog entry shows its amount in base units with no decimal count, because the signed bytes hold no decimals. (TESTED)

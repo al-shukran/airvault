@@ -190,8 +190,8 @@ sealed interface WalletSecret {
  * (see [installedApps]).
  *
  * Encoded bytes are zeroed after they are written or parsed, including the internal buffer of the stream
- * that produced them. The Strings for the words and the passphrase cannot be zeroed. They are dropped as soon
- * as the wallet has been used. The private key of a Single Key secret is the caller's to zero.
+ * that produced them. The words and the passphrase are read from the record into character arrays, never Strings, and carried in them to
+ * the seed; every key use zeroes them with the seed (see [withKeys]). The private key of a Single Key secret is the caller's to zero.
  *
  * Every call does file or crypto work, so none of them belongs on the main thread.
  */

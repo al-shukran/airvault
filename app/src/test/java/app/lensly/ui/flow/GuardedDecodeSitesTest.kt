@@ -9,7 +9,8 @@ import org.junit.Test
  * Every main-process decode of request bytes in the files below is a call inside a guardedDecode call, so a decoder that throws an Error refuses
  * the request and does not crash the app (#1910). The check reads the source text, so it sees the calls as they are written. The guard's own
  * behaviour is tested in GuardedDecodeTest. The decodes of the sign path are not listed: each signer decodes in its decode, which runs before the keys
- * open. The scans below cover the key scope of VaultSignPorts, each signer's sign body, BtcSigner and the Solana request check's sign path.
+ * open. The scans below cover the key scope of VaultSignPorts, each signer's sign body, BtcSigner and the Solana request check's sign path. The
+ * signer-entry and raw-part scans read every Kotlin file under src/main of the app and of :shared.
  */
 class GuardedDecodeSitesTest {
     @Test
@@ -143,6 +144,70 @@ class GuardedDecodeSitesTest {
     private fun enclosingFunction(code: String, at: Int): String =
         Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(""").findAll(code.substring(0, at)).lastOrNull()?.groupValues?.get(1) ?: "(top level)"
 
+    /**
+     * Each call from app code of a signer entry that decodes a request body, refusalBeforeRouting, isForSingleKey or decode, sits inside a
+     * guardedDecode call, so a decoder that throws an Error refuses the request (#1910). A decode call whose receiver is not listed in
+     * notSignerDecoders is taken to be a signer's, so a new receiver fails here until it is guarded or listed.
+     */
+    @Test
+    fun everyCallOfASignerEntryThatDecodesIsInsideTheGuard() {
+        val found = mutableSetOf<String>()
+        for (file in appSourceFiles()) {
+            val code = codeOf(file.readText())
+            val calls = signerEntryCalls(code, file.name)
+            found += calls.map { it.substringAfter(": ") }
+            val guarded = guardedRanges(code)
+            val unguarded = calls.filter { call -> guarded.none { call.substringBefore(": ").toInt() in it } }
+                .map { call -> "${lineOf(code, call.substringBefore(": ").toInt())}: ${call.substringAfter(": ")}" }
+            assertEquals(emptyList<String>(), unguarded, "${file.path} calls a signer entry outside guardedDecode, as line: call")
+        }
+        // The scan sees the calls the sign flow makes today, so an empty result is not a pass.
+        for (call in listOf("refusalBeforeRouting(", "isForSingleKey(", "signer.decode(")) {
+            assertTrue(call in found, "no call of $call found under $appSourceRoots, so the scan is out of date")
+        }
+    }
+
+    @Test
+    fun theSignerEntryScanFlagsASignerDecodeAndSkipsAListedDecoder() {
+        val code = codeOf("val d = signer.decode(request)\nval c = Cbor.decode(bytes)\nval r = app?.refusalBeforeRouting(request)\noverride fun isForSingleKey(")
+        assertEquals(listOf("signer.decode(", "refusalBeforeRouting("), signerEntryCalls(code, "Any.kt").map { it.substringAfter(": ") })
+    }
+
+    /**
+     * Raw scanned parts are parsed only in the Parser Sandbox: under src/main of the app and of :shared, the UR scanner and the chain apps'
+     * parsers are reached only from ParserSandbox.kt, outside SandboxedParser (the app's side), and InProcessParser is used only there.
+     * SandboxAnswers, which runs them, is built only by ParserSandboxService, which the manifest runs in an isolated process (#1910).
+     */
+    @Test
+    fun rawScannedPartsAreParsedOnlyThroughTheSandbox() {
+        val sandbox = "ParserSandbox.kt"
+        val allowed = mapOf(
+            "InProcessParser" to sandbox,
+            "ScanSession(" to sandbox,
+            "UrScanner(" to sandbox,
+            ".parser.parse(" to sandbox,
+            "URDecoder(" to "UrScanner.kt",
+            "SandboxAnswers(" to "ParserSandboxService.kt",
+        )
+        val seen = mutableSetOf<String>()
+        for (file in appSourceFiles()) {
+            val code = codeOf(file.readText())
+            val appSide = if (file.name == sandbox) listOf(bodyOf(code, "class SandboxedParser(")) else emptyList()
+            for ((parser, home) in allowed) {
+                val uses = callsOf(code, parser).filterNot { at -> code.substring(maxOf(0, at - 6), at).endsWith("class ") }
+                if (uses.isEmpty()) continue
+                seen += parser
+                assertEquals(home, file.name, "${file.path} uses $parser, which runs only in the Parser Sandbox")
+                val onAppSide = uses.filter { at -> appSide.any { at in it } }.map { "${lineOf(code, it)}: $parser" }
+                assertEquals(emptyList<String>(), onAppSide, "${file.path} uses $parser in SandboxedParser, the app's side")
+            }
+        }
+        assertEquals(allowed.keys, seen, "a parser of raw parts is no longer used, so the list is out of date")
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        val service = Regex("<service[^>]*ParserSandboxService[^>]*/>").find(manifest)?.value
+        assertTrue(service != null && "android:isolatedProcess=\"true\"" in service, "ParserSandboxService is not an isolated process in the manifest")
+    }
+
     /** The decoders that each file calls on request bytes before a signature, by path from the module directory. */
     private val decodeSites = mapOf(
         "src/main/java/app/lensly/ui/flow/VaultSignPorts.kt" to listOf(
@@ -190,6 +255,77 @@ class GuardedDecodeSitesTest {
         "../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaSigner.kt",
         "../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt",
     )
+
+    /** The roots of the app code scanned for signer-entry calls and raw-part parsers, by path from the module directory. */
+    private val appSourceRoots = listOf("src/main", "../shared/src/main")
+
+    /** Every Kotlin file under [appSourceRoots]. */
+    private fun appSourceFiles(): List<File> = appSourceRoots.flatMap { root ->
+        val dir = File(root)
+        assertTrue(dir.isDirectory, "$root is not found from ${File("").absolutePath}")
+        dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+    }
+
+    /** The signer entries that decode a request body and that no other type in app code names. */
+    private val signerEntries = listOf("refusalBeforeRouting(", "isForSingleKey(", "::refusalBeforeRouting", "::isForSingleKey")
+
+    /**
+     * The receivers of a decode call in app code that are not a signer: decoders of other bytes, the body decoders that
+     * everyDecodeSiteIsInsideTheGuard checks where they read a request, and the camera-frame decoders of the QR sandbox client, by file.
+     */
+    private val notSignerDecoders = setOf(
+        "Cbor", "Base58", "X25519Field", "AbiDecoder", "AlgoTxnDecoder", "ReviewRecordCodec", "newDecoder()",
+        "EthSignRequest", "SolSignRequest", "AlgoSignRequest", "EvmRequestBody",
+        "BinderQrDecodeTransport.kt target", "QrDecodeClient.kt transport", "QrDecodeService.kt decoder", "QrScanner.kt client",
+    )
+
+    /**
+     * The calls in [code], the code of the file [fileName], of a signer entry that decodes a request body, each as "index: call". A decode call
+     * (or a decode reference) counts when its receiver is not in [notSignerDecoders]; a declaration of an entry does not count.
+     */
+    private fun signerEntryCalls(code: String, fileName: String): List<String> {
+        val named = signerEntries.flatMap { entry ->
+            namesOf(code, entry).filterNot { at -> code.substring(maxOf(0, at - 4), at) == "fun " }.map { at -> "$at: $entry" }
+        }
+        val decodes = listOf(".decode(", "::decode").flatMap { call ->
+            namesOf(code, call).mapNotNull { at ->
+                val receiver = receiverBefore(code, at)
+                // A bare ::decode names a function of the same class, which is no signer's.
+                if (call == "::decode" && receiver.isEmpty()) return@mapNotNull null
+                if (receiver in notSignerDecoders || "$fileName $receiver" in notSignerDecoders) null else "$at: $receiver$call"
+            }
+        }
+        return (named + decodes).sortedBy { it.substringBefore(": ").toInt() }
+    }
+
+    /** The uses of [name] in [code]. A name that does not end in a bracket must end there: "::decode" does not match "::decodeCall". */
+    private fun namesOf(code: String, name: String): List<Int> = callsOf(code, name).filter { at ->
+        val next = at + name.length
+        name.endsWith("(") || next >= code.length || !(code[next].isLetterOrDigit() || code[next] == '_')
+    }
+
+    /** The receiver written just before [at] in [code]: a name, or a call such as "newDecoder()", with a safe-call mark dropped. */
+    private fun receiverBefore(code: String, at: Int): String {
+        var end = at
+        if (end > 0 && code[end - 1] == '?') end--
+        var call = ""
+        if (end > 0 && code[end - 1] == ')') {
+            var depth = 0
+            var i = end - 1
+            while (i >= 0) {
+                if (code[i] == ')') depth++
+                if (code[i] == '(') depth--
+                if (depth == 0) break
+                i--
+            }
+            if (i < 0) return ""
+            end = i
+            call = "()"
+        }
+        var start = end
+        while (start > 0 && (code[start - 1].isLetterOrDigit() || code[start - 1] == '_')) start--
+        return if (start == end) "" else code.substring(start, end) + call
+    }
 
     /** The index range of the body of the function whose header is [header], from its opening brace to its closing one. The header must occur once. */
     private fun bodyOf(code: String, header: String): IntRange {

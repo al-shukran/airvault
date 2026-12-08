@@ -121,6 +121,8 @@ internal fun SignedSendSteps(
                     explorerLabel = explorerUrl(now.id)?.let { "View on Explorer" },
                     onExplorer = { onExplorer(now.id) },
                     onDone = onDone,
+                    // TODO(#2805): the Cancel This Send review opens here. Until then the row takes no action.
+                    onCancel = {},
                     backLabel = backLabel,
                     onBack = onDone,
                     onLock = onLock,
