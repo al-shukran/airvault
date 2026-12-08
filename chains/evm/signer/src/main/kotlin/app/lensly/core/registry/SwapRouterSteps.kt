@@ -39,7 +39,7 @@ internal object SwapRouterSteps {
     private const val SINGLE = "(address,address,uint24,address,uint256,uint256,uint160)"
     private const val PATH = "(bytes,address,uint256,uint256)"
     private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf(100)
-    private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the calls.")
+    private fun deadlineExemption() = Exemption("Router deadline", "The router checks it before it runs the calls.")
 
     private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft(255)
 
@@ -103,7 +103,7 @@ internal object SwapRouterSteps {
         return when (selector) {
             MULTICALL -> if (signature == MULTICALL_SIGNATURE) multicall(call, call.items(0)) else null
             MULTICALL_DEADLINE -> if (signature == MULTICALL_DEADLINE_SIGNATURE) {
-                call.exempt(0, DEADLINE_EXEMPTION)
+                call.exempt(0, deadlineExemption())
                 multicall(call, call.items(1))
             } else {
                 null

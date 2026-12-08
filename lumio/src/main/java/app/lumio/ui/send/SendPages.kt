@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,16 +20,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -52,6 +52,7 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
 import app.airvault.core.model.AddressGroups
+import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirCheckbox
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
@@ -75,6 +76,8 @@ import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import java.math.BigInteger
+import java.util.Locale
 
 /** The five steps of a send, in the order the owner goes through them: Recipient, Amount, Review, Lensly Signs, Send. */
 internal const val STEP_RECIPIENT = 0
@@ -174,10 +177,10 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
 
 /** The line above a page's action, such as what to do next. */
 @Composable
-private fun SendHint(text: String, bottom: Dp = 10.dp) {
+private fun SendHint(text: String, bottom: Dp = 10.dp, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = Modifier.fillMaxWidth().padding(bottom = bottom),
+        modifier = modifier.fillMaxWidth().padding(bottom = bottom),
         style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
         color = LocalClearAirPalette.current.ink2,
         textAlign = TextAlign.Center,
@@ -283,10 +286,19 @@ fun SendRecipientPage(
     }
 }
 
+/** The Network Fee row's value while an EVM send has no gas limit, because the gas could not be estimated (#1927). */
+internal const val SET_GAS_LIMIT = "Set Gas Limit"
+
+/** The Amount page's note while an EVM send has no gas limit: the fee sheet opens with [suggestedGas] (#1927). */
+internal fun noEstimateAmountNote(suggestedGas: BigInteger): String =
+    "Gas could not be estimated, so Lumio will not guess a limit. Set Gas Limit opens with ${String.format(Locale.US, "%,d", suggestedGas)} gas, " +
+        "a starting point you can change. Unused gas is refunded."
+
 /**
  * The Amount page, step 2 of 5: the owner's amount set large and typed on the system's decimal keyboard, the To and From accounts, and the network
  * fee, which opens the fee sheet. [leaves] is what stays after the fee, and [amountError] replaces it, so the line under the amount never jumps.
- * Use Max is a text action. [note] says what the app chose for the owner, when it chose anything.
+ * Use Max is a text action. [note] says what the app chose for the owner, when it chose anything. [feeAlert] is an alert note under the fee row,
+ * such as the one that asks for a gas limit when the gas could not be estimated.
  */
 @Composable
 fun SendAmountPage(
@@ -314,6 +326,7 @@ fun SendAmountPage(
     spends: String? = null,
     onSpends: (() -> Unit)? = null,
     note: String?,
+    feeAlert: String? = null,
     canReview: Boolean,
     onReview: () -> Unit,
     onChangeRecipient: () -> Unit,
@@ -397,6 +410,7 @@ fun SendAmountPage(
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
         SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", amount = true, hairline = spends != null, onClick = onFee, modifier = Modifier.offset(y = if (amountError == null) (-2).dp else 0.dp))
         spends?.let { SendFactRow(label = "Spends", value = it, text = true, hairline = false, onClick = onSpends) }
+        feeAlert?.let { ClearAirAlertNote(text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
         note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs), vertical = 14.dp) }
     }
 }
@@ -405,7 +419,7 @@ fun SendAmountPage(
  * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in groups of four,
  * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
  * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. With a [confirm], the warning and its tick row
- * close the page, and Show to Lensly stays disabled, with [CONFIRM_HINT] under it, until the box is ticked.
+ * close the page, and Show to Lensly stays disabled, with the confirm's hint under it, until the box is ticked.
  */
 @Composable
 fun SendReviewPage(
@@ -426,9 +440,10 @@ fun SendReviewPage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     confirm: SendConfirm? = null,
+    canShow: Boolean = true,
 ) {
     val palette = LocalClearAirPalette.current
-    val held = confirm != null && !confirm.ticked
+    val waitsForTick = confirm != null && !confirm.ticked
     SendPage(
         title = "Review",
         backLabel = backLabel,
@@ -437,8 +452,8 @@ fun SendReviewPage(
         onLock = onLock,
         bottomAction = {
             SendHint(text = "Lensly shows this same sentence, address and fee next.", bottom = 14.dp)
-            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = !held)
-            if (held) Text(text = CONFIRM_HINT, style = ClearAirType.label, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xs))
+            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = canShow && !waitsForTick)
+            if (waitsForTick) SendHint(text = confirm!!.hint, bottom = 0.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs))
             ClearAirTextAction(text = "Edit", onClick = onEdit, modifier = Modifier.padding(top = 1.dp), labelLift = 6.dp)
         },
     ) {
@@ -524,24 +539,16 @@ fun SendReviewPage(
 }
 
 /**
- * A warning on the review that the owner ticks before the send is shown to Lensly: [warning] says what can happen, and [tick] is the words beside
- * the box. [ticked] is the box's state, which the caller owns and clears when the send it was ticked for changes.
+ * A warning on the Review page that needs a tick before Show to Lensly turns on: [text] is the warning, [tick] the label of the box, and [hint] the
+ * line under Show to Lensly while the box is not [ticked]. [onTick] gets the new state of the box.
  */
-class SendConfirm(val warning: String, val tick: String, val ticked: Boolean, val onTick: (Boolean) -> Unit)
+class SendConfirm(val text: String, val tick: String, val hint: String, val ticked: Boolean, val onTick: (Boolean) -> Unit)
 
-/** The line under a disabled Show to Lensly while a [SendConfirm] is not ticked. */
-const val CONFIRM_HINT = "Tick the box to show this send."
-
-/** The confirm row: the warning, then the standard checkbox with its words, the whole row one touch target that toggles the box. */
+/** The confirm row of [confirm]: its warning in full as an alert note, then the standard checkbox with its label in body type. */
 @Composable
 private fun SendConfirmRow(confirm: SendConfirm) {
     val palette = LocalClearAirPalette.current
-    Spacer(Modifier.height(ClearAirSpacing.xs))
-    // The warning wraps to as many lines as it takes, its lines hung after the mark, so no word of it is cut (a status mark keeps to one line).
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(text = "! ", style = ClearAirType.label, color = palette.sparkText)
-        Text(text = confirm.warning, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
-    }
+    ClearAirAlertNote(text = confirm.text, modifier = Modifier.padding(top = ClearAirSpacing.sm))
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -552,7 +559,7 @@ private fun SendConfirmRow(confirm: SendConfirm) {
     ) {
         ClearAirCheckbox(checked = confirm.ticked)
         Spacer(Modifier.width(ClearAirSpacing.sm))
-        Text(text = confirm.tick, style = ClearAirType.body, color = palette.ink)
+        Text(text = confirm.tick, style = ClearAirType.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp), color = palette.ink)
     }
 }
 

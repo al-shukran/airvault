@@ -739,6 +739,9 @@ internal fun coinsWarning(held: HeldCoins): String? = if (held.isEmpty()) {
 /** The words beside the box that confirms a send of held coins. */
 internal const val COINS_TICK = "I accept spending these coins."
 
+/** The line under a disabled Show to Lensly while the box that confirms a send of held coins is not ticked. */
+internal const val COINS_HINT = "Tick the box to show this send."
+
 /** The note on the Amount page after Use Max, naming the held coins it left out and their total. Null when it left none out. */
 internal fun useMaxNote(leftOut: HeldCoins): String? = if (leftOut.isEmpty()) {
     null
@@ -751,7 +754,7 @@ internal fun useMaxNote(leftOut: HeldCoins): String? = if (leftOut.isEmpty()) {
  * this very plan, so a new plan, with a changed fee or coin choice, starts unticked.
  */
 internal fun coinsConfirm(plan: BtcSendPlan, tickedFor: BtcSendPlan?, onTick: (Boolean) -> Unit): SendConfirm? =
-    coinsWarning(plan.heldSpent)?.let { SendConfirm(warning = it, tick = COINS_TICK, ticked = tickedFor === plan, onTick = onTick) }
+    coinsWarning(plan.heldSpent)?.let { SendConfirm(text = it, tick = COINS_TICK, hint = COINS_HINT, ticked = tickedFor === plan, onTick = onTick) }
 
 /** Whether the review of [plan] may go on to Lensly: always when it spends no held coin, else only once the owner ticked this very plan. */
 internal fun btcMayShow(plan: BtcSendPlan, tickedFor: BtcSendPlan?): Boolean = plan.heldSpent.isEmpty() || tickedFor === plan

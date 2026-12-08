@@ -18,12 +18,12 @@ import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.COINS_HINT
 import app.lumio.COINS_TICK
 import app.lumio.btcMayShow
 import app.lumio.btcRows
 import app.lumio.coinsConfirm
 import app.lumio.pair.PairFixtures
-import app.lumio.ui.send.CONFIRM_HINT
 import app.lumio.ui.send.SendReviewPage
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -89,7 +89,7 @@ class BtcReviewCoinsTest {
         val confirm = assertNotNull(coinsConfirm(plan, tickedFor = null) {})
         assertEquals(
             "This send spends 1 coin that could not be checked. Inscriptions or runes on these coins can leave your wallet with this send.",
-            confirm.warning,
+            confirm.text,
         )
         assertEquals("I accept spending these coins.", confirm.tick)
         assertFalse(confirm.ticked)
@@ -105,7 +105,7 @@ class BtcReviewCoinsTest {
         assertEquals(
             "This send spends 2 coins with inscriptions or runes and 1 coin that could not be checked. " +
                 "Inscriptions or runes on these coins can leave your wallet with this send.",
-            assertNotNull(coinsConfirm(plan, tickedFor = null) {}).warning,
+            assertNotNull(coinsConfirm(plan, tickedFor = null) {}).text,
         )
         assertFalse(btcMayShow(plan, tickedFor = null))
     }
@@ -119,7 +119,7 @@ class BtcReviewCoinsTest {
         assertEquals("1 Marked", rowsOf(plan).single { it.label == "Coins" }.value)
         assertEquals(
             "This send spends 1 coin with an inscription or rune. Inscriptions or runes on these coins can leave your wallet with this send.",
-            assertNotNull(coinsConfirm(plan, tickedFor = null) {}).warning,
+            assertNotNull(coinsConfirm(plan, tickedFor = null) {}).text,
         )
         assertFalse(btcMayShow(plan, tickedFor = null))
     }
@@ -153,13 +153,13 @@ class BtcReviewCoinsTest {
         }
 
         compose.onNodeWithText("Show to Lensly").assertIsNotEnabled()
-        compose.onNodeWithText(CONFIRM_HINT).assertExists()
+        compose.onNodeWithText(COINS_HINT).assertExists()
         compose.onNodeWithText("Tick the box to show this send.").assertExists()
 
         compose.onNodeWithText(COINS_TICK).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Show to Lensly").assertIsEnabled()
-        compose.onNodeWithText(CONFIRM_HINT).assertDoesNotExist()
+        compose.onNodeWithText(COINS_HINT).assertDoesNotExist()
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.waitForIdle()
         assertEquals(1, shown)
@@ -167,7 +167,7 @@ class BtcReviewCoinsTest {
         compose.onNodeWithText(COINS_TICK).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Show to Lensly").assertIsNotEnabled()
-        compose.onNodeWithText(CONFIRM_HINT).assertExists()
+        compose.onNodeWithText(COINS_HINT).assertExists()
     }
 
     @Test

@@ -73,6 +73,17 @@ class WalletStoreKindTest {
         secret.privateKey.fill(0)
     }
 
+    /** The metadata of a Single Key wallet stores the address of its key, so its address is read without its key (#2661). */
+    @Test
+    fun aSingleKeyWalletStoresTheAddressOfItsKey() {
+        val id = newSingleKey()
+
+        val stored = WalletRecords.decodeMeta(id, assertNotNull(session.getRecord(id, WalletRecords.META)))
+
+        assertEquals(KEY_ADDRESS, stored.singleKeyAddress)
+        assertEquals(listOf(KEY_ADDRESS), WalletStore(session, secretSeam = { error("addresses read the key") }).addresses(id, 1))
+    }
+
     @Test
     fun itsOnlyAccountIsTheAddressOfItsKey() {
         val id = newSingleKey()

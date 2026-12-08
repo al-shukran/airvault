@@ -19,8 +19,10 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.canonicalBytes
 import app.lensly.app.AddressNotes
+import app.lensly.app.ReviewRecordCodec
 import app.lensly.app.SigningAccount
 import app.lensly.app.addressesIn
+import app.lensly.core.vault.REVIEW_RECORD_MAX_BYTES
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.flow.guardedDecode
 import java.security.MessageDigest
@@ -86,7 +88,7 @@ private const val MAX_RECORD_ROWS = 200
 fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHash: String, displayName: String): ReviewRecord {
     val reviewed = entry.reviewed
     val facts = reviewed?.review?.recordFacts(entry.acknowledged)
-    return ReviewRecord(
+    val record = ReviewRecord(
         atMs = atMs,
         outcome = entry.outcome,
         kind = kindOf(entry.request.header.kind),
@@ -106,7 +108,44 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
         acknowledged = entry.acknowledged,
         warnings = facts?.warnings.orEmpty(),
     )
+    return fittedToSlot(record)
 }
+
+/**
+ * [record] as it fits one Review Record pool slot. A record that fits is kept as it is. Otherwise its rows keep their text in order until the
+ * slot is full, and a label or value that would pass it is cut between characters, with the bytes left out counted ("... N more bytes"). The
+ * review the owner read still showed the text whole; only the record keeps it cut.
+ */
+private fun fittedToSlot(record: ReviewRecord): ReviewRecord {
+    if (ReviewRecordCodec.encode(record).size <= REVIEW_RECORD_MAX_BYTES) return record
+    // The bytes of the record with every row empty: its other fields, the length of each label and text, and each address flag.
+    val frame = ReviewRecordCodec.encode(record.copy(params = record.params.map { it.copy(label = "", text = "") })).size
+    var left = REVIEW_RECORD_MAX_BYTES - frame - CUT_RESERVE_BYTES * 2 * record.params.size
+    val params = record.params.map { row ->
+        val label = cutTo(row.label, left).also { left -= utf8Size(it) }
+        val text = cutTo(row.text, left).also { left -= utf8Size(it) }
+        // A cut text is no longer an address: kept as text, it is never listed or shown as one.
+        RecordRow(label, text, isAddress = row.isAddress && text == row.text)
+    }
+    return record.copy(params = params)
+}
+
+/**
+ * The most bytes the cut form adds to a cut text: "... " and " more bytes" around a count of at most ten digits. Each label and value has
+ * this much set aside, so the cut form of every row still fits the slot.
+ */
+private const val CUT_RESERVE_BYTES = 32
+
+/** [text] whole when its UTF-8 bytes fit [limit], otherwise its first bytes up to [limit], cut between characters, and the count of the rest. */
+private fun cutTo(text: String, limit: Int): String {
+    val bytes = text.toByteArray(Charsets.UTF_8)
+    if (bytes.size <= limit) return text
+    var cut = limit.coerceAtLeast(0)
+    while (cut > 0 && (bytes[cut].toInt() and 0xC0) == 0x80) cut-- // a continuation byte: the cut would split a character
+    return String(bytes, 0, cut, Charsets.UTF_8) + "... ${bytes.size - cut} more bytes"
+}
+
+private fun utf8Size(text: String): Int = text.toByteArray(Charsets.UTF_8).size
 
 /**
  * The origin a request names, and the SHA-256 of the data it asks to sign, as its chain app reads them (spec 8.6). For Algorand that data is the
