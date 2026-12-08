@@ -265,15 +265,8 @@ class BtcSendPlanTest {
         val supply = 2_100_000_000_000_000L
         // Each coin is an amount, and their sum is not. The small coin alone would pay the send.
         val coins = listOf(coin(supply, 0, 1), coin(1_000_000, 1, 2))
-        val spendable = BtcSpendable(coins, nextChangeIndex = 0)
-        val over = BtcSendInput.overBalance(30_000, 0L)
-
-        assertEquals(0L, spendable.availableSats, "the available total is treated as 0")
-        assertEquals("More than your available 0 BTC", over)
-        assertEquals(over, BtcSendInput.amountError("0.0003", spendable.availableSats), "the send page's words for any amount")
-        assertEquals(over, assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, other, 30_000, 1.0) }.message)
-        assertEquals(over, assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, other, 30_000, 1.0, listOf(coins[1])) }.message)
-        assertFailsWith<IllegalArgumentException> { BtcSend.maxAmountSats(watch, spendable, other, feeRateSatPerVb = 1.0) }
+        // Decision (2026-12-08, #2276): never an available total of 0; no spendable set holds them, so no page or plan can show one.
+        assertFailsWith<IllegalArgumentException> { BtcSpendable(coins, nextChangeIndex = 0) }
 
         // No false refusal: coins that add up to the supply itself.
         val atSupply = BtcSpendable(listOf(coin(supply - 1_000_000, 0, 1), coin(1_000_000, 1, 2)), nextChangeIndex = 0)

@@ -137,8 +137,14 @@ private suspend fun <T> attempt(read: suspend () -> T): T = try {
  * [heldByPendingSend] is true when a confirmed output was left out, because an unconfirmed transaction of the account already spends it.
  */
 class BtcSpendable(val coins: List<BtcCoin>, val nextChangeIndex: Int, val heldByPendingSend: Boolean = false) {
-    /** The total of [coins] in satoshis. Coins that add up past the coin supply are not real: their total is 0, and nothing is planned from them. */
-    val availableSats: Long get() = sumSats(coins.map { it.valueSats }) ?: 0L
+    init {
+        // Coins that add up past the coin supply are not real, so they are never shown as an available total (#2276). [BtcSend.spendable]
+        // reads such a listing as an unreadable answer before it gets here.
+        require(sumSats(coins.map { it.valueSats }) != null) { "The coins add up past the coin supply." }
+    }
+
+    /** The total of [coins] in satoshis. */
+    val availableSats: Long get() = checkNotNull(sumSats(coins.map { it.valueSats }))
 }
 
 /** The refusal when the coins that are left cannot pay a send, because an unconfirmed send of the account already spends the others. */
@@ -244,6 +250,11 @@ object BtcSend {
                 throw BtcReadException(BtcReadStep.PREVIOUS_TRANSACTIONS, ProviderError.Unreadable(SHAPE_MESSAGE))
             }
         }
+        // Each listed value is an amount, but the coins of several addresses may still add up past the coin supply. Such a listing is an
+        // unreadable answer, never a total of 0 available (decision 2026-12-08, #2276).
+        if (sumSats(listed.map { it.third.valueSats }) == null) {
+            throw BtcReadException(BtcReadStep.UNSPENT_OUTPUTS, ProviderError.Unreadable(SHAPE_MESSAGE))
+        }
         val marked = indexer?.markedOutputs(listed.map { it.third.txid to it.third.vout }).orEmpty()
         val coins = listed.map { (branch, index, utxo) ->
             BtcCoin(previous.getValue(utxo.txid), utxo.vout, branch, index, riskMarked = (utxo.txid to utxo.vout) in marked)
@@ -279,8 +290,6 @@ object BtcSend {
         chosen: List<BtcCoin>? = null,
     ): BtcSendPlan {
         require(amountSats >= DUST_SATS) { "The amount is below the dust limit of $DUST_SATS sat." }
-        // Coins that add up past the coin supply are not real: their available total is 0, so no amount is planned from them.
-        if (sumSats(spendable.coins.map { it.valueSats }) == null) throw IllegalArgumentException(BtcSendInput.overBalance(amountSats, 0L))
         val network = account.network
         val recipientScript = scriptOf(network, recipient)
         val changeScript = scriptOf(network, account.changeAddress(spendable.nextChangeIndex))

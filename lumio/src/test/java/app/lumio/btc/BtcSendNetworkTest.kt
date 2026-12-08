@@ -186,6 +186,32 @@ class BtcSendNetworkTest {
     @Test
     fun aPreviousOutputThatDiffersFromTheListedValueIsUnreadable() = assertPreviousTransactionUnreadable(100_001L)
 
+    /** Receive addresses 0 and 1 each listed as holding one confirmed output, of [first] and [second] sat, with their raw transactions. */
+    private fun fundTwoAddresses(first: Long, second: Long) {
+        listOf(first, second).forEachIndexed { index, value ->
+            val funding = BtcFixtures.funding(account, 0, index, value)
+            raw[funding.txid.toString()] = Transaction.write(funding).toHex()
+            val address = watch.receiveAddress(index)
+            fake.stats[address] = addressJson(chain = side(fundedSum = value, fundedCount = 1, txCount = 1))
+            fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":$value,"status":{"confirmed":true,"block_height":850000}}]"""
+        }
+    }
+
+    @Test
+    fun coinsThatAddUpPastTheCoinSupplyAreUnreadableNotZeroAvailable() = runBlocking<Unit> {
+        // Each coin is an amount; their sum is not. Decision (2026-12-08, #2276): an unreadable answer, never "0 BTC available".
+        fundTwoAddresses(MAX_SATS, 1_000_000L)
+        val error = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.UNSPENT_OUTPUTS, error.step)
+        assertTrue(error.failure is ProviderError.Unreadable, error.failure.toString())
+    }
+
+    @Test
+    fun coinsThatAddUpToTheCoinSupplyAreAvailable() = runBlocking<Unit> {
+        fundTwoAddresses(MAX_SATS - 1_000_000L, 1_000_000L)
+        assertEquals(MAX_SATS, BtcSend.spendable(watch, scheduler()).availableSats)
+    }
+
     /** A plan that spends the funding and its signed transaction, as Lensly answers it. */
     private fun signedSend(): Pair<BtcSendPlan, PairedSignature<Transaction>> {
         val spend = fund()
