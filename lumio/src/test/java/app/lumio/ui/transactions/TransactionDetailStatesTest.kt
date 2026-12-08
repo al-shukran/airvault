@@ -15,6 +15,7 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
+import app.lumio.transactions.PendingAttempt
 import app.lumio.transactions.TxDetail
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -43,6 +44,8 @@ class TransactionDetailStatesTest {
         direction: TxDirection = TxDirection.OUT,
         explorerUrl: String? = null,
         blockNumber: Long? = null,
+        usd: Double? = null,
+        attempt: PendingAttempt? = null,
     ): TxDetail = TxDetail(
         tx = LumioTx(
             id = "tx-1",
@@ -61,12 +64,13 @@ class TransactionDetailStatesTest {
             inputData = null,
             memo = null,
         ),
-        usd = null,
+        usd = usd,
         comment = null,
         chain = "Ethereum",
         feeText = null,
         explorerUrl = explorerUrl,
         flags = emptyList(),
+        attempt = attempt,
     )
 
     private fun show(detail: TxDetail, onAddress: (String) -> Unit = {}, onExplorer: () -> Unit = {}) {
@@ -155,5 +159,34 @@ class TransactionDetailStatesTest {
 
         compose.onNodeWithTag(TX_EXPLORER_TAG).performClick()
         assertTrue(opened)
+    }
+
+    @Test
+    fun aPendingSendShowsItsCardWithItsAttemptAndItsMaxFee() {
+        show(detail(status = TxStatus.PENDING, attempt = PendingAttempt(number = 1, attempts = 1, maxFee = "0.0000504 ETH", gwei = "2.4")))
+
+        compose.onNodeWithText("Pending Send").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1 attempt · not confirmed yet · max fee 2.4 gwei").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cancel This Send").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Max Fee").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("0.0000504 ETH").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Attempt 1, if it confirms").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Attempt 1").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aConfirmedSendShowsNoCardAndNoAttemptLines() {
+        show(detail(status = TxStatus.CONFIRMED))
+
+        assertTrue(compose.onAllNodesWithText("Pending Send").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Max Fee").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Attempt 1", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aPendingSendSaysItsValueInDollarsBesideItsStatus() {
+        show(detail(status = TxStatus.PENDING, usd = 20_785.65))
+
+        compose.onNodeWithText("\$20,785.65", substring = true).assertIsDisplayed()
     }
 }

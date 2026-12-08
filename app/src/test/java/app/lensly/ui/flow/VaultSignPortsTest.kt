@@ -496,7 +496,11 @@ class VaultSignPortsTest {
         }
     }
 
-    /** A request that also claims an input of a key outside the vault names the routed wallet's account alone, and signs only that input. */
+    /**
+     * A request that also claims an input of a key outside the vault, whose derivation names that key's own fingerprint (a payjoin or another
+     * party's input, #1954), names the routed wallet's account alone: it is reviewed with the outside-inputs warning, not refused as several
+     * accounts, and only the input of this wallet is signed.
+     */
     @Test
     fun aBitcoinRequestWithAnOutsideInputSignsOnlyTheAccountOfTheRoutedWallet() {
         val (session, id) = sessionWithWallet()
@@ -515,7 +519,12 @@ class VaultSignPortsTest {
             val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertEquals(listOf(fingerprintOf(ports)), ready.request.header.signers.map { it.fingerprint })
+            assertTrue("bitcoin.external-inputs" in ready.review.warnings.map { it.code }, ready.review.warnings.toString())
             assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
+            val response = BitcoinSigner().sign(BitcoinSigner().decode(ready.request), approval, WalletKeyAccess(seed()))
+            val signed = BtcPsbt.parse(assertIs<Cbor.Bytes>(Cbor.decode(response.cbor)).value)
+            assertTrue(signed.inputs[0].partialSigs.isNotEmpty(), "the input of this wallet must be signed")
+            assertTrue(signed.inputs[1].partialSigs.isEmpty(), "the foreign input must stay unsigned")
         } finally {
             session.close()
         }
