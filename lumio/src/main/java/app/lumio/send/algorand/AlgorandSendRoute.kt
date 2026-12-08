@@ -202,6 +202,9 @@ internal fun AlgorandSendRoute(
     var amountOpens by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // The amount the last review refused. While the page holds it, the line under the amount shows the review's refusal, not the local check
+    // against the fresh Use Max that the review's read brings.
+    var refusedAmount by remember { mutableStateOf<String?>(null) }
     var recipientStatus by remember { mutableStateOf(RECIPIENT_HINT) }
     var scan by remember { mutableStateOf(SignatureScan()) }
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
@@ -287,6 +290,7 @@ internal fun AlgorandSendRoute(
     fun review() {
         if (loaded == null) return
         val asset = selected
+        val reviewed = amount
         busy = true
         notice = null
         scope.launch {
@@ -301,7 +305,10 @@ internal fun AlgorandSendRoute(
                     notice = null
                     step = AlgorandSendStep.Review(plan)
                 },
-                onFailure = { error -> notice = AlgorandSend.ownerWords(error, PREPARE_FAILED) },
+                onFailure = { error ->
+                    notice = AlgorandSend.ownerWords(error, PREPARE_FAILED)
+                    refusedAmount = reviewed
+                },
             )
         }
     }
@@ -486,7 +493,7 @@ internal fun AlgorandSendRoute(
                 onAsset = if (assets.size > 1) { { assetSheet = true } } else null,
                 amount = amount,
                 onAmount = { amount = it },
-                amountError = amountError ?: notice,
+                amountError = if (amount == refusedAmount) notice ?: amountError else amountError ?: notice,
                 leaves = values.leaves,
                 onUseMax = if (maxUnits != null && maxUnits.signum() > 0) {
                     { amount = AlgorandAssets.text(maxUnits, selected.decimals) }

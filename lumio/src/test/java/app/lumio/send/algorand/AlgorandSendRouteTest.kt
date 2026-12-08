@@ -181,10 +181,12 @@ class AlgorandSendRouteTest {
         val fresh = valuesOf(fundsNow(), filled)
         compose.onNodeWithText("Review").performClick()
 
-        // The review refuses, so the Amount page stays, and its Use Max and fee now come from the read the review made.
+        // The review refuses, so the Amount page stays, and its Use Max and fee now come from the read the review made. The line under the
+        // amount shows the review's refusal, as before the fresh read, not the local check against the fresh Use Max (decision 2026-12-08).
         val freshMax = checkNotNull(fresh.max)
         // The line under the amount starts with its alert mark.
-        awaitText("More than your available ${AlgorandAssets.text(freshMax, 6)} ALGO", substring = true)
+        awaitText(NOT_ENOUGH, substring = true)
+        assertEquals(0, compose.onAllNodesWithText("More than your available", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodesWithText(AlgorandFormat.amount(checkNotNull(fresh.fee))).fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodesWithText(checkNotNull(fresh.balance)).fetchSemanticsNodes().size)
@@ -326,6 +328,7 @@ class AlgorandSendRouteTest {
 
     private companion object {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val NOT_ENOUGH = "The account cannot pay this amount, the fee and the minimum balance that must stay in it. Lower the amount."
         const val GENESIS_HASH = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="
         const val ROUND = 61_000_000L
         const val WAIT_MS = 10_000L
