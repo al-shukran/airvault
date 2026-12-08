@@ -22,17 +22,19 @@ const val NOT_A_PSBT = "The Bitcoin request is not a valid PSBT."
 private const val UNHARDENED_MASK = 0x7FFF_FFFFL
 
 /**
- * The chain a PSBT names: the coin type of its first BIP32 path, on an input or an output, gives the network. Coin type 1 is testnet4,
- * and any other coin type, or a PSBT with no path, is mainnet.
+ * The chain a PSBT names before Lensly knows which wallet signs it: the chain of the first account its inputs claim, the first entry of
+ * [accountRefsOf]. A path shorter than an account path, or a path on an output, does not decide it, and a PSBT that claims no account is
+ * mainnet. Once the request is routed to a wallet, the app names the chain of that wallet's own account path with [chainOfAccount].
  */
-private fun chainOf(psbt: Psbt): ChainId {
-    val keyPaths = psbt.inputs.flatMap { input ->
-        input.derivationPaths.values.map { it.keyPath } + input.taprootDerivationPaths.values.map { it.keyPath }
-    } + psbt.outputs.flatMap { output ->
-        output.derivationPaths.values.map { it.keyPath } + output.taprootDerivationPaths.values.map { it.keyPath }
-    }
-    val coinType = keyPaths.firstOrNull()?.path?.getOrNull(1)?.and(UNHARDENED_MASK)
-    val testnet = coinType == TESTNET_COIN_TYPE.toLong()
+private fun chainOf(psbt: Psbt): ChainId =
+    accountRefsOf(psbt).firstOrNull()?.let(::chainOfAccount) ?: bitcoinManifest.networks.first { !it.testnet }.chainId
+
+/**
+ * The chain account [ref] is on: the coin type, the second level of its account path, gives the network. Coin type 1 is testnet4, and any
+ * other coin type, or a path too short to have one, is mainnet.
+ */
+fun chainOfAccount(ref: SignerRef): ChainId {
+    val testnet = ref.path.getOrNull(1)?.index == TESTNET_COIN_TYPE
     return bitcoinManifest.networks.first { it.testnet == testnet }.chainId
 }
 
@@ -60,8 +62,8 @@ private fun pathStep(child: Long): PathStep =
 
 /**
  * The parser of a PSBT request (spec 3.2), under the registry name `psbt` or the retired `crypto-psbt`. The body keeps the UR type the request
- * used and the PSBT in its serialized form, which the app reads. The header names the network the PSBT's derivation paths name, and mainnet
- * when it names none. It also names the accounts the inputs claim, and the wallet is found from those accounts, not from the PSBT alone.
+ * used and the PSBT in its serialized form, which the app reads. The header names the network of the first account the inputs claim, and
+ * mainnet when they claim none. It also names the accounts the inputs claim, and the wallet is found from those accounts, not from the PSBT alone.
  */
 object BitcoinRequestParser : RequestParser {
     /** The refusal of a scanned UR of another type. */
