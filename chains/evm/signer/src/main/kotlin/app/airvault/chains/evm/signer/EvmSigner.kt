@@ -106,25 +106,40 @@ object EvmSigner : SignerApp<EvmDecoded> {
         val requestId = requireNotNull(parsed.request.requestId) { NO_REQUEST_ID }
         val signer = request.header.signers.singleOrNull() ?: throw IllegalArgumentException(NOT_ONE_SIGNER)
         val path = Path(signer.path.ifEmpty { singleKeyPath.steps })
+        // Every refusal that the request and the review give alone runs before the key is read (#2955).
+        val approvedSender = senderOf(approval.review)
+        val signatureWith = signingOf(parsed, approval.review)
         val sender = addressOf(keys.publicKey(Curve.SECP256K1, path).bytes)
-        require(sender.equals(senderOf(approval.review), ignoreCase = true)) { SENDER_MISMATCH }
-        val signDigest: (ByteArray) -> EcdsaSignature = { digest -> keys.signEcdsaSecp256k1(path, digest) }
-        val signData = parsed.request.signData
-        val signature = when (parsed.request.dataType) {
-            DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> TxSigner.signatureOf(signData, EvmSigned(txOf(parsed).signedFields()), signDigest)
-            DataType.PERSONAL_MESSAGE -> MessageSigner.signatureOf(EvmMessageField.Message(signData), signDigest)
-            DataType.TYPED_DATA -> {
-                // The signature covers the typed data of the body, which the approved review shows. It is not parsed from signData here.
-                val typed = when (val result = parsed.typed) {
-                    is TypedDataParser.Result.Ok -> result.data
-                    is TypedDataParser.Result.Rejected -> throw IllegalArgumentException(EvmRefusals.shown(result.reason))
-                    null -> throw IllegalArgumentException(CANNOT_BE_READ)
-                }
-                requireReviewedHashes(approval.review, typed)
-                TypedDataSigner.signatureOf(typed, signDigest)
-            }
-        }
+        require(sender.equals(approvedSender, ignoreCase = true)) { SENDER_MISMATCH }
+        val signature = signatureWith { digest -> keys.signEcdsaSecp256k1(path, digest) }
         return SignResponse(EvmSignResponse.UR_TYPE, EvmSignResponse.cbor(requestId, signature))
+    }
+}
+
+/**
+ * The signing of the data of [parsed], which [review] shows, given the digest signer. Every refusal of the data runs here, before it is returned,
+ * so the caller reads no key for a request it refuses (#2955): a transaction or typed data that did not read, a transaction that is not its
+ * signData, and typed data whose hashes [review] does not show.
+ */
+private fun signingOf(parsed: ParsedRequest, review: Review): ((ByteArray) -> EcdsaSignature) -> ByteArray {
+    val signData = parsed.request.signData
+    when (parsed.request.dataType) {
+        DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> {
+            val signed = EvmSigned(txOf(parsed).signedFields())
+            TxSigner.payloadOf(signData, signed)
+            return { signDigest -> TxSigner.signatureOf(signData, signed, signDigest) }
+        }
+        DataType.PERSONAL_MESSAGE -> return { signDigest -> MessageSigner.signatureOf(EvmMessageField.Message(signData), signDigest) }
+        DataType.TYPED_DATA -> {
+            // The signature covers the typed data of the body, which the approved review shows. It is not parsed from signData here.
+            val typed = when (val result = parsed.typed) {
+                is TypedDataParser.Result.Ok -> result.data
+                is TypedDataParser.Result.Rejected -> throw IllegalArgumentException(EvmRefusals.shown(result.reason))
+                null -> throw IllegalArgumentException(CANNOT_BE_READ)
+            }
+            requireReviewedHashes(review, typed)
+            return { signDigest -> TypedDataSigner.signatureOf(typed, signDigest) }
+        }
     }
 }
 
