@@ -346,10 +346,54 @@ object SolanaRequestCheck {
         unknownCalls: UnknownCallPolicy = UnknownCallPolicy.WARN,
         fees: SolanaFees = SolanaFees.DEFAULT,
     ): Result {
-        if (request.origin?.let(::isSingleLinePrintable) == false) return Result.Refused(UNREADABLE_ORIGIN)
+        val signData = readSignData(request)
+        val instructions = instructionsOf(signData)
+        requestOnlyRefusal(request, signData, instructions)?.let { return Result.Refused(it) }
         val index = accountIndexOf(request.derivationPath) ?: return Result.Refused(PATH_REFUSED)
         val signer = accountKeys.getOrNull(index) ?: return Result.Refused(UNKNOWN_ACCOUNT)
-        return checkSigner(request, readSignData(request), index, signer, tokens, unknownCalls, fees)
+        return checkSigner(request, signData, instructions, index, signer, tokens, unknownCalls, fees)
+    }
+
+    /**
+     * The refusal of [request] by the rules whose inputs are the request, its [signData] and the [instructions] of that sign data, or null when
+     * none of them refuses it. These rules read no account key, so [SolanaSigner.decode] runs them before any key is opened, and [check],
+     * [checkSigner] and [SolanaSigner.sign] run them first (#2250). The rules that read the wallet's keys or the signing key ([UNKNOWN_ACCOUNT],
+     * [DIFFERENT_ADDRESS], [NOT_A_SIGNER], [SIGNER_NOT_NAMED], [SIGNER_NOT_FIRST]) and the Unknown Contract Calls setting are not here.
+     */
+    fun requestOnlyRefusal(request: SolSignRequest, signData: SignData, instructions: List<SolanaInstruction>): String? {
+        if (request.origin?.let(::isSingleLinePrintable) == false) return UNREADABLE_ORIGIN
+        if (accountIndexOf(request.derivationPath) == null) return PATH_REFUSED
+        return when (signData) {
+            is SignData.Transaction -> transactionRefusal(signData.message, instructions)
+            is SignData.Message -> messageRefusal(signData)
+        }
+    }
+
+    /** The request-only refusal of a transaction: one that cannot be read, lists an account twice, or breaks a compute budget or lookup rule. */
+    private fun transactionRefusal(decoded: SolanaMessage.Result, instructions: List<SolanaInstruction>): String? {
+        val message = when (decoded) {
+            is SolanaMessage.Result.Ok -> decoded.message
+            is SolanaMessage.Result.Rejected -> return SolanaRefusals.shown(decoded.reason)
+        }
+        val keys = message.accountKeys
+        if (keys.map { it.toList() }.toSet().size != keys.size) return DUPLICATE_ACCOUNT
+        if (instructions.count { it is SolanaInstruction.SetComputeUnitLimit } > 1 ||
+            instructions.count { it is SolanaInstruction.SetComputeUnitPrice } > 1
+        ) {
+            return DUPLICATE_COMPUTE_BUDGET
+        }
+        if (instructions.any { it is SolanaInstruction.Raw && it.programId.isStatic(COMPUTE_BUDGET_PROGRAM) }) return UNREAD_COMPUTE_BUDGET
+        if (instructions.any { instruction -> valueRecipients(instruction).any { it is SolanaMessageAccount.Lookup } }) {
+            return LOOKUP_RECIPIENT_REFUSAL
+        }
+        return null
+    }
+
+    /** The request-only refusal of a message to sign: bytes that decode as a transaction, or bytes that are not a Solana off-chain message. */
+    private fun messageRefusal(signData: SignData.Message): String? {
+        if (signData.asTransaction) return TRANSACTION_AS_MESSAGE
+        val rejected = signData.offchain as? SolanaOffchainMessage.Result.Rejected ?: return null
+        return SolanaRefusals.shown(rejected.reason)
     }
 
     /**
@@ -409,6 +453,7 @@ object SolanaRequestCheck {
         unknownCalls: UnknownCallPolicy = UnknownCallPolicy.WARN,
         fees: SolanaFees = SolanaFees.DEFAULT,
     ): Result {
+        requestOnlyRefusal(request, signData, instructions)?.let { return Result.Refused(it) }
         val named = request.address
         if (named != null && !named.contentEquals(signer)) return Result.Refused(DIFFERENT_ADDRESS)
         return when (signData) {
@@ -434,22 +479,10 @@ object SolanaRequestCheck {
             is SolanaMessage.Result.Ok -> decoded.message
             is SolanaMessage.Result.Rejected -> return Result.Refused(SolanaRefusals.shown(decoded.reason))
         }
-        val keys = message.accountKeys
-        if (keys.map { it.toList() }.toSet().size != keys.size) return Result.Refused(DUPLICATE_ACCOUNT)
-        if (keys.take(message.header.numRequiredSignatures).none { it.contentEquals(signer) }) return Result.Refused(NOT_A_SIGNER)
-        if (instructions.count { it is SolanaInstruction.SetComputeUnitLimit } > 1 ||
-            instructions.count { it is SolanaInstruction.SetComputeUnitPrice } > 1
-        ) {
-            return Result.Refused(DUPLICATE_COMPUTE_BUDGET)
-        }
-        if (instructions.any { it is SolanaInstruction.Raw && it.programId.isStatic(COMPUTE_BUDGET_PROGRAM) }) {
-            return Result.Refused(UNREAD_COMPUTE_BUDGET)
-        }
+        // The request-only rules (requestOnlyRefusal) have already run.
+        if (message.accountKeys.take(message.header.numRequiredSignatures).none { it.contentEquals(signer) }) return Result.Refused(NOT_A_SIGNER)
         if (unknownCalls == UnknownCallPolicy.REFUSE && instructions.any { it is SolanaInstruction.Raw }) {
             return Result.Refused(UNKNOWN_PROGRAM_REFUSAL)
-        }
-        if (instructions.any { instruction -> valueRecipients(instruction).any { it is SolanaMessageAccount.Lookup } }) {
-            return Result.Refused(LOOKUP_RECIPIENT_REFUSAL)
         }
         val lookups = message.instructions
             .flatMap { listOf(it.programIdIndex) + it.accountIndices }
@@ -499,7 +532,7 @@ object SolanaRequestCheck {
         origin: String?,
         fees: SolanaFees,
     ): Result {
-        if (signData.asTransaction) return Result.Refused(TRANSACTION_AS_MESSAGE)
+        // The request-only rules (requestOnlyRefusal) have already run, a transaction sent as a message included.
         val offchain = when (val parsed = signData.offchain) {
             is SolanaOffchainMessage.Result.Ok -> parsed.message
             is SolanaOffchainMessage.Result.Rejected -> return Result.Refused(SolanaRefusals.shown(parsed.reason))

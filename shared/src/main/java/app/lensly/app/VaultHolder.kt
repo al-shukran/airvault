@@ -3,8 +3,9 @@ package app.lensly.app
 import app.lensly.core.vault.VaultSession
 
 /**
- * Holds the one open [VaultSession], and the [SessionAttachment] kept for it. [lock] closes the session, which zeroes the Vault Key, and
- * drops the attachment with it.
+ * Holds the one open [VaultSession], and the [SessionAttachment] kept for it. [lock] first wipes the attachment, which cancels the
+ * background work kept for the session, and then closes the session, which zeroes the Vault Key. It does not wait for that work: work
+ * that was already running and reaches the session afterwards finds it closed, and reads nothing through it.
  *
  * An unlock takes [unlockEpoch] before it starts and hands it to [adopt] when it finishes. If the vault was locked
  * in between, the late session is closed and never kept, so a lock always wins.
@@ -32,7 +33,7 @@ class VaultHolder(
 
     /**
      * Keeps [opened] as the open session. Returns false, and closes [opened], if the vault was locked after [epoch]
-     * was read.
+     * was read. A session that [opened] replaces goes as in [lock]: its attachment is wiped first, then it is closed.
      */
     @Synchronized
     fun adopt(opened: VaultSession, epoch: Long): Boolean {
@@ -40,21 +41,30 @@ class VaultHolder(
             opened.close()
             return false
         }
-        session?.close()
-        attachment?.wipe()
+        try {
+            attachment?.wipe()
+        } finally {
+            session?.close()
+        }
         session = opened
         attachment = attach(opened)
         return true
     }
 
-    /** Closes the open session, zeroes its Vault Key and drops its attachment. Any unlock still running will not keep its session. */
+    /**
+     * Wipes and drops the attachment, then closes the open session and zeroes its Vault Key, even when the wipe fails. Any unlock still
+     * running will not keep its session.
+     */
     @Synchronized
     fun lock() {
         epoch++
-        session?.close()
-        session = null
-        attachment?.wipe()
-        attachment = null
+        try {
+            attachment?.wipe()
+        } finally {
+            attachment = null
+            session?.close()
+            session = null
+        }
     }
 }
 
@@ -63,6 +73,9 @@ class VaultHolder(
  * when a new session replaces the one it was kept for.
  */
 interface SessionAttachment {
-    /** Drops everything kept for the session. Called once, by [VaultHolder], before the attachment is let go. */
+    /**
+     * Drops everything kept for the session and cancels its background work. Called once, by [VaultHolder], while the session is still
+     * open and before it is closed.
+     */
     fun wipe() {}
 }

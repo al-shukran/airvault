@@ -84,7 +84,7 @@
 - fs-655-vault-fail-closed-wipe.md P2.4 2026-12-05 No unlock path names a raw stretch outside `unlockSoftKey`.
 - fs-655-vault-fail-closed-wipe.md P3.3 2026-12-05 The callers of the vault entry points are a fixed list, none in a QR, UR or network package.
 - fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
-- fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
+- superseded 2026-12-07, new text waits for acceptance: fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
 - fs-656-shown-equals-signed.md P3.3 2026-12-05 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request.
 - superseded 2026-12-05, reworded and accepted in Round 6 below: fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
 - fs-657-key-scope-boundaries.md P1.5 2026-12-05 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken.
@@ -200,5 +200,11 @@ The owner said yes to every line below with the question tool on 2026-12-05 at 1
 The owner said yes to every line below with the question tool on 2026-12-05 at 16:59 UTC, shown on the page plans/2026-12-05-fv-round6-before-after.html ("accept all round-6 lines as shown"). P3.4 was reworded after its first acceptance; its old line is marked superseded in Question 5 above.
 
 - fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request, and `appSign` checks it before `appSign` opens any key.
-- fs-656-shown-equals-signed.md P3.5 2026-12-05 `WalletStore.bitcoinReview` opens the seed and gives `BtcSigner.review` keys that can sign, before any approval exists; `review` calls no signing member of `KeyAccess`.
+- superseded 2026-12-08, new text waits for the owner: fs-656-shown-equals-signed.md P3.5 2026-12-05 `WalletStore.bitcoinReview` opens the seed and gives `BtcSigner.review` keys that can sign, before any approval exists; `review` calls no signing member of `KeyAccess`.
 - fs-656-shown-equals-signed.md P3.6 2026-12-05 `WalletStore.addresses` reads a Single Key wallet's private key and derives its address, also while a review is built and no approval exists; it builds no `KeyAccess` and makes no signature.
+
+## Decision on #2391, 2026-12-07
+
+The owner's decision of 2026-12-07 on issue #2391 accepts this line.
+
+- fs-656-shown-equals-signed.md P2.3b 2026-12-07 An Algorand asset with no catalog entry shows its amount in base units with no decimal count, because the signed bytes hold no decimals. (TESTED)

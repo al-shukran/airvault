@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import app.airvault.core.model.Danger
+import app.airvault.core.model.RecordRow
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.BitcoinRecordNotice
 import app.lensly.app.sign.BitcoinRecordOutput
@@ -87,11 +88,11 @@ class ReviewHistory(private val session: VaultSession) {
 /**
  * The binary layout of a Review Record, written the way [WalletRecords] writes its records: a version byte, then each field in
  * order. Text is a length and its UTF-8 bytes, so a long message fits, which DataOutputStream.writeUTF refuses past 64 KiB. Each
- * optional field is a flag, then its value when the flag is set. The Bitcoin facts come after the data hash, then the checks ticked and the
+ * optional field is a flag, then its value when the flag is set. A row is its label, its text and its address flag. The Bitcoin facts come after the data hash, then the checks ticked and the
  * warnings shown.
  */
 internal object ReviewRecordCodec {
-    private const val VERSION = 8
+    private const val VERSION = 11
     private const val MAX_TEXT_BYTES = 1 shl 20
     private const val MAX_ROWS = 256
     private const val MAX_OUTPUTS = 4096
@@ -193,12 +194,13 @@ internal object ReviewRecordCodec {
         writeInt(facts.outputs.size)
         facts.outputs.forEach { output ->
             writeOptional(output.address) { writeText(it) }
+            writeOptional(output.script) { writeText(it) }
             writeLong(output.amountSats)
             writeBoolean(output.isOwnChange)
         }
         writeInt(facts.outputsNotKept)
         writeOptional(facts.feeSats) { writeLong(it) }
-        writeOptional(facts.feeRateSatPerVb) { writeDouble(it) }
+        writeOptional(facts.feeRateTenths) { writeLong(it) }
         writeInt(facts.notices.size)
         facts.notices.forEach { notice ->
             writeByte(notice.level.wire)
@@ -212,32 +214,38 @@ internal object ReviewRecordCodec {
         val outputCount = readInt()
         require(outputCount in 0..MAX_OUTPUTS) { "Too many outputs." }
         val outputs = List(outputCount) {
-            BitcoinRecordOutput(address = readOptional { readText() }, amountSats = readLong(), isOwnChange = readBoolean())
+            BitcoinRecordOutput(
+                address = readOptional { readText() },
+                script = readOptional { readText() },
+                amountSats = readLong(),
+                isOwnChange = readBoolean(),
+            )
         }
         val outputsNotKept = readInt()
         require(outputsNotKept in 0..MAX_OUTPUTS) { "Too many outputs." }
         val feeSats = readOptional { readLong() }
-        val feeRateSatPerVb = readOptional { readDouble() }
+        val feeRateTenths = readOptional { readLong() }
         val noticeCount = readInt()
         require(noticeCount in 0..MAX_NOTICES) { "Too many notices." }
         val notices = List(noticeCount) {
             BitcoinRecordNotice(level = NoticeLevel.fromWire(readUnsignedByte()), text = readText())
         }
-        return BitcoinRecordFacts(scriptType, accountAddress, outputs, feeSats, feeRateSatPerVb, notices, outputsNotKept)
+        return BitcoinRecordFacts(scriptType, accountAddress, outputs, feeSats, feeRateTenths, notices, outputsNotKept)
     }
 
-    private fun DataOutputStream.writeRows(rows: List<Pair<String, String>>) {
+    private fun DataOutputStream.writeRows(rows: List<RecordRow>) {
         writeInt(rows.size)
-        rows.forEach { (label, value) ->
-            writeText(label)
-            writeText(value)
+        rows.forEach { row ->
+            writeText(row.label)
+            writeText(row.text)
+            writeBoolean(row.isAddress)
         }
     }
 
-    private fun DataInputStream.readRows(): List<Pair<String, String>> {
+    private fun DataInputStream.readRows(): List<RecordRow> {
         val count = readInt()
         require(count in 0..MAX_ROWS) { "Too many rows." }
-        return List(count) { readText() to readText() }
+        return List(count) { RecordRow(label = readText(), text = readText(), isAddress = readBoolean()) }
     }
 
     private fun DataOutputStream.writeTexts(texts: List<String>) {
