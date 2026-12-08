@@ -81,6 +81,11 @@ class AlgorandExpiredSendTest {
     // The round the local algod reports now.
     @Volatile private var round = FIRST_ROUND
 
+    // When set, the local algod refuses a broadcast with these words and moves its round to [roundAfterRefusal].
+    @Volatile private var refusal: String? = null
+
+    @Volatile private var roundAfterRefusal = FIRST_ROUND
+
     @Before
     fun start() {
         server.dispatcher = algod()
@@ -130,6 +135,31 @@ class AlgorandExpiredSendTest {
         inTime.submit()
         assertEquals(1, broadcasts.get())
         assertIs<SubmitState.Sent<String>>(inTime.state.value)
+    }
+
+    /**
+     * The round read passes, but the node that takes the broadcast is a round ahead and refuses the transaction as dead. The round, read again, is past
+     * the window, so the refusal is the expiry: no retry of the same bytes. A refusal for another reason inside the window stays retryable.
+     */
+    @Test
+    fun aNodeRefusalOnceTheRoundHasPassedTheWindowOffersNoRetry(): Unit = runBlocking {
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = plan.lastValid.toLong() + 1
+        refusal = "TransactionPool.Remember: txn dead: round ${roundAfterRefusal} outside of ${FIRST_ROUND}--${plan.lastValid}"
+        val dead = submit()
+        dead.submit()
+        assertEquals(1, broadcasts.get())
+        assertFalse(assertIs<SubmitState.Failed>(dead.state.value).retryable)
+        dead.submit()
+        assertEquals(1, broadcasts.get())
+
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = round
+        refusal = "overspend"
+        val refused = submit()
+        refused.submit()
+        assertEquals(2, broadcasts.get())
+        assertTrue(assertIs<SubmitState.Failed>(refused.state.value).retryable)
     }
 
     /** A round that could not be read is no reason to give up the send: nothing was sent, and the same bytes can be sent again. */
@@ -206,6 +236,11 @@ class AlgorandExpiredSendTest {
             request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
                 """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
             ).build()
+            request.target == "/v2/transactions" && refusal != null -> {
+                broadcasts.incrementAndGet()
+                round = roundAfterRefusal
+                MockResponse.Builder().code(400).body("""{"message":"$refusal"}""").build()
+            }
             request.target == "/v2/transactions" -> {
                 broadcasts.incrementAndGet()
                 MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan.txnBytes)}"}""").build()

@@ -145,7 +145,8 @@ internal fun algorandFailure(error: Throwable): SubmitFailure = when {
 
 /**
  * The submission of the signed Algorand send [signed]. Each broadcast first reads the round of the network, so a transaction past its last valid round
- * is not sent and fails with no retry ([algorandFailure]). [record] stores the ID of a broadcast the network took.
+ * is not sent and fails with no retry ([algorandFailure]). A refusal by the node is read as that expiry when the round, read again, is past the window.
+ * [record] stores the ID of a broadcast the network took.
  */
 internal fun algorandSubmit(
     scheduler: Scheduler,
@@ -157,7 +158,17 @@ internal fun algorandSubmit(
         withContext(Dispatchers.IO) {
             // A transaction past its last valid round is not sent: the owner is told so, and the send is started again.
             AlgorandSend.requireUnexpired(scheduler, sent.value.plan)
-            AlgorandSend.broadcast(scheduler, sent).also { txid -> record(txid) }
+            val txid = try {
+                AlgorandSend.broadcast(scheduler, sent)
+            } catch (e: ProviderError.Fatal) {
+                // A node a round ahead of the read refuses the transaction: once the round has passed the window, the refusal is the expiry.
+                val expired = e !is ProviderError.Unreadable &&
+                    runCatching { AlgorandSend.requireUnexpired(scheduler, sent.value.plan) }.exceptionOrNull() is AlgorandSendExpired
+                if (expired) throw AlgorandSendExpired(e)
+                throw e
+            }
+            record(txid)
+            txid
         }
     },
     describe = ::algorandFailure,

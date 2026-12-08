@@ -99,7 +99,7 @@ class AlgorandPaymentPlan(
 class AlgorandSignedSend(val plan: AlgorandSendPlan, val signature: ByteArray)
 
 /** Thrown before a signed transaction is sent, when the network has passed its last valid round. The network would refuse it, so it is not sent. */
-class AlgorandSendExpired : Exception("The transaction is past its last valid round.")
+class AlgorandSendExpired(cause: Throwable? = null) : Exception("The transaction is past its last valid round.", cause)
 
 /**
  * An Algorand payment from one account: the amount rules, the fee, the plan that Lensly signs, the check of the signature that comes back, and the
