@@ -2,12 +2,14 @@ package app.lumio.ui.send
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,10 +62,14 @@ fun SolanaFeeSheet(
             onApply(on)
             onClose()
         },
+        // As the approved frame us-sheet-sol draws it: the sheet starts 112 dp below the screen's top and runs to the bottom.
+        top = SHEET_TOP,
+        fill = true,
     ) {
         // The rows sit on the page gutter, as the approved frame us-sheet-sol draws them: the switch row is full-bleed and carries the gutter itself.
         val gutter = Modifier.padding(horizontal = ClearAirSpacing.gutter)
-        Column(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.lg, bottom = ClearAirSpacing.lg)) {
+        // The content scrolls when it is taller than the sheet (a short screen or large text). The title sits 6 dp under the handle's 6 dp band, as drawn.
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = TITLE_TOP, bottom = ClearAirSpacing.lg)) {
             LabelAmount(modifier = gutter.fillMaxWidth(), baseline = false) {
                 Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(text = networkFee, style = ClearAirType.rowValue, color = palette.ink)
@@ -115,6 +121,10 @@ private fun NonceReusedSection(pending: PendingNonceRow) {
 
 /** The line under the Priority Fee switch, as the approved frame us-sheet-sol words it, with [fee] the fee the switch adds, such as "0.0000206 SOL". */
 internal fun priorityLine(fee: String): String = "A priority fee of $fee can get it processed sooner."
+
+/** The gap between the screen's top and the sheet's, and between the handle's band and the title, in the approved frame us-sheet-sol. */
+private val SHEET_TOP = 112.dp
+private val TITLE_TOP = 12.dp
 
 /** The title of the pending send's row in the Nonce section. */
 internal const val NONCE_REUSED_TITLE = "Nonce Reused · Your Pending Send"

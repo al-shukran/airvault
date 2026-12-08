@@ -4,7 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import org.junit.Rule
@@ -62,5 +66,16 @@ class SolanaFeeSheetTest {
         compose.onNodeWithText("Priority Fee").assertExists()
         compose.onNodeWithText("A priority fee of 0.0000206 SOL can get it processed sooner.").assertExists()
         compose.onNodeWithText("Changes apply when you close this sheet.").assertExists()
+    }
+
+    /** The approved frame us-sheet-sol starts the sheet 112 dp below the screen's top, runs it to the bottom, and sets the title 26 dp below its top edge. */
+    @Test
+    fun theSheetSpansFromTheFramesTopToTheBottom() {
+        show(PendingNonceRow("12.5 SOL to Lena Park · sent 14:02"))
+        val sheet = compose.onNodeWithTag("clearAirSheet").getUnclippedBoundsInRoot()
+        assertEquals(112f, sheet.top.value, 0.5f)
+        assertEquals(1000f, sheet.bottom.value, 0.5f)
+        val title = compose.onNodeWithText("Network Fee").getUnclippedBoundsInRoot()
+        assertEquals(sheet.top.value + 26f, title.top.value, 0.5f)
     }
 }
