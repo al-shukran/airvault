@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
 /**
  * The island's Bitcoin request verdict ([RequestAcceptance.decideForPaths]) against the rules it replaced: the wallet named by some
  * input (the deleted `namesWallet`), the one account the selection picks, and the address paths of [app.airvault.core.islands.Islands]
- * POST-8, which are BtcSigner.ownerOf's path rule. Each seed builds a PSBT with 1 to 3 inputs and 0 to 3 claims per input, ECDSA or taproot.
+ * POST-8, which are BtcSigner.claimedPath's path rule. Each seed builds a PSBT with 1 to 3 inputs and 0 to 3 claims per input, ECDSA or taproot.
  */
 class BitcoinRequestFactsDifferentialTest {
     private data class Claim(val fingerprint: Long, val path: KeyPath, val key: PublicKey, val taproot: Boolean)

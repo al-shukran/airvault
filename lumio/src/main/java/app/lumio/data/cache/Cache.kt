@@ -1,10 +1,13 @@
 package app.lumio.data.cache
 
+import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.Clock
+import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.KvDao
 import app.lumio.data.db.KvRow
+import app.lumio.data.db.truncateLog
 import java.security.GeneralSecurityException
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -108,11 +111,15 @@ class Cache(
 
     /** Deletes the value under [key] for [policy], if there is one. */
     suspend fun delete(policy: CachePolicy, key: String) {
-        when (policy) {
-            is CachePolicy.ShortTtl -> synchronized(shortLived) { shortLived.remove(key) }
+        val removed = when (policy) {
+            is CachePolicy.ShortTtl -> {
+                synchronized(shortLived) { shortLived.remove(key) }
+                0
+            }
             CachePolicy.Immutable -> dao.delete(entryName(IMMUTABLE, key))
             CachePolicy.LastKnown -> dao.delete(entryName(LAST_KNOWN, key))
         }
+        if (removed > 0) checkpointLog()
     }
 
     /**
@@ -125,6 +132,7 @@ class Cache(
             CachePolicy.Immutable -> IMMUTABLE
             CachePolicy.LastKnown -> LAST_KNOWN
         }
+        var removed = 0
         for (row in dao.all()) {
             if (row.policy != code) continue
             val value = try {
@@ -134,8 +142,9 @@ class Cache(
             } catch (e: IllegalArgumentException) {
                 null
             }
-            if (value == null || !keep(value)) dao.delete(row.k)
+            if (value == null || !keep(value)) removed += dao.delete(row.k)
         }
+        if (removed > 0) checkpointLog()
     }
 
     /**
@@ -143,7 +152,11 @@ class Cache(
      * when the vault opens, so the database never keeps bytes that no session can read.
      */
     suspend fun purgeUnreadable() {
-        for (row in dao.all()) if (!opens(row)) dao.delete(row.k)
+        var removed = 0
+        for (row in dao.all()) {
+            if (!opens(row)) removed += dao.delete(row.k)
+        }
+        if (removed > 0) checkpointLog()
     }
 
     private fun getShortLived(key: String, ttlMs: Long): CacheEntry? = synchronized(shortLived) {
@@ -178,16 +191,21 @@ class Cache(
     /** Deletes the least recently used immutable entries until the stored bytes fit under the cap. */
     private suspend fun evictImmutable() {
         var total = dao.totalBytes(IMMUTABLE)
-        while (total > immutableCapBytes) {
+        var removed = 0
+        evicting@ while (total > immutableCapBytes) {
             val page = dao.oldestKeys(IMMUTABLE, EVICT_BATCH, 0)
-            if (page.isEmpty()) return
+            if (page.isEmpty()) break
             for (name in page) {
                 total -= dao.get(name)?.v?.size ?: 0
-                dao.delete(name)
-                if (total <= immutableCapBytes) return
+                removed += dao.delete(name)
+                if (total <= immutableCapBytes) break@evicting
             }
         }
+        if (removed > 0) checkpointLog()
     }
+
+    /** Truncates the log, so the bytes of the values deleted before it are not left in it (see [truncateLog]). */
+    private suspend fun checkpointLog() = truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
 
     private fun opens(row: KvRow): Boolean = try {
         Aead.open(keys.enc, aad(row.k, row.policy), row.v)

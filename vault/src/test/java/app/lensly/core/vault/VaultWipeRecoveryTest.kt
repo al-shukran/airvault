@@ -251,6 +251,28 @@ class VaultWipeRecoveryTest {
     }
 
     @Test
+    fun anEraseThatAShredErrorEndedIsFinishedByTheNextGateWithTheAppsErase() {
+        // #2956: the wipe deleted every file and its marker, then threw the Error. The erase's caller never reached the app's erase, and no
+        // marker was left for the next gate to finish it.
+        var erased = 0
+        val withHook = Vault(layout, keys, clock, KDF, onErased = { erased++ })
+        createVault()
+        val error = InternalError("vm")
+        shredOverwriteForTesting = { throw error }
+        try {
+            assertFailsWith<InternalError> { withHook.wipe() }
+        } finally {
+            shredOverwriteForTesting = null
+        }
+        assertFalse(layout.vaultKey.exists())
+
+        assertTrue(runBlocking { withHook.finishPendingWipe() })
+
+        assertEquals(1, erased, "the app's erase ran")
+        assertFalse(layout.root.exists())
+    }
+
+    @Test
     fun theFinishRunsTheAppsEraseOnlyWhenAnEraseWasPending() {
         var erased = 0
         val withHook = Vault(layout, keys, clock, KDF, onErased = { erased++ })

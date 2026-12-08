@@ -284,9 +284,13 @@ class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoC
         "lensly.pool.slot\u0000$walletId\u0000$name".toByteArray(StandardCharsets.UTF_8)
 
     companion object {
-        /** Overwrites every file in [dir] whose name is not in [keep] with random bytes of its own size, and syncs it. */
+        /**
+         * Overwrites every file in [dir] whose name is not in [keep] with random bytes of its own size, and syncs it. Every file is tried, and
+         * the first failure is rethrown after.
+         */
         fun shredExcept(dir: File, keep: Set<String>) {
-            dir.listFiles()?.filter { it.isFile && it.name !in keep }?.forEach { overwriteInPlace(it) }
+            // A file that fails stops none of the others: the first failure is rethrown once every file was tried (#2956).
+            dir.listFiles()?.filter { it.isFile && it.name !in keep }.orEmpty().forEachThenRethrow { overwriteInPlace(it) }
         }
 
         /** Overwrites every file in [dir] with random bytes and syncs it. The files stay, so the pool keeps its shape. */
@@ -354,6 +358,24 @@ fun shredFile(file: File, overwrite: (File) -> Unit = ::overwriteInPlace): Boole
         if (file.exists()) file.delete()
     }
     return !file.exists()
+}
+
+/**
+ * Runs [action] on every element, even after one throws, so a shred batch never stops at its first failure and leaves the later files.
+ * The first failure is rethrown once every element was tried, with the later ones added to it as suppressed.
+ * Used by :vault.
+ */
+fun <T> Iterable<T>.forEachThenRethrow(action: (T) -> Unit) {
+    var failure: Throwable? = null
+    for (element in this) {
+        try {
+            action(element)
+        } catch (e: Throwable) {
+            val first = failure
+            if (first == null) failure = e else if (e !== first) first.addSuppressed(e)
+        }
+    }
+    failure?.let { throw it }
 }
 
 /** HMAC-SHA256 of [label] under [key]. Each vault derives its own subkeys this way, so no subkey reveals another vault's. Used by :vault's tests. */

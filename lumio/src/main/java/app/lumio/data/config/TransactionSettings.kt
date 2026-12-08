@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
  * What the transaction screens do, as the owner set it. It is a vault record, so it is encrypted under the vault key. A missing field reads as its default.
  *
  * [hideSpam] keeps spam and scam transfers out of Activity, and it is on until the owner turns it off. [lastChanceSeconds] is the pause after Lensly
- * signs a send and before Lumio broadcasts it, in which the owner can still stop it. Zero sends at once.
+ * signs a send and before Lumio broadcasts it, in which the owner can still stop it. At zero, Lumio waits for Send Now and never sends on its own.
  */
 @Serializable
 data class TransactionSettings(

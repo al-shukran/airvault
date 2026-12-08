@@ -66,23 +66,32 @@ object PendingPhotoKey {
         privateKey
     }
 
-    /** Erases the pending pair, the photos sealed to it, and the public half they were sealed to. */
+    /**
+     * Erases the pending pair, the photos sealed to it, and the public half they were sealed to. Every photo is tried and the pair goes even
+     * when a shred throws, which is rethrown after.
+     */
     internal fun erase(layout: VaultLayout, keys: KeystoreBackend, overwrite: (File) -> Unit = ::overwriteInPlace) {
         synchronized(lock) {
-            layout.photoDir(side = 0).walkTopDown().filter { it.isFile }.forEach { shredFile(it, overwrite) }
-            layout.photoDir(side = 0).deleteRecursively()
-            layout.photoKeyFile(side = 0).delete()
-            discard(layout, keys, overwrite)
+            try {
+                layout.photoDir(side = 0).walkTopDown().filter { it.isFile }.toList().forEachThenRethrow { shredFile(it, overwrite) }
+            } finally {
+                layout.photoDir(side = 0).deleteRecursively()
+                layout.photoKeyFile(side = 0).delete()
+                discard(layout, keys, overwrite)
+            }
         }
     }
 
     /** Deletes the pending private half and its Keystore key. The photos sealed to the pair stay where they are. */
     internal fun discard(layout: VaultLayout, keys: KeystoreBackend, overwrite: (File) -> Unit = ::overwriteInPlace) {
-        shredFile(layout.pendingKeyFile, overwrite)
         try {
-            keystoreCall { keys.deletePendingPhotoKey() }
-        } catch (e: VaultException) {
-            // The private half is gone, and the Keystore key opens nothing without it.
+            shredFile(layout.pendingKeyFile, overwrite)
+        } finally {
+            try {
+                keystoreCall { keys.deletePendingPhotoKey() }
+            } catch (e: VaultException) {
+                // The private half is gone, and the Keystore key opens nothing without it.
+            }
         }
     }
 
