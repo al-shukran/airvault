@@ -251,6 +251,14 @@ sealed class BtcRefusal {
             get() = "Input $inputIndex could not be signed."
     }
 
+    /**
+     * The island refused the key paths that the inputs name, and the review gave no refusal of its own. The island names no input, so the
+     * reason names none (#2195).
+     */
+    data object KeyOutsideAccount : BtcRefusal() {
+        override val reason: String = "An input of this request names a key that is not in this Bitcoin account."
+    }
+
     /** The request's body is not a PSBT that the signer can read. */
     data object NotAPsbt : BtcRefusal() {
         override val reason: String = NOT_A_PSBT
