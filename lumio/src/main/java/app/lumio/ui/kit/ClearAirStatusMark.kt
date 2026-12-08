@@ -19,7 +19,8 @@ enum class ClearAirTone {
 }
 
 /**
- * A status in words: a [glyph] (one of ▲ ▼ ✓ ◆ !) and the [text], set in the colour of its [tone].
+ * A status in words: a [glyph] (one of ▲ ▼ ✓ ◆ !) and the [text], set in the colour of its [tone]. A [text] longer than one line wraps, so a warning
+ * is never cut (#2934).
  */
 @Composable
 fun ClearAirStatusMark(glyph: String, text: String, tone: ClearAirTone, modifier: Modifier = Modifier) {
@@ -35,6 +36,5 @@ fun ClearAirStatusMark(glyph: String, text: String, tone: ClearAirTone, modifier
         modifier = modifier.spokenMint(line),
         style = ClearAirType.label,
         color = color,
-        maxLines = 1,
     )
 }

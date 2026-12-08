@@ -248,8 +248,32 @@ class SendTextWrappingTest {
         )
     }
 
+    /**
+     * Each warning on the Review page is shown whole (#2934): its last line ends at the end of the warning, no line is wider than its box and no
+     * line is cut off at the bottom. The warnings are the nonce warning of EvmAdvanced and a lookalike warning that ends in a grouped address.
+     */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun eachReviewWarningIsShownWhole() {
+        val warnings = listOf(
+            "Nonce 5 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee.",
+            "Looks like FelixStone but differs. FelixStone is saved as ${groupAddress(BOOK_ADDRESS)}.",
+        )
+        setAtFontScale { Review(rows = listOf(SummaryRow("Amount", "0.01 MON")), toAddress = to, warnings = warnings) }
+
+        warnings.forEach { warning ->
+            val shown = "! $warning"
+            val node = compose.onNodeWithText(shown, useUnmergedTree = true).fetchSemanticsNode()
+            val layout = layoutOf(node)
+            assertEquals(shown.length, layout.getLineEnd(layout.lineCount - 1), "the warning is cut after \"${shown.take(layout.getLineEnd(layout.lineCount - 1))}\"")
+            assertFalse(layout.didOverflowHeight, "the last line of \"$warning\" is cut off at the bottom")
+            assertFitsItsBox(node, layout, "\"$warning\"")
+            assertTrue(layout.lineCount > 1, "\"$warning\" fits on one line, so this test shows nothing about wrapping")
+        }
+    }
+
     @Composable
-    private fun Review(rows: List<SummaryRow>, toAddress: String) {
+    private fun Review(rows: List<SummaryRow>, toAddress: String, warnings: List<String> = emptyList()) {
         SendReviewPage(
             heading = AnnotatedString("Send 0.01 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
@@ -258,7 +282,7 @@ class SendTextWrappingTest {
             validLine = "Address is valid on Monad Testnet",
             firstTime = null,
             rows = rows,
-            warnings = emptyList(),
+            warnings = warnings,
             notice = null,
             onShow = {},
             onEdit = {},
@@ -291,6 +315,9 @@ class SendTextWrappingTest {
 
         /** A testnet Bitcoin address, which has no 0x prefix. */
         const val BITCOIN = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+
+        /** The address book's address for the name the recipient looks like. */
+        const val BOOK_ADDRESS = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeA00"
     }
 
     /** Every line of the text is whole words: the lines, joined by one space, are the text. */
