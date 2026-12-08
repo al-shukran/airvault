@@ -17,6 +17,7 @@ import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Ops
 import app.lumio.data.provider.retryAfterMs
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.SHAPE_MESSAGE
 import app.lumio.data.provider.TipHeight
 import app.lumio.data.provider.Tx
 import fr.acinq.bitcoin.ByteVector
@@ -264,6 +265,25 @@ class EsploraProtocolTest {
         reply(200, """{"txid":"${"e".repeat(64)}","status":{"confirmed":false}}""")
 
         assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(Tx(testnet4, txid), base(), http) }
+    }
+
+    @Test
+    fun aConfirmedStatusWithoutItsBlockIsRefused(): Unit = runBlocking {
+        // #2932: a status that claims a block but does not name it is unreadable, so the Scheduler asks another server.
+        for (status in listOf(""""block_height":850000,"block_time":1""", """"block_hash":"$blockHash","block_time":1""")) {
+            reply(200, """{"txid":"$txid","status":{"confirmed":true,$status}}""")
+            val failure = assertFailsWith<ProviderError.Unreadable>(status) { EsploraProtocol.execute(Tx(testnet4, txid), base(), http) }
+            assertEquals(SHAPE_MESSAGE, failure.message)
+        }
+    }
+
+    @Test
+    fun aConfirmedHistoryEntryOrUnspentOutputWithoutItsBlockHeightIsRefused(): Unit = runBlocking {
+        reply(200, """[{"txid":"$txid","status":{"confirmed":true,"block_time":1},"vin":[],"vout":[{"scriptpubkey_address":"$address","value":1}]}]""")
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }
+
+        reply(200, """[{"txid":"$txid","vout":0,"value":1,"status":{"confirmed":true}}]""")
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }
     }
 
     @Test

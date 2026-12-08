@@ -1,5 +1,6 @@
 package app.lumio.btc
 
+import app.lumio.data.provider.SHAPE_MESSAGE
 import java.io.IOException
 import java.math.BigInteger
 import kotlinx.serialization.Serializable
@@ -124,7 +125,7 @@ internal object EsploraParse {
                 val o = out.jsonObject
                 EsploraOutput(address = o.optStr("scriptpubkey_address"), valueSats = o.sats("value"))
             },
-            blockHeight = if (confirmed) status.optLong("block_height") else null,
+            blockHeight = if (confirmed) status.blockLong("block_height") else null,
             blockTimeSec = if (confirmed) status.optLong("block_time") else null,
         ).also { checkTotals(it) }
     }
@@ -137,7 +138,7 @@ internal object EsploraParse {
             txid = utxo.str("txid"),
             vout = utxo.long("vout").also { require(it in 0..Int.MAX_VALUE) { "vout out of range" } }.toInt(),
             valueSats = utxo.sats("value"),
-            blockHeight = if (confirmed) status.optLong("block_height") else null,
+            blockHeight = if (confirmed) status.blockLong("block_height") else null,
         )
     }
 
@@ -191,8 +192,8 @@ internal object EsploraParse {
         EsploraTxStatus(
             txid = txid,
             confirmed = confirmed,
-            blockHeight = if (confirmed) status.optLong("block_height") else null,
-            blockHash = if (confirmed) status.optStr("block_hash") else null,
+            blockHeight = if (confirmed) status.blockLong("block_height") else null,
+            blockHash = if (confirmed) status.blockStr("block_hash") else null,
             blockTimeSec = if (confirmed) status.optLong("block_time") else null,
         )
     }
@@ -257,6 +258,11 @@ internal object EsploraParse {
     private fun JsonObject.sats(key: String): Long = requireAmount(long(key), "amount $key")
 
     private fun JsonObject.optLong(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
+    /** A field of the block that a confirmed status names. A confirmed status without it is refused, so another server is asked (#2932). */
+    private fun JsonObject.blockLong(key: String): Long = optLong(key) ?: throw EsploraException(SHAPE_MESSAGE)
+
+    private fun JsonObject.blockStr(key: String): String = optStr(key) ?: throw EsploraException(SHAPE_MESSAGE)
 
     private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.content == "true"
 }
