@@ -68,12 +68,15 @@ fun providerName(id: String): String = when (id) {
     else -> id
 }
 
+/** The tag of a provider that needs no key. The Provider page sets it as a checked line, and the other tags as chips. */
+const val WORKS_WITHOUT_KEY = "Works without an API Key"
+
 /**
  * The factual tags of a provider's page. "Works without an API Key" is stated only when the provider requires no key, and Blockscout is the one provider
  * the page calls anonymous. No other claim about a provider's privacy or MEV protection is shown.
  */
 fun providerTags(id: String, traits: Set<Trait>): List<String> = buildList {
-    if (Trait.KEY_REQUIRED !in traits) add("Works without an API Key")
+    if (Trait.KEY_REQUIRED !in traits) add(WORKS_WITHOUT_KEY)
     if (id == "blockscout") add("Anonymous")
 }
 

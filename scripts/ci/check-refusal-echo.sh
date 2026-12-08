@@ -57,6 +57,9 @@ HANDED_ON = [
     ("VaultSignPorts.kt", "throw IllegalArgumentException(e.refusal.reason)"),
     ("VaultSignPorts.kt", "BtcRefusal.NoStoredAccount.reason"),
     ("VaultSignPorts.kt", "BtcRefusal.SeveralAccounts.reason"),
+    # The sign-time prepare (#2192) repeats the reason appPrepare gave at prepare time, which is already mapped there: Algorand and Solana
+    # through their Refusals.shown, Bitcoin and Ethereum by the entries above.
+    ("VaultSignPorts.kt", "throw IllegalArgumentException(again.reason)"),
     # The parser's refusal, which each chain's parser maps before it leaves the Parser Sandbox.
     ("SignFlow.kt", "reply.reason"),
     # A refusal at signing: the signers map every reader text, and a Bitcoin rule names an input position.
