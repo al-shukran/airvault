@@ -42,6 +42,12 @@ class NativeBalance(net: NetworkId, val address: String) : Request<BigInteger>(n
  */
 class Nonce(net: NetworkId, val address: String, val pending: Boolean) : Request<Long>(net, Ops.EVM_NONCE)
 
+/** The transaction counts of [address] from one endpoint: the count at the latest block and the pending count. A pending count below the latest is refused. */
+class PendingNonce(net: NetworkId, val address: String) : Request<NonceCounts>(net, Ops.EVM_NONCE)
+
+/** The [confirmed] transaction count of an address at the latest block, and its [pending] count, the nonce of its next transaction. */
+data class NonceCounts(val confirmed: Long, val pending: Long)
+
 /** The receipt of the transaction [hash] on [net]: null while the network has not included it. */
 class TxReceipt(net: NetworkId, val hash: String) : Request<EvmReceipt?>(net, Ops.EVM_RECEIPT)
 

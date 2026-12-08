@@ -261,6 +261,21 @@ class BtcSendPlanTest {
     }
 
     @Test
+    fun coinsThatSumPastTheCoinSupplyAreNotSpendable() {
+        val supply = 2_100_000_000_000_000L
+        // Each coin is an amount, and their sum is not. The small coin alone would pay the send.
+        val coins = listOf(coin(supply, 0, 1), coin(1_000_000, 1, 2))
+        // Decision (2026-12-08, #2276): never an available total of 0; no spendable set holds them, so no page or plan can show one.
+        assertFailsWith<IllegalArgumentException> { BtcSpendable(coins, nextChangeIndex = 0) }
+
+        // No false refusal: coins that add up to the supply itself.
+        val atSupply = BtcSpendable(listOf(coin(supply - 1_000_000, 0, 1), coin(1_000_000, 1, 2)), nextChangeIndex = 0)
+        assertEquals(supply, atSupply.availableSats)
+        assertNull(BtcSendInput.amountError("0.0003", atSupply.availableSats))
+        assertEquals(30_000L, BtcSend.plan(watch, atSupply, other, 30_000, 1.0).amountSats)
+    }
+
+    @Test
     fun theSpendsRowCountsItsInputsInWords() {
         assertEquals("1 Input", spendsRowText(1))
         assertEquals("5 Inputs", spendsRowText(5))

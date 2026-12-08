@@ -4,7 +4,8 @@
 # line, by the name `cargo kani list` prints in its Harness column. Blank lines and lines that start with # are ignored.
 # A line "# time <harness> <seconds>" records a time for kani-gate.sh extra (#2615, #2616): a change to islands/src/<module>.rs also runs
 # that module's harnesses with a time of at most 240 s in the pull request gate.
-# FS-657: the registry proof that check_manifest never panics on any six words took 779 s locally. The other registry proofs stay in the gate.
+# FS-657: the registry proof that check_manifest never panics on any six words took 779 s locally (264 s on 2026-12-07 at load 20, after
+# rule 9). The other registry proofs stay in the gate: the two rule 9 proofs took 44 s and 25 s at load 20.
 registry::proofs::check_manifest_never_panics_on_any_words
 # FS-659: the step proofs of check's walk that stay nightly. Times measured locally with two to four proofs at once on a loaded host.
 # The head, key-comparison and start-state proofs stay in the PR gate; the heavy step proofs are in kani-heavy.txt.

@@ -42,10 +42,26 @@ class PrintableOrHexTest {
     }
 
     @Test
-    fun aPrintableTextThatEndsInTheNotPrintableNoteIsShownAsHexSoItCannotLookLikeAnotherText() {
-        val text = "0x01 (not printable)"
+    fun aPrintableTextThatEndsInANoteIsShownAsBytesAndNotCalledNotPrintable() {
+        val endsInNotPrintable = "0x01 (not printable)"
+        val endsInShownAsBytes = "0x01 (shown as bytes)"
 
-        assertEquals(utf8Hex(text) + " (not printable)", printableOrHex(text))
-        assertNotEquals(printableOrHex("\u0001"), printableOrHex(text))
+        assertEquals(utf8Hex(endsInNotPrintable) + " (shown as bytes)", printableOrHex(endsInNotPrintable))
+        assertEquals(utf8Hex(endsInShownAsBytes) + " (shown as bytes)", printableOrHex(endsInShownAsBytes))
+        assertNotEquals(printableOrHex("\u0001"), printableOrHex(endsInNotPrintable))
+    }
+
+    @Test
+    fun noTwoTextsAreShownTheSame() {
+        // Not printable, printable ending in a note, and other printable text; then every shown text fed back in as an input.
+        val inputs = listOf(
+            "\u0001", "\u0001 (not printable)", "\u0001 (shown as bytes)", "o" + "\u0332".repeat(20),
+            "0x01 (not printable)", "0x01 (shown as bytes)", " (not printable)", " (shown as bytes)",
+            "0x01", "plain text", "(not printable)", "0x01 (not printable) ", "",
+        )
+        val all = (inputs + inputs.map(::printableOrHex)).distinct()
+        val shown = all.map(::printableOrHex)
+
+        assertEquals(all.size, shown.toSet().size, "two inputs show the same text: " + all.zip(shown))
     }
 }

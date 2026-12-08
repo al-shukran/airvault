@@ -80,7 +80,7 @@ class ShowSecretDuressTest {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = unlock(APP)
             val wallet = real.createWallet()
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray(), DecoyVault::populate) { DecoyVault.fillRecords(it, AppSettings()) })
             gate.adopt(real, gate.unlockEpoch())
             wallet
         }
@@ -114,12 +114,12 @@ class ShowSecretDuressTest {
         val (decoyWallet, secondDecoy) = runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = unlock(APP)
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray(), DecoyVault::populate) { DecoyVault.fillRecords(it, AppSettings()) })
             real.close()
             // The Duress Password unlocks the decoy, which is the vault from then on and is opened under that same password.
             val promoted = unlock(DURESS)
             val decoy = promoted.listWallets().single()
-            assertEquals(DuressResult.Enabled, vault.setDuress(promoted, SECOND.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(promoted, SECOND.toCharArray(), DecoyVault::populate) { DecoyVault.fillRecords(it, AppSettings()) })
             gate.adopt(promoted, gate.unlockEpoch())
             decoy to promoted.side
         }

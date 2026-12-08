@@ -7,7 +7,9 @@ import app.airvault.chains.evm.signer.TypedField
 import app.airvault.chains.evm.signer.TypedValue
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import org.junit.Test
+import org.web3j.crypto.Hash
 import org.web3j.utils.Numeric
 
 /** The Mail example of the EIP-712 standard, exactly as eth_signTypedData receives it. */
@@ -39,6 +41,18 @@ private fun struct(vararg fields: Pair<String, TypedValue>) = TypedValue.StructV
 private fun array(vararg items: TypedValue) = TypedValue.ArrayValue(items.toList())
 
 private fun hex(bytes: ByteArray) = Numeric.toHexStringNoPrefix(bytes)
+
+/** A Mail request that declares only Mail; its domain gives a name and a chain ID as [domain] writes them. */
+private fun mailRequest(
+    domain: String,
+    types: String = """{"Mail":[{"name":"contents","type":"string"}]}""",
+): ByteArray = """{"types":$types,"primaryType":"Mail","domain":$domain,"message":{"contents":"Hello"}}""".toByteArray(Charsets.UTF_8)
+
+/** The domain of [mailRequest], name before chain ID. */
+private const val NAME_THEN_CHAIN_ID = """{"name":"Ether Mail","chainId":1}"""
+
+/** The Domain Hash of [mailRequest], recorded from `domainSeparator()` and equal to the hash computed from the primitive below. */
+private const val DOMAIN_HASH_OF_NAME_AND_CHAIN_ID = "adf7a172164e149ca810ffc562728fed6da0da52578ddb4276b0991becb4ff34"
 
 /**
  * The types and message of eth-sig-util's V4 array vector: Mail with a list of addresses for its sender, a list of recipients, and
@@ -168,5 +182,35 @@ class TypedDataHashTest {
             "Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)",
             erc2612.encodeType("Permit"),
         )
+    }
+
+    private fun domainHashOf(request: ByteArray): String =
+        hex(assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(request)).data.domainSeparator())
+
+    @Test
+    fun aRequestWithoutADomainTypeSignsTheDomainBuiltFromItsMembers() {
+        // keccak256(typeHash ‖ keccak256(name) ‖ uint256 chainId), from the hash primitive and the type string alone.
+        val typeHash = Hash.sha3("EIP712Domain(string name,uint256 chainId)".toByteArray(Charsets.UTF_8))
+        val name = Hash.sha3("Ether Mail".toByteArray(Charsets.UTF_8))
+        val chainId = Numeric.toBytesPadded(BigInteger.ONE, 32)
+        val expected = hex(Hash.sha3(typeHash + name + chainId))
+
+        val signed = domainHashOf(mailRequest(NAME_THEN_CHAIN_ID))
+
+        assertEquals(expected, signed)
+        assertEquals(DOMAIN_HASH_OF_NAME_AND_CHAIN_ID, signed)
+    }
+
+    @Test
+    fun theDomainMembersAreHashedInTheStandardOrder() {
+        assertEquals(DOMAIN_HASH_OF_NAME_AND_CHAIN_ID, domainHashOf(mailRequest("""{"chainId":1,"name":"Ether Mail"}""")))
+    }
+
+    @Test
+    fun aDeclaredDomainOfTheSameMembersHashesTheSame() {
+        val declared = """{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"}],""" +
+            """"Mail":[{"name":"contents","type":"string"}]}"""
+
+        assertEquals(DOMAIN_HASH_OF_NAME_AND_CHAIN_ID, domainHashOf(mailRequest(NAME_THEN_CHAIN_ID, declared)))
     }
 }

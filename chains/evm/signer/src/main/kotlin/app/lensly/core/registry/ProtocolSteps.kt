@@ -35,9 +35,9 @@ internal object ProtocolSteps {
     /** The deadline (index 4) and the signature (v, r, s: indices 5..7) of a permit. */
     private const val PERMIT_DEADLINE = 4
     private val PERMIT_SIGNATURE = 5..7
-    private val PERMIT_DEADLINE_EXEMPTION = Exemption("Permit deadline", "It is the permit's deadline, not an amount, a token or a recipient.")
-    private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "It is the permit's signature, not an amount, a token or a recipient.")
-    private val GATEWAY_EXEMPTION = Exemption("Gateway argument", "The gateway does not use it.")
+    private fun permitDeadlineExemption() = Exemption("Permit deadline", "It is the permit's deadline, not an amount, a token or a recipient.")
+    private fun permitSignatureExemption() = Exemption("Permit signature", "It is the permit's signature, not an amount, a token or a recipient.")
+    private fun gatewayExemption() = Exemption("Gateway argument", "The gateway does not use it.")
     /** Each withdrawal hint is one value, so each gets its own [Exemption] at its call. */
     private const val HINT_NAME = "Withdrawal hint"
     private const val HINT_REASON = "The queue checks it, and it cannot change what you receive."
@@ -161,8 +161,8 @@ internal object ProtocolSteps {
     /** The permit variants of the pool's actions: the same action, approved by a signature in the call instead of an earlier approval. */
     private val AAVE_PERMIT: Map<String, Known> = mapOf(
         "0x02c205f0" to Known("supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)") { c ->
-            c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
-            c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
+            c.exempt(PERMIT_DEADLINE, permitDeadlineExemption())
+            c.exempt(PERMIT_SIGNATURE, permitSignatureExemption())
             c.steps(SUPPLIES_TO to c.arg(2).peekAddress()) {
                 text("Supply ")
                 shown(c.arg(1), Display.Amount(c, c.arg(0)))
@@ -173,8 +173,8 @@ internal object ProtocolSteps {
             }
         },
         "0xee3e210b" to Known("repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)") { c ->
-            c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
-            c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
+            c.exempt(PERMIT_DEADLINE, permitDeadlineExemption())
+            c.exempt(PERMIT_SIGNATURE, permitSignatureExemption())
             refusedRate(c.arg(2)) ?: refusedRepayAll(c, c.arg(1), c.arg(3)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
                 text("Repay ")
                 amountOrAll(c, c.arg(1), c.arg(0))
@@ -204,7 +204,7 @@ internal object ProtocolSteps {
      */
     private val AAVE_GATEWAY: Map<String, Known> = mapOf(
         "0x474cf53d" to Known("depositETH(address,address,uint16)") { c ->
-            c.exempt(0, GATEWAY_EXEMPTION)
+            c.exempt(0, gatewayExemption())
             c.steps(SUPPLIES_TO to c.arg(1).peekAddress()) {
                 text("Supply ${c.nativeAmount(c.sent)} to $AAVE_V3 as WETH on behalf of ")
                 shown(c.arg(1), Display.Who(c))
@@ -212,7 +212,7 @@ internal object ProtocolSteps {
             }
         },
         "0x80500d20" to Known("withdrawETH(address,uint256,address)") { c ->
-            c.exempt(0, GATEWAY_EXEMPTION)
+            c.exempt(0, gatewayExemption())
             c.steps(WITHDRAWS_TO to c.arg(2).peekAddress()) {
                 text("Withdraw ")
                 nativeOrAll(c, c.arg(1))
@@ -221,7 +221,7 @@ internal object ProtocolSteps {
             }
         },
         "0xbcc3c255" to Known("repayETH(address,uint256,address)") { c ->
-            c.exempt(0, GATEWAY_EXEMPTION)
+            c.exempt(0, gatewayExemption())
             val amount = c.arg(1)
             c.steps(REPAYS_DEBT_OF to c.arg(2).peekAddress()) {
                 text("Repay ")
@@ -237,7 +237,7 @@ internal object ProtocolSteps {
             }
         },
         "0xe74f7b85" to Known("borrowETH(address,uint256,uint16)") { c ->
-            c.exempt(0, GATEWAY_EXEMPTION)
+            c.exempt(0, gatewayExemption())
             c.steps("sends the borrowed ETH to" to c.caller) {
                 text("Borrow ")
                 shown(c.arg(1), Display.Native(c))

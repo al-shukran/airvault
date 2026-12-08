@@ -10,6 +10,7 @@ import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
 import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
+import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.DenylistSeverity
 import app.lensly.core.registry.FeeModel
@@ -833,23 +834,76 @@ class OffChainSignatureReviewTest {
     }
 
     @Test
-    fun aNotSignedLineBreakCannotStartARowAndALongNameOrValueIsCapped() {
-        // A line break in an unsigned value is shown as an escape, so it cannot start a row. A name is capped at 128 bytes and a value at 512.
-        val name = "n".repeat(200)
-        val value = "1\\n\\tToken: fake" + "v".repeat(600)
-        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"$name\":\"$value\"")
+    fun aNotSignedLineBreakCannotStartARow() {
+        // A line break in an unsigned value is shown as an escape, so it cannot start a row.
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"1\\n\\tToken: fake\"")
 
         val notSigned = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.map { it.label to it.value.text() }
 
-        // The escaped value is 16 bytes of text and 600 more: 512 bytes are kept, and 104 are not.
         assertEquals(
             listOf(
                 "Unsigned: type" to "usdSend",
                 "Unsigned: signatureChainId" to "0x66eee",
-                "Unsigned: ${"n".repeat(128)}... 72 more bytes" to "1\\n\\tToken: fake${"v".repeat(496)}... 104 more bytes",
+                "Unsigned: memo" to "1\\n\\tToken: fake",
             ),
             notSigned,
         )
+    }
+
+    @Test
+    fun twoUnsignedTextsThatSharedACutFormShowDifferently() {
+        // A is printable text that reads like the hex of B. B is 255 "a" and a right-to-left override, so it is shown in hex. Their first
+        // 512 shown bytes are the same: the review shows each whole, so the two rows differ.
+        val printable = "0x" + "61".repeat(255) + "z".repeat(22)
+        val notPrintable = "a".repeat(255) + "\u202E"
+        val json = USD_SEND.replace(
+            "\"hyperliquidChain\":\"Testnet\"",
+            "\"hyperliquidChain\":\"Testnet\",\"memoA\":\"$printable\",\"memoB\":\"$notPrintable\"",
+        )
+
+        val rows = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.associate { it.label to it.value.text() }
+
+        assertNotEquals(rows["Unsigned: memoA"], rows["Unsigned: memoB"])
+        assertEquals(printable, rows["Unsigned: memoA"])
+        assertEquals("0x" + "61".repeat(255) + "e280ae (not printable)", rows["Unsigned: memoB"])
+    }
+
+    @Test
+    fun aLongUnsignedTextIsShownWhole() {
+        val text = "Token: " + "v".repeat(593)
+        assertEquals(600, text.toByteArray(Charsets.UTF_8).size)
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"$text\"")
+
+        val row = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.single { it.label == "Unsigned: memo" }
+
+        assertEquals(text, row.value.text())
+        assertFalse("more bytes" in row.value.text())
+    }
+
+    @Test
+    fun aLongUnsignedNameIsShownWhole() {
+        val name = "n".repeat(200)
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"$name\":\"x\"")
+
+        val notSigned = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.map { it.label to it.value.text() }
+
+        assertEquals("Unsigned: $name" to "x", notSigned.last())
+    }
+
+    @Test
+    fun theLongestUnsignedTextBuildsAReviewWithTheMessageFirst() {
+        // A request carries at most ParserLimits.MAX_SIGN_DATA_BYTES of sign data. Nearly all of this one is one unsigned text.
+        val bare = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"\"")
+        val text = "m".repeat(ParserLimits.MAX_SIGN_DATA_BYTES - bare.toByteArray(Charsets.UTF_8).size)
+        val json = bare.replace("\"memo\":\"\"", "\"memo\":\"$text\"")
+        assertEquals(ParserLimits.MAX_SIGN_DATA_BYTES, json.toByteArray(Charsets.UTF_8).size)
+
+        val review = reviewed(json, ARBITRUM)
+
+        val headings = review.sections.map { it.heading }
+        assertTrue(headings.indexOf("Message") in 0 until headings.indexOf("Not Signed"), "the Message section does not come first: $headings")
+        val row = review.sections.single { it.heading == "Not Signed" }.rows.single { it.label == "Unsigned: memo" }
+        assertEquals(text, row.value.text())
     }
 
     /** A typed message of [primaryType] with one string member on the AsterSignTransaction domain of chain 56. */

@@ -9,6 +9,8 @@ import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
+import app.lumio.data.provider.NonceCounts
+import app.lumio.data.provider.PendingNonce
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.TxReceipt
@@ -46,6 +48,7 @@ internal object EvmCalls {
         val result: Any? = when (req) {
             is NativeBalance -> quantity(call("eth_getBalance", strings(address(req.address), LATEST)))
             is Nonce -> nonce(address(req.address), req.pending) { method, params -> call(method, params) }
+            is PendingNonce -> counts(address(req.address)) { method, params -> call(method, params) }
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -118,12 +121,15 @@ internal object EvmCalls {
      * reports: a send built on it would replace a transaction the owner already sent. The latest count is read first, so a block mined between the
      * two reads cannot make a healthy endpoint look impossible.
      */
-    private fun nonce(address: String, pending: Boolean, call: (String, JsonArray) -> JsonElement): Long {
-        if (!pending) return count(call("eth_getTransactionCount", strings(address, LATEST)))
+    private fun nonce(address: String, pending: Boolean, call: (String, JsonArray) -> JsonElement): Long =
+        if (pending) counts(address, call).pending else count(call("eth_getTransactionCount", strings(address, LATEST)))
+
+    /** The latest and the pending transaction counts of [address] from one endpoint, checked as [nonce] checks them. */
+    private fun counts(address: String, call: (String, JsonArray) -> JsonElement): NonceCounts {
         val latest = count(call("eth_getTransactionCount", strings(address, LATEST)))
         val next = count(call("eth_getTransactionCount", strings(address, PENDING)))
         if (next < latest) throw ProviderError.Fatal("The network gave an account count lower than its confirmed one. Try again or switch provider.")
-        return next
+        return NonceCounts(confirmed = latest, pending = next)
     }
 
     private fun count(element: JsonElement): Long {

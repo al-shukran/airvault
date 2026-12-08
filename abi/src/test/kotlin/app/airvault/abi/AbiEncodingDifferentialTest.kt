@@ -7,6 +7,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -38,6 +39,34 @@ class AbiEncodingDifferentialTest {
         }
         assertTrue(kinds.containsAll(ALL_KINDS), "kinds drawn: ${kinds.sorted()}")
         assertTrue(decodedSequences > SEQUENCES * 9 / 10, "decoded $decodedSequences")
+    }
+
+    @Test
+    fun aFixedArrayOfStaticTuplesIsEncodedAsTheSpecLaysItOut() {
+        val random = Random(SEED)
+        // The array alone, before a dynamic argument, inside a dynamic array, inside a dynamic tuple and inside a static tuple.
+        val sequences = listOf(
+            listOf("(uint256,uint256)[2]"),
+            listOf("(address)[1]"),
+            listOf("((uint256,bool),address)[2]"),
+            listOf("(uint256,uint256)[2]", "bytes"),
+            listOf("address", "(uint256,uint256)[2]", "bytes"),
+            listOf("(uint256,uint256)[2][]"),
+            listOf("((uint256,uint256)[2],bytes)"),
+            listOf("(address,(uint256,uint256)[2])"),
+            listOf("(address,((uint256,bool),address)[2])", "string"),
+        )
+        for (spelled in sequences) {
+            repeat(FIXED_REPEATS) {
+                val types = spelled.map { assertNotNull(AbiTypes.parse(it), it) }
+                val values = types.map { value(random, it) }
+                val params = types.mapIndexed { i, type -> DecodedParam(WhitelistParam("p$i", type.canonical), values[i]) }
+                val expected = reference(types, values)
+                assertEquals(expected.toHex(), AbiDecoder.encode(params)?.toHex(), spelled.joinToString(" "))
+                val decoded = assertIs<CallDecode.Ok>(AbiDecoder.decode(ByteArray(SELECTOR_BYTES) + expected, params.map { it.param }))
+                assertEquals(values, decoded.params.map { it.value })
+            }
+        }
     }
 
     /** The values [value] counts against the decoder's budget: itself, and each item or field in it. */
@@ -102,6 +131,7 @@ class AbiEncodingDifferentialTest {
             is DynamicBytes -> into += type.canonical
             is ArrayType -> {
                 into += if (type.length == null) "T[]" else "T[k]"
+                if (type.length != null && type.element is TupleType) into += "static tuple[k]"
                 kindsOf(type.element, into)
             }
             is TupleType -> {
@@ -144,6 +174,7 @@ class AbiEncodingDifferentialTest {
     private companion object {
         const val SEED = 6562
         const val SEQUENCES = 20_000
+        const val FIXED_REPEATS = 50
         const val MAX_DEPTH = 3
         const val WORD = 32
         const val SELECTOR_BYTES = 4
@@ -151,7 +182,7 @@ class AbiEncodingDifferentialTest {
             (8..256 step 8).map { "uint$it" } + (8..256 step 8).map { "int$it" }
         val TEXTS = listOf("", "a", "Hello, world", "é€𝄞 ok", "x".repeat(31), "y".repeat(32), "z".repeat(33), "w".repeat(64), "v".repeat(65))
         val ALL_KINDS = setOf(
-            "address", "bool", "bytesN", "uintN", "intN", "bytes", "string", "T[]", "T[k]", "static tuple", "dynamic tuple",
+            "address", "bool", "bytesN", "uintN", "intN", "bytes", "string", "T[]", "T[k]", "static tuple", "dynamic tuple", "static tuple[k]",
         )
     }
 }

@@ -1,0 +1,1 @@
+Lensly now reads an Algorand transaction without a receiver as one to the zero address: a close-out of no amount is reviewed and signed, and an amount above zero is refused. A transaction without a genesis ID is on the network its genesis hash names.

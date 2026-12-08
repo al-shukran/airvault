@@ -30,7 +30,7 @@ sealed interface AlgoSignedField {
     /** `lv`: the last round in which the transaction is valid. */
     data class LastValid(val round: ULong) : AlgoSignedField
 
-    /** `gen`: the genesis ID of the network. */
+    /** `gen`: the genesis ID of the network. Empty when omitted, and then left out of the signed bytes. */
     data class GenesisId(val id: String) : AlgoSignedField
 
     /** `gh`: the genesis hash of the network. */
@@ -45,7 +45,10 @@ sealed interface AlgoSignedField {
     /** `note`: up to 1024 bytes, empty when there is none. */
     data class Note(val note: ByteArray) : AlgoSignedField
 
-    /** `rcv` of a payment, `arcv` of an asset transfer: the receiving account. */
+    /**
+     * `rcv` of a payment, `arcv` of an asset transfer: the receiving account. The zero address when omitted, and then left out of the signed
+     * bytes.
+     */
     data class Receiver(val address: ByteArray) : AlgoSignedField
 
     /** `amt` of a payment, in microAlgos, or `aamt` of an asset transfer, in asset units. Zero when omitted. */

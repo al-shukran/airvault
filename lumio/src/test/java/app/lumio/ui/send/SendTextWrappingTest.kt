@@ -77,7 +77,7 @@ class SendTextWrappingTest {
     fun theFeeSheetTitleBreaksOnlyBetweenWords() {
         setAtFontScale { feeSheet() }
 
-        assertLinesAreWholeWords("Network Fee")
+        assertLinesAreWholeWords("Fee and Nonce")
     }
 
     @Test
@@ -85,7 +85,7 @@ class SendTextWrappingTest {
     fun theFeeSheetTitleStaysWholeWhenTheFeeIsLong() {
         setAtFontScale { feeSheet(longFee()) }
 
-        assertLinesAreWholeWords("Network Fee")
+        assertLinesAreWholeWords("Fee and Nonce")
     }
 
     @Test

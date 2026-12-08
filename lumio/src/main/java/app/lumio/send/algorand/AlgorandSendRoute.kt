@@ -8,6 +8,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -27,7 +28,6 @@ import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.algorand.AlgorandAccount
-import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -44,7 +44,6 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
-import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -85,6 +84,7 @@ import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
 import java.security.SecureRandom
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -149,7 +149,8 @@ private const val COIN_NOT_OFFERED = "This asset cannot be sent from here."
  * and the transaction that is sent, whose status is read from the pool after it. The account is fixed by the caller, and the network is the side the
  * owner chose. The coins are ALGO and the assets the account holds, and the send starts on the coin with the key [startKey]: it holds the recipient page
  * until that coin is offered, so it never starts on another coin. With [optInAssetId] the route opens the opt-in of that asset instead: its review
- * comes first, and the signing and the sending are the same. Lumio holds no key.
+ * comes first, and the signing and the sending are the same. Lumio holds no key. The network is read through [readScheduler] when it is given (tests
+ * pass one on a local server), else through the app's scheduler of the session.
  */
 @Composable
 internal fun AlgorandSendRoute(
@@ -161,6 +162,7 @@ internal fun AlgorandSendRoute(
     onLock: () -> Unit,
     optInAssetId: ULong? = null,
     startKey: String = AlgorandAssets.ALGO_KEY,
+    readScheduler: Scheduler? = null,
 ) {
     LocalSendStartKey.current?.invoke("algorand", startKey)
     val app = LocalContext.current.applicationContext as LumioApp
@@ -183,7 +185,7 @@ internal fun AlgorandSendRoute(
     val network = if (mode.holds(ALGORAND_TESTNET.testnet)) ALGORAND_TESTNET else ALGORAND_MAINNET
     val networkLabel = if (network.testnet) "Algorand Testnet" else "Algorand Mainnet"
     val fromName = "Account ${accountIndex + 1}"
-    val scheduler = app.nativeSchedulerFor(session)
+    val scheduler = readScheduler ?: app.nativeSchedulerFor(session)
 
     var step by remember { mutableStateOf<AlgorandSendStep>(if (optInAssetId == null) AlgorandSendStep.Recipient else AlgorandSendStep.Reading) }
     var recipient by rememberSaveable { mutableStateOf("") }
@@ -194,8 +196,13 @@ internal fun AlgorandSendRoute(
     var assetSheet by remember { mutableStateOf(false) }
     var changeRecipient by remember { mutableStateOf(false) }
     var funds by remember { mutableStateOf<AlgorandFunds?>(null) }
+    // Counts the openings of the Amount page from the recipient page: each one reads the funds again.
+    var amountOpens by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // The amount the last review refused. While the page holds it, the line under the amount shows the review's refusal, not the local check
+    // against the fresh Use Max that the review's read brings.
+    var refusedAmount by remember { mutableStateOf<String?>(null) }
     var recipientStatus by remember { mutableStateOf(RECIPIENT_HINT) }
     var scan by remember { mutableStateOf(SignatureScan()) }
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
@@ -208,24 +215,28 @@ internal fun AlgorandSendRoute(
     val loaded = funds
     val to: ByteArray? = runCatching { AlgorandSend.recipientKey(recipient) }.getOrNull()
     val isAlgo = selected.assetId == null
-    // The fee of an ALGO send and the most that can be sent, both worked out from the loaded parameters. An asset's most is what the account holds.
-    val feeEstimate: BigInteger? = if (loaded != null && to != null && isAlgo) {
-        runCatching { algorandAmountFee(loaded, signer, to, amount) }.getOrNull()
-    } else {
-        null
-    }
-    val maxUnits: BigInteger? = when {
-        loaded == null -> null
-        isAlgo -> to?.let { AlgorandSend.maxSendable(loaded, signer, it) }
-        else -> selected.held
-    }
+    val values = algorandAmountValues(loaded, signer, to, amount, selected)
+    val feeEstimate = values.fee
+    val maxUnits = values.max
     val amountError = amountError(amount, selected, maxUnits)
     val canReview = loaded != null && !busy && to != null && amount.isNotBlank() && amountError == null
 
-    // The balance, the parameters and the coins are read when the recipient page opens. A failed read keeps the page, with the words why.
-    LaunchedEffect(step is AlgorandSendStep.Recipient) {
-        if (step !is AlgorandSendStep.Recipient) return@LaunchedEffect
+    // The balance, the parameters and the coins are read when the recipient page opens, and the balance and the parameters again when the Amount page
+    // opens from it, so that the Amount page never works from a read older than itself. A review stores the read its plan used (see review). A failed
+    // read keeps the page, with the words why.
+    LaunchedEffect(step is AlgorandSendStep.Recipient, amountOpens) {
+        val opened = step
+        if (opened != AlgorandSendStep.Recipient && opened != AlgorandSendStep.Amount) return@LaunchedEffect
         funds = null
+        if (opened == AlgorandSendStep.Amount) {
+            runCatching { withContext(Dispatchers.IO) { AlgorandSend.funds(scheduler, network, address) } }
+                .onSuccess { read ->
+                    funds = read
+                    notice = null
+                }
+                .onFailure { notice = AlgorandSend.ownerWords(it, READ_FAILED) }
+            return@LaunchedEffect
+        }
         runCatching {
             withContext(Dispatchers.IO) {
                 val read = AlgorandSend.funds(scheduler, network, address)
@@ -270,11 +281,14 @@ internal fun AlgorandSendRoute(
 
     /**
      * The plan of the send of a held coin: a payment of ALGO, or a transfer of the asset. The plan is made from the funds read now, not from
-     * the read the recipient page took when it opened, so a form left open past the validity window does not plan a transaction the network refuses.
+     * the read the Amount page took when it opened, so a form left open past the validity window does not plan a transaction the network refuses.
+     * The funds of that read replace the page's, whether the plan is made or refused, so the page then shows the fee, Use Max and leftover of the
+     * read the plan used.
      */
     fun review() {
         if (loaded == null) return
         val asset = selected
+        val reviewed = amount
         busy = true
         notice = null
         scope.launch {
@@ -283,12 +297,16 @@ internal fun AlgorandSendRoute(
                 runCatching { reviewPlan(scheduler, network, address, asset, recipient, amount, wallet.fingerprint, accountIndex, signer, name) }
             }
             busy = false
-            outcome.fold(
+            outcome.onSuccess { read -> funds = read.funds }
+            outcome.mapCatching { read -> read.plan.getOrThrow() }.fold(
                 onSuccess = { plan ->
                     notice = null
                     step = AlgorandSendStep.Review(plan)
                 },
-                onFailure = { error -> notice = AlgorandSend.ownerWords(error, PREPARE_FAILED) },
+                onFailure = { error ->
+                    notice = AlgorandSend.ownerWords(error, PREPARE_FAILED)
+                    refusedAmount = reviewed
+                },
             )
         }
     }
@@ -344,10 +362,9 @@ internal fun AlgorandSendRoute(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
-                                AlgorandSend.broadcast(scheduler, current.plan, sent).also { txid ->
+                                AlgorandSend.broadcast(scheduler, sent).also { txid ->
                                     val plan = current.plan
-                                    val slot = AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
-                                    attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot)
+                                    attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, AlgorandSend.attemptSlot(plan))
                                 }
                             }
                         },
@@ -442,7 +459,10 @@ internal fun AlgorandSendRoute(
                     recipientStatus = RECIPIENT_HINT
                     step = AlgorandSendStep.ScanRecipient
                 },
-                onContinue = { step = AlgorandSendStep.Amount },
+                onContinue = {
+                    amountOpens++
+                    step = AlgorandSendStep.Amount
+                },
                 backLabel = backLabel,
                 offline = offline,
                 onBack = { navController.popBackStack() },
@@ -458,13 +478,6 @@ internal fun AlgorandSendRoute(
             val notes = remember(recipient, own, wallet.addressBook) { addressNotesOf(recipient, ALGORAND_FAMILY, own, wallet.addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val fee = feeEstimate
-            val leaves = if (loaded != null && isAlgo && fee != null) {
-                runCatching { AlgorandAssets.units(amount, selected.decimals, selected.symbol) }.getOrNull()
-                    ?.let { typed -> (loaded.balance - typed - fee).takeIf { it.signum() >= 0 } }
-                    ?.let { "Leaves ${AlgorandFormat.amount(it)} after the fee" }
-            } else {
-                null
-            }
             val keep = loaded?.let { AlgorandSend.algoText(it.minimum) }
             SendAmountPage(
                 symbol = selected.symbol,
@@ -472,13 +485,13 @@ internal fun AlgorandSendRoute(
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = recipient,
                 fromTitle = fromName,
-                fromDetail = balanceText(loaded, selected) ?: "Reading the network",
+                fromDetail = values.balance ?: "Reading the network",
                 asset = selected.symbol.takeIf { assets.size > 1 },
                 onAsset = if (assets.size > 1) { { assetSheet = true } } else null,
                 amount = amount,
                 onAmount = { amount = it },
-                amountError = amountError ?: notice,
-                leaves = leaves,
+                amountError = if (amount == refusedAmount) notice ?: amountError else amountError ?: notice,
+                leaves = values.leaves,
                 onUseMax = if (maxUnits != null && maxUnits.signum() > 0) {
                     { amount = AlgorandAssets.text(maxUnits, selected.decimals) }
                 } else {
@@ -633,11 +646,15 @@ internal suspend fun optedInAssets(scheduler: Scheduler, network: NetworkId, add
     emptyList()
 }
 
+/** What a review read: the funds of the account at review, and the plan made from them, or the reason there is none. */
+internal class AlgorandReviewRead(val funds: AlgorandFunds, val plan: Result<AlgorandSendPlan>)
+
 /**
  * The plan of a send of [asset] to [recipient] for [amount], from the funds of [address] read now: the balance, the parameters of the next
  * transaction and the recipient's opt-in. Nothing is taken from the form's read, so the validity window and the balance checks use the network
- * as it is at review.
- * @throws IllegalArgumentException when the recipient or the amount is not valid, or the balance cannot cover the send.
+ * as it is at review. The funds read are returned with the plan, or with the refusal when the balance cannot cover the send, so the Amount page
+ * can show the read the plan used.
+ * @throws IllegalArgumentException when the recipient or the amount is not valid.
  */
 internal suspend fun reviewPlan(
     scheduler: Scheduler,
@@ -650,15 +667,19 @@ internal suspend fun reviewPlan(
     accountIndex: Int,
     signer: ByteArray,
     recipientName: String = recipient,
-): AlgorandSendPlan {
+): AlgorandReviewRead {
     val key = AlgorandSend.recipientKey(recipient)
     val units = AlgorandAssets.units(amount, asset.decimals, asset.symbol)
     val funds = AlgorandSend.funds(scheduler, network, address)
-    val recipientOptedIn = asset.assetId?.let { id ->
-        AlgorandAssets.optedIn(id, optedInAssets(scheduler, network, AlgorandAccount.addressOf(key)))
-    } ?: true
-    require(recipientOptedIn) { "$recipientName can't receive ${asset.symbol} yet. They must opt in first." }
-    return AlgorandAssets.plan(asset, network, funds, fingerprint, accountIndex, signer, key, units, recipientOptedIn)
+    val plan = runCatching {
+        val recipientOptedIn = asset.assetId?.let { id ->
+            AlgorandAssets.optedIn(id, optedInAssets(scheduler, network, AlgorandAccount.addressOf(key)))
+        } ?: true
+        require(recipientOptedIn) { "$recipientName can't receive ${asset.symbol} yet. They must opt in first." }
+        AlgorandAssets.plan(asset, network, funds, fingerprint, accountIndex, signer, key, units, recipientOptedIn)
+    }
+    plan.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+    return AlgorandReviewRead(funds, plan)
 }
 
 /** The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. */
@@ -680,6 +701,32 @@ private fun balanceText(funds: AlgorandFunds?, asset: AlgorandAsset): String? = 
     else -> asset.held?.let { "${AlgorandAssets.text(it, asset.decimals)} ${asset.symbol} available" }
 }
 
+/**
+ * What the Amount page shows from [funds] for a send of [amount] in [selected] to [to]: the fee of an ALGO send ([fee]), the most that can be sent,
+ * which Use Max fills ([max]), what an ALGO send leaves after its fee ([leaves]), and the balance line ([balance]). Each is null until the funds are
+ * read, or when it does not apply. An asset's most is what the account holds, never more than a transaction carries.
+ */
+internal class AlgorandAmountValues(val fee: BigInteger?, val max: BigInteger?, val leaves: String?, val balance: String?)
+
+/** The values of the Amount page, all from the one read [funds], so the fee, Use Max and leftover never mix two reads. */
+internal fun algorandAmountValues(funds: AlgorandFunds?, signer: ByteArray, to: ByteArray?, amount: String, selected: AlgorandAsset): AlgorandAmountValues {
+    val isAlgo = selected.assetId == null
+    val fee = if (funds != null && to != null && isAlgo) runCatching { algorandAmountFee(funds, signer, to, amount) }.getOrNull() else null
+    val max = when {
+        funds == null -> null
+        isAlgo -> to?.let { AlgorandSend.maxSendable(funds, signer, it) }
+        else -> selected.held?.min(AlgorandSend.SIGNED_LIMIT)
+    }
+    val leaves = if (funds != null && fee != null) {
+        runCatching { AlgorandAssets.units(amount, selected.decimals, selected.symbol) }.getOrNull()
+            ?.let { typed -> (funds.balance - typed - fee).takeIf { it.signum() >= 0 } }
+            ?.let { "Leaves ${AlgorandFormat.amount(it)} after the fee" }
+    } else {
+        null
+    }
+    return AlgorandAmountValues(fee, max, leaves, balanceText(funds, selected))
+}
+
 /** The balance an asset row of the Amount page shows, or that it is the native coin. */
 private fun assetDetail(asset: AlgorandAsset): String = when (val held = asset.held) {
     null -> if (asset.assetId == null) "Native Coin" else "No balance on this address"
@@ -688,11 +735,17 @@ private fun assetDetail(asset: AlgorandAsset): String = when (val held = asset.h
 
 /**
  * The fee the Amount page shows for an ALGO send of the amount typed as [amount]: the fee of that amount, which the signed transaction carries, since
- * the size of the transaction and so its fee grow with the amount. Before an amount is typed, the fee of 1 microAlgo is shown.
+ * the size of the transaction and so its fee grow with the amount. The amount is read as the review reads it, with [AlgorandAssets.units], so the fee
+ * shown is the fee of the plan that is signed. Before an amount is typed, and for text that does not parse, the fee of 1 microAlgo is shown.
  */
 @VisibleForTesting
 internal fun algorandAmountFee(funds: AlgorandFunds, signer: ByteArray, to: ByteArray, amount: String): BigInteger =
-    AlgorandSend.estimateFee(funds, signer, to, runCatching { AlgorandSend.microAlgos(amount) }.getOrDefault(BigInteger.ONE))
+    AlgorandSend.estimateFee(
+        funds,
+        signer,
+        to,
+        runCatching { AlgorandAssets.units(amount, AlgorandAssets.native.decimals, AlgorandAssets.native.symbol) }.getOrDefault(BigInteger.ONE),
+    )
 
 /** The reason [text] cannot be sent in [asset], given the most that can be: null when it can, or when nothing is typed yet. */
 internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): String? {

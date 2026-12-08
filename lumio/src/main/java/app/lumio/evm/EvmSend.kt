@@ -7,7 +7,6 @@ import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignature
@@ -59,6 +58,8 @@ class PreparedSend(
     val tokenBalance: BigInteger? = null,
     /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
     val sendId: String = UUID.randomUUID().toString(),
+    /** The confirmed transaction count of [from], read with the pending count from the same endpoint. Each nonce below it is used up. */
+    val confirmedNonce: Long = 0L,
 ) {
     private val call = callOf(to, valueWei, token)
 
@@ -91,6 +92,7 @@ class PreparedSend(
     /** This send with the nonce, the gas limit and the fees replaced, as the owner edits them. The amount and the parties stay. */
     fun withFees(nonce: Long, gasLimit: BigInteger, maxFeePerGas: BigInteger, maxPriorityFeePerGas: BigInteger): PreparedSend = PreparedSend(
         chain, index, from, to, valueWei, nonce, gasLimit, maxFeePerGas, maxPriorityFeePerGas, balanceWei, token, tokenBalance,
+        confirmedNonce = confirmedNonce,
     )
 }
 
@@ -105,29 +107,58 @@ private fun callOf(to: String, valueWei: BigInteger, token: Token?): Call =
         Call(Keys.toChecksumAddress(token.contract), BigInteger.ZERO, Erc20.transfer(to, valueWei))
     }
 
+/**
+ * What [EvmSend.prepare] gives: a send that is ready, or, when the gas could not be estimated, no send at all until the owner sets its gas limit.
+ * Lumio never picks a gas limit on its own after a failed estimate (#1927).
+ */
+sealed interface SendPreparation {
+    /** The send, with the estimate times 1.5 as its gas limit. */
+    class Ready(val send: PreparedSend) : SendPreparation
+
+    /**
+     * The gas could not be estimated. Nothing is prepared: the fee sheet opens with [suggestedGas] as a starting point, and the send is made by
+     * [EvmSend.withGasLimit] once the owner applies a gas limit. [start] is the send at the reads, which only the sheet's own check turns into a send.
+     */
+    class NeedsGasLimit internal constructor(internal val start: PreparedSend) : SendPreparation {
+        /** The gas limit the fee sheet opens with: [EvmSend.SUGGESTED_NATIVE_GAS], or [EvmSend.SUGGESTED_TOKEN_GAS] for a token send. */
+        val suggestedGas: BigInteger get() = start.gasLimit
+    }
+}
+
+/**
+ * A signed transaction that the island accepted for [send]: [raw] is [send]'s transaction with [signature]. The broadcast uses [send]'s chain, so
+ * no chain is passed beside it.
+ */
+class EvmSignedSend(val send: PreparedSend, val signature: ByteArray, val raw: ByteArray)
+
 /** A send from one address of a paired wallet, as the owner builds it, and the sign request and answer that go with it. */
 object EvmSend {
     private const val MISMATCH = "The endpoint reported a different transaction hash. Check the explorer before you send again."
     private const val NOT_EIP1559 = "This signature is not one for an EIP-1559 transaction."
 
-    /** The gas of a plain transfer. It is the fallback when the endpoint refuses to estimate the gas. */
+    /** The gas of a plain transfer: the least gas limit a send can have. */
     const val TRANSFER_GAS = 21_000L
 
-    /** The gas of an ERC-20 transfer. It is the fallback when the endpoint refuses to estimate it, and most tokens use less. */
-    const val TOKEN_TRANSFER_GAS = 65_000L
+    /** The gas limit the fee sheet suggests for a native send whose gas could not be estimated. */
+    const val SUGGESTED_NATIVE_GAS = 100_000L
+
+    /** The gas limit the fee sheet suggests for a token or contract call whose gas could not be estimated. */
+    const val SUGGESTED_TOKEN_GAS = 300_000L
 
     /** The origin that the sign request names, so Lensly's review shows which app asked. */
     const val ORIGIN = "Lumio"
 
     private val TRANSFER = BigInteger.valueOf(TRANSFER_GAS)
-    private val TOKEN_TRANSFER = BigInteger.valueOf(TOKEN_TRANSFER_GAS)
     private val TWO = BigInteger.valueOf(2)
+    private val THREE = BigInteger.valueOf(3)
 
     /**
      * Reads what a send of [valueWei] from [from] needs on [chain], and builds it: the balances, the pending nonce, the priority fee, a fee cap of
-     * twice the next base fee plus the priority fee, and the gas. A [token] send moves that token's [valueWei] in its base units, and its balance
-     * is checked first, so a short token is named before the gas is read. The native balance must then cover the gas. Throws
-     * IllegalArgumentException, or [RpcFailure], with the owner's words. It reads through the RPC scheduler, so the caller runs it off the main thread.
+     * twice the next base fee plus the priority fee, and the gas limit: the estimate times 1.5. A [token] send moves that token's [valueWei] in its
+     * base units, and its balance is checked first, so a short token is named before the gas is read. The native balance must then cover the gas.
+     * When the endpoint refuses to estimate the gas, no send is prepared: the result is [SendPreparation.NeedsGasLimit], and the owner sets the
+     * gas limit. Throws IllegalArgumentException, or [RpcFailure], with the owner's words. It reads through the RPC scheduler, so the caller runs it
+     * off the main thread.
      */
     suspend fun prepare(
         reads: EvmReads,
@@ -137,7 +168,7 @@ object EvmSend {
         to: String,
         valueWei: BigInteger,
         token: Token? = null,
-    ): PreparedSend {
+    ): SendPreparation {
         // Debug builds only: a funded balance for the check, so the send reaches its signature and its broadcast. Release builds read the network.
         val balance = DebugEvmFunds.balance() ?: reads.balance(chain, from, Priority.FOREGROUND)
         val tokenBalance = token?.let { TokenBalances.balance(reads, chain, from, it.contract) }
@@ -147,19 +178,34 @@ object EvmSend {
         if (token == null && valueWei > balance) {
             throw IllegalArgumentException("More than your available ${EvmFormat.amount(balance, chain.decimals, chain.symbol)}")
         }
-        val nonce = reads.nonce(chain, from, pending = true, Priority.FOREGROUND)
+        val counts = reads.pendingNonce(chain, from, Priority.FOREGROUND)
         val fees = reads.fees(chain, Priority.FOREGROUND)
-        val gas = gasFor(reads, chain, from, callOf(to, valueWei, token), if (token == null) TRANSFER else TOKEN_TRANSFER)
+        val gas = gasFor(reads, chain, from, callOf(to, valueWei, token))
         val send = PreparedSend(
-            chain, index, from, to, valueWei, nonce, gas, fees.baseFee * TWO + fees.priorityFee, fees.priorityFee, balance, token, tokenBalance,
+            chain, index, from, to, valueWei, counts.pending, gas ?: suggestedGas(token), fees.baseFee * TWO + fees.priorityFee, fees.priorityFee, balance,
+            token, tokenBalance, confirmedNonce = counts.confirmed,
         )
+        // No estimate: the owner sets the gas limit, and the fee sheet's check holds its cost against the balance.
+        if (gas == null) return SendPreparation.NeedsGasLimit(send)
         require(send.maxCostWei <= balance) {
             val spent = if (token == null) "this send can cost" else "the gas for this send can cost"
             "The balance is ${EvmFormat.amount(balance, chain.decimals, chain.symbol)}, but $spent up to " +
                 EvmFormat.amount(send.maxCostWei, chain.decimals, chain.symbol) + "."
         }
-        return send
+        return SendPreparation.Ready(send)
     }
+
+    /**
+     * The send of [needs] with the gas limit [gasLimit] that the owner set, at the fees that were read. Its cost against the balance is checked by
+     * [EvmAdvanced.check], as for every fee edit.
+     */
+    fun withGasLimit(needs: SendPreparation.NeedsGasLimit, gasLimit: BigInteger): PreparedSend {
+        val start = needs.start
+        return start.withFees(start.nonce, gasLimit, start.maxFeePerGas, start.maxPriorityFeePerGas)
+    }
+
+    /** The gas limit the fee sheet starts from when the gas could not be estimated: higher for a token, whose transfer runs contract code. */
+    private fun suggestedGas(token: Token?): BigInteger = BigInteger.valueOf(if (token == null) SUGGESTED_NATIVE_GAS else SUGGESTED_TOKEN_GAS)
 
     /** The sign request for [send], for the wallet with master fingerprint [fingerprint], under the request ID [requestId]. */
     fun request(send: PreparedSend, fingerprint: Long, requestId: ByteArray): EthSignRequest = EthSignRequest(
@@ -182,7 +228,7 @@ object EvmSend {
      * EIP-1559 signature, or a signer other than the account that sends. A signature for another request or another account throws
      * [SignatureForAnotherSend].
      */
-    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): PairedSignature<ByteArray> {
+    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): PairedSignature<EvmSignedSend> {
         val answer = when (val parsed = EthSignature.decode(ur)) {
             is EthSignature.Result.Ok -> parsed.signature
             is EthSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
@@ -190,13 +236,13 @@ object EvmSend {
         val raw = send.tx.encodeSigned(answer.signature)
         // The signer is the address the signature recovers to. Only a signature of the EIP-1559 form, which encodeSigned checks, is recovered.
         val signer = raw?.let { TxSigner.recoverSigner(send.payload, answer.signature) }
-        val verdict = ResponseAcceptance.decide(
+        val verdict = PairedSignature.decide(
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = signer != null,
             signerIsPairedAccount = signer == send.from,
-        )
+        ) { EvmSignedSend(send, answer.signature, raw ?: throw IllegalArgumentException(NOT_EIP1559)) }
         return when (verdict) {
-            is Verdict.Accepted -> PairedSignature.of(verdict.acceptance, raw ?: throw IllegalArgumentException(NOT_EIP1559))
+            is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons, isEip1559 = raw != null)
         }
     }
@@ -212,14 +258,17 @@ object EvmSend {
     }
 
     /**
-     * Broadcasts the signed transaction [signed] on [chain] and returns its hash. The endpoint must report the hash of its bytes, so the
-     * owner is never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler: with an MEV-protected
-     * provider healthy, only such a provider receives it.
+     * Broadcasts the signed transaction [signed] on the chain of its send and returns its hash. Before any call, its bytes must be the encoding
+     * of its send's transaction with its signature; otherwise nothing is sent. The endpoint must report the hash of its bytes, so the owner is
+     * never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler: with an MEV-protected provider healthy, only
+     * such a provider receives it.
      */
-    suspend fun broadcast(reads: EvmReads, chain: EvmChain, signed: PairedSignature<ByteArray>): String {
-        val raw = signed.value
+    suspend fun broadcast(reads: EvmReads, signed: PairedSignature<EvmSignedSend>): String {
+        val send = signed.value.send
+        val raw = signed.value.raw
+        check(send.tx.encodeSigned(signed.value.signature)?.contentEquals(raw) == true) { "A broadcast sends only the transaction of its own send." }
         val expected = "0x" + Hash.sha3(raw).toHex()
-        val reported = reads.broadcast(chain, raw)
+        val reported = reads.broadcast(send.chain, raw)
         if (reported != expected) {
             // The endpoint accepted the broadcast, so the transaction may be on the network: the cause marks the outcome unknown.
             throw RpcFailure(RpcFailure.Reason.MALFORMED, MISMATCH, ProviderError.Unreadable(MISMATCH))
@@ -231,14 +280,17 @@ object EvmSend {
     fun explorerLink(chain: EvmChain, hash: String): String? = chain.explorerUrl?.let { "$it/tx/$hash" }
 
     /**
-     * A send uses the endpoint's estimate of its [call]. One that refuses to estimate uses [fallback], and the balance checks still apply. A token
-     * send whose sender holds too little is refused by the estimate too, so the fallback is what the balance check then names.
+     * The gas limit of [call]: the endpoint's estimate times 1.5, rounded up, and never below a plain transfer. Null when the endpoint refuses to
+     * estimate it (an error or an answer that does not read), so the owner sets it. Any other failure, such as no connection, is thrown.
      */
-    private suspend fun gasFor(reads: EvmReads, chain: EvmChain, from: String, call: Call, fallback: BigInteger): BigInteger = try {
-        reads.estimateGas(chain, from, call.target, call.value, call.data).max(TRANSFER)
+    private suspend fun gasFor(reads: EvmReads, chain: EvmChain, from: String, call: Call): BigInteger? = try {
+        gasLimitOf(reads.estimateGas(chain, from, call.target, call.value, call.data))
     } catch (e: RpcFailure) {
-        if (e.reason == RpcFailure.Reason.ERROR || e.reason == RpcFailure.Reason.MALFORMED) fallback else throw e
+        if (e.reason == RpcFailure.Reason.ERROR || e.reason == RpcFailure.Reason.MALFORMED) null else throw e
     }
+
+    /** The gas limit for an [estimate]: the estimate times 1.5, rounded up, and at least a plain transfer. */
+    internal fun gasLimitOf(estimate: BigInteger): BigInteger = (estimate * THREE + BigInteger.ONE).divide(TWO).max(TRANSFER)
 }
 
 /** The owner's inputs for a send, checked. Each check throws IllegalArgumentException, with the words the form shows. */

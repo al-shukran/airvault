@@ -560,7 +560,7 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_approvalVer
     crate::approval::verdict(&approved, &requested) as i32
 }
 
-/// The `registryManifestRule` export: the first rule of spec 2.2 that one app breaks, among rules 1 to 4, 7 and 8, or 0 when none does
+/// The `registryManifestRule` export: the first rule of spec 2.2 that one app breaks, among rules 9, 1 to 4, 7 and 8, or 0 when none does
 /// (`registry::check_manifest`). `words` is the app's encoding as a Java `long[]`. `at` is a Java `long[4]` that receives where the rule
 /// breaks, with -1 for a part that does not apply. A null array is refused as malformed.
 ///

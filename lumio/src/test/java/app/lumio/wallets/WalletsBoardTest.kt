@@ -10,8 +10,12 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletPad
 import app.lumio.LumioApp
+import app.lumio.bitcoinAccountRef
 import app.lumio.removeWalletHistory
 import app.lumio.LumioVault
+import app.lumio.btc.BtcAccountRef
+import app.lumio.btc.BtcSnapshot
+import app.lumio.btc.networkId
 import app.lumio.data.asset.AssetId
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.NetworkId
@@ -20,10 +24,12 @@ import app.lumio.data.price.PriceRepository
 import app.lumio.data.price.Price
 import app.lumio.data.scan.ScanEvent
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.BTC_ASSET
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
+import app.lumio.data.tx.TxQuery
 import app.lumio.data.tx.TxStatus
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
@@ -358,6 +364,92 @@ class WalletsBoardTest {
         session.close()
     }
 
+    @Test
+    fun removingAWalletDeletesItsBitcoinRowsEvenWhenItsStoredScanFailsTheChecks() {
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + 6).toByte() })
+        val database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "bitcoin-rows.db"))
+        val vault = LumioVault(session, database)
+        PairedWallets.save(session, bitcoinPairing(), nowMs = 100L)
+        val wallet = PairedWallets.list(session).single()
+        val account = wallet.bitcoin.first()
+        val key = BtcAccountRef(wallet.id, account).key
+        val address = account.receiveAddress(0)
+        val rows = TxQuery(accounts = setOf(address), includeSpam = true)
+        runBlocking {
+            // A scan in range, then one stored by an earlier release with a balance above the coin supply, which reads as no scan yet.
+            for (confirmed in listOf(150_000L, SUPPLY + 1)) {
+                vault.store.save(bitcoinScan(key, address, confirmed))
+                vault.txs.put(listOf(bitcoinReceive(address, account.network.networkId())))
+                assertEquals(1, vault.txs.count(rows))
+
+                removeWalletHistory(vault, wallet)
+
+                assertEquals("the rows of an address of a stored scan of $confirmed sats", 0, vault.txs.count(rows))
+            }
+            assertNull(vault.store.snapshot(key))
+        }
+        database.close()
+        session.close()
+    }
+
+    @Test
+    fun aBitcoinAccountsActivityIsReadForTheAddressesOfAStoredScanThatFailsTheChecks() {
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + 8).toByte() })
+        val database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "bitcoin-activity.db"))
+        val vault = LumioVault(session, database)
+        val app = RuntimeEnvironment.getApplication() as LumioApp
+        PairedWallets.save(session, bitcoinPairing(), nowMs = 100L)
+        val wallet = PairedWallets.list(session).single()
+        val account = runBlocking { WalletsLoader.read(app, session, mode) }.accountsOf(wallet.id).first { it.namespace == Networks.BIP122 }
+        val ref = checkNotNull(bitcoinAccountRef(session, wallet.id, account.index, mode))
+        val address = ref.account.receiveAddress(0)
+        runBlocking {
+            // A scan in range, then one stored by an earlier release with a balance above the coin supply, which reads as no scan yet.
+            for (confirmed in listOf(150_000L, SUPPLY + 1)) {
+                vault.store.save(bitcoinScan(ref.key, address, confirmed))
+
+                assertEquals("a stored scan of $confirmed sats", setOf(address), AccountReadsLoader.addressesOf(vault, session, mode, account))
+            }
+        }
+        database.close()
+        session.close()
+    }
+
+    /** A wallet with Bitcoin accounts only, as the pairing carries it. */
+    private fun bitcoinPairing(): PairingPayload = PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(PairFixtures.bitcoinAccounts()), null)))
+
+    /** A stored scan of the account [key] that found [address] in use, holding [confirmedSats]. Above the coin supply, it fails the checks of a stored scan. */
+    private fun bitcoinScan(key: String, address: String, confirmedSats: Long) = BtcSnapshot(
+        key = key,
+        identity = address,
+        scannedAtMs = 1L,
+        tipHeight = 850_000L,
+        confirmedSats = confirmedSats,
+        unconfirmedSats = 0L,
+        nextReceiveIndex = 1,
+        utxos = emptyList(),
+        transactions = emptyList(),
+        addresses = listOf(address),
+    )
+
+    /** A confirmed receive of 10,000 sats to [address] on [network], as the history stores it. */
+    private fun bitcoinReceive(address: String, network: NetworkId) = LumioTx(
+        id = "BTC:board:" + "a".repeat(64),
+        network = network,
+        account = address,
+        hash = "a".repeat(64),
+        timestampMs = 1_000L,
+        asset = BTC_ASSET,
+        amount = BigInteger.valueOf(10_000L),
+        direction = TxDirection.IN,
+        fee = null,
+        counterparty = null,
+        status = TxStatus.CONFIRMED,
+        confirmations = 1L,
+        inputData = null,
+        memo = null,
+    )
+
     private fun pairing(seed: ByteArray = PairFixtures.seed, fingerprint: Long = PairFixtures.fingerprint(seed).toLong() and 0xFFFFFFFFL): PairingPayload {
         val payload = PairingPayload(
             fingerprint = fingerprint,
@@ -407,6 +499,9 @@ class WalletsBoardTest {
     private companion object {
         val ADDRESS = "0x" + "a1".repeat(20)
         const val TX_ID = "EVM:10143:tx1"
+
+        /** The whole coin supply in sats, written out here so these tests do not lean on the constant they check. */
+        const val SUPPLY = 2_100_000_000_000_000L
         const val TIMEOUT_MS = 10_000L
         const val SETTLE_ROUNDS = 50
     }

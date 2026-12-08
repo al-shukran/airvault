@@ -61,6 +61,7 @@ import app.lumio.home.Masking
 import app.lumio.pair.PairedWallet
 import app.lumio.portfolio.PortfolioFormat
 import app.lumio.transactions.ActivityText
+import app.lumio.transactions.PendingAttempt
 import app.lumio.transactions.TxDetail
 import app.lumio.ui.kit.ClearAirAddressGrid
 import app.lumio.ui.kit.AddressRow
@@ -75,6 +76,7 @@ import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.hashLineText
 import app.lumio.ui.kit.spokenHash
 import app.lumio.ui.kit.rememberCopyAction
+import app.lumio.ui.send.PendingSendCard
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.wallets.unnamedMonogram
 import app.lumio.ui.wallets.unnamedTitle
@@ -133,6 +135,10 @@ fun TransactionDetailScreen(
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ClearAirSpacing.xxl)) {
             if (tx.network.testnet) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
             StatusHero(detail = detail, title = title, zone = zone, shown = showBalance)
+            detail.attempt?.takeIf { tx.status == TxStatus.PENDING }?.let { attempt ->
+                // TODO(#2805): the Cancel This Send review opens here. Until then the row takes no action.
+                PendingSendCard(summary = pendingSummaryOf(attempt), onCancel = {})
+            }
             val counterparty = tx.counterparty
             val incoming = tx.direction == TxDirection.IN
             if (counterparty != null) {
@@ -268,7 +274,7 @@ private fun StatusHero(detail: TxDetail, title: String, zone: ZoneId, shown: Boo
     val pending = tx.status == TxStatus.PENDING
     val fiat = detail.usd?.takeIf { !tx.network.testnet }?.let { Masking.amount(LocalFiat.current.amount(it), hidden = !shown) }
     val date = dateOf(tx.timestampMs, zone)
-    val summary = if (pending) "${statusOf(tx.status)} · $date" else listOfNotNull(date, statusOf(tx.status), fiat).joinToString(" · ")
+    val summary = if (pending) listOfNotNull(statusOf(tx.status), date, fiat).joinToString(" · ") else listOfNotNull(date, statusOf(tx.status), fiat).joinToString(" · ")
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -394,8 +400,13 @@ private fun AddressText(line: PartyLine, modifier: Modifier = Modifier, wrapName
 private fun Details(detail: TxDetail) {
     val palette = LocalClearAirPalette.current
     val copy = rememberCopyAction(value = detail.tx.hash, label = "Transaction Hash")
+    val attempt = detail.attempt?.takeIf { detail.tx.status == TxStatus.PENDING }
     KeyValue(label = "Network", value = detail.chain)
-    KeyValue(label = "Fee", value = detail.feeText ?: "None")
+    if (attempt == null) {
+        KeyValue(label = "Fee", value = detail.feeText ?: "None")
+    } else {
+        KeyValue(label = "Max Fee", value = attempt.maxFee, note = "Attempt ${attempt.number}, if it confirms")
+    }
     detail.tx.blockNumber?.let { KeyValue(label = "Block", value = String.format(Locale.ROOT, "%,d", it)) }
     Row(
         modifier = Modifier
@@ -408,13 +419,18 @@ private fun Details(detail: TxDetail) {
         if (copy.copied) {
             Text(text = "Hash copied", style = ClearAirType.rowValue, color = palette.ink, textAlign = TextAlign.End)
         } else {
-            Text(
-                text = hashLineText(detail.tx.hash),
-                style = ClearAirType.rowValue,
-                color = palette.ink,
-                textAlign = TextAlign.End,
-                modifier = Modifier.clearAndSetSemantics { text = spokenHash(detail.tx.hash) },
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = hashLineText(detail.tx.hash),
+                    style = ClearAirType.rowValue,
+                    color = palette.ink,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.clearAndSetSemantics { text = spokenHash(detail.tx.hash) },
+                )
+                if (attempt != null) {
+                    Text(text = "Attempt ${attempt.number}", style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
+                }
+            }
         }
     }
 }
@@ -428,6 +444,7 @@ internal fun KeyValue(
     labelStyle: TextStyle = ClearAirType.body,
     minHeight: Dp = 0.dp,
     divider: Boolean = false,
+    note: String? = null,
 ) {
     val palette = LocalClearAirPalette.current
     Row(
@@ -440,7 +457,10 @@ internal fun KeyValue(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, style = labelStyle, color = palette.ink2, modifier = Modifier.weight(1f))
-        Text(text = value, style = valueStyle, color = palette.ink, textAlign = TextAlign.End)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(text = value, style = valueStyle, color = palette.ink, textAlign = TextAlign.End)
+            if (note != null) Text(text = note, style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
+        }
     }
 }
 
@@ -476,6 +496,13 @@ internal fun monogramOf(name: String, named: Boolean): String {
     if (!named) return "?"
     val words = name.split(' ', '#').filter { it.isNotBlank() }
     return words.take(2).joinToString("") { it.first().uppercase(Locale.ROOT) }.ifEmpty { "?" }
+}
+
+/** The line under the pending card: the attempts of the send, that it is not confirmed yet, and the max fee per gas when the attempt holds it. */
+private fun pendingSummaryOf(attempt: PendingAttempt): String {
+    val count = if (attempt.attempts == 1) "1 attempt" else "${attempt.attempts} attempts"
+    val fee = attempt.gwei?.let { " · max fee $it gwei" }.orEmpty()
+    return "$count · not confirmed yet$fee"
 }
 
 /** The date and clock of [epochMs], such as "21 Nov · 14:02" in the wording of the page. */
