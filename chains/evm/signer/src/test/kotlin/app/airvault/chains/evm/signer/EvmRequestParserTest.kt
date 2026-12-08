@@ -162,6 +162,36 @@ class EvmRequestParserTest {
         assertEquals(CHAIN_MISMATCH, assertIs<EvmReviewResult.Refused>(reviewOf(parsed)).reason)
     }
 
+    /** A document may declare the most types the parser reads and leave EIP712Domain to the domain: it is read, not refused as too large (#2935). */
+    @Test
+    fun theMostTypedDataTypesWithoutTheDomainTypeAreReadNotRefused() {
+        val typed = typedDataOf(ParserLimits.MAX_TYPED_TYPES, declareDomain = false)
+
+        assertEquals(ParserLimits.MAX_TYPED_TYPES + 1, typed.types.size)
+        assertEquals(listOf(TypedField("chainId", "uint256")), typed.types[EIP712_DOMAIN])
+    }
+
+    /** The same count of types with EIP712Domain among them is read as well. */
+    @Test
+    fun theMostTypedDataTypesWithTheDomainTypeAreReadNotRefused() {
+        val typed = typedDataOf(ParserLimits.MAX_TYPED_TYPES, declareDomain = true)
+
+        assertEquals(ParserLimits.MAX_TYPED_TYPES, typed.types.size)
+    }
+
+    /**
+     * The typed data that an eth-sign-request of a document with [count] declared types reads to, through the parser and its body.
+     * The types are T0, T1, ... and, when [declareDomain], EIP712Domain in place of the last one.
+     */
+    private fun typedDataOf(count: Int, declareDomain: Boolean): TypedData {
+        val structs = (0 until if (declareDomain) count - 1 else count).map { """"T$it":[{"name":"a","type":"uint256"}]""" }
+        val domainType = if (declareDomain) listOf(""""EIP712Domain":[{"name":"chainId","type":"uint256"}]""") else emptyList()
+        val json = """{"types":{${(domainType + structs).joinToString(",")}},"primaryType":"T0",""" +
+            """"domain":{"chainId":1},"message":{"a":"1"}}"""
+        val body = parsedOf(txRequest(json.toByteArray(Charsets.UTF_8), DataType.TYPED_DATA, chainId = 1)).body
+        return assertIs<TypedDataParser.Result.Ok>(EvmRequestBody.decode(body).typed).data
+    }
+
     private fun parsedOf(cbor: ByteArray) =
         assertIs<ParseOutcome.Parsed>(EvmRequestParser.parse(EthSignRequest.UR_TYPE, cbor, ParserLimits())).request
 

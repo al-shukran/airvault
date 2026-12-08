@@ -18,6 +18,8 @@ object EvmRequestBody {
     private const val TYPED_OK = 1
     private const val TYPED_REJECTED = 2
     private const val MAX_TYPED_NAME_BYTES = 256
+    /** The most types a typed message carries: the types the document may declare, plus EIP712Domain when the parser derives it from the domain (#2935). */
+    private const val MAX_WIRE_TYPED_TYPES = ParserLimits.MAX_TYPED_TYPES + 1
     private const val MAX_CALLDATA_HEX = 2 + 2 * ParserLimits.MAX_CALLDATA_BYTES
     /** How deep a reply may nest multicalls. A deeper reply is broken. The app refuses a batch deeper than its own limit, with its reason. */
     private const val MAX_CALL_LEVELS = 8
@@ -141,7 +143,7 @@ object EvmRequestBody {
      * a struct by its members in declared order, an array by its count and items, and an atomic value by its bytes or number.
      */
     private fun WireWriter.typedData(data: TypedData) {
-        count(data.types.size, ParserLimits.MAX_TYPED_TYPES)
+        count(data.types.size, MAX_WIRE_TYPED_TYPES)
         for ((name, members) in data.types) {
             text(name, MAX_TYPED_NAME_BYTES)
             count(members.size, ParserLimits.MAX_TYPED_MEMBERS)
@@ -184,7 +186,7 @@ object EvmRequestBody {
     /** The typed message that [typedData] wrote. The schema is checked before any value is read, so a cycle cannot recurse. */
     private fun WireReader.typedDataOf(): TypedData {
         val types = LinkedHashMap<String, List<TypedField>>()
-        repeat(count(ParserLimits.MAX_TYPED_TYPES)) {
+        repeat(count(MAX_WIRE_TYPED_TYPES)) {
             val name = text(MAX_TYPED_NAME_BYTES)
             val members = List(count(ParserLimits.MAX_TYPED_MEMBERS)) {
                 TypedField(text(MAX_TYPED_NAME_BYTES), text(MAX_TYPED_NAME_BYTES))
