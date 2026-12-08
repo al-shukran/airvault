@@ -133,7 +133,7 @@ class EvmSignerTest {
             }
 
             assertEquals("only EIP-2930 (type 0x01) and EIP-1559 (type 0x02) typed transactions are supported", refusal.message, "chain field $chainField")
-            assertTrue(keys.signedPaths.isEmpty(), "A refused request signs nothing")
+            assertEquals(0, keys.publicKeyReads, "A refused request reads no key (chain field $chainField)")
         }
     }
 
