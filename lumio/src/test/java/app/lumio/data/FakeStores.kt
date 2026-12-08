@@ -1,5 +1,6 @@
 package app.lumio.data
 
+import androidx.sqlite.db.SupportSQLiteQuery
 import app.lumio.data.db.KvDao
 import app.lumio.data.db.KvRow
 import app.lumio.data.db.ScanJobDao
@@ -23,9 +24,9 @@ class FakeKvDao : KvDao {
         rows[name(k)]?.let { rows[name(k)] = KvRow(it.k, it.v, it.policy, atMs) }
     }
 
-    override suspend fun delete(k: ByteArray) {
-        rows.remove(name(k))
-    }
+    override suspend fun delete(k: ByteArray): Int = if (rows.remove(name(k)) != null) 1 else 0
+
+    override suspend fun truncateLog(query: SupportSQLiteQuery): Int = 0
 
     override suspend fun totalBytes(policy: Int): Long = rows.values.filter { it.policy == policy }.sumOf { it.v.size.toLong() }
 
@@ -52,7 +53,7 @@ class FakeScanJobDao : ScanJobDao {
         if (rows.containsKey(id)) rows[id] = ScanJobRow(id = id, payload = payload)
     }
 
-    override suspend fun delete(id: Long) {
-        rows.remove(id)
-    }
+    override suspend fun delete(id: Long): Int = if (rows.remove(id) != null) 1 else 0
+
+    override suspend fun truncateLog(query: SupportSQLiteQuery): Int = 0
 }
