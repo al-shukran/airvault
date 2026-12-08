@@ -9,8 +9,10 @@ import app.airvault.core.signer.AccountExport
 import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.SignerRef
 import app.lensly.app.familyLabel
+import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.solana.SolanaAccount
 import app.lumio.btc.BtcRow
 import app.lumio.btc.networkId
 import app.lumio.chains.CachedNativeBalance
@@ -202,7 +204,7 @@ object WalletAccounts {
                 index = index,
                 networkName = coin?.name ?: familyLabel(Networks.SOLANA),
                 coin = coin?.let { accountCoinOf(it) },
-                balance = nativeBalance(wallet.copy(solana = listOf(key), algorand = emptyList()), coin, cache),
+                balance = nativeBalance(wallet, coin, SolanaAccount.addressOf(key), cache),
                 name = wallet.solanaNameAt(index),
                 readAtMs = nativeReadAt(wallet, coin, id.address, cache),
             )
@@ -236,7 +238,7 @@ object WalletAccounts {
                 index = index,
                 networkName = coin?.name ?: familyLabel(Networks.ALGORAND),
                 coin = coin?.let { accountCoinOf(it) },
-                balance = nativeBalance(wallet.copy(solana = emptyList(), algorand = listOf(key)), coin, cache),
+                balance = nativeBalance(wallet, coin, AlgorandAccount.addressOf(key), cache),
                 name = wallet.algorandNameAt(index),
                 readAtMs = nativeReadAt(wallet, coin, id.address, cache),
             )
@@ -245,9 +247,12 @@ object WalletAccounts {
 
     private fun accountCoinOf(coin: NativeCoin): AccountCoin = AccountCoin(coin.symbol, coin.name, coin.network)
 
-    /** The native coin of [alone], the wallet that holds only this account's key, or null when the side has no [coin] for it. */
-    private fun nativeBalance(alone: PairedWallet, coin: NativeCoin?, cache: List<CachedNativeBalance>): NativeAsset? =
-        coin?.let { HomeBalances.nativeCoins(listOf(alone), cache, listOf(it)).singleOrNull() }
+    /**
+     * The native coin of the account of [wallet] at [address], from its read in [cache], or null when the side has no [coin] for it or no read of it is
+     * kept. It builds no copy of [wallet]: a copy derives the Bitcoin addresses again, outside the wallet read, so a lock would not drop them (#2927).
+     */
+    private fun nativeBalance(wallet: PairedWallet, coin: NativeCoin?, address: String, cache: List<CachedNativeBalance>): NativeAsset? =
+        coin?.let { c -> HomeBalances.nativeCoin(c, listOfNotNull(cache.lastOrNull { it.key == Triple(wallet.id, c.network, address) })) }
 
     /** When the kept native balance of [address] on [coin] was read, or null when no read of it is kept. */
     private fun nativeReadAt(wallet: PairedWallet, coin: NativeCoin?, address: String, cache: List<CachedNativeBalance>): Long? =
