@@ -459,6 +459,24 @@ jobs:
       - name: Rust targets for the islands
         run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
 
+      # The system image download failed once, on 2026-12-08 ("Error on ZipFile unknown archive", run 48083900078), and the
+      # action then stopped before the emulator started. Install the emulator and its system image here, up to three times, so
+      # the action finds them installed and downloads nothing. `yes | ...` needs sh, not the default bash, which would fail
+      # the step on SIGPIPE under pipefail.
+      - name: Install the emulator and its system image, with retries
+        shell: sh
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --licenses > /dev/null
+          for attempt in 1 2 3; do
+            if "$sdk" --install emulator 'system-images;android-34;google_apis;x86_64' --channel=0 > /dev/null; then
+              exit 0
+            fi
+            echo "sdkmanager failed (attempt $attempt of 3); retrying in 30 seconds"
+            sleep 30
+          done
+          exit 1
+
       # Instrumented: the benchmark classes need AndroidBenchmarkRunner, which only the benchmark variant gets; the debug runner
       # cannot run them, so that package is skipped (same as run-extended.sh).
       # Benchmarks (guideline 1.7): emulator numbers are trend data only. The 10% gate needs the reference device and runs there
