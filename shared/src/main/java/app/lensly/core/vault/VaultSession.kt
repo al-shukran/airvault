@@ -25,6 +25,9 @@ internal const val PAD_CAPACITY = 1024
 /** The name prefix of a Review Record. Records with this prefix live in the pool, see [ReviewPool]. */
 const val REVIEW_RECORD_PREFIX = "review-"
 
+/** The largest Review Record, in bytes, that one pool slot holds. A larger record is refused. */
+const val REVIEW_RECORD_MAX_BYTES = ReviewPoolFormat.RECORD_BYTES
+
 private const val WALLET_KEY_BYTES = 32
 
 /** The length of a key from [VaultSession.deriveKey]. */
