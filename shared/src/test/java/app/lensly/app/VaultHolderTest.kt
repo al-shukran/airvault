@@ -1,0 +1,82 @@
+package app.lensly.app
+
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** A lock, and the replacement of a session by [VaultHolder.adopt], wipe the attachment while its session is still open, then close the session. */
+class VaultHolderTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val keys = MemoryKeystore()
+
+    private fun open(seed: Int): VaultSession = VaultSession(VaultLayout(tmp.root), keys, ByteArray(32) { (it * 7 + seed).toByte() })
+
+    private fun isOpen(session: VaultSession): Boolean = runCatching { session.deriveKey("probe").fill(0) }.isSuccess
+
+    /** An attachment that notes, when it is wiped, whether its session was still open. */
+    private class Probe(private val session: VaultSession, private val events: MutableList<String>, private val open: (VaultSession) -> Boolean) :
+        SessionAttachment {
+        override fun wipe() {
+            events += if (open(session)) "wiped while open" else "wiped after close"
+        }
+    }
+
+    @Test
+    fun lockWipesTheAttachmentBeforeItClosesTheSession() {
+        val events = mutableListOf<String>()
+        val holder = VaultHolder { Probe(it, events, ::isOpen) }
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        holder.lock()
+
+        assertEquals(listOf("wiped while open"), events)
+        assertFailsWith<IllegalStateException>("The session is closed when lock returns.") { session.deriveKey("probe") }
+        assertNull(holder.openSession())
+        assertNull(holder.sessionAttachment())
+    }
+
+    @Test
+    fun adoptWipesTheOldAttachmentBeforeItClosesTheOldSession() {
+        val events = mutableListOf<String>()
+        val holder = VaultHolder { Probe(it, events, ::isOpen) }
+        val old = open(3)
+        holder.adopt(old, holder.unlockEpoch())
+        val oldAttachment = holder.sessionAttachment()
+        val next = open(5)
+
+        holder.adopt(next, holder.unlockEpoch())
+
+        assertEquals(listOf("wiped while open"), events)
+        assertFailsWith<IllegalStateException>("The old session is closed.") { old.deriveKey("probe") }
+        assertSame(next, holder.openSession())
+        assertEquals(true, isOpen(next))
+        assertEquals(false, holder.sessionAttachment() === oldAttachment, "The new session has its own attachment.")
+    }
+
+    @Test
+    fun aLockWhoseWipeFailsStillClosesTheSession() {
+        val holder = VaultHolder {
+            object : SessionAttachment {
+                override fun wipe() = error("wipe failed")
+            }
+        }
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        assertFailsWith<IllegalStateException> { holder.lock() }
+
+        assertFailsWith<IllegalStateException>("The Vault Key is zeroed even when the wipe fails.") { session.deriveKey("probe") }
+        assertNull(holder.openSession())
+    }
+}

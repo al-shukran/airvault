@@ -1,0 +1,1 @@
+Setting a Duress Password now fails when its photo copies can neither be queued nor recorded for the next unlock, instead of reporting success with an empty decoy gallery. A Duress Password that is dropped after a failed setup also clears its photo copy mark, so the next unlock does not copy photos for a password that opens nothing.

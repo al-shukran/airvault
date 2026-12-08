@@ -51,7 +51,9 @@ interface RequestParser {
 
 /**
  * The parsers themselves, run in the calling process. The Parser Sandbox runs them in its own process, and unit tests run them
- * here. Release code reaches them only through the sandbox.
+ * here. Raw scanned parts are parsed only in the Parser Sandbox. The main process decodes only the request body the sandbox
+ * returned (already inside [ParserLimits]), every such decode runs inside `guardedDecode`, and none runs while keys are open
+ * (#1910; GuardedDecodeSitesTest).
  */
 object InProcessParser : RequestParser {
     override fun scan(parts: List<String>): ScanReply = ScanSession(id = 0).read(parts)
