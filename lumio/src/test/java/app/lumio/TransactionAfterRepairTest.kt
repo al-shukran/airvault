@@ -88,9 +88,10 @@ class TransactionAfterRepairTest {
         nav.popBackStack()
         compose.waitForIdle()
 
-        // The owner re-pairs the same wallet without Account 0: the review saves it.
+        // The owner re-pairs the same wallet without Account 0: the review saves it. Lensly numbers a chain's accounts from 0, so a pairing without
+        // Account 0 leaves out the Ethereum App; one that gave account 1's key at account 0's place would be refused (#1901).
         compose.runOnUiThread {
-            draft.pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(1, "Account 1")))
+            draft.pairing = PairFixtures.payloadOf(listOf(PairFixtures.solanaAccount(0, "Solana 0")))
             nav.navigate(LumioRoute.PAIR_REVIEW)
         }
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Update").fetchSemanticsNodes().isNotEmpty() }

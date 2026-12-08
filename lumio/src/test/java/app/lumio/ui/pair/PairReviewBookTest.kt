@@ -1,0 +1,118 @@
+package app.lumio.ui.pair
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import app.airvault.core.model.AddressGroups
+import app.lensly.app.AddressBookEntry
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.pair.ADDRESS_BOOK_ALICE
+import app.lumio.pair.ADDRESS_BOOK_COLD
+import app.lumio.pair.ADDRESS_BOOK_FAUCET
+import app.lumio.pair.PairBookDiff
+import app.lumio.pair.PairFixtures
+import app.lumio.ui.screenshot.LUMIO_DARK_QUALIFIERS
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The pairing review lists the Address Book entries that saving changes, each with its name, network and full address in groups of 4, in the order
+ * Changed, New, Removed, then the count of the rest, and Update needs no tick (issue #1900).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+class PairReviewBookTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun theReviewListsChangesWithFullAddressesAndDoesNotGateSave() {
+        val kept = AddressBookEntry("5f0c2a1e-0004", "0x52908400098527886E0F7030069857D2E4169EE7", "Payroll", null)
+        val redirected = ADDRESS_BOOK_ALICE.copy(name = "Exchange deposit", address = ATTACKER)
+        val storedDeposit = ADDRESS_BOOK_ALICE.copy(name = "Exchange deposit")
+        val added = AddressBookEntry("5f0c2a1e-0005", "0x8617E340B3D01FA5F11F306F4090FD50E238070D", "Landlord", null)
+        val stored = listOf(storedDeposit, ADDRESS_BOOK_COLD, ADDRESS_BOOK_FAUCET, kept)
+        val scanned = listOf(redirected, added, kept)
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(stored, scanned),
+                    )
+                }
+            }
+        }
+
+        // The changed entry: its kept name, its network, its new address in full, and the address it had.
+        compose.onNodeWithText("Exchange deposit").assertExists()
+        compose.onNodeWithText(AddressGroups.group(ATTACKER)).assertExists()
+        compose.onNodeWithText("Was ${AddressGroups.group(storedDeposit.address)}").assertExists()
+        compose.onNodeWithText("Landlord").assertExists()
+        compose.onNodeWithText(AddressGroups.group(added.address)).assertExists()
+        compose.onNodeWithText("Cold storage").assertExists()
+        compose.onNodeWithText(AddressGroups.group(ADDRESS_BOOK_COLD.address)).assertExists()
+        compose.onNodeWithText("Testnet faucet").assertExists()
+        compose.onNodeWithText(AddressGroups.group(ADDRESS_BOOK_FAUCET.address)).assertExists()
+        compose.onAllNodesWithText("Payroll").assertCountEquals(0)
+        // The network of each listed entry is its caption.
+        compose.onAllNodesWithText("Ethereum").assertCountEquals(2)
+        compose.onAllNodesWithText("Bitcoin").assertCountEquals(1)
+        compose.onAllNodesWithText("Bitcoin Testnet4").assertCountEquals(1)
+
+        val order = listOf("CHANGED · 1", "NEW · 1", "REMOVED · 2", "1 unchanged").map { text ->
+            compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue("sections in the order Changed, New, Removed, unchanged: $order", order.zipWithNext().all { (a, b) -> a < b })
+
+        compose.onNodeWithText("Update").assertIsEnabled()
+        compose.onAllNodes(isToggleable()).assertCountEquals(0)
+    }
+
+    /** A rename of a kept address names the old name. */
+    @Test
+    fun aRenamedEntryShowsItsOldName() {
+        val renamed = ADDRESS_BOOK_ALICE.copy(name = "Exchange deposit")
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = listOf(renamed))
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(listOf(ADDRESS_BOOK_ALICE), listOf(renamed)),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("CHANGED · 1").assertExists()
+        compose.onNodeWithText("Was named Alice").assertExists()
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+    }
+
+    private companion object {
+        const val ATTACKER = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
+    }
+}

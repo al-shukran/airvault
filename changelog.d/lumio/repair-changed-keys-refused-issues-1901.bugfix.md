@@ -1,0 +1,1 @@
+Pairing a wallet again now refuses a code that has the wallet's ID but different keys for an account Lumio already holds, and saves nothing. The Update page lists the accounts that pairing adds and removes, each with its full address.
