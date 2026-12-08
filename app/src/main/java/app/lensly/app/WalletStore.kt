@@ -1,11 +1,14 @@
 package app.lensly.app
 
+import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKeyAccess
+import app.airvault.core.signer.ScopedPublicKeyAccess
 import app.lensly.app.export.BrotliCompressor
 import app.lensly.app.export.BrotliEncoder
 import app.lensly.app.export.PairingCodec
@@ -51,6 +54,13 @@ import java.util.Arrays
 
 /** The mask of an unsigned 32-bit value, which a master fingerprint is when it is read as a Long. */
 private const val UINT32_MASK = 0xFFFFFFFFL
+
+/**
+ * The keys a Bitcoin review reads, from [seed]: the wallet's public keys behind the core's scope check for the Bitcoin app (spec 2.2 rule 6),
+ * as signing gets them in `VaultSignPorts.appSign`. A curve or path outside `bitcoinManifest.keys` throws `KeyScopeViolation` before the
+ * wallet's keys see the call (#2656). The object is a `ScopedPublicKeyAccess`, not a `KeyAccess`, so the review cannot sign (#2658).
+ */
+internal fun bitcoinReviewKeys(seed: ByteArray): PublicKeyAccess = ScopedPublicKeyAccess(bitcoinManifest.keys, WalletKeyAccess(seed))
 
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
@@ -776,7 +786,7 @@ class WalletStore(
                 throw chosen.exceptionOrNull() ?: BtcRefusedException(BtcRefusal.KeyOutsideAccount)
             }
             val account = chosen.getOrThrow()
-            val keys = WalletKeyAccess(seed)
+            val keys = bitcoinReviewKeys(seed)
             val review = BtcSigner(
                 account.network,
                 account.scriptType,
