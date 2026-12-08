@@ -5,11 +5,13 @@
 `invoke(bytes32[],bytes[])` call on the approved Compound V3 bulker. This file proves what the describer does with the actions:
 
 - `every_action_lensly_cannot_read_has_its_check` and `every_unread_action_is_named_for_its_check`: every action Lensly cannot read, whatever
-  its word and data, shows a line that names the action for its own check, in every bulker call that is not shown as a refusal (#2425).
-  The actions Lensly reads are the names `readActions` lists.
-- `no_approval_without_the_check_of_every_unread_action`: no approval of the review exists until the owner ticked the check of each of
-  those actions, or, when the call is shown as a refusal or the island refuses its steps, the check that Lensly cannot read the call
-  (#2460).
+  its word and data, shows a line that names the action, in every bulker call that is not shown as a refusal (#2425), and the review's
+  checks hold the check that covers it: its own, which names the action, when the review holds one part Lensly cannot read, and the one
+  that states their number `n` when it holds two or more (#2659). `n` is a parameter: that it is the number of unread parts of the whole
+  transaction is tested in Kotlin, not proved here. The actions Lensly reads are the names `readActions` lists.
+- `no_approval_without_the_check_of_every_unread_action`: no approval of the review exists until the owner ticked the check that covers
+  each of those actions, or, when the call is shown as a refusal or the island refuses its steps, the check that Lensly cannot read the
+  call (#2460).
 - `actionName_some`: a name the describer reads from an action word is the word's bytes up to the first zero, and only zeros follow it.
 - `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
 - `bulkerBatch_length` and `bulkerBatch_pairs_by_index` (#2564): the batch `describe` builds has one step per action, in order, and step
@@ -32,8 +34,9 @@ Trusted base, not proved here: the Kotlin semantics of `when` on a `String?`, of
 `bytes32` word (FS-656); Kotlin's `mapIndexed`, which `Step.Batch.each` calls (pinned) and which passes each item with its index, in
 order; `firstOrNull`; `String(bytes, US_ASCII)`, which reads bytes 0x20 to 0x7e as the characters with those codes. For the approval:
 that the describers `CallSteps.describe` tries before this one return null for a call to the bulker; `buildList`, `+=` on a list,
-`filterIsInstance`, `flatMap`, `isNotEmpty`, `distinct` and `containsAll`; and that the review's `warnings`, which are only added to, are
-the ones its approval reads.
+`filterIsInstance`, `flatMap`, `isNotEmpty`, `distinct` and `containsAll`; `count`, `replaceAll`, the identity set `unreadParts` and a data
+class's `copy`, which keeps every other field; and that the review's `warnings`, which are only added to until the pass of `assemble`
+replaces the checks of the unread parts, are the ones its approval reads.
 
 Check, from `islands/`: `lean lean/BulkerSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
@@ -167,6 +170,17 @@ def ackBefore : String := "I understand Lensly cannot read "
 def ackAfter : String := "."
 def unreadAck (phrase : String) : String := ackBefore ++ phrase ++ ackAfter
 
+/-- `unreadPartsAck`: the one check of a review with `n` parts Lensly cannot read, `n` being 2 or more (#2659). -/
+def countAck (n : Nat) : String := "I understand Lensly cannot read " ++ toString n ++ " parts of this transaction."
+def countAfter : String := " parts of this transaction."
+
+/-- The pinned Kotlin of `unreadPartsAck` is rendered from `ackBefore` and `countAfter`, which make `countAck`. -/
+theorem countAck_parts (n : Nat) : countAck n = ackBefore ++ toString n ++ countAfter := rfl
+
+/-- The check of an unread part named `phrase` in a review with `n` unread parts, as the pass at the end of `assemble` leaves it: its
+own check for fewer than two, the one that states `n` for two or more (#2659). -/
+def partAck (n : Nat) (phrase : String) : String := if 2 ≤ n then countAck n else unreadAck phrase
+
 /-- The steps the review holds for a call (`ShownSteps.of`): the describer's, when the island accepts them (`accepted`), or none, when the
 call is `UNREADABLE`, whose one line names no unread call. -/
 def shownUnread (accepted : Bool) (s : Step) : List String := if accepted then unreadCommands s else []
@@ -174,10 +188,11 @@ def shownUnread (accepted : Bool) (s : Step) : List String := if accepted then u
 /-- `ShownSteps.described`: the island accepted the steps and they have a line. `UNREADABLE` is not described. -/
 def shownDescribed (accepted : Bool) (s : Step) : Bool := accepted && hasLine s
 
-/-- `approvedWarnings`: the checks of the call's unread commands, with the whitelist's check when the call is not described. The other
-warnings, which are not modelled, come between (`others`). -/
-def approvedWarnings (described : Bool) (others : List Warning) (unread : List String) : List Warning :=
-  (if described then [] else [⟨false, some ackWhitelist⟩]) ++ others ++ unread.map fun c => ⟨false, some (unreadAck c)⟩
+/-- `approvedWarnings`, then the pass of `assemble` (#2659): the checks of the call's unread commands, with the whitelist's check when the
+call is not described. `n` is the number of unread parts the pass counts over the whole review. The other warnings, which are not
+modelled, come between (`others`). -/
+def approvedWarnings (n : Nat) (described : Bool) (others : List Warning) (unread : List String) : List Warning :=
+  (if described then [] else [⟨false, some ackWhitelist⟩]) ++ others ++ unread.map fun c => ⟨false, some (partAck n c)⟩
 
 /-- `checkLabels`, and `Approval.of`: no approval while a warning stops signing or a check is not ticked. -/
 def checkLabels (warnings : List Warning) : List String := (warnings.filterMap (·.acknowledge)).eraseDups
@@ -280,8 +295,8 @@ theorem arms_are_the_read_actions (n : String) : (arms.lookup n).isSome = readAc
   lookup_isSome n arms
 
 /-- Every action Lensly cannot read (a word that is no name, a name it does not read, or data it cannot read) shows a line that names the
-action for its own check, and every other action shows the step its data reads as. -/
-theorem every_action_lensly_cannot_read_has_its_check (hex : List Nat → String) (word : List Nat) (described : Option Step) :
+action, and every other action shows the step its data reads as. -/
+theorem actionStep_names_every_unread_action (hex : List Nat → String) (word : List Nat) (described : Option Step) :
     if isRead word described then some (actionStep hex word described) = described
     else actionStep hex word described = .line [checkPhrase (actionLabel hex word)] := by
   have hs : (actionFor word).isSome = (actionName word).any fun name => readActions.contains (String.ofList (name.map Char.ofNat)) := by
@@ -291,6 +306,21 @@ theorem every_action_lensly_cannot_read_has_its_check (hex : List Nat → String
     | some name => exact arms_are_the_read_actions _
   cases ha : actionFor word <;> rw [ha] at hs <;> cases described <;>
     simp only [isRead, actionStep, ha, ← hs] <;> simp [checks, rawLine]
+
+/-- Every action Lensly cannot read shows a line that names the action, and the checks of a review with `n` unread parts hold the check
+that covers it (`partAck`, #2659); every other action shows the step its data reads as. -/
+theorem every_action_lensly_cannot_read_has_its_check (n : Nat) (hex : List Nat → String) (word : List Nat) (described : Option Step) :
+    if isRead word described then some (actionStep hex word described) = described
+    else actionStep hex word described = .line [checkPhrase (actionLabel hex word)] ∧
+      partAck n (checkPhrase (actionLabel hex word)) ∈
+        checkLabels (approvedWarnings n true [] (unreadCommands (actionStep hex word described))) := by
+  have h := actionStep_names_every_unread_action hex word described
+  cases hr : isRead word described
+  · simp only [hr, Bool.false_eq_true, ite_false] at h ⊢
+    refine ⟨h, ?_⟩
+    rw [h]
+    simp [checkLabels, approvedWarnings, unreadCommands, leavesOf, List.mem_eraseDups]
+  · simpa [hr] using h
 
 theorem mem_leaves {t : Step} : ∀ {items : List Step} {s : Step}, s ∈ items → t ∈ leavesOf s → t ∈ leavesOf (.batch items)
   | _ :: _, _, .head _, h => by simp only [leavesOf, leavesOf.go, List.mem_append]; exact .inl h
@@ -302,10 +332,12 @@ theorem mem_leaves {t : Step} : ∀ {items : List Step} {s : Step}, s ∈ items 
 /-- A bulker call (any number of actions, any words, whatever each action's data reads as) either is shown as a refusal
 (`Step.Unread`), which is no line, so the review asks for the check that Lensly cannot read the call, or names every action Lensly cannot
 read for its own check. `no_approval_without_the_check_of_every_unread_action` carries each such check to the approval. -/
-theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (actions : List (List Nat × Option Step)) :
+theorem every_unread_action_is_named_for_its_check (n : Nat) (hex : List Nat → String) (actions : List (List Nat × Option Step)) :
     stepOfActions (actions.map fun (word, described) => actionStep hex word described) = .unread ∨
       ∀ a ∈ actions, isRead a.1 a.2 = false →
-        checkPhrase (actionLabel hex a.1) ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
+        checkPhrase (actionLabel hex a.1) ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) ∧
+        (n < 2 → partAck n (checkPhrase (actionLabel hex a.1)) = unreadAck (checkPhrase (actionLabel hex a.1))) ∧
+        (2 ≤ n → partAck n (checkPhrase (actionLabel hex a.1)) = countAck n) := by
   cases hf : (actions.map fun (word, described) => actionStep hex word described).find? fun | .unread => true | _ => false with
   | some s =>
     have := List.find?_some hf
@@ -316,7 +348,8 @@ theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (
   | none =>
     right
     intro a ha hr
-    have hstep := every_action_lensly_cannot_read_has_its_check hex a.1 a.2
+    refine ⟨?_, fun h => by simp [partAck, show ¬ 2 ≤ n by omega], fun h => by simp [partAck, h]⟩
+    have hstep := actionStep_names_every_unread_action hex a.1 a.2
     simp only [hr] at hstep
     simp only [stepOfActions, hf, Option.getD_none, unreadCommands, List.mem_flatMap]
     refine ⟨.line [checkPhrase (actionLabel hex a.1)], mem_leaves (List.mem_map.2 ⟨a, ha, rfl⟩) ?_, by simp⟩
@@ -334,22 +367,22 @@ theorem ticked_of_approved {warnings : List Warning} {ticked : List String} {w :
 ticked the check of every action in it that Lensly cannot read, or, when the call is shown as a refusal (`Step.Unread`) or
 the island refuses its steps, the check that Lensly cannot read the whole call (#2460). `before`, `others` and `after` are the review's
 other warnings. -/
-theorem no_approval_without_the_check_of_every_unread_action (hex : List Nat → String) (actions : List (List Nat × Option Step))
+theorem no_approval_without_the_check_of_every_unread_action (n : Nat) (hex : List Nat → String) (actions : List (List Nat × Option Step))
     (accepted : Bool) (before others after : List Warning) (ticked : List String)
     (h : approved (before ++
-      approvedWarnings (shownDescribed accepted (stepOfActions (actions.map fun (word, described) => actionStep hex word described))) others
+      approvedWarnings n (shownDescribed accepted (stepOfActions (actions.map fun (word, described) => actionStep hex word described))) others
         (shownUnread accepted (stepOfActions (actions.map fun (word, described) => actionStep hex word described))) ++ after) ticked = true) :
     (accepted = true → stepOfActions (actions.map fun (word, described) => actionStep hex word described) ≠ .unread →
-      ∀ a ∈ actions, isRead a.1 a.2 = false → unreadAck (checkPhrase (actionLabel hex a.1)) ∈ ticked) ∧
+      ∀ a ∈ actions, isRead a.1 a.2 = false → partAck n (checkPhrase (actionLabel hex a.1)) ∈ ticked) ∧
     (accepted = false ∨ stepOfActions (actions.map fun (word, described) => actionStep hex word described) = .unread →
       ackWhitelist ∈ ticked) := by
   constructor
   · rintro rfl hne a ha hr
     have hu : checkPhrase (actionLabel hex a.1) ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
-      rcases every_unread_action_is_named_for_its_check hex actions with hs | hs
+      rcases every_unread_action_is_named_for_its_check n hex actions with hs | hs
       · exact absurd hs hne
-      · exact hs a ha hr
-    refine ticked_of_approved h (w := ⟨false, some (unreadAck (checkPhrase (actionLabel hex a.1)))⟩) ?_ rfl
+      · exact (hs a ha hr).1
+    refine ticked_of_approved h (w := ⟨false, some (partAck n (checkPhrase (actionLabel hex a.1)))⟩) ?_ rfl
     simp only [approvedWarnings, shownUnread, ite_true, List.mem_append, List.mem_map]
     exact .inl (.inr (.inr ⟨_, hu, rfl⟩))
   · intro hc
@@ -810,8 +843,17 @@ def checkChain : List (String × Option String × String) :=
    (reviewKt, some approvedWarningsHead,
      "            gap.steps.unreadCommands.forEach { command ->\n" ++
      "                val level = if (paysOther) Danger.DANGER else Danger.CAUTION\n" ++
-     "                add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))\n" ++
+     "                val warning = Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, " ++
+     "unreadCommandAck(command))\n" ++
+     "                unreadParts += warning\n" ++
+     "                add(warning)\n" ++
      "            }"),
+   (reviewKt, none, "        private val unreadParts: MutableSet<Warning> = " ++
+     "java.util.Collections.newSetFromMap(java.util.IdentityHashMap())"),
+   (reviewKt, some "private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {",
+     "            val unreadCount = warnings.count { it in unreadParts }\n" ++
+     "            if (unreadCount >= 2) warnings.replaceAll { if (it in unreadParts) it.copy(acknowledge = unreadPartsAck(unreadCount)) else it }\n"),
+   (reviewKt, none, s!"private fun unreadPartsAck(n: Int): String = \"{ackBefore}$n{countAfter}\""),
    (reviewKt, none, s!"internal const val ACK_WHITELIST = \"{ackWhitelist}\""),
    (reviewKt, none, s!"private fun unreadCommandAck(command: String): String = \"{ackBefore}$command{ackAfter}\""),
    (reviewKt, none, "        private val warnings = ArrayList<Warning>()"),
