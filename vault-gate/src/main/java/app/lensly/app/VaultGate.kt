@@ -46,6 +46,14 @@ class VaultGate private constructor(
     suspend fun failureEraseAfter(): Int = vault.failureEraseAfter()
 
     /** Sets the Duress Password and makes its Decoy Vault, as [Vault.setDuress] does. */
+    suspend fun setDuress(
+        session: VaultSession,
+        duressPassword: CharArray,
+        populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
+    ): DuressResult = vault.setDuress(session, duressPassword, populate, fillRecords)
+
+    /** Sets the Duress Password and makes its Decoy Vault with no record written into it, as [Vault.setDuress] does. */
     suspend fun setDuress(session: VaultSession, duressPassword: CharArray, populate: (VaultSession) -> Unit): DuressResult =
         vault.setDuress(session, duressPassword, populate)
 

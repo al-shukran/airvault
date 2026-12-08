@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lensly.app.VaultHolder
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
@@ -20,6 +21,8 @@ import app.lumio.pair.SyncStep
 import app.lumio.send.Landing
 import app.lumio.send.SendArrivals
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -186,6 +189,85 @@ class LumioVaultWipeTest {
         vault.wipe()
 
         withTimeout(10_000) { cancelled.await() }
+    }
+
+    @Test
+    fun aJobThatMeetsTheClosedSessionAfterALockEndsQuietly() = runBlocking {
+        val holder = VaultHolder { LumioVault(it, LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "late.db"))) }
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() })
+        holder.adopt(session, holder.unlockEpoch())
+        val vault = holder.sessionAttachment() as LumioVault
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var wrote = false
+        val uncaught = catchingUncaught {
+            val job = vault.scans.launch {
+                entered.countDown()
+                // Blocked outside any suspension point, as a network read is, so the cancel cannot stop it before it reads the session.
+                release.await(10, TimeUnit.SECONDS)
+                session.putVaultRecord("late", byteArrayOf(1))
+                wrote = true
+            }
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+
+            holder.lock()
+
+            assertFalse("The lock returns without waiting for the job.", job.isCompleted)
+            assertTrue("The session is closed when the lock returns.", runCatching { session.deriveKey("probe") }.isFailure)
+            release.countDown()
+            withTimeout(10_000) { job.join() }
+            assertTrue("The job ends as cancelled.", job.isCancelled)
+        }
+
+        assertFalse("Nothing is written through the closed session.", wrote)
+        assertEquals("No uncaught closed-session failure.", emptyList<Throwable>(), uncaught.filter { it.message == "The VaultSession is closed." })
+    }
+
+    @Test
+    fun aClosedSessionFailureOutsideALockIsNotHidden() = runBlocking {
+        val vault = vaultIn("real")
+        vault.session.close()
+
+        val uncaught = catchingUncaught {
+            withTimeout(10_000) { vault.scans.launch { vault.session.deriveKey("probe") }.join() }
+        }
+
+        assertEquals("A closed-session failure in a scope that still runs reaches the uncaught-exception handler.", 1, uncaught.size)
+        assertEquals("The VaultSession is closed.", uncaught.single().message)
+    }
+
+    @Test
+    fun anotherFailureAfterALockIsNotHidden() = runBlocking {
+        val vault = vaultIn("real")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        val uncaught = catchingUncaught {
+            val job = vault.scans.launch {
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                error("a defect")
+            }
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            vault.wipe()
+            release.countDown()
+            withTimeout(10_000) { job.join() }
+        }
+
+        assertEquals("Only the closed-session failure is dropped after a lock.", listOf("a defect"), uncaught.map { it.message })
+    }
+
+    /** Runs [block] and returns what reached the default uncaught-exception handler meanwhile, where a failed launch on [LumioVault.scans] ends. */
+    private suspend fun catchingUncaught(block: suspend () -> Unit): List<Throwable> {
+        val caught = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, failure -> caught += failure }
+        try {
+            block()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        return caught.toList()
     }
 
     @Test
