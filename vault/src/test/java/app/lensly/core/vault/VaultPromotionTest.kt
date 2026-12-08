@@ -510,6 +510,19 @@ class VaultPromotionTest {
     }
 
     @Test
+    fun aPhotoShredStillDeletesTheFileWhenItsOverwriteThrowsAnError() {
+        // #2925: the twinless, stray and leftover photo shreds overwrote, then deleted, with no finally, so an Error that the best-effort
+        // overwrite does not catch skipped the delete.
+        val photo = File(tmp.root, "photo").apply { writeBytes(ByteArray(16) { 7 }) }
+        val error = InternalError("vm")
+
+        val thrown = assertFailsWith<InternalError> { shredPhotoFile(photo) { throw error } }
+
+        assertTrue(thrown === error, "the Error is rethrown as it was")
+        assertFalse(photo.exists(), "the photo survived an overwrite that threw an Error")
+    }
+
+    @Test
     fun aKillBetweenTheMarkerAndTheNewUnlockFileLeavesTheOldVaultAndTheNextUnlockRemovesTheMarker() {
         var armed = false
         var saves = 0

@@ -18,6 +18,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import app.lensly.core.vault.shredFile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Arrays

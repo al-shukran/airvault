@@ -85,13 +85,7 @@ class VaultLayout(
     }
 
     private fun shredLocked(file: File, overwrite: (File) -> Unit, sync: (File) -> Unit): Boolean {
-        try {
-            overwriteBestEffort(file, overwrite)
-        } finally {
-            // An Error that the best-effort overwrite does not catch is rethrown after the delete, as in shredFile.
-            if (file.exists()) file.delete()
-        }
-        if (file.exists()) return false
+        if (!shredFile(file, overwrite)) return false
         try {
             file.parentFile?.let(sync)
         } catch (e: IOException) {

@@ -6,8 +6,10 @@ import java.io.File
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -156,6 +158,32 @@ class PendingPhotoKeyTest {
         shoot(photo)
 
         assertOnlyPhotoOpens(photo, pendingPrivateKey())
+    }
+
+    @Test
+    fun anEraseWhoseOverwritesFailStillDeletesThePendingKeyAndThePhotos() {
+        // #2848: the shred caught only IOException, so a RuntimeException or an OutOfMemoryError from the overwrite skipped the delete.
+        for (failure in listOf<Throwable>(SecurityException("denied"), OutOfMemoryError("buffer"))) {
+            shoot(Random(10).nextBytes(300))
+            val photos = filesUnder(layout.photoDir(side = 0)).filter { it != layout.photoKeyFile(side = 0) }
+            assertTrue(photos.isNotEmpty())
+
+            PendingPhotoKey.erase(layout, keys) { throw failure }
+
+            assertFalse(layout.pendingKeyFile.exists(), "the pending key survived an overwrite that threw ${failure::class.simpleName}")
+            photos.forEach { assertFalse(it.exists(), "a photo survived an overwrite that threw ${failure::class.simpleName}") }
+        }
+    }
+
+    @Test
+    fun anErrorInTheOverwriteStillDeletesThePendingKeyAndIsRethrown() {
+        shoot(Random(11).nextBytes(300))
+        val error = InternalError("vm")
+
+        val thrown = assertFailsWith<InternalError> { PendingPhotoKey.discard(layout, keys) { throw error } }
+
+        assertSame(error, thrown)
+        assertFalse(layout.pendingKeyFile.exists(), "the pending key survived an overwrite that threw an Error")
     }
 
     /** What a shot does before the first setup: make the pair if there is none, then seal the photo to it. */

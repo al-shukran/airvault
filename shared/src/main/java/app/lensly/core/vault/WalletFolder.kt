@@ -213,8 +213,12 @@ object WalletFolder {
         val wanted = NAMES.map { fileNameOf(it) }.toSet() + KEY_FILE_NAME
         dir.listFiles().orEmpty().forEach { child ->
             if (!child.isFile || child.name !in wanted) {
-                if (child.isFile) overwriteInPlace(child)
-                child.deleteRecursively()
+                // The delete runs even when the overwrite throws, so a stray never keeps the slot from being unused.
+                try {
+                    if (child.isFile) overwriteInPlace(child)
+                } finally {
+                    child.deleteRecursively()
+                }
             }
         }
         writeUnusedKeyFile(dir, keys)
