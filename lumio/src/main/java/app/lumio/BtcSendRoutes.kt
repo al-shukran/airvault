@@ -46,10 +46,10 @@ import app.lumio.btc.btcText
 import app.lumio.btc.coinAddress
 import app.lumio.btc.indexerOf
 import app.lumio.btc.networkId
+import app.lumio.btc.settlement
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.ProviderError
-import app.lumio.data.provider.Tx
 import app.lumio.data.sched.Priority
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
@@ -69,7 +69,6 @@ import app.lumio.send.Landing
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
-import app.lumio.send.bitcoinLanding
 import app.lumio.send.bitcoinOwnChoices
 import app.lumio.ui.pair.PairLabels
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
@@ -357,7 +356,7 @@ internal fun BtcSendRoute(
                         signed = paired,
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
-                                BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
+                                BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
                                     attempts.recordBtcBroadcast(current.plan, txid)
                                 }
                             }
@@ -637,7 +636,7 @@ internal fun BtcSendRoute(
                             if (vault == null || app.lumioVault() !== vault) {
                                 Landing.PENDING
                             } else {
-                                bitcoinLanding(app.scheduler.run(Tx(current.plan.network.networkId(), txid), Priority.BACKGROUND))
+                                app.scheduler.settlement(current.plan.network.networkId(), txid, Priority.BACKGROUND)
                             }
                         },
                     )

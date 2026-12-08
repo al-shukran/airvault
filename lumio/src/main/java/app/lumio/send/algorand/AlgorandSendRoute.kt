@@ -368,7 +368,7 @@ internal fun AlgorandSendRoute(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
-                                AlgorandSend.broadcast(scheduler, current.plan, sent).also { txid ->
+                                AlgorandSend.broadcast(scheduler, sent).also { txid ->
                                     attempts.recordAlgorandBroadcast(current.plan, selected, txid)
                                 }
                             }
