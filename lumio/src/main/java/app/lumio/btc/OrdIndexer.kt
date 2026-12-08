@@ -12,6 +12,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -30,7 +31,7 @@ private val TXID = Regex("[0-9a-fA-F]{64}")
  * What Lumio knows about the inscriptions and runes of one confirmed output. [UNCHECKED] is never handled as [PLAIN] (issue #1898).
  */
 enum class OrdState {
-    /** The indexer gave a well-formed answer for the output that names no inscription and no rune. */
+    /** The indexer gave a well-formed answer that says the output is indexed and names no inscription and no rune on it. */
     PLAIN,
 
     /** The indexer's answer names an inscription or a rune on the output. */
@@ -44,8 +45,8 @@ enum class OrdState {
  * The owner's Ordinals indexer: an `ord` server that the owner set in Lumio's Bitcoin settings. Lumio asks it about each confirmed output of the
  * account, not only the outputs a send spends, because the marks steer which coins a send picks. Each is asked with
  * `GET <base>/output/<txid>:<vout>`, and each output gets one [OrdState]: marked when the answer names an inscription or a rune (spec 5.5), plain
- * only when a well-formed answer names neither, and unchecked when the lookup fails, times out or does not parse. Nothing is asked without a
- * server, so the owner's outputs reach no server by default.
+ * only when a well-formed answer says the output is indexed and names neither, and unchecked when the lookup fails, times out, does not parse or
+ * does not say the output is indexed. Nothing is asked without a server, so the owner's outputs reach no server by default.
  *
  * Trust: a plain answer is trusted as it stands, so an indexer that answers wrongly, saying an inscribed or rune output holds neither, makes that
  * output a plain coin. A failed lookup gives no answer and leaves its output unchecked, never plain. Nothing checks the indexer's answers against a
@@ -89,8 +90,9 @@ private const val MAX_ANSWER_DEPTH = 32
 /**
  * The state an `ord` answer gives its output. Marked: a non-empty `inscriptions` array, or a non-empty `runes` map or array; each field is judged
  * on its own, so a field of another shape does not hide a mark in the other. Plain: an empty `inscriptions` array and an empty `runes` map or
- * array, both present. Unchecked: anything else, such as a missing, null or odd-shaped field, text that is not a JSON object, or an answer nested
- * deeper than [MAX_ANSWER_DEPTH], which is refused before parsing since a parser that deep can overflow the stack.
+ * array, both present, in an answer that says `"indexed":true`. Unchecked: anything else, such as `"indexed":false` or no `indexed` field (the
+ * indexer may not have read the output yet, so its empty fields say nothing), a missing, null or odd-shaped field, text that is not a JSON object,
+ * or an answer nested deeper than [MAX_ANSWER_DEPTH], which is refused before parsing since a parser that deep can overflow the stack.
  */
 internal fun answerState(text: String): OrdState {
     if (nestedTooDeep(text)) return OrdState.UNCHECKED
@@ -106,7 +108,7 @@ internal fun answerState(text: String): OrdState {
     val runes = (answer["runes"] as? JsonObject)?.values ?: (answer["runes"] as? JsonArray)
     return when {
         inscriptions?.isNotEmpty() == true || runes?.isNotEmpty() == true -> OrdState.MARKED
-        inscriptions != null && runes != null -> OrdState.PLAIN
+        inscriptions != null && runes != null && answer["indexed"] == JsonPrimitive(true) -> OrdState.PLAIN
         else -> OrdState.UNCHECKED
     }
 }

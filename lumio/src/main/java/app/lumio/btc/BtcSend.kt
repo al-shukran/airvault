@@ -530,7 +530,7 @@ internal fun chooseCoins(
     amountSats: Long,
     feeRateSatPerVb: Double,
     vsizeOf: (List<BtcCoin>, Boolean) -> Long,
-    stateOf: (BtcCoin) -> OrdState = ::unrecordedState,
+    stateOf: (BtcCoin) -> OrdState,
 ): CoinPick {
     require(coins.isNotEmpty()) { "This account has no confirmed balance to send." }
     val chosen = mutableListOf<BtcCoin>()

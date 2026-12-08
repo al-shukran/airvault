@@ -549,7 +549,7 @@ class BtcSendNetworkTest {
         val spend = fund()
         val inscribed = "/ord/output/${spend.funding.txid}:0"
         ordAnswer = { path ->
-            MockResponse.Builder().body(if (path == inscribed) """{"inscriptions":["x"],"runes":{}}""" else """{"inscriptions":[],"runes":{}}""").build()
+            MockResponse.Builder().body(if (path == inscribed) """{"inscriptions":["x"],"runes":{}}""" else """{"indexed":true,"inscriptions":[],"runes":{}}""").build()
         }
 
         val spendable = BtcSend.spendable(watch, scheduler(), indexer = ordIndexer())

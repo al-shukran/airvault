@@ -38,7 +38,7 @@ class BtcSendPlanTest {
     @Test
     fun largestCoinsAreSpentFirstAndTheChangeIsPaidOut() {
         val coins = listOf(coin(10_000, 0, 1), coin(50_000, 1, 2), coin(20_000, 2, 3))
-        val pick = chooseCoins(coins, amountSats = 30_000, feeRateSatPerVb = 1.0, vsizeOf = stubVsize)
+        val pick = chooseCoins(coins, amountSats = 30_000, feeRateSatPerVb = 1.0, vsizeOf = stubVsize, stateOf = ::unrecordedState)
         assertEquals(listOf(50_000L), pick.coins.map { it.valueSats })
         assertEquals(130L, pick.feeSats)
         assertEquals(19_870L, pick.changeSats)
@@ -46,7 +46,7 @@ class BtcSendPlanTest {
 
     @Test
     fun moreCoinsAreAddedUntilTheAmountAndTheFeeAreCovered() {
-        val pick = chooseCoins(listOf(coin(20_000, 0, 1), coin(15_000, 1, 2)), 30_000, 1.0, stubVsize)
+        val pick = chooseCoins(listOf(coin(20_000, 0, 1), coin(15_000, 1, 2)), 30_000, 1.0, stubVsize, ::unrecordedState)
         assertEquals(2, pick.coins.size)
         // Two inputs with change: 230 vbytes at 1 sat/vB.
         assertEquals(230L, pick.feeSats)
@@ -55,7 +55,7 @@ class BtcSendPlanTest {
 
     @Test
     fun aRemainderBelowDustGoesToTheFeeAndMakesNoChange() {
-        val pick = chooseCoins(listOf(coin(30_200, 0, 1)), 30_000, 1.0, stubVsize)
+        val pick = chooseCoins(listOf(coin(30_200, 0, 1)), 30_000, 1.0, stubVsize, ::unrecordedState)
         // With change the fee is 130, which leaves 70 sat, below dust. Without change the 200 left over is the fee.
         assertEquals(0L, pick.changeSats)
         assertEquals(200L, pick.feeSats)
@@ -63,9 +63,9 @@ class BtcSendPlanTest {
 
     @Test
     fun aBalanceThatDoesNotCoverTheFeeIsRefusedAndNoCoinsIsRefused() {
-        assertFailsWith<IllegalArgumentException> { chooseCoins(listOf(coin(30_050, 0, 1)), 30_000, 1.0, stubVsize) }
-        assertFailsWith<IllegalArgumentException> { chooseCoins(listOf(coin(10_000, 0, 1)), 30_000, 1.0, stubVsize) }
-        assertFailsWith<IllegalArgumentException> { chooseCoins(emptyList(), 30_000, 1.0, stubVsize) }
+        assertFailsWith<IllegalArgumentException> { chooseCoins(listOf(coin(30_050, 0, 1)), 30_000, 1.0, stubVsize, ::unrecordedState) }
+        assertFailsWith<IllegalArgumentException> { chooseCoins(listOf(coin(10_000, 0, 1)), 30_000, 1.0, stubVsize, ::unrecordedState) }
+        assertFailsWith<IllegalArgumentException> { chooseCoins(emptyList(), 30_000, 1.0, stubVsize, ::unrecordedState) }
     }
 
     @Test
@@ -74,14 +74,14 @@ class BtcSendPlanTest {
         assertEquals("More than your available 0.0003 BTC", BtcSendInput.amountError("0.00030001", 30_000L))
         assertNull(BtcSendInput.amountError("0.0003", 30_000L))
         assertNull(BtcSendInput.amountError("0.00030001", null))
-        val refused = assertFailsWith<IllegalArgumentException> { chooseCoins(coins, 30_001, 1.0, stubVsize) }
+        val refused = assertFailsWith<IllegalArgumentException> { chooseCoins(coins, 30_001, 1.0, stubVsize, ::unrecordedState) }
         assertEquals("More than your available 0.0003 BTC", refused.message)
     }
 
     @Test
     fun unmarkedCoinsAreSpentBeforeAMarkedCoinWhenTheyCoverTheAmount() {
         val marked = BtcCoin(BtcFixtures.funding(account, 0, 0, 50_000L, salt = 4), 0, 0, 0, riskMarked = true)
-        val pick = chooseCoins(listOf(marked, coin(20_000, 1, 2), coin(15_000, 2, 3)), 30_000, 1.0, stubVsize)
+        val pick = chooseCoins(listOf(marked, coin(20_000, 1, 2), coin(15_000, 2, 3)), 30_000, 1.0, stubVsize, ::unrecordedState)
         assertEquals(listOf(20_000L, 15_000L), pick.coins.map { it.valueSats })
         assertFalse(pick.coins.any { it.riskMarked })
     }
@@ -89,7 +89,7 @@ class BtcSendPlanTest {
     @Test
     fun aMarkedCoinIsSpentOnlyWhenTheUnmarkedCoinsDoNotCoverTheAmountAndTheFee() {
         val marked = BtcCoin(BtcFixtures.funding(account, 0, 0, 50_000L, salt = 4), 0, 0, 0, riskMarked = true)
-        val pick = chooseCoins(listOf(marked, coin(10_000, 1, 2)), 30_000, 1.0, stubVsize)
+        val pick = chooseCoins(listOf(marked, coin(10_000, 1, 2)), 30_000, 1.0, stubVsize, ::unrecordedState)
         assertEquals(listOf(10_000L, 50_000L), pick.coins.map { it.valueSats })
         assertEquals(listOf(false, true), pick.coins.map { it.riskMarked })
     }
@@ -335,5 +335,27 @@ class BtcSendPlanTest {
     fun theSpendsRowCountsItsInputsInWords() {
         assertEquals("1 Input", spendsRowText(1))
         assertEquals("5 Inputs", spendsRowText(5))
+    }
+
+    @Test
+    fun aCoinWithNoRecordedStateIsUncheckedNeverPlain() {
+        // Issue #1898: a coin with no recorded indexer answer is held like an unchecked one: Use Max leaves it out, and spending it needs the tick.
+        val unrecorded = coin(100_000, 0, 1)
+        val spendable = BtcSpendable(listOf(unrecorded), nextChangeIndex = 0)
+        assertEquals(OrdState.UNCHECKED, unrecordedState(unrecorded))
+        assertEquals(OrdState.UNCHECKED, spendable.stateOf(unrecorded))
+        assertTrue(spendable.plainCoins.isEmpty())
+        assertEquals(HeldCoins(marked = 0, unchecked = 1, sats = 100_000), spendable.heldLeftOut)
+        assertNull(BtcSend.maxAmountSats(watch, spendable, other, feeRateSatPerVb = 2.0))
+        val plan = BtcSend.plan(watch, spendable, other, 30_000, 2.0)
+        assertEquals(HeldCoins(marked = 0, unchecked = 1, sats = 100_000), plan.heldSpent)
+        assertFalse(btcMayShow(plan, tickedFor = null))
+    }
+
+    @Test
+    fun aMarkedCoinWithNoRecordedStateIsMarked() {
+        val marked = markedCoin(100_000, 0, 2)
+        assertEquals(OrdState.MARKED, unrecordedState(marked))
+        assertEquals(OrdState.MARKED, BtcSpendable(listOf(marked), nextChangeIndex = 0).stateOf(marked))
     }
 }

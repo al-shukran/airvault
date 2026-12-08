@@ -50,7 +50,7 @@ class OrdIndexerTest {
 
     @Test
     fun eachOutputIsAskedForAtItsOwnPathWithJsonAccepted() = runBlocking<Unit> {
-        ord.enqueue(answer("""{"inscriptions":[],"runes":{}}"""))
+        ord.enqueue(answer("""{"indexed":true,"inscriptions":[],"runes":{}}"""))
 
         indexer().states(listOf(txid to 3))
 
@@ -61,11 +61,28 @@ class OrdIndexerTest {
 
     @Test
     fun anOutputWithNoInscriptionAndNoRuneIsPlain() = runBlocking<Unit> {
-        ord.enqueue(answer("""{"inscriptions":[],"runes":{}}"""))
-        ord.enqueue(answer("""{"inscriptions":[],"runes":[]}"""))
+        ord.enqueue(answer("""{"indexed":true,"inscriptions":[],"runes":{}}"""))
+        ord.enqueue(answer("""{"indexed":true,"inscriptions":[],"runes":[]}"""))
 
         assertEquals(mapOf((txid to 0) to OrdState.PLAIN), indexer().states(listOf(txid to 0)))
         assertEquals(mapOf((txid to 1) to OrdState.PLAIN), indexer().states(listOf(txid to 1)))
+    }
+
+    @Test
+    fun anAnswerThatDoesNotSayTheOutputIsIndexedLeavesItUncheckedNeverPlain() = runBlocking<Unit> {
+        // ord answers "indexed":false with empty fields for an output it has not read yet; empty there does not mean plain. An answer that does
+        // not say "indexed":true (false, a string, null or no field) is unchecked.
+        ord.enqueue(answer("""{"indexed":false,"inscriptions":[],"runes":{}}"""))
+        ord.enqueue(answer("""{"indexed":"true","inscriptions":[],"runes":{}}"""))
+        ord.enqueue(answer("""{"indexed":null,"inscriptions":[],"runes":{}}"""))
+        ord.enqueue(answer("""{"inscriptions":[],"runes":{}}"""))
+
+        assertEquals(mapOf((txid to 0) to OrdState.UNCHECKED), indexer().states(listOf(txid to 0)))
+        assertEquals(mapOf((txid to 1) to OrdState.UNCHECKED), indexer().states(listOf(txid to 1)))
+        assertEquals(mapOf((txid to 2) to OrdState.UNCHECKED), indexer().states(listOf(txid to 2)))
+        assertEquals(mapOf((txid to 3) to OrdState.UNCHECKED), indexer().states(listOf(txid to 3)))
+        assertEquals(OrdState.PLAIN, answerState("""{"indexed":true,"inscriptions":[],"runes":{}}"""))
+        assertEquals(OrdState.MARKED, answerState("""{"indexed":false,"inscriptions":["${txid}i0"],"runes":{}}"""))
     }
 
     @Test
