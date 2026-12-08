@@ -694,6 +694,34 @@ class VaultPromotionTest {
         decoy.key.fill(0)
     }
 
+    /** A leftover claimed marker alone erases nothing: the next unlock opens the vault and every record reads as written. */
+    @Test
+    fun aLeftoverClaimedMarkerAloneErasesNothing() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        // The cleanup never runs, so the claimed marker stays for the unlock below.
+        vault.skipCleanupForTesting = true
+        val first = unlocked(P2)
+        first.putVaultRecord("settings", byteArrayOf(7))
+        val wallets = first.listWallets()
+        val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
+        val written = file.readBytes()
+        first.close()
+        assertTrue(markIs("claimed"))
+
+        val again = unlocked(P2)
+
+        assertTrue(vault.exists(), "nothing is erased")
+        assertTrue(markIs("claimed"), "the marker is still present")
+        assertContentEquals(written, file.readBytes(), "the record file is untouched")
+        assertContentEquals(byteArrayOf(7), again.getVaultRecord("settings"))
+        assertEquals(wallets, again.listWallets())
+        again.close()
+        decoy.key.fill(0)
+    }
+
     /** A kill between the claim and the marker's rewrite leaves the marker unmarked, so the next unlock claims again and resets the damaged record. */
     @Test
     fun aKillBetweenTheClaimAndTheMarkRunsTheClaimAgainOnTheNextUnlock() {

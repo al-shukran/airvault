@@ -1,11 +1,14 @@
 package app.lensly.app
 
+import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKeyAccess
+import app.airvault.core.signer.ScopedPublicKeyAccess
 import app.lensly.app.export.BrotliCompressor
 import app.lensly.app.export.BrotliEncoder
 import app.lensly.app.export.PairingCodec
@@ -51,6 +54,13 @@ import java.util.Arrays
 
 /** The mask of an unsigned 32-bit value, which a master fingerprint is when it is read as a Long. */
 private const val UINT32_MASK = 0xFFFFFFFFL
+
+/**
+ * The keys a Bitcoin review reads, from [seed]: the wallet's public keys behind the core's scope check for the Bitcoin app (spec 2.2 rule 6),
+ * as signing gets them in `VaultSignPorts.appSign`. A curve or path outside `bitcoinManifest.keys` throws `KeyScopeViolation` before the
+ * wallet's keys see the call (#2656). The object is a `ScopedPublicKeyAccess`, not a `KeyAccess`, so the review cannot sign (#2658).
+ */
+internal fun bitcoinReviewKeys(seed: ByteArray): PublicKeyAccess = ScopedPublicKeyAccess(bitcoinManifest.keys, WalletKeyAccess(seed))
 
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
@@ -123,7 +133,19 @@ data class WalletMeta(
      * [WalletStore.list] shows only complete wallets, and [WalletStore.dropIncomplete] removes the others when a vault opens.
      */
     val complete: Boolean = true,
+    /**
+     * The address of a Single Key wallet's key, stored when the wallet is added, so the address is read without the key. Null for a Mnemonic
+     * wallet, whose addresses come from [accountKeys].
+     */
+    val singleKeyAddress: String? = null,
 )
+
+/**
+ * Test seam: called with the wallet id each time [WalletStore.secret] reads a secret record, so a test can count the reads. Null in the app, and
+ * a test that sets it clears it again.
+ */
+@Volatile
+internal var secretReadSeam: ((walletId: String) -> Unit)? = null
 
 /**
  * The public view of a wallet's Ethereum accounts: its metadata, the profiles of the accounts that have one, by index, and the address
@@ -154,9 +176,9 @@ sealed interface WalletSecret {
  * a profile has one more, and so does a wallet with a profile. All of them use DataOutputStream and DataInputStream behind
  * a version byte. None is JSON.
  *
- * - `meta`, version 5: kind (byte), name (UTF), created-at ms (long), device-generated (boolean), account count (int), seed backed up
+ * - `meta`, version 6: kind (byte), name (UTF), created-at ms (long), device-generated (boolean), account count (int), seed backed up
  *   (boolean), complete (boolean). A Mnemonic wallet then has master fingerprint hex (UTF), account public key and chain code (each an int
- *   length, then bytes), and parent fingerprint (int). A Single Key wallet has nothing more.
+ *   length, then bytes), and parent fingerprint (int). A Single Key wallet then has the address of its key (UTF), written when it is added.
  * - `secret`, version 1 for a Mnemonic wallet: word count (byte), each word (UTF), has-passphrase (boolean), then the
  *   passphrase (UTF) when present. Version 2 for a Single Key wallet: the 32-byte private key.
  * - `account-<index>`, version 2: a flags byte, then each field the flags name, in order: the Display Name (UTF), the colour
@@ -185,6 +207,11 @@ sealed interface WalletSecret {
  */
 class WalletStore(
     private val session: VaultSession,
+    /**
+     * Test seam: a refusal that [bitcoinReview] takes in place of the island's verdict, so a test can reach the handling of an island
+     * refusal that no request reaches through the review's own checks. It can only refuse: null, the default, asks the island.
+     */
+    private val islandRefusalSeam: () -> Verdict.Refused? = { null },
     /** Test seam: called with each secret that [secret] reads, so a test can inspect its arrays after the call. */
     private val secretSeam: (WalletSecret) -> Unit = {},
 ) {
@@ -240,6 +267,7 @@ class WalletStore(
 
     /** The secret of wallet [id], or null if it does not exist. */
     fun secret(id: String): WalletSecret? {
+        secretReadSeam?.invoke(id)
         val bytes = session.getRecord(id, WalletRecords.SECRET) ?: return null
         try {
             return WalletRecords.decodeSecret(bytes).also(secretSeam)
@@ -299,7 +327,8 @@ class WalletStore(
 
     /**
      * Saves a new Single Key wallet with its one account, and returns its id. [privateKey] is read here and not zeroed, so
-     * the caller keeps its copy. The secret is written first and the metadata last, as in [create].
+     * the caller keeps its copy. The secret is written first and the metadata last, as in [create]. The metadata holds the address of the key,
+     * so the key is read again only to sign with it or to reveal it (#2661).
      *
      * @throws IllegalArgumentException if [name] is not a valid Display Name, or [privateKey] is not a valid key (see
      * [PrivateKey.isValid]). Nothing is written then.
@@ -324,6 +353,7 @@ class WalletStore(
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
+                singleKeyAddress = AccountAddresses.addressOfPrivateKey(privateKey),
             )
             session.putRecord(id, WalletRecords.BASE_NAME, WalletRecords.encodeName(clean))
             session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(meta))
@@ -755,22 +785,28 @@ class WalletStore(
         if (stored.isEmpty()) throw BtcRefusedException(BtcRefusal.NoStoredAccount)
         // The output scripts are parsed before seedOf opens the keys, so no script of the request is parsed under them (#1930).
         val scripts = guardedDecode<BtcParsedScripts?>(null) { BtcParsedScripts.of(psbt) } ?: throw BtcRefusedException(BtcRefusal.NotAPsbt)
+        // A PSBT holds a master fingerprint in four bytes, and the island reads 32 bits. A wider one, which only a request built in code can
+        // carry, is not a PSBT Lensly reads, so the island is not asked (#2195).
+        val fingerprints = psbt.inputs.flatMap { input ->
+            input.derivationPaths.values.map { it.masterKeyFingerprint } + input.taprootDerivationPaths.values.map { it.masterKeyFingerprint }
+        }
+        if (fingerprints.any { it !in 0L..UINT32_MASK }) throw BtcRefusedException(BtcRefusal.NotAPsbt)
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
             // The island decides the wallet, the account and the address from the key paths the inputs name (FS-661). The selection and
             // the review still give the words: a refusal for the wallet or the account raises the selection's own refusal, as before.
-            val verdict = RequestAcceptance.decideForPaths(
+            val verdict = islandRefusalSeam() ?: RequestAcceptance.decideForPaths(
                 fingerprint = accounts.first().masterFingerprint.toInt(),
                 accounts = pathRequestAccounts(accounts),
                 claims = pathRequestClaims(psbt),
             )
             val chosen = runCatching { BtcAccountSelection.select(accounts, psbt) }
             if (verdict is Verdict.Refused && (verdict.reasons and (Islands.DIFFERENT_WALLET or Islands.UNKNOWN_ACCOUNT)) != 0) {
-                throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
+                throw chosen.exceptionOrNull() ?: BtcRefusedException(BtcRefusal.KeyOutsideAccount)
             }
             val account = chosen.getOrThrow()
-            val keys = WalletKeyAccess(seed)
+            val keys = bitcoinReviewKeys(seed)
             val review = BtcSigner(
                 account.network,
                 account.scriptType,
@@ -781,11 +817,7 @@ class WalletStore(
                 sourcePolicy,
                 feeThresholds,
             ).review(psbt, scripts)
-            // The review refuses a key outside the account in the words it has always given. One it accepts is refused all the same.
-            val acceptance = when (verdict) {
-                is Verdict.Accepted -> verdict.acceptance
-                is Verdict.Refused -> error("A rejected request has a refusal from the review")
-            }
+            val acceptance = acceptanceOf(verdict)
             val record = stored.first { it.key == Triple(account.scriptType, account.network, account.accountIndex) }
             val internal = internalAccountsOf(this, id) + ownBitcoinAccounts(id, stored, accounts)
             val owner = meta(id)
@@ -856,34 +888,35 @@ class WalletStore(
     }
 
     /**
-     * Addresses of wallet [id], in account order, derived from the secret. A Mnemonic wallet gives the accounts 0 to
-     * [count] - 1. A Single Key wallet has one account, so [count] must be 1, and the list holds the key's address.
+     * Addresses of wallet [id], in account order. A Mnemonic wallet derives the accounts 0 to [count] - 1 from its seed. A Single Key wallet
+     * has one account, so [count] must be 1, and the list holds the address its metadata stores: its key is not read (#2661).
      */
     fun addresses(id: String, count: Int): List<String> {
-        return when (val secret = requireNotNull(secret(id)) { "No wallet $id." }) {
-            is WalletSecret.Mnemonic -> try {
-                val seed = seedOf(secret)
+        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        return when (meta.kind) {
+            WalletKind.MNEMONIC -> {
+                val seed = seedOf(id)
                 try {
                     val wallet = HdWallet(seed)
                     (0 until count).map { index -> wallet.address(index) }
                 } finally {
                     seed.fill(0)
                 }
-            } finally {
-                secret.wipe()
             }
-            is WalletSecret.SingleKey -> try {
+            WalletKind.SINGLE_KEY -> {
                 require(count == 1) { SINGLE_KEY_ONE_ACCOUNT }
-                listOf(AccountAddresses.addressOfPrivateKey(secret.privateKey))
-            } finally {
-                secret.privateKey.fill(0)
+                listOf(singleKeyAddressOf(meta))
             }
         }
     }
 
+    /** The address Single Key wallet [meta] stores for its key. */
+    private fun singleKeyAddressOf(meta: WalletMeta): String =
+        requireNotNull(meta.singleKeyAddress) { "Single Key wallet ${meta.id} stores no address." }
+
     /**
      * The address of account [index] of wallet [id]. A Mnemonic wallet derives it from the public account key, so the
-     * secret is not read. A Single Key wallet has one account, and its address comes from its key.
+     * secret is not read. A Single Key wallet has one account, and its address is the one its metadata stores.
      *
      * @throws IllegalArgumentException if the wallet does not exist or has no account [index].
      */
@@ -892,15 +925,15 @@ class WalletStore(
         require(index in 0 until meta.accountCount) { "No account $index in wallet $id." }
         return when (meta.kind) {
             WalletKind.MNEMONIC -> AccountAddresses.addressAt(meta.accountKeys[index], 0)
-            WalletKind.SINGLE_KEY -> addresses(id, count = 1).single()
+            WalletKind.SINGLE_KEY -> singleKeyAddressOf(meta)
         }
     }
 
     /**
      * The Ethereum view of wallet [id]: its metadata, its account profiles and the address of every account, read in two batches. The
      * metadata and base name come in the first, and the profiles in the second, so the Keystore unwraps the wallet's key twice in all,
-     * not once per account. A Mnemonic wallet's addresses come from its public account key, and a Single Key wallet's from its key,
-     * which is read and zeroed here. Null if the wallet does not exist or its metadata cannot be read.
+     * not once per account. A Mnemonic wallet's addresses come from its public account key, and a Single Key wallet's is the address its
+     * metadata stores, so no key is read. Null if the wallet does not exist or its metadata cannot be read.
      */
     fun ethereumAccounts(id: String): EthereumAccounts? {
         val head = session.getRecords(id, listOf(WalletRecords.META, WalletRecords.BASE_NAME))
@@ -920,8 +953,8 @@ class WalletStore(
         }.toMap()
         val addresses = when (wallet.kind) {
             WalletKind.MNEMONIC -> wallet.accountKeys.map { key -> AccountAddresses.addressAt(key, 0) }
-            // A Single Key wallet has exactly one account, and its address comes from its key. The key is zeroed by addresses().
-            WalletKind.SINGLE_KEY -> if (count == 1) addresses(id, count = 1) else emptyList()
+            // A Single Key wallet has exactly one account, and its address is the one its metadata stores.
+            WalletKind.SINGLE_KEY -> if (count == 1) listOf(singleKeyAddressOf(wallet)) else emptyList()
         }
         return EthereumAccounts(wallet, profiles, addresses)
     }
@@ -1269,7 +1302,7 @@ internal object WalletRecords {
     private const val ALGORAND_KEY_BYTES = 32
 
     /** The version of a meta record. */
-    private const val META_VERSION = 5
+    private const val META_VERSION = 6
 
     /** The secret version of a Mnemonic wallet. A Single Key wallet's secret is version 2. */
     private const val MNEMONIC_SECRET_VERSION = 1
@@ -1538,9 +1571,12 @@ internal object WalletRecords {
                     out.writeInt(key.parentFingerprint)
                 }
             }
-            WalletKind.SINGLE_KEY -> require(
-                meta.accountCount == 1 && meta.accountKeys.isEmpty() && meta.masterFingerprintHex == null,
-            ) { "A Single Key wallet has one account and no account public key." }
+            WalletKind.SINGLE_KEY -> {
+                require(
+                    meta.accountCount == 1 && meta.accountKeys.isEmpty() && meta.masterFingerprintHex == null,
+                ) { "A Single Key wallet has one account and no account public key." }
+                out.writeUTF(singleKeyAddress(meta.singleKeyAddress))
+            }
         }
     }
 
@@ -1578,6 +1614,7 @@ internal object WalletRecords {
             }
             WalletKind.SINGLE_KEY -> {
                 require(accountCount == 1) { "A Single Key wallet has one account." }
+                val address = singleKeyAddress(input.readUTF())
                 WalletMeta(
                     id = id,
                     name = name,
@@ -1589,10 +1626,19 @@ internal object WalletRecords {
                     kind = kind,
                     seedBackedUp = seedBackedUp,
                     complete = complete,
+                    singleKeyAddress = address,
                 )
             }
         }
     }
+
+    /** [address] when it is an Ethereum address, "0x" and 40 hexadecimal digits, as a Single Key wallet stores it. Anything else is refused. */
+    private fun singleKeyAddress(address: String?): String {
+        require(address != null && SINGLE_KEY_ADDRESS.matches(address)) { "A Single Key wallet stores the address of its key." }
+        return address
+    }
+
+    private val SINGLE_KEY_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
 
     fun encodeSecret(words: List<String>, passphrase: String?): ByteArray {
         require(words.size in 1..MAX_WORDS) { "A wallet holds 1 to $MAX_WORDS words." }
@@ -1656,7 +1702,9 @@ internal object WalletRecords {
 
     /**
      * Reads one string that writeUTF wrote, from the same bytes readUTF reads, into a character array the caller
-     * zeroes. No String is made, because a String cannot be zeroed.
+     * zeroes. No String is made, because a String cannot be zeroed. Bytes writeUTF cannot have written (a lead byte
+     * it never writes, a byte that is not 10xxxxxx where a continuation byte is due, an overlong form other than
+     * C0 80 for U+0000) throw UTFDataFormatException.
      */
     private fun readUtfChars(input: DataInputStream): CharArray {
         val length = input.readUnsignedShort()
@@ -1675,12 +1723,18 @@ internal object WalletRecords {
                     else -> throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
                 }
                 if (at + size > length) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
+                for (next in at + 1 until at + size) {
+                    if ((bytes[next].toInt() and 0xc0) != 0x80) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
+                }
                 val code = when (size) {
                     1 -> lead
                     2 -> ((lead and 0x1f) shl 6) or (bytes[at + 1].toInt() and 0x3f)
                     else -> ((lead and 0x0f) shl 12) or ((bytes[at + 1].toInt() and 0x3f) shl 6) or
                         (bytes[at + 2].toInt() and 0x3f)
                 }
+                // writeUTF writes U+0000 as C0 80 and every other character in its shortest form: refuse any other overlong form.
+                val overlong = (size == 2 && code in 0x01..0x7f) || (size == 3 && code < 0x800)
+                if (overlong) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
                 chars[count++] = code.toChar()
                 at += size
             }
@@ -1709,4 +1763,16 @@ internal object WalletRecords {
             reset()
         }
     }
+}
+
+/**
+ * The island's acceptance of a Bitcoin request whose review accepted it. The review refuses a key outside the account in the words it has
+ * always given, so a [Verdict.Refused] reaches here only when the island refused what the review accepted. It is refused all the same, with
+ * a reason about the request and never as an unreadable wallet (#2195).
+ *
+ * @throws BtcRefusedException with [BtcRefusal.KeyOutsideAccount] when the island refused the request
+ */
+internal fun acceptanceOf(verdict: Verdict<RequestAcceptance>): RequestAcceptance = when (verdict) {
+    is Verdict.Accepted -> verdict.acceptance
+    is Verdict.Refused -> throw BtcRefusedException(BtcRefusal.KeyOutsideAccount)
 }

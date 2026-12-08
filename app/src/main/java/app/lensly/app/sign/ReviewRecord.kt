@@ -3,6 +3,7 @@ package app.lensly.app.sign
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.btcText
 import app.airvault.core.model.Danger
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.Review
 import app.airvault.core.model.text
 import app.lensly.app.BitcoinReviewed
@@ -98,7 +99,8 @@ internal fun recordOutputsOf(outputs: List<BitcoinRecordOutput>): List<BitcoinRe
 
 /**
  * What a Bitcoin review showed of its PSBT. A record of any other request has none. [scriptType] is the Script Type of the account, as
- * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [outputsNotKept] counts the outputs
+ * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [feeRateTenths] is the rate in tenths of a sat/vB, the whole number the
+ * review computed, so no floating-point value is on its path. [outputsNotKept] counts the outputs
  * that [outputs] leaves out (see [recordOutputsOf]).
  */
 data class BitcoinRecordFacts(
@@ -106,7 +108,7 @@ data class BitcoinRecordFacts(
     val accountAddress: String,
     val outputs: List<BitcoinRecordOutput>,
     val feeSats: Long?,
-    val feeRateSatPerVb: Double?,
+    val feeRateTenths: Long?,
     val notices: List<BitcoinRecordNotice>,
     val outputsNotKept: Int = 0,
 )
@@ -117,7 +119,7 @@ data class BitcoinRecordFacts(
  *
  * The facts are the ones the owner saw. A refusal before any review keeps what the request named: its network, its origin and the
  * reason. Every address is kept in full, and so is the text of a message or the decoded arguments of a call, in [params]. [fee]
- * and [params] are label and value rows, in the order they were shown.
+ * and [params] are [RecordRow]s in the order they were shown, each with the kind the review gave it: address or text.
  */
 data class ReviewRecord(
     val atMs: Long,
@@ -137,9 +139,9 @@ data class ReviewRecord(
     val amount: String?,
     /** The contract of the token that moves, in full. Null for a native transfer and for a message. */
     val tokenContract: String?,
-    val fee: List<Pair<String, String>>,
+    val fee: List<RecordRow>,
     /** The decoded arguments of a call, or the text of a message. */
-    val params: List<Pair<String, String>>,
+    val params: List<RecordRow>,
     val origin: String?,
     /** The reason the request was refused. Null when it was not refused. */
     val refusal: String?,
@@ -179,8 +181,7 @@ fun bitcoinRecordFactsOf(reviewed: BitcoinReviewed, review: Review): BitcoinReco
         accountAddress = reviewed.account.firstReceiveAddress,
         outputs = kept,
         feeSats = reviewed.review.feeSats,
-        // Tenths over ten: the rate the review shows, which the history's "%.1f" writes back exactly.
-        feeRateSatPerVb = reviewed.review.feeRateTenths?.let { it / 10.0 },
+        feeRateTenths = reviewed.review.feeRateTenths,
         notices = review.warnings.map { BitcoinRecordNotice(NoticeLevel.WARN, it.message) },
         outputsNotKept = outputs.size - kept.size,
     )

@@ -60,12 +60,13 @@ class AlgoSignedBytesFromReviewTest {
 
     /**
      * The fields the signed bytes carry, by path, with their values. The canonical encoding writes a field only when it is not zero or
-     * empty, so a zero or empty field is not carried. The values come from the decoded transaction, not from the review.
+     * empty, so a zero or empty field is not carried: no genesis ID, and a receiver that is the zero address, are not carried either. The
+     * values come from the decoded transaction, not from the review.
      */
     private fun carriedFields(txn: AlgoTxn): Map<FieldPath, Any> = buildMap {
         put(FieldPath("algorand.type"), if (txn is Payment) "pay" else "axfer")
         put(FieldPath("algorand.sender"), txn.sender)
-        put(FieldPath("algorand.genesisId"), txn.genesisId)
+        if (txn.genesisId.isNotEmpty()) put(FieldPath("algorand.genesisId"), txn.genesisId)
         put(FieldPath("algorand.genesisHash"), txn.genesisHash)
         if (txn.fee != 0UL) put(FieldPath("algorand.fee"), txn.fee)
         if (txn.firstValid != 0UL) put(FieldPath("algorand.firstValid"), txn.firstValid)
@@ -76,19 +77,21 @@ class AlgoSignedBytesFromReviewTest {
         txn.rekeyTo?.let { put(FieldPath("algorand.rekeyTo"), it) }
         when (txn) {
             is Payment -> {
-                put(FieldPath("algorand.receiver"), txn.receiver)
+                if (!txn.receiver.isZeroAddress()) put(FieldPath("algorand.receiver"), txn.receiver)
                 if (txn.amount != 0UL) put(FieldPath("algorand.amount"), txn.amount)
                 txn.closeTo?.let { put(FieldPath("algorand.closeTo"), it) }
             }
             is AssetTransfer -> {
                 put(FieldPath("algorand.assetId"), txn.assetId)
-                put(FieldPath("algorand.receiver"), txn.receiver)
+                if (!txn.receiver.isZeroAddress()) put(FieldPath("algorand.receiver"), txn.receiver)
                 if (txn.amount != 0UL) put(FieldPath("algorand.amount"), txn.amount)
                 txn.closeTo?.let { put(FieldPath("algorand.closeTo"), it) }
                 txn.assetSender?.let { put(FieldPath("algorand.assetSender"), it) }
             }
         }
     }
+
+    private fun ByteArray.isZeroAddress(): Boolean = all { it == 0.toByte() }
 
     /**
      * The transaction the values describe, encoded by [AlgoTxnEncoder]. A field that the encoding needs and the values lack fails here,
@@ -106,13 +109,13 @@ class AlgoSignedBytesFromReviewTest {
                     fee = number("algorand.fee"),
                     firstValid = number("algorand.firstValid"),
                     lastValid = number("algorand.lastValid"),
-                    genesisId = required("algorand.genesisId") as String,
+                    genesisId = value("algorand.genesisId") as String? ?: "",
                     genesisHash = required("algorand.genesisHash") as ByteArray,
                     note = bytes("algorand.note") ?: ByteArray(0),
                     lease = bytes("algorand.lease"),
                     group = bytes("algorand.group"),
                     rekeyTo = bytes("algorand.rekeyTo"),
-                    receiver = required("algorand.receiver") as ByteArray,
+                    receiver = bytes("algorand.receiver") ?: ByteArray(32),
                     amount = number("algorand.amount"),
                     closeTo = bytes("algorand.closeTo"),
                 ),
@@ -123,7 +126,7 @@ class AlgoSignedBytesFromReviewTest {
                     fee = number("algorand.fee"),
                     firstValid = number("algorand.firstValid"),
                     lastValid = number("algorand.lastValid"),
-                    genesisId = required("algorand.genesisId") as String,
+                    genesisId = value("algorand.genesisId") as String? ?: "",
                     genesisHash = required("algorand.genesisHash") as ByteArray,
                     note = bytes("algorand.note") ?: ByteArray(0),
                     lease = bytes("algorand.lease"),
@@ -131,7 +134,7 @@ class AlgoSignedBytesFromReviewTest {
                     rekeyTo = bytes("algorand.rekeyTo"),
                     assetId = required("algorand.assetId") as ULong,
                     amount = number("algorand.amount"),
-                    receiver = required("algorand.receiver") as ByteArray,
+                    receiver = bytes("algorand.receiver") ?: ByteArray(32),
                     closeTo = bytes("algorand.closeTo"),
                     assetSender = bytes("algorand.assetSender"),
                 ),

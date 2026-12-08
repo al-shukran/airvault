@@ -41,9 +41,9 @@ internal sealed class AbiType(val canonical: String) {
 
 /**
  * Strict parsing of canonical ABI types and signatures. The limits are the application's (`ParserLimits` in `:core:signer-api`): a
- * type nests at most [MAX_DEPTH] levels, and a fixed array holds at most [MAX_ARRAY_LENGTH] items. A fixed array of a dynamic type or
- * of a tuple, such as `string[2]` or `(uint256,uint256)[2]`, does not parse, nor does a static tuple of more than [MAX_ARRAY_LENGTH]
- * fields. Anything else parses to null.
+ * type nests at most [MAX_DEPTH] levels, and a fixed array holds at most [MAX_ARRAY_LENGTH] items. A fixed array of a dynamic type, a
+ * dynamic tuple included, such as `string[2]` or `(uint256,bytes)[2]`, does not parse, nor does a static tuple of more than
+ * [MAX_ARRAY_LENGTH] fields. A fixed array of a static tuple, such as `(uint256,uint256)[2]`, parses. Anything else parses to null.
  */
 internal object AbiSyntax {
     const val MAX_DEPTH = 8
@@ -104,7 +104,7 @@ internal object AbiSyntax {
                 val digits = text.substring(start, pos)
                 val length = if (digits.isEmpty()) null else canonicalNumber(digits, 1, MAX_ARRAY_LENGTH) ?: return null
                 if (!consume(']')) return null
-                if (length != null && (type.dynamic || type is AbiType.TupleOf)) return null
+                if (length != null && type.dynamic) return null
                 type = AbiType.ArrayOf(type, length)
                 if (type.depth > MAX_DEPTH) return null
             }

@@ -1,0 +1,1 @@
+A Bitcoin review now shows the transaction version as a row, and warns when an input holds a relative lock: the transaction cannot confirm until a number of blocks, or a time, after the coin of that input confirmed. The input's Sequence row names the lock too.

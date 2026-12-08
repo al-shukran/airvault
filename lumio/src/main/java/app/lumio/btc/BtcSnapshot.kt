@@ -61,11 +61,14 @@ fun isStale(scannedAtMs: Long, nowMs: Long, ttlMs: Long = DEFAULT_SHORT_TTL_MS):
 
 /** One network's part of the portfolio. Its totals hold that network's accounts only: mainnet and testnet4 are never summed. */
 data class BtcSection(val network: BtcNetwork, val rows: List<BtcRow>) {
-    /** Confirmed satoshis of this network's scanned accounts. An account with no scan yet adds nothing. */
-    val confirmedSats: Long get() = rows.sumOf { it.snapshot?.confirmedSats ?: 0L }
+    /**
+     * Confirmed satoshis of this network's scanned accounts. An account with no scan yet adds nothing. Null when the accounts add up past the coin
+     * supply: such a total is no amount, though each account keeps its own balance.
+     */
+    val confirmedSats: Long? get() = sumSats(rows.map { it.snapshot?.confirmedSats ?: 0L })
 
-    /** Unconfirmed satoshis of this network's scanned accounts. */
-    val unconfirmedSats: Long get() = rows.sumOf { it.snapshot?.unconfirmedSats ?: 0L }
+    /** Unconfirmed satoshis of this network's scanned accounts. Null when they add up outside minus the coin supply to the supply. */
+    val unconfirmedSats: Long? get() = sumUnconfirmedSats(rows.map { it.snapshot?.unconfirmedSats ?: 0L })
 }
 
 /** One account of the portfolio, with its last known scan when it has one. */

@@ -1,9 +1,11 @@
 name: release
 
-# Signed GitHub releases for Lensly and Lumio. A tag push runs three stages in separate jobs, each on its own runner:
+# Signed GitHub releases for Lensly and Lumio. A tag push runs four stages in separate jobs, each on its own runner:
 #   build    runs Gradle and every build dependency. It has no secrets and read-only permissions. It uploads the unsigned APK.
-#   sign_*   the job of the tagged app only (sign_lensly or sign_lumio). It runs no Gradle, checks the APK against the hash the
-#            build job reported, and signs it with that app's keystore from the `release` environment. Only a lensly-v* or
+#   rebuild  repeats build's steps on a fresh runner, with no cache and no artifact, and reports its own hash. verify_rebuild fails the
+#            release unless both hashes are the same, so one tampered build runner cannot produce a signed release (#1944).
+#   sign_*   the job of the tagged app only (sign_lensly or sign_lumio), after verify_rebuild. It runs no Gradle, checks the APK
+#            against the hash the build job reported, and signs it with that app's keystore from the `release` environment. Only a lensly-v* or
 #            lumio-v* tag may read the environment's secrets, and each job reads one app's two secrets, never both apps'.
 #   publish  has no secrets. It verifies the signed APK, attests its build provenance and creates the GitHub release.
 # No other event runs this workflow, and no release is built or uploaded from a laptop. docs/releasing.md has the steps.
@@ -120,9 +122,119 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The same steps as build up to the hash, on a fresh runner of its own: no needs, no cache, no artifact, no secret. A build runner that
+  # was tampered with cannot also produce this hash, so verify_rebuild catches an APK that the commit does not build (#1944).
+  rebuild:
+    name: rebuild ${{ github.ref_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.stage.outputs.sha256 }}
+    steps:
+      # fetch-depth 0: versionCode is the commit count of HEAD (app/build.gradle.kts). A shallow clone would build code 1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Only a commit that reached master may be built and signed. Any pushed lensly-v*/lumio-v* tag runs this workflow, so a tag on
+      # a commit off master must stop here.
+      - name: Refuse a tag whose commit is not on master
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin '+refs/heads/master:refs/remotes/origin/master'
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not an ancestor of master. Only master commits are released."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # A signed release builds from a clean state: never restore a cache another run wrote.
+          cache-disabled: true
+
+      - name: Resolve the app and version from the tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            lensly-v*) app=lensly; module=app ;;
+            lumio-v*) app=lumio; module=lumio ;;
+            *) echo "::error::Tag $TAG is neither lensly-v<version> nor lumio-v<version>."; exit 1 ;;
+          esac
+          version="${TAG#"$app"-v}"
+          # The tag must name the versionName the module builds, so the release and the APK carry the same version.
+          module_version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' "$module/build.gradle.kts")
+          if [ "$module_version" != "$version" ]; then
+            echo "::error::Tag $TAG names version $version, but $module/build.gradle.kts has versionName \"$module_version\"."
+            exit 1
+          fi
+          {
+            echo "app=$app"
+            echo "module=$module"
+          } >> "$GITHUB_OUTPUT"
+
+      # The islands (islands/) are packaged into the APK, so the Android targets are added before Gradle. Run in islands/, where
+      # rust-toolchain.toml pins the toolchain: rustup reads the pin from the working directory.
+      - name: Rust targets for the islands
+        run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
+
+      # The release build type has no signingConfig, so this APK is unsigned. The sign job signs it.
+      - name: Build the release APK with R8
+        env:
+          MODULE: ${{ steps.tag.outputs.module }}
+        run: ./gradlew ":$MODULE:assembleRelease"
+
+      # The hash is an output of this job, which verify_rebuild compares with the hash of build.
+      - name: Stage the unsigned APK
+        id: stage
+        env:
+          APP: ${{ steps.tag.outputs.app }}
+          MODULE: ${{ steps.tag.outputs.module }}
+        run: |
+          set -euo pipefail
+          unsigned="$MODULE/build/outputs/apk/release/$MODULE-release-unsigned.apk"
+          if [ ! -f "$unsigned" ]; then
+            echo "::error::The release build produced no $unsigned."
+            exit 1
+          fi
+          mkdir unsigned
+          cp "$unsigned" "unsigned/$APP.apk"
+          echo "sha256=$(sha256sum "unsigned/$APP.apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  # The sign jobs need this job: an APK is signed only when build and rebuild produced the same unsigned bytes.
+  verify_rebuild:
+    name: verify the rebuild
+    needs: [build, rebuild]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Compare the unsigned APK hashes of build and rebuild
+        env:
+          BUILD_SHA256: ${{ needs.build.outputs.sha256 }}
+          REBUILD_SHA256: ${{ needs.rebuild.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BUILD_SHA256" ] || [ "$BUILD_SHA256" != "$REBUILD_SHA256" ]; then
+            echo "::error::build made the unsigned APK $BUILD_SHA256 and rebuild made $REBUILD_SHA256. Nothing is signed."
+            exit 1
+          fi
+          echo "build and rebuild made the same unsigned APK: $BUILD_SHA256"
+
   sign_lensly:
     name: sign lensly
-    needs: build
+    needs: [build, rebuild, verify_rebuild]
     if: startsWith(github.ref_name, 'lensly-v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -172,7 +284,7 @@ jobs:
 
   sign_lumio:
     name: sign lumio
-    needs: build
+    needs: [build, rebuild, verify_rebuild]
     if: startsWith(github.ref_name, 'lumio-v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15

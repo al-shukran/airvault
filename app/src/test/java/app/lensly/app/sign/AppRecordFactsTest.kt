@@ -34,7 +34,7 @@ class AppRecordFactsTest {
                 "Max Fee" to "5100 lamports",
                 "Amount" to "1 SOL",
             ),
-            record.params,
+            record.params.map { it.label to it.text },
         )
     }
 
@@ -54,7 +54,7 @@ class AppRecordFactsTest {
             accountAddress = "tb1qaccount",
             outputs = List(MAX_RECORD_OUTPUTS) { BitcoinRecordOutput("bc1q" + "x".repeat(58), null, 1_000L + it, isOwnChange = false) },
             feeSats = 300L,
-            feeRateSatPerVb = 2.5,
+            feeRateTenths = 25L,
             notices = emptyList(),
             outputsNotKept = 800,
         )

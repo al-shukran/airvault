@@ -375,7 +375,7 @@ internal fun SolanaSendRoute(
                             withContext(io) {
                                 // A setup whose blockhash has run out is not sent: the owner is told so, and the setup is started again.
                                 current.plan.window?.let { SolanaSend.requireUnexpired(scheduler, network, it) }
-                                SolanaSend.broadcast(scheduler, network, signedSend).also { txid ->
+                                SolanaSend.broadcast(scheduler, signedSend).also { txid ->
                                     attempts.recordSolanaBroadcast(current.plan, current.setup, txid)
                                 }
                             }
