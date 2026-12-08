@@ -404,8 +404,8 @@ class BtcSendNetworkTest {
         val memo = ConcurrentHashMap<String, MemoStats>()
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val coin = BtcCoin(spend.funding, 0, 0, 0)
-        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0)
-        val plan = BtcSend.plan(watch, spendable, recipient, BtcSend.maxAmountSats(watch, spendable, recipient, 2.0), 2.0)
+        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0, states = mapOf((coin.previous.txid.toString() to coin.vout) to OrdState.PLAIN))
+        val plan = BtcSend.plan(watch, spendable, recipient, BtcSend.maxAmountSats(watch, spendable, recipient, 2.0)!!, 2.0)
 
         BtcSend.reserveChange(plan, memo, nowMs = 1_000L)
 
@@ -610,12 +610,13 @@ class BtcSendNetworkTest {
     private fun ordIndexer(): OrdIndexer = OrdIndexer(Http(OkHttpClient()), server.url("/ord"), budgetMs = 2_000L)
 
     @Test
-    fun aFailingIndexerMarksNothingAndTheSendStillPlansAndSigns() = runBlocking<Unit> {
+    fun aFailingIndexerLeavesEveryCoinUnchecked() = runBlocking<Unit> {
         val spend = fund()
 
         val spendable = BtcSend.spendable(watch, scheduler(), indexer = ordIndexer())
 
         assertEquals(listOf("/ord/output/${spend.funding.txid}:0"), ordAsked.toList())
+        assertEquals(listOf(OrdState.UNCHECKED), spendable.coins.map(spendable::stateOf))
         assertEquals(listOf(false), spendable.coins.map { it.riskMarked })
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
@@ -625,15 +626,27 @@ class BtcSendNetworkTest {
     }
 
     @Test
+    fun withoutAnIndexerEveryCoinIsPlain() = runBlocking<Unit> {
+        fund()
+
+        val spendable = BtcSend.spendable(watch, scheduler(), indexer = null)
+
+        assertEquals(emptyList(), ordAsked.toList())
+        assertEquals(listOf(OrdState.PLAIN), spendable.coins.map(spendable::stateOf))
+        assertEquals(listOf(false), spendable.coins.map { it.riskMarked })
+    }
+
+    @Test
     fun aMarkedOutputIsMarkedAmongTheCoinsAndInTheRequest() = runBlocking<Unit> {
         val spend = fund()
         val inscribed = "/ord/output/${spend.funding.txid}:0"
         ordAnswer = { path ->
-            MockResponse.Builder().body(if (path == inscribed) """{"inscriptions":["x"],"runes":{}}""" else """{"inscriptions":[],"runes":{}}""").build()
+            MockResponse.Builder().body(if (path == inscribed) """{"inscriptions":["x"],"runes":{}}""" else """{"indexed":true,"inscriptions":[],"runes":{}}""").build()
         }
 
         val spendable = BtcSend.spendable(watch, scheduler(), indexer = ordIndexer())
 
+        assertEquals(listOf(OrdState.MARKED), spendable.coins.map(spendable::stateOf))
         assertEquals(listOf(true), spendable.coins.map { it.riskMarked })
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
