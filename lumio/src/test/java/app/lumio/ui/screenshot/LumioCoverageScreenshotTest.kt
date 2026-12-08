@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.lensly.app.AddressBookEntry
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.isolated
 import app.lensly.core.btc.BtcAccount
@@ -52,7 +53,11 @@ import app.lumio.evm.CustomNetworkField
 import app.lumio.evm.EvmRefusal
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.rpcInUse
+import app.lumio.pair.ADDRESS_BOOK_ALICE
+import app.lumio.pair.ADDRESS_BOOK_COLD
+import app.lumio.pair.ADDRESS_BOOK_FAUCET
 import app.lumio.pair.PairAccountDiff
+import app.lumio.pair.PairBookDiff
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallet
@@ -454,6 +459,42 @@ class LumioCoverageScreenshotTest {
             onLock = {},
             added = diff.added,
             removed = diff.removed,
+        )
+    }
+
+    /** The review of a first pairing that carries an Address Book: every entry is New, with its network and full address (issue #1900). */
+    @Test
+    fun pairReviewFirstPairingWithAddressBook() = compose.lumioSnapshot("pair_review_book_new") {
+        val book = listOf(ADDRESS_BOOK_ALICE, ADDRESS_BOOK_COLD, ADDRESS_BOOK_FAUCET)
+        PairReviewScreen(
+            pairing = pairing(withBitcoin = false).copy(addressBook = book),
+            alreadyPaired = false,
+            error = null,
+            onSave = {},
+            onCancel = {},
+            onLock = {},
+            book = PairBookDiff.diff(emptyList(), book),
+        )
+    }
+
+    /**
+     * The Update page of a re-pairing that moves a kept name to another address, adds one entry, removes two and keeps one: Changed, New, Removed and
+     * the unchanged line (issue #1900).
+     */
+    @Test
+    fun pairReviewRepairingWithAddressBookChanges() = compose.lumioSnapshot("pair_review_book_changes") {
+        val deposit = ADDRESS_BOOK_ALICE.copy(name = "Exchange deposit")
+        val kept = AddressBookEntry("5f0c2a1e-0004", "0x52908400098527886E0F7030069857D2E4169EE7", "Payroll", null)
+        val added = AddressBookEntry("5f0c2a1e-0005", "0x8617E340B3D01FA5F11F306F4090FD50E238070D", "Landlord", null)
+        val scanned = listOf(deposit.copy(address = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"), added, kept)
+        PairReviewScreen(
+            pairing = pairing(withBitcoin = false).copy(addressBook = scanned),
+            alreadyPaired = true,
+            error = null,
+            onSave = {},
+            onCancel = {},
+            onLock = {},
+            book = PairBookDiff.diff(listOf(deposit, ADDRESS_BOOK_COLD, ADDRESS_BOOK_FAUCET, kept), scanned),
         )
     }
 

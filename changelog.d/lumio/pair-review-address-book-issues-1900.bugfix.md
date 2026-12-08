@@ -1,0 +1,1 @@
+The pairing review lists the Address Book entries that saving adds, changes or removes, each with its name, network and full address, and counts the rest as unchanged. A name that moves to another address shows as Changed with its old address.
