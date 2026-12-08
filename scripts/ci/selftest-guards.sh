@@ -8,7 +8,7 @@
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
-#   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess, signs with a chain primitive or, under chains/bitcoin/, casts to a KeyAccess type without being listed (FS-657, #2658)
+#   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess, signs with a chain primitive or, under chains/bitcoin/, casts to a KeyAccess type without being listed, or bitcoinReview builds an unscoped key holder (FS-657, #2658, #2656)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
@@ -1702,6 +1702,18 @@ key_tree 'app/src/main/java/app/lensly/app/A.kt'
 key_source app/src/main/java/app/lensly/app/A.kt 'fun a(keys: KeyAccess, p: Path) = keys.withPrivateKey(c, p) { it }'
 expect_error_naming "an entry with no reason" scripts/ci/key-access-callers.txt "$key_callers" "$work/tree"
 expect_pass "the repository sources" "$key_callers"
+# bitcoin-review-keys (#2656, FS-657 P2.6): the real WalletStore.kt, with bitcoinReview's key holder written back as the unscoped one.
+review_store=app/src/main/java/app/lensly/app/WalletStore.kt
+key_tree "$review_store # the wallet store"
+mkdir -p "$work/tree/$(dirname "$review_store")"
+sed 's/val keys = bitcoinReviewKeys(seed)/val keys = WalletKeyAccess(seed)/' "$root/$review_store" >"$work/tree/$review_store"
+grep -q 'val keys = WalletKeyAccess(seed)' "$work/tree/$review_store" || fail "the bitcoin-review-keys fixture did not change bitcoinReview"
+expect_error_naming "bitcoinReview building an unscoped WalletKeyAccess" "$review_store" "$key_callers" "$work/tree"
+expect_pass "skipping rule bitcoin-review-keys accepts the unscoped bitcoinReview" env KEY_ACCESS_GUARD_SKIP_RULE=bitcoin-review-keys "$key_callers" "$work/tree"
+sed 's/fun bitcoinReview(/fun bitcoinReviewRenamed(/' "$root/$review_store" >"$work/tree/$review_store"
+expect_error_naming "a WalletStore.kt with no bitcoinReview" "$review_store" "$key_callers" "$work/tree"
+cp "$root/$review_store" "$work/tree/$review_store"
+expect_pass "bitcoinReview taking its keys from bitcoinReviewKeys" "$key_callers" "$work/tree"
 # --- check-key-access-callers.sh (#2001, #2004): signing types in every form under chains/, string literal contents, return types.
 key_fail "fr.acinq PrivateKey as a fully qualified name under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K1.kt 'fun k1(d: ByteArray) = fr.acinq.bitcoin.PrivateKey(d).value'
 key_fail "fr.acinq PrivateKey as an explicit import under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K2.kt $'import fr.acinq.bitcoin.PrivateKey\nfun k2(d: ByteArray) = PrivateKey(d).value'
