@@ -1,0 +1,1 @@
+While a Solana send from an account is still pending, the Network Fee sheet of a new send from that account shows a Nonce section that names the pending send and says "This send replaces your pending send. Only one of the two can go through.", and the new send is kept as the next attempt of the pending send.
