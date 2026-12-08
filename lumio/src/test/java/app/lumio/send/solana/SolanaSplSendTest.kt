@@ -55,6 +55,19 @@ class SolanaSplSendTest {
     )
 
     /**
+     * A token with more than 18 decimal places is refused before Lensly is asked to sign it, so no such token is broadcast and its attempt, which holds
+     * at most 77 places, is never built after a send went out (#2834). 18 places still plans.
+     */
+    @Test
+    fun aTokenWithMoreThan18DecimalPlacesIsRefusedBeforeSigning() {
+        for (decimals in listOf(19, 78, 255)) {
+            val refused = assertFailsWith<IllegalArgumentException> { plan(balance = holding.copy(decimals = decimals)) }
+            assertEquals("A token has 0 to 18 decimals.", refused.message)
+        }
+        assertEquals(18, plan(balance = holding.copy(decimals = 18)).token?.decimals)
+    }
+
+    /**
      * The Priority Fee switch adds SetComputeUnitPrice after the advance. Its fee is the price times the default units of what the send pays for: the
      * advance (3000), the price instruction itself (3000) and the transfer (200000), and the token account (200000) when the send opens one. Lensly's review shows the same fee.
      */

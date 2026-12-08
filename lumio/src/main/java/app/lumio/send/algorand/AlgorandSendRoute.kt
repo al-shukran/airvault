@@ -44,6 +44,10 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -363,8 +367,7 @@ internal fun AlgorandSendRoute(
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 AlgorandSend.broadcast(scheduler, sent).also { txid ->
-                                    val plan = current.plan
-                                    attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, AlgorandSend.attemptSlot(plan))
+                                    attempts.recordAlgorandBroadcast(current.plan, selected, txid)
                                 }
                             }
                         },
@@ -753,4 +756,23 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
     val units = runCatching { AlgorandAssets.units(text, asset.decimals, asset.symbol) }.getOrElse { return it.message ?: "Enter an amount in ${asset.symbol}." }
     if (max != null && units > max) return "More than your available ${AlgorandAssets.text(max, asset.decimals)} ${asset.symbol}"
     return null
+}
+
+/**
+ * Stores the broadcast of an Algorand send: its lease and valid rounds as the slot, and what it moves and to whom. An asset transfer's asset is the asset,
+ * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves.
+ */
+internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String) {
+    afterBroadcast {
+        val slot = AlgorandSend.attemptSlot(plan)
+        val asset = when (plan) {
+            is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
+                ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
+            else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
+        }
+        recordBroadcast(
+            plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot,
+            amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+        )
+    }
 }
