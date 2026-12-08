@@ -792,21 +792,25 @@ class Vault constructor(
 
     /**
      * Seals the promoted [vaultKey] and its [side] in place of the old vault's sealed key, when there is one. A sealed key of the Lumio 1.1.0
-     * form has only the 1.1.0 biometric key: the current key is created for the new seal, and the 1.1.0 key is deleted once the new file is
-     * written (see [BiometricUnlock]). A seal that fails, with any exception, drops the old file and its keys instead, so no sealed key of the
-     * old vault is left. Nothing is written when biometric unlock is off.
+     * form, read from the file's length (see [BiometricUnlock.isReleasedForm]), has only the 1.1.0 biometric key: the current key is created
+     * for the new seal. After every write the 1.1.0 key is deleted if the Keystore lets it; a key it keeps, or any failure of that delete,
+     * leaves the new file in place, since that key opens nothing. A seal that fails before the write, with any exception, drops the old file
+     * and its keys instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock is off.
      */
     private fun resealBiometricUnlock(vaultKey: ByteArray, side: Int) {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (!sealedKey.exists()) return
         val plain = vaultKey + side.toByte()
         try {
-            val released = keystoreOrNull { keys.hasReleasedBiometricKey() } ?: false
-            if (released) keys.createBiometricKey()
+            if (BiometricUnlock.isReleasedForm(sealedKey.length())) keys.createBiometricKey()
             val sealed = keys.biometricSeal(plain)
             if (sealed != null) {
                 writeAtomically(sealedKey, sealed)
-                if (released) keystoreOrNull { keys.deleteReleasedBiometricKey() }
+                try {
+                    keys.deleteReleasedBiometricKey()
+                } catch (e: Exception) {
+                    // A Lumio 1.1.0 key the Keystore keeps opens nothing: the file is read by its length (see BiometricUnlock.isReleasedForm).
+                }
                 return
             }
         } catch (e: Exception) {

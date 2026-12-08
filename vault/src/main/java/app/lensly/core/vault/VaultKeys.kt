@@ -55,9 +55,6 @@ interface VaultKeys : KeystoreBackend {
     /** Creates the current key that seals the Vault Key for biometric unlock, replacing any key under its name. */
     fun createBiometricKey()
 
-    /** True when the Keystore holds Lumio 1.1.0's biometric unlock key. A backend without one has none. */
-    fun hasReleasedBiometricKey(): Boolean = false
-
     /** Deletes Lumio 1.1.0's biometric unlock key, if there is one. The current key stays. */
     fun deleteReleasedBiometricKey() {}
 
@@ -126,8 +123,6 @@ class AndroidKeystoreBackend(
     override fun deleteBiometricKey() = VaultKeystore.deleteBiometricKey()
 
     override fun createBiometricKey() = VaultKeystore.createBiometricKey()
-
-    override fun hasReleasedBiometricKey(): Boolean = VaultKeystore.hasReleasedBiometricKey()
 
     override fun deleteReleasedBiometricKey() = VaultKeystore.deleteReleasedBiometricKey()
 

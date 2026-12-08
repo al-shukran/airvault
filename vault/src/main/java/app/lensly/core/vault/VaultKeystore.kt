@@ -195,9 +195,6 @@ object VaultKeystore {
     /** The aliases [deleteBiometricKey] deletes: the current biometric key, then Lumio 1.1.0's. */
     internal val BIOMETRIC_KEY_ALIASES = listOf(BIOMETRIC_KEY_ALIAS, RELEASED_BIOMETRIC_KEY_ALIAS)
 
-    /** True when the Keystore holds Lumio 1.1.0's biometric unlock key, so the sealed Vault Key is in the 1.1.0 form. */
-    fun hasReleasedBiometricKey(): Boolean = keyStore().containsAlias(RELEASED_BIOMETRIC_KEY_ALIAS)
-
     /**
      * The cipher that opens a sealed Vault Key of the Lumio 1.1.0 form with [iv], under Lumio 1.1.0's biometric key. Throws if that key is
      * missing or is not an AES key.

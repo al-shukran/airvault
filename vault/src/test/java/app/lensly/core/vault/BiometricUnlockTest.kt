@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.KeyPairGenerator
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import java.security.MessageDigest
@@ -33,6 +34,7 @@ class BiometricUnlockTest {
     private lateinit var keystore: MemoryKeystore
     private lateinit var vault: Vault
     private lateinit var biometric: FakeBiometric
+    private lateinit var sharedKeys: SharedBiometricKeys
     private lateinit var unlock: BiometricUnlock
 
     @Before
@@ -40,7 +42,8 @@ class BiometricUnlockTest {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
         keystore = MemoryKeystore()
         biometric = FakeBiometric()
-        vault = Vault(layout, SharedBiometricKeys(), clock, KDF)
+        sharedKeys = SharedBiometricKeys()
+        vault = Vault(layout, sharedKeys, clock, KDF)
         unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
@@ -408,24 +411,26 @@ class BiometricUnlockTest {
         assertFalse(biometric.releasedKeyPresent())
     }
 
-/**
-     * The Keystore refuses to delete the 1.1.0 key after the move wrote the current form (a stop between the write and the delete leaves
-     * the same state). The next unlock reads the file as the 1.1.0 form, fails, and turns biometric unlock off. It fails closed: no other
-     * vault opens, and the password still works.
+    /**
+     * The Keystore keeps the 1.1.0 key after the move wrote the current form (a stop between the write and the delete leaves the same
+     * state). The file's length says it is the current form, so the next unlock opens with the current key.
      */
     @Test
-    fun aRefusedReleasedKeyDeleteAfterTheMoveTurnsItOffAtTheNextUnlockAndThePasswordStillWorks() {
+    fun aRefusedReleasedKeyDeleteAfterTheMoveStillOpensAtTheNextUnlock() {
         val session = openApp()
+        val vaultKey = session.copyOfVaultKey()
         installReleasedForm(session)
         session.close()
         biometric.refuseReleasedDelete = true
 
         assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
-        assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
-
-        assertFalse(unlock.isOn())
-        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
-        assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session.close()
+        assertTrue(biometric.releasedKeyPresent(), "the Keystore kept the 1.1.0 key")
+        biometric.tried.clear()
+        val again = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertContentEquals(vaultKey, again.copyOfVaultKey())
+        again.close()
+        assertEquals(listOf("current"), biometric.tried)
+        assertTrue(unlock.isOn())
     }
 
     /** A 1.1.0 key with no file, as a 1.1.0 enable stopped during its prompt leaves it, is deleted by enable, so the next unlock opens. */
@@ -451,7 +456,6 @@ class BiometricUnlockTest {
         biometric.refuseReleasedDelete = true
         runBlocking { unlock.disable() }
         assertTrue(!unlock.isOn() && biometric.releasedKeyPresent(), "no file, and the 1.1.0 key is left")
-        biometric.refuseReleasedDelete = false
 
         assertTrue(runBlocking { unlock.enable(session) })
         session.close()
@@ -459,19 +463,25 @@ class BiometricUnlockTest {
         assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
     }
 
-    /** A stale 1.1.0 key that the Keystore will not delete makes enable fail, so biometric unlock is never on in a form unlock misreads. */
+    /** A stale 1.1.0 key that the Keystore keeps, or whose delete throws, does not stop enable: the file is read by its length. */
     @Test
-    fun anEnableWhoseStaleReleasedKeyCannotBeDeletedLeavesItOff() {
-        biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-        biometric.refuseReleasedDelete = true
-        val session = openApp()
+    fun anEnableWhoseStaleReleasedKeyCannotBeDeletedStillTurnsItOn() {
+        listOf<Exception?>(null, IllegalStateException("The Keystore failed.")).forEach { failure ->
+            biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            biometric.refuseReleasedDelete = true
+            biometric.releasedDeleteFailure = failure
+            val session = openApp()
+            val vaultKey = session.copyOfVaultKey()
 
-        assertFalse(runBlocking { unlock.enable(session) })
-        session.close()
+            assertTrue(runBlocking { unlock.enable(session) }, "enable, with the 1.1.0 key delete ${failure ?: "refused"}")
+            session.close()
 
-        assertFalse(unlock.isOn())
-        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
-        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(vault) })
+            assertTrue(biometric.releasedKeyPresent(), "the Keystore kept the 1.1.0 key")
+            val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+            assertContentEquals(vaultKey, opened.copyOfVaultKey())
+            opened.close()
+            runBlocking { unlock.disable() }
+        }
     }
 
     @Test
@@ -527,6 +537,166 @@ class BiometricUnlockTest {
         assertContentEquals(plain, VaultKeystore.releasedBiometricDecryptCipher(key, wrapped.iv).doFinal(wrapped.ciphertext))
     }
 
+    /** The form of the file is read from its length: a seal as lumio-v1.1.0 made it is 61 bytes, a seal by the current RSA cipher is 256. */
+    @Test
+    fun theFormOfTheFileIsReadFromItsLength() {
+        val plain = ByteArray(VaultKeyFile.KEY_BYTES + 1) { (it * 7 + 1).toByte() }
+        val released = releasedSeal(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey(), plain)
+        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val current = VaultKeystore.biometricCipher(Cipher.ENCRYPT_MODE, pair.public).doFinal(plain)
+
+        assertEquals(61, released.size)
+        assertTrue(BiometricUnlock.isReleasedForm(released.size.toLong()))
+        assertEquals(256, current.size)
+        assertFalse(BiometricUnlock.isReleasedForm(current.size.toLong()))
+        assertContentEquals(plain, VaultKeystore.biometricCipher(Cipher.DECRYPT_MODE, pair.private).doFinal(current))
+        assertFalse(BiometricUnlock.isReleasedForm(FakeBiometricSeal.seal(plain).size.toLong()), "the test seal is read as the current form")
+    }
+
+    /** A file of the 1.1.0 form whose 1.1.0 key is gone turns it off, even with a current key there: that key is never tried on it. */
+    @Test
+    fun aReleasedBlobWithoutItsKeyTurnsItOffEvenWithACurrentKey() {
+        val session = openApp()
+        installReleasedForm(session)
+        session.close()
+        biometric.releasedKey = null
+        biometric.keyMade = true
+
+        assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
+
+        assertEquals(listOf("1.1.0"), biometric.tried)
+        assertFalse(unlock.isOn())
+        assertFalse(biometric.keyMade)
+    }
+
+    /** A current-form file whose current key is invalidated turns it off, even with a 1.1.0 key left: only the current key is tried. */
+    @Test
+    fun anInvalidatedCurrentKeyTurnsItOffEvenWithAReleasedKeyLeft() {
+        val session = openApp()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+        biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        biometric.refuseReleasedDelete = true
+        biometric.tried.clear()
+        biometric.failure = GeneralSecurityException("The current key was invalidated by a new enrollment.")
+
+        assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
+
+        assertEquals(listOf("current"), biometric.tried)
+        assertFalse(unlock.isOn())
+    }
+
+    /** A file of the 1.1.0 form that opens but names another vault turns it off, and nothing is sealed in the current form. */
+    @Test
+    fun aReleasedBlobOfAnotherVaultTurnsItOffAndIsNotMoved() {
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        biometric.releasedKey = key
+        keystore.biometricKeyPresent = false
+        File(layout.root, BiometricUnlock.BLOB_FILE_NAME).writeBytes(releasedSeal(key, ByteArray(VaultKeyFile.KEY_BYTES) { 9 } + 0.toByte()))
+
+        assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
+
+        assertFalse(biometric.keyMade, "nothing was sealed in the current form")
+        assertFalse(unlock.isOn())
+        assertFalse(biometric.releasedKeyPresent())
+    }
+
+    /** A promotion marker deletes a file of the 1.1.0 form unopened, as it does the current form. */
+    @Test
+    fun aPromotionMarkerDeletesAReleasedBlobUnopened() {
+        val run = stopPromotionAt(STOPS_AFTER_COMMIT.single { it.name == "new-file-in-place" })
+        assertTrue(run.promotionMarked())
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        run.biometric.releasedKey = key
+        run.file.writeBytes(releasedSeal(key, run.oldSealed))
+        run.biometric.tried.clear()
+
+        assertEquals(BiometricOutcome.TurnedOff, runBlocking { run.unlock.unlock(run.vault) })
+
+        assertTrue(run.biometric.tried.isEmpty(), "the seal of the old vault is deleted unopened")
+        assertFalse(run.file.exists())
+    }
+
+    /** A 1.1.0 file next to a current key left by a move that stopped before its write opens with the 1.1.0 key, and is moved. */
+    @Test
+    fun aReleasedBlobNextToAStaleCurrentKeyOpensWithTheReleasedKey() {
+        val session = openApp()
+        val vaultKey = session.copyOfVaultKey()
+        installReleasedForm(session)
+        session.close()
+        biometric.keyMade = true
+
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertContentEquals(vaultKey, opened.copyOfVaultKey())
+        opened.close()
+
+        assertEquals(listOf("1.1.0"), biometric.tried)
+        assertContentEquals(vaultKey + 0.toByte(), FakeBiometricSeal.open(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes()))
+    }
+
+    /** The Duress reseal of a 1.1.0 file whose 1.1.0 key delete throws keeps the new seal, and biometric unlock opens the promoted vault. */
+    @Test
+    fun aDuressResealWhoseReleasedKeyDeleteFailsStillOpensThePromotedVault() {
+        val real = openApp()
+        installReleasedForm(real)
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+        biometric.releasedDeleteFailure = GeneralSecurityException("The Keystore refused the delete.")
+
+        val promotedKey = promoteByDuress()
+
+        assertTrue(unlock.isOn(), "biometric unlock stays on for the promoted vault")
+        assertTrue(biometric.releasedKeyPresent(), "the Keystore kept the 1.1.0 key")
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertEquals(1, opened.side)
+        assertContentEquals(promotedKey, opened.copyOfVaultKey())
+        opened.close()
+    }
+
+    /** The Duress reseal of a current-form file next to a 1.1.0 key the Keystore kept seals the promoted vault, and it opens. */
+    @Test
+    fun aDuressResealOfTheCurrentFormNextToAStaleReleasedKeyOpensThePromotedVault() {
+        val real = openApp()
+        assertTrue(runBlocking { unlock.enable(real) })
+        biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        biometric.refuseReleasedDelete = true
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+
+        val promotedKey = promoteByDuress()
+
+        assertTrue(unlock.isOn())
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertEquals(1, opened.side)
+        assertContentEquals(promotedKey, opened.copyOfVaultKey())
+        opened.close()
+    }
+
+    /** The Duress reseal of a 1.1.0 file that cannot create the current key drops the old file and both keys: no seal of the old vault stays. */
+    @Test
+    fun aDuressResealThatCannotCreateTheCurrentKeyDropsTheReleasedBlob() {
+        val real = openApp()
+        installReleasedForm(real)
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+        sharedKeys.createFails = true
+
+        promoteByDuress()
+
+        assertFalse(unlock.isOn())
+        assertFalse(biometric.releasedKeyPresent())
+        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(vault) })
+    }
+
+    /** Unlocks with the Duress Password, waits for the promotion's cleanup, and returns the promoted Vault Key. */
+    private fun promoteByDuress(): ByteArray {
+        val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
+        val promotedKey = promoted.copyOfVaultKey()
+        runBlocking { vault.awaitCleanup() }
+        promoted.close()
+        return promotedKey
+    }
+
     /**
      * Puts biometric unlock of the vault that [session] has open in the Lumio 1.1.0 form: the 1.1.0 AES key, no current key, and the file
      * as lumio-v1.1.0 sealed the Vault Key and side. Returns the file's bytes.
@@ -551,12 +721,14 @@ class BiometricUnlockTest {
 
     /** The vault's in-memory Keystore, sharing the biometric keys that [FakeBiometric] holds, as the app's one Keystore does. */
     private inner class SharedBiometricKeys : VaultKeys by keystore {
+        /** True while the Keystore refuses to create the current key. */
+        var createFails = false
+
         override fun createBiometricKey() {
+            if (createFails) throw GeneralSecurityException("The Keystore refused the key.")
             keystore.createBiometricKey()
             biometric.createKey()
         }
-
-        override fun hasReleasedBiometricKey(): Boolean = biometric.releasedKeyPresent()
 
         override fun deleteReleasedBiometricKey() = biometric.deleteReleasedKey()
 
@@ -757,6 +929,12 @@ class BiometricUnlockTest {
         /** True while the Keystore refuses to delete the 1.1.0 key, as `AndroidBiometricCrypto` swallows such a refusal. */
         var refuseReleasedDelete = false
 
+        /** Thrown by a 1.1.0 key delete, as the Keystore backend of the promotion reseal throws a refusal. */
+        var releasedDeleteFailure: Exception? = null
+
+        /** The form each unwrap tried, in order: "current" or "1.1.0". */
+        val tried = mutableListOf<String>()
+
         /** A copy of every value a prompt opened. */
         val opened = mutableListOf<ByteArray>()
 
@@ -776,6 +954,7 @@ class BiometricUnlockTest {
         }
 
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
+            tried += "current"
             onPrompt?.invoke()
             failure?.let { throw it }
             if (!keyMade) throw GeneralSecurityException("No biometric key.")
@@ -787,9 +966,10 @@ class BiometricUnlockTest {
             if (!refuseReleasedDelete) releasedKey = null
         }
 
-        override fun releasedKeyPresent(): Boolean = releasedKey != null
+        fun releasedKeyPresent(): Boolean = releasedKey != null
 
         override suspend fun unwrapReleased(wrapped: WrappedKey): ByteArray? {
+            tried += "1.1.0"
             onPrompt?.invoke()
             failure?.let { throw it }
             val key = releasedKey ?: throw GeneralSecurityException("No Lumio 1.1.0 biometric key.")
@@ -797,6 +977,7 @@ class BiometricUnlockTest {
         }
 
         override fun deleteReleasedKey() {
+            releasedDeleteFailure?.let { throw it }
             if (refuseReleasedDelete) return
             releasedKey = null
             onReleasedKeyDeleted?.invoke()
