@@ -116,6 +116,22 @@ class BtcSendRoundTripTest {
     }
 
     @Test
+    fun anUncheckedInputIsNotMarkedInTheRequest() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val outPoint = coin.previous.txid.toString() to 0
+        val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, account.scriptType, accountIndex = 1).receiveAddress(5)
+        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0, states = mapOf(outPoint to OrdState.UNCHECKED))
+        assertEquals(OrdState.UNCHECKED, spendable.stateOf(coin))
+
+        val plan = BtcSend.plan(account.watchOnly(), spendable, recipient, 30_000L, 2.0)
+
+        assertEquals(emptyList(), plan.psbt.inputs.single().unknown, "the request has two states, so an unchecked input carries no mark")
+        val review = reviewOf(BtcFixtures.signerOf(account, PairFixtures.seed).review(plan.psbt), account)
+        assertTrue(review.warnings.none { it.code == "bitcoin.risk-marked" })
+        assertTrue(review.warnings.any { it.code == "bitcoin.risk-unchecked" && it.level == Danger.CAUTION })
+    }
+
+    @Test
     fun aSignedAnswerForAnotherRequestIsRefused() {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         val plan = planOf(account, coin, amount = 30_000L)

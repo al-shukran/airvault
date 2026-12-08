@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -39,6 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -195,6 +200,31 @@ private const val COLOURS_PER_LINE = 8
 /** The icons that fit on one line of the picker: six 44 dp tiles. */
 private const val ICONS_PER_LINE = 6
 
+/** The Android minimum touch target. A picker control is pressed at this size whatever its drawn size. */
+private val TOUCH_TARGET = 48.dp
+
+/** Whole pixels from the edge of the [TOUCH_TARGET] to a control drawn [visual] square, on each side. */
+private fun Density.touchInset(visual: Dp): Int = (TOUCH_TARGET.roundToPx() - visual.roundToPx()) / 2
+
+/**
+ * Lays a control out at [visual] square, so its row keeps the drawn pitch, but gives its press the [TOUCH_TARGET] centred on it.
+ * The press overlaps the space around the control by a few dp, which a row gap absorbs. The control moves to the centre of the
+ * press with [centredInTouchTarget], so the two offsets cancel to the pixel.
+ */
+private fun Modifier.touchTarget(visual: Dp): Modifier = layout { measurable, _ ->
+    val target = TOUCH_TARGET.roundToPx()
+    val inset = touchInset(visual)
+    val placeable = measurable.measure(Constraints.fixed(target, target))
+    val size = visual.roundToPx()
+    layout(size, size) { placeable.place(-inset, -inset) }
+}
+
+/** Moves a control drawn [visual] square to the centre of its [touchTarget] press, where the press's own layout centres it. */
+private fun Modifier.centredInTouchTarget(visual: Dp): Modifier = offset {
+    val inset = touchInset(visual)
+    IntOffset(inset, inset)
+}
+
 /**
  * The sixteen colours in two rows of eight, the chosen one ringed. [selected] is null while no colour is chosen, as in a batch
  * that keeps each account's colour. A tap calls [onPick].
@@ -214,13 +244,19 @@ internal fun ProfileColourRow(selected: ProfileColour?, onPick: (ProfileColour) 
                     val isSelected = colour == selected
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(colour.swatch())
-                            .then(if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                            .touchTarget(visual = 36.dp)
                             .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(colour) })
                             .semantics { contentDescription = colour.spokenName },
-                    )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .centredInTouchTarget(36.dp)
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(colour.swatch())
+                                .then(if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                        )
+                    }
                 }
             }
         }
@@ -251,20 +287,26 @@ internal fun ProfileIconRow(selected: ProfileIcon?, onPick: (ProfileIcon) -> Uni
                             val isSelected = icon == selected
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(tile)
-                                    .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer)
-                                    .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, tile) else Modifier)
+                                    .touchTarget(visual = 44.dp)
                                     .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(icon) })
                                     .semantics { contentDescription = icon.spokenName },
-                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = icon.glyph(),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .centredInTouchTarget(44.dp)
+                                        .size(44.dp)
+                                        .clip(tile)
+                                        .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer)
+                                        .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, tile) else Modifier),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = icon.glyph(),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
                             }
                         }
                     }

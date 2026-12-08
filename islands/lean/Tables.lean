@@ -4,12 +4,12 @@
 The review shows some texts from fixed tables, and each one names a value that the signature commits to. This file covers:
 `boolText` (`core/model/.../DisplayText.kt`), the name of each transaction type (`txTypeText`, `EvmReview.kt`), the name and
 signature of each contract call (`ContractCall.kt`), the name and signature of each batch shape (`Multicall.kt`), the text of each
-Solana offchain format (`formatText`, `SolanaReview.kt`), the two texts of the Create Token Account row (`SolanaReview.kt`), and the
+Solana offchain format (`formatText`, `SolanaReview.kt`), the three texts of the Create Token Account row (`createFormText`, `SolanaReview.kt`), and the
 text of each Solana authority type, with its numbered fallback (`authorityTypeText`, `SolanaReview.kt`).
 
 The tables have no two entries that a reader could confuse: the call names and the call signatures are pairwise distinct, and so are
 the batch shape signatures, the pairs of batch function name and deadline flag, the transaction type texts, the offchain format texts
-and the two Create Token Account texts. `boolText_injective` says that the two booleans show different texts.
+and the three Create Token Account texts. `boolText_injective` says that the two booleans show different texts.
 `authorityTypeText_injective` says that two different type numbers never show the same text, so the four named types and the
 numbered fallback are told apart. `tokenOrNft_not_name` says that the title `transferFrom (token or NFT)`, which `EvmReview.kt` gives
 an unknown contract's `transferFrom`, is no call's name.
@@ -112,12 +112,12 @@ def formats : List (String × String) :=
 
 theorem formats_nodup : (formats.map (·.2)).Nodup := by decide
 
-/-- The two texts of the Create Token Account row: `if (instruction.idempotent) "only if missing" else "fails if it exists"`. -/
-def onlyIfMissing : String := "only if missing"
+/-- The data forms of an Associated Token Account create in `createFormText` of `SolanaReview.kt`, each with the text of its Create Token
+Account row, in the order of its `when`: no data, the Create tag 0, the CreateIdempotent tag 1. -/
+def createForms : List (String × String) :=
+  [("BARE", "fails if it exists"), ("CREATE", "fails if it exists (form 0)"), ("IDEMPOTENT", "only if missing")]
 
-def failsIfExists : String := "fails if it exists"
-
-theorem createTokenAccount_nodup : [onlyIfMissing, failsIfExists].Nodup := by decide
+theorem createTokenAccount_nodup : (createForms.map (·.2)).Nodup := by decide
 
 /-! ## Authority types -/
 
@@ -199,6 +199,11 @@ def formatWhen : String :=
   "private fun formatText(format: SolanaOffchainMessage.Format): String = when (format) {\n" ++
     String.join (formats.map fun (c, t) => s!"    SolanaOffchainMessage.Format.{c} -> \"{t}\"\n") ++ "}"
 
+/-- `createFormText` of `SolanaReview.kt`, whole. -/
+def createFormWhen : String :=
+  "private fun createFormText(form: CreateForm): String = when (form) {\n" ++
+    String.join (createForms.map fun (c, t) => s!"    CreateForm.{c} -> \"{t}\"\n") ++ "}"
+
 /-- `authorityTypeText` of `SolanaReview.kt`, whole: the arms are the function's own texts. -/
 def authorityWhen : String :=
   "private fun authorityTypeText(type: Int): String = when (type) {\n" ++
@@ -232,7 +237,8 @@ def transcribed : List (String × String) :=
     ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", txTypeWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", formatWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt",
-      s!"textRow(\"Create Token Account\", if (instruction.idempotent) \"{onlyIfMissing}\" else \"{failsIfExists}\", Fields.idempotent),"),
+      "textRow(\"Create Token Account\", createFormText(instruction.form), Fields.idempotent),"),
+    ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", createFormWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", authorityWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaInstructionDecoder.kt",
       "authorityType = data[1].toUByte().toInt()"),
@@ -432,7 +438,7 @@ def pinWithin : List (String × String) :=
     "private fun valueText(type: String, value: TypedValue): String = when (value) {"),
   ("            if (shape.hasAllowFailure) add(ParamRow(\"allowFailure (bool)\", DisplayValue.Text(boolText(checkNotNull(inner.allowFailure))), \"allowFailure\"))",
     "        private fun flagsOf(shape: MulticallShape, inner: InnerCall): List<ParamRow> = buildList {"),
-  ("textRow(\"Create Token Account\", if (instruction.idempotent) \"only if missing\" else \"fails if it exists\", Fields.idempotent),",
+  ("textRow(\"Create Token Account\", createFormText(instruction.form), Fields.idempotent),",
    "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
   ("authorityType = data[1].toUByte().toInt()",
    "private fun tokenSetAuthority(program: SolanaMessageAccount, accounts: List<SolanaMessageAccount>, data: ByteArray): SolanaInstruction? {"),

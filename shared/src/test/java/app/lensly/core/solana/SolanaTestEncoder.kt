@@ -1,5 +1,6 @@
 package app.lensly.core.solana
 
+import app.airvault.chains.solana.signer.CreateForm
 import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.core.model.FieldPath
@@ -92,7 +93,13 @@ internal object SolanaTestEncoder {
                 listOf(u8(6) + u8(value("solana.authorityType") as Int) + flagAndKey)
             }
             "TokenCloseAccount" -> listOf(u8(9))
-            "AssociatedTokenCreate" -> listOf(if (value("solana.idempotent") as Boolean) u8(1) else ByteArray(0))
+            "AssociatedTokenCreate" -> listOf(
+                when (value("solana.idempotent") as CreateForm) {
+                    CreateForm.BARE -> ByteArray(0)
+                    CreateForm.CREATE -> u8(0)
+                    CreateForm.IDEMPOTENT -> u8(1)
+                },
+            )
             else -> error("no data layout for the kind $kind")
         }
     }

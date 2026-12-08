@@ -102,8 +102,11 @@ private fun rowDetailAddress(address: String): String? = if (isEvm(address)) Add
 /** The grouped address line under a row's header, for an address that is not EVM, as master draws it; null for an EVM address. */
 private fun rowFooterAddress(address: String): String? = if (isEvm(address)) null else address
 
-/** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
-class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null)
+/**
+ * One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. [note], when
+ * there is one, is a line under the row that says why the value is what it is.
+ */
+class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null, val note: String? = null)
 
 /** One option of a choice sheet, such as a coin of the send: its [title] and what it says under it. */
 class SendOption(val title: String, val detail: String)
@@ -415,7 +418,8 @@ fun SendAmountPage(
 /**
  * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in groups of four,
  * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
- * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept.
+ * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. With a [confirm], the warning and its tick row
+ * close the page, and Show to Lensly stays disabled, with the confirm's hint under it, until the box is ticked.
  */
 @Composable
 fun SendReviewPage(
@@ -517,6 +521,7 @@ fun SendReviewPage(
                 figureSize = if (index == 0 && figure) 16f else 0f,
                 hairline = index < rows.lastIndex,
                 spoken = row.spoken,
+                note = row.note,
                 padTop = if (index == 0) 8.dp else if (figure) 10.dp else 11.dp,
                 padBottom = if (figure) 9.dp else 8.dp,
             )

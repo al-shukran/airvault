@@ -42,6 +42,7 @@ import app.lumio.btc.BtcSendInput
 import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.BtcSpendable
 import app.lumio.btc.FALLBACK_FEE_RATE_SAT_PER_VB
+import app.lumio.btc.HeldCoins
 import app.lumio.btc.btcText
 import app.lumio.btc.coinAddress
 import app.lumio.btc.indexerOf
@@ -78,6 +79,7 @@ import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.SendChoice
 import app.lumio.ui.send.SendCoin
 import app.lumio.ui.send.SendCoinControlPage
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendFeeRateSheet
 import app.lumio.ui.send.SendRecipientPage
@@ -210,6 +212,10 @@ internal fun BtcSendRoute(
     var coinTicks by remember { mutableStateOf<Set<String>?>(null) }
     // Why the owner's ticked coins cannot pay the send, in words. Null when they can, or while the choice is automatic.
     var coinRefusal by remember { mutableStateOf<String?>(null) }
+    // The plan whose held coins the owner ticked on the review. Every new plan is a new object, so a changed fee or coin choice clears the tick.
+    var coinsTickedFor by remember { mutableStateOf<BtcSendPlan?>(null) }
+    // Whether the amount is the one Use Max filled in, so the note names the held coins it left out. Typing an amount clears it.
+    var usedMax by remember { mutableStateOf(false) }
 
     val network = selected.account.network
     val fromName = PairLabels.scriptType(selected.account.scriptType)
@@ -294,17 +300,24 @@ internal fun BtcSendRoute(
         }
     }
 
-    /** Use Max fills the amount with every coin less the fee at the rate in the field. The owner's amount is replaced, and a refusal shows its words. */
+    /**
+     * Use Max fills the amount with every plain coin less the fee at the rate in the field; held coins are left out, and the note names them. With no
+     * plain coin it fills nothing. The owner's amount is replaced, and a refusal shows its words.
+     */
     fun useMax() {
         val pool = spendable ?: return
         runCatching {
             BtcSend.maxAmountSats(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.feeRate(feeRate))
         }
-            .onSuccess {
-                amount = BtcSend.formatAmount(it)
+            .onSuccess { max ->
+                max?.let { amount = BtcSend.formatAmount(it) }
+                usedMax = true
                 notice = null
             }
-            .onFailure { error -> notice = ownerWords(error, PREPARE_FAILED) }
+            .onFailure { error ->
+                usedMax = false
+                notice = ownerWords(error, PREPARE_FAILED)
+            }
     }
 
     /** A scanned recipient fills To, and the amount when the form has none. A code that is refused keeps the camera on, with the words why. */
@@ -485,7 +498,10 @@ internal fun BtcSendRoute(
                 asset = null,
                 onAsset = null,
                 amount = amount,
-                onAmount = { amount = it },
+                onAmount = {
+                    amount = it
+                    usedMax = false
+                },
                 amountError = BtcSendInput.amountError(amount, total) ?: coinRefusal ?: notice,
                 leaves = if (sent != null && total != null && total - sent.amountSats - sent.feeSats >= 0) {
                     "Leaves ${btcText(total - sent.amountSats - sent.feeSats)} after the fee"
@@ -498,7 +514,7 @@ internal fun BtcSendRoute(
                 onFee = if (sent != null) { { feeSheet = true } } else null,
                 spends = spent?.let { spendsRowText(it.size) },
                 onSpends = { step = BtcSendStep.Coins },
-                note = null,
+                note = if (usedMax) pool?.let { useMaxNote(it.heldLeftOut) } else null,
                 canReview = sent != null && !busy,
                 onReview = ::review,
                 onChangeRecipient = { changeRecipient = true },
@@ -573,7 +589,8 @@ internal fun BtcSendRoute(
                 rows = btcRows(current.plan, fromName, fromPath),
                 warnings = warnings,
                 notice = notice,
-                onShow = { confirm(current.plan) },
+                confirm = coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null },
+                onShow = { if (btcMayShow(current.plan, coinsTickedFor)) confirm(current.plan) },
                 onEdit = {
                     notice = null
                     step = BtcSendStep.Amount
@@ -673,24 +690,85 @@ internal fun bitcoinSendAccount(session: VaultSession, walletId: String, account
 @VisibleForTesting
 internal fun btcNetworkName(network: BtcNetwork): String = if (network == BtcNetwork.TESTNET4) "Bitcoin Testnet4" else "Bitcoin Mainnet"
 
-/** The rows under the recipient on the Review page: the amount's fee, the inputs the send spends, the change when there is some, the network, and the account. */
+/** The rows under the recipient on the Review page: the amount's fee, the effective fee rate when a remainder went to the fee, the inputs the send spends, the change when there is some, the network, and the account. */
 @VisibleForTesting
 internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", btcText(plan.amountSats)))
     add(SummaryRow("Fee", btcText(plan.feeSats)))
+    if (plan.droppedChangeSats > 0) {
+        add(SummaryRow("Effective Rate", effectiveRateText(plan.effectiveRateTenths), note = effectiveRateNote(plan.droppedChangeSats)))
+    }
     add(SummaryRow("Spends", "${plan.coins.size} ${if (plan.coins.size == 1) "Input" else "Inputs"}"))
+    coinsRowText(plan.heldSpent)?.let { add(SummaryRow("Coins", it)) }
     if (plan.changeSats > 0) add(SummaryRow("Change", btcText(plan.changeSats)))
     add(SummaryRow("Network", btcNetworkName(plan.network)))
     add(SummaryRow("From", "$fromName, $fromPath"))
 }
 
-/** The reason [text] is not a Bitcoin address on [network], or null when it is one. */
+/** The value of the review's Effective Rate row: the rate in tenths of a sat/vB, with one decimal, as "12.1 sat/vB". */
+internal fun effectiveRateText(tenths: Long): String = "${tenths / 10}.${tenths % 10} sat/vB"
+
+/** The note of the review's Effective Rate row: why the fee is above the chosen rate (issue #1925). */
+internal fun effectiveRateNote(droppedChangeSats: Long): String =
+    "Change of $droppedChangeSats sats was too small to send back, so it was added to the fee."
+
+/** The value of the review's Coins row: "2 Marked", "1 Unchecked" or "2 Marked, 1 Unchecked". Null when the send spends no held coin, and no row shows. */
+internal fun coinsRowText(held: HeldCoins): String? =
+    listOfNotNull(held.marked.takeIf { it > 0 }?.let { "$it Marked" }, held.unchecked.takeIf { it > 0 }?.let { "$it Unchecked" })
+        .joinToString(", ")
+        .ifEmpty { null }
+
+/** The held coins in words: "1 coin with an inscription or rune and 2 coins that could not be checked", or the one part that applies. */
+private fun heldCoinsWords(held: HeldCoins): String = listOfNotNull(
+    when (held.marked) {
+        0 -> null
+        1 -> "1 coin with an inscription or rune"
+        else -> "${held.marked} coins with inscriptions or runes"
+    },
+    when (held.unchecked) {
+        0 -> null
+        1 -> "1 coin that could not be checked"
+        else -> "${held.unchecked} coins that could not be checked"
+    },
+).joinToString(" and ")
+
+/** The review's warning for a send that spends held coins. Null when it spends none. */
+internal fun coinsWarning(held: HeldCoins): String? = if (held.isEmpty()) {
+    null
+} else {
+    "This send spends ${heldCoinsWords(held)}. Inscriptions or runes on these coins can leave your wallet with this send."
+}
+
+/** The words beside the box that confirms a send of held coins. */
+internal const val COINS_TICK = "I accept spending these coins."
+
+/** The line under a disabled Show to Lensly while the box that confirms a send of held coins is not ticked. */
+internal const val COINS_HINT = "Tick the box to show this send."
+
+/** The note on the Amount page after Use Max, naming the held coins it left out and their total. Null when it left none out. */
+internal fun useMaxNote(leftOut: HeldCoins): String? = if (leftOut.isEmpty()) {
+    null
+} else {
+    "Use Max left out ${heldCoinsWords(leftOut)}. They stay in your wallet, ${btcText(leftOut.sats)} in total."
+}
+
+/**
+ * The confirm row of the review of [plan]: its warning and tick when it spends a held coin, else null. The box is ticked only when [tickedFor] is
+ * this very plan, so a new plan, with a changed fee or coin choice, starts unticked.
+ */
+internal fun coinsConfirm(plan: BtcSendPlan, tickedFor: BtcSendPlan?, onTick: (Boolean) -> Unit): SendConfirm? =
+    coinsWarning(plan.heldSpent)?.let { SendConfirm(text = it, tick = COINS_TICK, hint = COINS_HINT, ticked = tickedFor === plan, onTick = onTick) }
+
+/** Whether the review of [plan] may go on to Lensly: always when it spends no held coin, else only once the owner ticked this very plan. */
+internal fun btcMayShow(plan: BtcSendPlan, tickedFor: BtcSendPlan?): Boolean = plan.heldSpent.isEmpty() || tickedFor === plan
+
 /** The value of the row that names the coins of a send, such as "5 Inputs" or "1 Input". */
 internal fun spendsRowText(count: Int): String = "$count ${if (count == 1) "Input" else "Inputs"}"
 
 /** The key of [coin] in a coin choice: its previous transaction and output index. */
 private fun coinKey(coin: BtcCoin): String = "${coin.previous.txid}:${coin.vout}"
 
+/** The reason [text] is not a Bitcoin address on [network], or null when it is one. */
 internal fun btcRecipientError(text: String, network: BtcNetwork): String? = runCatching { BtcSendInput.recipient(text, network) }
     .exceptionOrNull()
     ?.let { it.message ?: "Enter a valid recipient address." }
