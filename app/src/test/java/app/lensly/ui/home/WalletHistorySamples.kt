@@ -1,5 +1,6 @@
 package app.lensly.ui.home
 
+import app.airvault.core.model.RecordRow
 import app.lensly.app.ProfileColour
 import app.lensly.app.ProfileIcon
 import app.lensly.app.WalletKind
@@ -57,8 +58,8 @@ internal fun sampleHistory(): List<ReviewRecord> {
             to = SAMPLE_RECIPIENT,
             amount = "1.5 USDC",
             tokenContract = SAMPLE_CONTRACT,
-            fee = listOf("Gas Limit" to "21000", "Max Fee" to "0.0021 MON"),
-            params = listOf("to" to SAMPLE_RECIPIENT, "value" to "1500000 (1.5 USDC)"),
+            fee = listOf(RecordRow("Gas Limit", "21000", isAddress = false), RecordRow("Max Fee", "0.0021 MON", isAddress = false)),
+            params = listOf(RecordRow("to", SAMPLE_RECIPIENT, isAddress = true), RecordRow("value", "1500000 (1.5 USDC)", isAddress = false)),
             origin = "https://app.example",
             refusal = null,
             dataHash = "3f9a".repeat(16),
@@ -92,7 +93,7 @@ internal fun sampleHistory(): List<ReviewRecord> {
             amount = null,
             tokenContract = null,
             fee = emptyList(),
-            params = listOf("message" to "Sign in to Lensly"),
+            params = listOf(RecordRow("message", "Sign in to Lensly", isAddress = false)),
             origin = "https://app.example",
             refusal = null,
             dataHash = "b2e8".repeat(16),

@@ -1,0 +1,1 @@
+A release is signed only when a second, separate build of the same commit gives the same APK bytes. The built-in Brotli encoder library no longer depends on the folder it is built in, so two builds of one commit match.

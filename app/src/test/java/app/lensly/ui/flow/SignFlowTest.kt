@@ -58,6 +58,10 @@ import org.junit.Before
 import org.junit.Test
 import org.web3j.crypto.RawTransaction
 import org.web3j.crypto.TransactionEncoder
+import org.web3j.rlp.RlpEncoder
+import org.web3j.rlp.RlpList
+import org.web3j.rlp.RlpString
+import org.web3j.rlp.RlpType
 import org.web3j.utils.Numeric
 import java.math.BigInteger
 import java.util.concurrent.CountDownLatch
@@ -256,7 +260,7 @@ private fun aggregate3DataOf(calls: List<String>, target: String): String {
         tuples.joinToString("") { it.second }
 }
 
-private fun requestCbor(signData: ByteArray, requestId: ByteArray?, dataType: Long): ByteArray {
+private fun requestCbor(signData: ByteArray, requestId: ByteArray?, dataType: Long, chainId: Long? = MONAD_TESTNET): ByteArray {
     val steps = listOf(44L to true, 60L to true, 0L to true, 0L to false, 0L to false)
     val keypath = Cbor.Tagged(
         304,
@@ -271,7 +275,7 @@ private fun requestCbor(signData: ByteArray, requestId: ByteArray?, dataType: Lo
         requestId?.let { add(Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(it))) }
         add(Cbor.Uint(2) to Cbor.Bytes(signData))
         add(Cbor.Uint(3) to Cbor.Uint(dataType))
-        add(Cbor.Uint(4) to Cbor.Uint(MONAD_TESTNET))
+        chainId?.let { add(Cbor.Uint(4) to Cbor.Uint(it)) }
         add(Cbor.Uint(5) to keypath)
     }
     return Cbor.encode(Cbor.Dict(fields))
@@ -393,6 +397,32 @@ class SignFlowTest {
         assertEquals(SignStep.Refused("Install the Ethereum App to Sign This. Nothing was signed."), flow.state.value)
         assertEquals(listOf(WALLET_ID), ports.records.map { it.walletId })
         assertEquals(ReviewOutcome.REFUSED, ports.records.single().outcome)
+        assertEquals(0, ports.signCalls)
+    }
+
+    /**
+     * #1950: a transaction with no chain field whose own bytes name chain 0 is refused by the parser. The refusal is recorded under the
+     * wallet the request is for, as it was when the review refused it, and nothing is signed.
+     */
+    @Test
+    fun aTransactionWhoseOwnChainIsNotValidIsRecordedUnderTheWallet() {
+        val ports = FakePorts()
+        val flow = SignFlow(ports, WALLET_ID)
+        val chainZero = RlpEncoder.encode(
+            RlpList(
+                listOf<RlpType>(
+                    RlpString.create(BigInteger.valueOf(7)), RlpString.create(BigInteger.valueOf(30_000_000_000L)),
+                    RlpString.create(BigInteger.valueOf(21_000)), RlpString.create(Numeric.hexStringToByteArray(RECIPIENT)),
+                    RlpString.create(BigInteger.ZERO), RlpString.create(ByteArray(0)), RlpString.create(BigInteger.ZERO),
+                    RlpString.create(ByteArray(0)), RlpString.create(ByteArray(0)),
+                ),
+            ),
+        )
+
+        scan(flow, framesOf(UR("eth-sign-request", requestCbor(chainZero, requestId = null, dataType = 1, chainId = null)), FRAGMENT))
+
+        assertEquals(SignStep.Refused("This request names a chain ID that is not valid."), flow.state.value)
+        assertEquals(listOf(WALLET_ID to ReviewOutcome.REFUSED), ports.records.map { it.walletId to it.outcome })
         assertEquals(0, ports.signCalls)
     }
 

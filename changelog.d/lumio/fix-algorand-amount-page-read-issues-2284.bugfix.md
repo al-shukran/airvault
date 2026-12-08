@@ -1,0 +1,1 @@
+The Algorand Amount page reads the balance and network fee again when it opens, and after a review it shows the fee, Use Max amount and leftover of the same read the review used, so the values it shows match the transaction that is signed.

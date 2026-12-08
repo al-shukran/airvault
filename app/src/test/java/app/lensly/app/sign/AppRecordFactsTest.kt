@@ -34,7 +34,7 @@ class AppRecordFactsTest {
                 "Max Fee" to "5100 lamports",
                 "Amount" to "1 SOL",
             ),
-            record.params,
+            record.params.map { it.label to it.text },
         )
     }
 
@@ -52,9 +52,9 @@ class AppRecordFactsTest {
         val facts = BitcoinRecordFacts(
             scriptType = "Native SegWit",
             accountAddress = "tb1qaccount",
-            outputs = List(MAX_RECORD_OUTPUTS) { BitcoinRecordOutput("bc1q" + "x".repeat(58), 1_000L + it, isOwnChange = false) },
+            outputs = List(MAX_RECORD_OUTPUTS) { BitcoinRecordOutput("bc1q" + "x".repeat(58), null, 1_000L + it, isOwnChange = false) },
             feeSats = 300L,
-            feeRateSatPerVb = 2.5,
+            feeRateTenths = 25L,
             notices = emptyList(),
             outputsNotKept = 800,
         )
@@ -81,6 +81,17 @@ class AppRecordFactsTest {
 
         assertTrue(bytes.size < 72 * 1024, "the record is ${bytes.size} bytes")
         assertEquals(facts, ReviewRecordCodec.decode(bytes).bitcoin)
+
+        // Outputs with long scripts: the record keeps as many leading outputs as fit, and still fits the slot.
+        val scripts = List(MAX_RECORD_OUTPUTS) { BitcoinRecordOutput(null, "OP_RETURN " + "ab".repeat(2_000) + it, 1_000L + it, isOwnChange = false) }
+        val kept = recordOutputsOf(scripts)
+        val long = facts.copy(outputs = kept, outputsNotKept = 800 + scripts.size - kept.size)
+        val longBytes = ReviewRecordCodec.encode(record.copy(bitcoin = long))
+
+        assertTrue(kept.isNotEmpty() && kept.size < scripts.size, "kept ${kept.size} outputs")
+        assertEquals(scripts.take(kept.size), kept)
+        assertTrue(longBytes.size < 72 * 1024, "the record is ${longBytes.size} bytes")
+        assertEquals(long, ReviewRecordCodec.decode(longBytes).bitcoin)
     }
 
     private fun signedRecord(review: Review, accountIndex: Int?): ReviewRecord {

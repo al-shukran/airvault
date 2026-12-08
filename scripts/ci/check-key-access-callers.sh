@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Fails when a file that ships reaches raw private key bytes, builds or returns an unscoped KeyAccess, or, under chains/, uses a
-# signing primitive, and the file is not listed in scripts/ci/key-access-callers.txt (FS-657, properties 3 and 4).
+# signing primitive, or, under chains/bitcoin/, casts or tests a key holder for a KeyAccess type, and the file is not listed in
+# scripts/ci/key-access-callers.txt (FS-657, properties 3 and 4; FS-656 P3.5). It also fails when WalletStore.bitcoinReview takes
+# its key holder from anywhere but bitcoinReviewKeys (rule bitcoin-review-keys, FS-657 P2.6, FS-656 P3.5a).
 #
 # What is scanned: every .kt and .java file of the repository (the extension is matched case-insensitively), except files under a test
 # source set: src/test, src/androidTest, src/testFixtures and their Debug, Release and Benchmark variants. A build directory or a dot
@@ -27,10 +29,17 @@
 #   chain-secp256k1      under chains/: any use of Secp256k1, the raw-key signer, whatever the member or the call form
 #   chain-key-type       under chains/: the simple names PrivateKey, Signature, KeyPairGenerator, KeyFactory, ECPrivateKey, Cipher and
 #                        PKCS8EncodedKeySpec, in every form (simple, qualified, imported, wildcard or aliased)
+#   keyaccess-cast       under chains/bitcoin/: 'as', 'as?', 'is', '!is' or 'instanceof' with a KeyAccess type, or its class literal
+#                        ('KeyAccess::class'), where a KeyAccess type is any name ending in KeyAccess except PublicKeyAccess. The Bitcoin
+#                        review holds its keys as PublicKeyAccess, and a cast would give it the signing members back (#2658)
 #   chain-library        under chains/: the web3j Credentials, ECKeyPair, Bip32ECKeyPair and TransactionEncoder types, bouncycastle signers
 #                        and private key parameters, java.security signatures and keys, javax.crypto, and a wildcard java.security import.
 #                        The bare web3j Sign and bitcoin-kmp Crypto are not listed: their non-signing members (recovery, message hashes,
 #                        curve parameters, Taproot tweaks) are used by chain code, and their signing members are listed above
+#   bitcoin-review-keys  in app/src/main/java/app/lensly/app/WalletStore.kt, the body of fun bitcoinReview must take its key holder from
+#                        'val keys = bitcoinReviewKeys(' and must not construct WalletKeyAccess, SingleKeyAccess or StoredKeyAccess. The
+#                        file is allowlisted, and no test can tell scoped from unscoped keys there, since the review asks only for keys
+#                        under the stored account path (FS-657 P2.6, FS-656 P3.5a, #2656). A missing bitcoinReview fails too
 #
 # Known limits. An allowlisted file is exempt as a whole, so a new use inside it passes; its review is the control. A reflective lookup
 # built from a computed name, and a raw key read through an accessor other than withPrivateKey (such as HdWallet.privateKey, outside
@@ -61,6 +70,7 @@ TEST_SETS = {"test", "androidTest", "testFixtures"} | {
 }
 KEY_HOLDERS = {"KeyAccess", "WalletKeyAccess", "SingleKeyAccess", "StoredKeyAccess"}
 SIGNING_PATHS = ("chains/", "core/", "abi/")
+BITCOIN_PATHS = ("chains/bitcoin/",)
 SIGNING_TYPES = {
     "ECKeyPair", "Bip32ECKeyPair", "Credentials", "Sign", "TransactionEncoder", "Secp256k1", "Crypto", "Ed25519Signer",
     "Ed25519PrivateKeyParameters", "ECDSASigner", "ECPrivateKeyParameters", "Signature", "PrivateKey", "KeyFactory",
@@ -88,6 +98,12 @@ CHAIN_RULES = {
         r"|\bjava\.security\.(?:Signature|PrivateKey|KeyFactory)\b"
         r"|\bimport\s+java\.security\.\*"
         r"|\bjavax\.crypto\."
+    ),
+}
+BITCOIN_RULES = {
+    "keyaccess-cast": re.compile(
+        r"(?:\bas\?|\b(?:as|is|instanceof)(?=[\s(]))[\s(]*(?:[\w.]+\.)?(?!PublicKeyAccess\b)\w*KeyAccess\b"
+        r"|\b(?!PublicKeyAccess\b)\w*KeyAccess::class\b"
     ),
 }
 IMPORT_ALIAS = re.compile(r"\bimport\s+(?:[\w.]+\.)?(\w+)\s+as\s+\w+")
@@ -307,6 +323,8 @@ def scan(relative, text):
     rules = dict(RULES)
     if relative.startswith(SIGNING_PATHS):
         rules.update(CHAIN_RULES)
+    if relative.startswith(BITCOIN_PATHS):
+        rules.update(BITCOIN_RULES)
     found = []
 
     def add(offset, rule, shown):
@@ -358,6 +376,51 @@ for relative, path in scanned_files():
         found = scan(relative, source.read())
     if found:
         callers[relative] = found
+
+BITCOIN_REVIEW_FILE = "app/src/main/java/app/lensly/app/WalletStore.kt"
+BITCOIN_REVIEW_FUN = re.compile(r"\bfun\s+bitcoinReview\s*\(")
+BITCOIN_REVIEW_KEYS = re.compile(r"\bval\s+keys\s*=\s*bitcoinReviewKeys\s*\(")
+
+
+def function_body(text, start):
+    """The body of the Kotlin function whose parameter list opens at start: the text inside its balanced braces, or None."""
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                break
+    else:
+        return None
+    opening = text.find("{", index)
+    if opening < 0:
+        return None
+    depth = 0
+    for close in range(opening, len(text)):
+        if text[close] == "{":
+            depth += 1
+        elif text[close] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[opening + 1:close]
+    return None
+
+
+review_path = os.path.join(root, BITCOIN_REVIEW_FILE)
+if "bitcoin-review-keys" not in skipped and os.path.isfile(review_path):
+    with open(review_path, encoding="utf-8") as source:
+        review_text = DOTS.sub(".", blank_strings(strip_comments(UNICODE.sub(lambda m: chr(int(m.group(1), 16)), source.read()))))
+    declared = BITCOIN_REVIEW_FUN.search(review_text)
+    body = function_body(review_text, review_text.index("(", declared.start())) if declared else None
+    if body is None:
+        error(f"{BITCOIN_REVIEW_FILE}: bitcoin-review-keys: no fun bitcoinReview with a body was found, so its key holder cannot be checked")
+    else:
+        if not BITCOIN_REVIEW_KEYS.search(body):
+            error(f"{BITCOIN_REVIEW_FILE}: bitcoin-review-keys: bitcoinReview does not take its keys from 'val keys = bitcoinReviewKeys('")
+        for match in RULES["holder-construct"].finditer(body):
+            error(f"{BITCOIN_REVIEW_FILE}: bitcoin-review-keys: bitcoinReview constructs {match.group().rstrip('( ')}, an unscoped key holder")
 
 for relative in sorted(callers.keys() - entries.keys()):
     where = ", ".join(f"line {line} {rule} {shown}" for line, rule, shown in callers[relative])

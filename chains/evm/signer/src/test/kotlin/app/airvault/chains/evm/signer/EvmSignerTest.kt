@@ -18,6 +18,7 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.KeyScopeViolation
+import app.airvault.core.signer.ParseOutcome
 import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.RequestHeader
@@ -30,6 +31,7 @@ import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.evm.Secp256k1
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
+import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
@@ -74,6 +76,31 @@ class EvmSignerTest {
         assertEquals(66, signature.size)
         val v = BigInteger(1, signature.copyOfRange(64, 66)).toInt()
         assertTrue(v == 20321 || v == 20322, "v must be 20321 or 20322, was $v")
+    }
+
+    /** #1950: a request without the chain field (key 4, optional in ERC-4527) is signed on the chain its transaction's own bytes name. */
+    @Test
+    fun aTransactionWithoutTheChainFieldSignsOnTheChainItsBytesName() {
+        val unsigned = legacyPayload()
+        val tx = assertIs<UnsignedTx.Result.Ok>(UnsignedTx.decode(unsigned, DataType.TRANSACTION)).tx
+        val steps = account(0).flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
+        val path = Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1) to Cbor.Arr(steps))))
+        val cbor = Cbor.encode(
+            Cbor.Dict(
+                listOf(
+                    Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(REQUEST_ID)),
+                    Cbor.Uint(2) to Cbor.Bytes(unsigned),
+                    Cbor.Uint(3) to Cbor.Uint(DataType.TRANSACTION.wire.toLong()),
+                    Cbor.Uint(5) to path,
+                ),
+            ),
+        )
+        val request = assertIs<ParseOutcome.Parsed>(EvmRequestParser.parse(EthSignRequest.UR_TYPE, cbor, ParserLimits())).request
+        assertEquals(ChainId("eip155:$MONAD"), request.header.chain)
+
+        val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(request), approvalOf(MONAD, senderOf(KEY)), FakeKeys(KEY)))
+
+        assertContentEquals(TxSigner.signatureOf(unsigned, EvmSigned(tx.signedFields()), keySigner(KEY)), signature)
     }
 
     /** The key signs at the path the request names, so account 3 of the wallet is signed with m/44'/60'/3'/0/0. */

@@ -25,6 +25,9 @@ internal const val PAD_CAPACITY = 1024
 /** The name prefix of a Review Record. Records with this prefix live in the pool, see [ReviewPool]. */
 const val REVIEW_RECORD_PREFIX = "review-"
 
+/** The largest Review Record, in bytes, that one pool slot holds. A larger record is refused. */
+const val REVIEW_RECORD_MAX_BYTES = ReviewPoolFormat.RECORD_BYTES
+
 private const val WALLET_KEY_BYTES = 32
 
 /** The length of a key from [VaultSession.deriveKey]. */
@@ -73,6 +76,8 @@ object VaultRecordNames {
         "address-book" to 4096, "lumio-address-books" to 4096, "lumio-custom-tokens" to 4096, "lumio-watchlist" to 4096,
         // One entry of about 100 bytes for each Bitcoin account that a wallet pairs, up to eight a wallet.
         "lumio-btc-used" to 4096,
+        // One entry of about 110 bytes for each EVM send that Lumio broadcast and has not yet seen confirmed.
+        "lumio-evm-sent-nonces" to 4096,
         // Caches that hold one read of about 200 bytes for every address of every paired wallet on every chain.
         "lumio-balance-cache" to 16384, "lumio-native-balance-cache" to 16384, "lumio-token-balances" to 16384,
     )
@@ -814,6 +819,7 @@ class VaultSession constructor(
      * photo copies of a Duress Password are not all made (see [photoCopiesPending]) the decoy's public key after it.
      */
     fun photoPrivateKey(): ByteArray? = synchronized(this) {
+        if (photoPrivateKeyHookForTesting?.invoke(side) == false) return@synchronized null
         val record = getVaultRecord(VaultRecordNames.PHOTO_KEY) ?: return@synchronized null
         try {
             record.copyOfRange(0, minOf(record.size, MediaEnvelope.KEY_BYTES))
@@ -887,7 +893,7 @@ class VaultSession constructor(
         if (stored) PendingPhotoKey.discard(layout, keys) else PendingPhotoKey.erase(layout, keys)
     }
 
-    /** Zeroes the Vault Key and the pad key. Any later call on this session throws [IllegalStateException]. */
+    /** Zeroes the Vault Key and the pad key. Any later call on this session throws [VaultSessionClosed]. */
     fun close() {
         synchronized(this) {
             vaultKey?.let { Arrays.fill(it, 0) }
@@ -921,7 +927,7 @@ class VaultSession constructor(
         ReviewPool(layout.reviewPool, requireOpen()).use { it.fileOf(walletId, name) }
     }
 
-    private fun requireOpen(): ByteArray = vaultKey ?: throw IllegalStateException("The VaultSession is closed.")
+    private fun requireOpen(): ByteArray = vaultKey ?: throw VaultSessionClosed()
 
     /**
      * Checks every wallet folder once and returns the ids this session owns, sorted. A folder the Keystore cannot check is left out, and
@@ -987,6 +993,10 @@ var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
 @Volatile
 var photoKeyHookForTesting: (() -> Unit)? = null
 
+/** Test hook: called with the vault's side when [VaultSession.photoPrivateKey] runs. A throw fails the read; false reads as no photo key. Used by :vault's tests. */
+@Volatile
+var photoPrivateKeyHookForTesting: ((Int) -> Boolean)? = null
+
 internal fun encodeBlob(sealed: ByteArray): ByteArray = byteArrayOf(BLOB_VERSION) + sealed
 
 /** Used by :vault. */
@@ -996,3 +1006,6 @@ fun decodeBlob(bytes: ByteArray): ByteArray {
     }
     return bytes.copyOfRange(1, bytes.size)
 }
+
+/** Thrown by a call on a [VaultSession] after [VaultSession.close]. */
+class VaultSessionClosed : IllegalStateException("The VaultSession is closed.")

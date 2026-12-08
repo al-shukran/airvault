@@ -570,7 +570,8 @@ internal fun pairedWallets(navController: NavHostController, gate: VaultGate, li
  * the attempts of its Bitcoin, Solana and Algorand accounts. The watchlist belongs to the app and stays.
  */
 internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet) {
-    val bitcoin = wallet.bitcoin.flatMap { vault.store.snapshot(BtcAccountRef(wallet.id, it).key)?.addresses.orEmpty() }
+    // The addresses are read even from a stored scan whose amounts fail the checks, so its rows go too.
+    val bitcoin = wallet.bitcoin.flatMap { vault.store.addresses(BtcAccountRef(wallet.id, it).key) }
     vault.txs.removeAccounts(wallet.evmAddresses + bitcoin)
     // The accounts that a send spends from, each as its send names it: the first receive address of a Bitcoin account, and the address of a Solana or Algorand key.
     val sending = wallet.evmAddresses + wallet.bitcoin.map { it.receiveAddress(0) } +

@@ -3,6 +3,7 @@ package app.airvault.chains.evm.signer
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.EMPTY_ARRAY_LABEL
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.ReviewRow
@@ -90,7 +91,7 @@ private class TypedRows(private val leafRow: (path: String, type: String, value:
 
     override fun array(path: String, type: String, items: List<List<ReviewRow>>): List<ReviewRow> {
         val none = if (items.isEmpty()) {
-            listOf(ReviewRow("(none)", null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
+            listOf(ReviewRow(EMPTY_ARRAY_LABEL, null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
         } else {
             emptyList()
         }
@@ -164,7 +165,7 @@ private const val NOT_PRINTABLE_SUFFIX = " (not printable)"
 /**
  * [text] as a review shows it: the text itself when every character is printable, otherwise its UTF-8 bytes in hex. A backslash, a line
  * break, a tab and the Unicode line and paragraph separators are escaped, so the text stays on one line. Two different strings with no
- * unpaired surrogate never show the same text here; `unsignedShown` may still cut a long text. Every shipped caller gets its text from
+ * unpaired surrogate never show the same text here, and no caller cuts the text. Every shipped caller gets its text from
  * the typed-data parser, which decodes the input with a strict UTF-8 decoder and refuses a lone surrogate, raw or escaped.
  */
 internal fun printableOrHex(text: String): String =
