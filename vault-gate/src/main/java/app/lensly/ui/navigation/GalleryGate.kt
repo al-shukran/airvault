@@ -28,9 +28,10 @@ import kotlinx.coroutines.withContext
 /**
  * The media folder that [password] opens, with the photo key of that vault. Null when it is not a password of this vault, or the vault
  * cannot be read. It goes through [Vault.unlock], so it behaves as any unlock: the Failure Delay counts gallery guesses too, and the
- * Duress Password erases the real vault, promotes the Decoy Vault and opens the promoted vault's folder, with no wrong try counted. The
- * session is closed at once, so the vault stays locked, but only after the cleanup of a promotion has finished, since the cleanup needs
- * the session. NonCancellable, so a session that opened is always closed. [password] is zeroed by the vault. A wrong try that is the
+ * Duress Password erases the real vault, promotes the Decoy Vault and opens the promoted vault's folder, with no wrong try counted. It
+ * returns as soon as the unlock has, for every password, and never waits for the cleanup of a promotion. The session is handed to
+ * [Vault.closeAfterCleanup], which closes it at once, or when the cleanup that needs it ends, so the vault stays locked. NonCancellable, so
+ * a session that opened is always closed. [password] is zeroed by the vault. A wrong try that is the
  * owner's last allowed one erases the vault, and [onErased] runs instead of a folder.
  */
 suspend fun galleryStoreFor(vault: Vault, layout: VaultLayout, password: CharArray, onErased: () -> Unit = {}): PhotoStore? =
@@ -41,9 +42,8 @@ suspend fun galleryStoreFor(vault: Vault, layout: VaultLayout, password: CharArr
                     val session = result.session
                     try {
                         PhotoStore.of(layout, side = session.side, privateKey = session.photoPrivateKey())
-                            .also { vault.awaitCleanup() }
                     } finally {
-                        session.close()
+                        vault.closeAfterCleanup(session)
                     }
                 }
                 UnlockResult.Rejected -> null

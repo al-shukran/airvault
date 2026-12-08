@@ -159,6 +159,23 @@ class VaultFormatV4Test {
         assertEquals(1, rig.erased)
     }
 
+    /**
+     * Lensly 1.3.0 wrote vault format 5, and its wallet records cannot be read any more (#2661: the meta record is version 6). Its vault is
+     * erased at the first unlock, so the owner is not shown an open vault without its wallets.
+     */
+    @Test
+    fun aVaultOfLensly130IsErasedAtTheFirstUnlock() {
+        val rig = Rig("a")
+        rig.create()
+        val bytes = rig.layout.vaultKey.readBytes().also { it[4] = 5 }
+        rig.replaceKeyFile(bytes)
+
+        assertEquals(UnlockResult.Erased, rig.attempt(APP))
+
+        assertFalse(rig.layout.exists())
+        assertEquals(1, rig.erased)
+    }
+
     @Test
     fun aVersion3HeaderErasesTheVaultBeforeAnyPasswordIsChecked() {
         val rig = Rig("a")
@@ -424,11 +441,15 @@ class VaultFormatV4Test {
         folder.setWritable(false)
         try {
             assumeFalse("The folder is still writable, so the count cannot fail here.", folder.canWrite())
-            assertEquals(UnlockResult.Erased, rig.attempt(APP))
-            assertEquals(1, rig.erased)
+            // The erase can record itself neither by its marker nor by removing the key file, so it is not reported, and it is owed.
+            assertEquals(UnlockResult.Rejected, rig.attempt(APP))
+            assertEquals(0, rig.erased)
         } finally {
             folder.setWritable(true)
         }
+        // With the folder writable again, the next try finishes the owed erase.
+        assertEquals(UnlockResult.Erased, rig.attempt(APP))
+        assertEquals(1, rig.erased)
     }
 
     @Test
@@ -734,6 +755,6 @@ class VaultFormatV4Test {
         const val DURESS = "TEST_ONLY_Gh5%Rt8!Yu2#Pk6@Ws3Fn"
         const val CHANGED = "TEST_ONLY_Mk3#Jd9!Xc6@Bv1Lq5Sy"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
-        val SLOT_INFO = "lensly-vault-slot-v5".toByteArray(Charsets.US_ASCII)
+        val SLOT_INFO = "lensly-vault-slot-v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
     }
 }

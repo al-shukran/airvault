@@ -29,7 +29,10 @@ enum class InputVerificationPolicy(
 /** The key of the Bitcoin signing source in the owner's settings. The Bitcoin app declares its own setting, so Lensly stores it per app. */
 const val SIGNING_SOURCE_SETTING = "bitcoin.signing-source"
 
-/** The owner's rule for which online side may ask for a Bitcoin signature. */
+/**
+ * The owner's rule for which Bitcoin requests may be signed. [COMPANION_ONLY] is a filter on a public mark, not a check of the source:
+ * any app can add the mark.
+ */
 enum class SigningSourcePolicy(
     /** The code the vault stores this policy as. A stored code never changes. */
     val wire: Int,
@@ -37,7 +40,10 @@ enum class SigningSourcePolicy(
     /** Any online side that reads and writes a code format the vault decodes. */
     ANY(0),
 
-    /** Only a PSBT the Companion App marked with [BtcPsbt.withCompanionMarker] may be signed. */
+    /**
+     * Only a PSBT that carries Lumio's mark ([BtcPsbt.withCompanionMarker]) may be signed. A filter on a public mark, not a check of the
+     * source: any app can add the mark.
+     */
     COMPANION_ONLY(1);
 
     companion object {

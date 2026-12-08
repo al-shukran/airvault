@@ -124,6 +124,25 @@ class AlgoTxnDecoderTest {
     }
 
     @Test
+    fun aPaymentWithoutAReceiverNamesTheZeroAddress() {
+        assertDecodesTo("pay_closeout_no_receiver")
+        assertDecodesTo("pay_no_receiver")
+        assertDecodesTo("axfer_no_receiver")
+        val payment = AlgoTxnDecoder.decode(paymentWith("rcv" to null)) as Payment
+        assertContentEquals(ByteArray(32), payment.receiver)
+        assertEquals(1_500_000UL, payment.amount)
+        val transfer = AlgoTxnDecoder.decode(assetWith("arcv" to null)) as AssetTransfer
+        assertContentEquals(ByteArray(32), transfer.receiver)
+        assertEquals(250UL, transfer.amount)
+    }
+
+    @Test
+    fun `transactions without a genesis ID from the SDK decode to the SDK fields`() {
+        assertDecodesTo("pay_no_genesis_id")
+        assertDecodesTo("pay_no_genesis_id_mainnet")
+    }
+
+    @Test
     fun `omitted fee and genesis ID decode to zero and empty`() {
         val txn = AlgoTxnDecoder.decode(paymentWith("fee" to null, "gen" to null))
         assertEquals(0UL, txn.fee)
@@ -243,9 +262,7 @@ class AlgoTxnDecoderTest {
         assertRefused(paymentWith("lv" to null), "missing required field 'lv'")
         assertRefused(paymentWith("lv" to uint(0)), "This transaction has a zero or empty field")
         assertRefused(paymentWith("gh" to null), "missing required field 'gh'")
-        assertRefused(paymentWith("rcv" to null), "missing required field 'rcv'")
         assertRefused(assetWith("xaid" to null), "missing required field 'xaid'")
-        assertRefused(assetWith("arcv" to null), "missing required field 'arcv'")
     }
 
     @Test

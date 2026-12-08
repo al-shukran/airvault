@@ -1,6 +1,7 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.io.IOException
 import java.security.SecureRandom
 import javax.crypto.SecretKey
 import kotlin.test.assertContentEquals
@@ -226,6 +227,33 @@ class VaultDuressTest {
 
         // The setup fails and the vault stays as it was: the App Password still opens it and the Duress Password opens nothing.
         assertEquals(DuressResult.Failed, result)
+        assertEquals(0, erasedCalls)
+        real.close()
+        assertRejected(unlockAfterDelay(DURESS))
+        unlocked(unlockAfterDelay(APP)).close()
+    }
+
+    @Test
+    fun aDecoyWhoseRecordsCannotBeFilledIsDroppedAndTheSetupFails() {
+        var erasedCalls = 0
+        vault = Vault(layout, keys, clock, KDF, onErased = { erasedCalls++ })
+        createVault()
+        val real = unlocked(attempt(APP))
+        real.createWallet()
+        var filled = 0
+
+        val result = runBlocking {
+            vault.setDuress(real, DURESS.toCharArray(), { it.createWallet() }) { decoy ->
+                filled++
+                decoy.putVaultRecord(SETTINGS, SETTINGS.encodeToByteArray())
+                throw IOException("The settings could not be saved.")
+            }
+        }
+
+        // The records are filled once, after the commit, and their failure drops the decoy: the Duress Password opens nothing, and the
+        // App Password still opens the real vault, which was not erased.
+        assertEquals(DuressResult.Failed, result)
+        assertEquals(1, filled)
         assertEquals(0, erasedCalls)
         real.close()
         assertRejected(unlockAfterDelay(DURESS))
@@ -585,5 +613,6 @@ class VaultDuressTest {
         const val DURESS_NFC = "Gh5%Rt8!Yu2#Pk6-Caf\u00e9"
         const val DURESS_NFD = "Gh5%Rt8!Yu2#Pk6-Cafe\u0301"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
+        const val SETTINGS = "settings"
     }
 }

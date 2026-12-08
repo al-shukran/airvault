@@ -122,7 +122,7 @@ internal object BtcSignedFixtures {
         val account = fixture.account
         val keys = RecordingKeys(WalletKeyAccess(seed))
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.masterFingerprint, keys, fixture.policy)
-        val review = signer.sign(parsed, BtcParsedScripts.of(parsed), unverifiedAmountsConfirmed = true).review
+        val review = signer.sign(parsed, BtcParsedScripts.of(parsed), keys, unverifiedAmountsConfirmed = true).review
         return Triple(parsed, review, keys.digests)
     }
 

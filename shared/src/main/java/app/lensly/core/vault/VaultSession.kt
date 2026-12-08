@@ -73,6 +73,8 @@ object VaultRecordNames {
         "address-book" to 4096, "lumio-address-books" to 4096, "lumio-custom-tokens" to 4096, "lumio-watchlist" to 4096,
         // One entry of about 100 bytes for each Bitcoin account that a wallet pairs, up to eight a wallet.
         "lumio-btc-used" to 4096,
+        // One entry of about 110 bytes for each EVM send that Lumio broadcast and has not yet seen confirmed.
+        "lumio-evm-sent-nonces" to 4096,
         // Caches that hold one read of about 200 bytes for every address of every paired wallet on every chain.
         "lumio-balance-cache" to 16384, "lumio-native-balance-cache" to 16384, "lumio-token-balances" to 16384,
     )
@@ -814,6 +816,7 @@ class VaultSession constructor(
      * photo copies of a Duress Password are not all made (see [photoCopiesPending]) the decoy's public key after it.
      */
     fun photoPrivateKey(): ByteArray? = synchronized(this) {
+        if (photoPrivateKeyHookForTesting?.invoke(side) == false) return@synchronized null
         val record = getVaultRecord(VaultRecordNames.PHOTO_KEY) ?: return@synchronized null
         try {
             record.copyOfRange(0, minOf(record.size, MediaEnvelope.KEY_BYTES))
@@ -986,6 +989,10 @@ var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
 /** Test hook: called when [VaultSession.ensurePhotoKeyRecord] runs. A throw fails it. Used by :vault's tests. */
 @Volatile
 var photoKeyHookForTesting: (() -> Unit)? = null
+
+/** Test hook: called with the vault's side when [VaultSession.photoPrivateKey] runs. A throw fails the read; false reads as no photo key. Used by :vault's tests. */
+@Volatile
+var photoPrivateKeyHookForTesting: ((Int) -> Boolean)? = null
 
 internal fun encodeBlob(sealed: ByteArray): ByteArray = byteArrayOf(BLOB_VERSION) + sealed
 

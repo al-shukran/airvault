@@ -323,7 +323,7 @@ def multicallArmText (m : Multicall) (name : String) : String :=
   | none => s!"            {name} -> if (signature == {name}_SIGNATURE) multicall(call, call.items({m.items})) else null\n"
   | some d =>
     s!"            {name} -> if (signature == {name}_SIGNATURE) \{\n" ++
-    s!"                call.exempt({d}, DEADLINE_EXEMPTION)\n" ++
+    s!"                call.exempt({d}, deadlineExemption())\n" ++
     s!"                multicall(call, call.items({m.items}))\n" ++
     "            } else {\n                null\n            }\n"
 
