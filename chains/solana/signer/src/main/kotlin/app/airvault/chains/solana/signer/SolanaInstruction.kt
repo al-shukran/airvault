@@ -41,8 +41,9 @@ sealed interface SolanaInstruction {
     ) : SolanaInstruction
 
     /**
-     * Associated Token Account program: create the account for [owner] and [mint], paid by [payer]. When [idempotent] is set, the
-     * program does nothing if the account already exists.
+     * Associated Token Account program: create the account for [owner] and [mint], paid by [payer]. [form] is the data the create was
+     * read in, kept so the instruction is rebuilt in that form. When [idempotent] is set, the program does nothing if the account already
+     * exists.
      */
     data class AssociatedTokenCreate(
         override val programId: SolanaMessageAccount,
@@ -50,8 +51,10 @@ sealed interface SolanaInstruction {
         val account: SolanaMessageAccount,
         val owner: SolanaMessageAccount,
         val mint: SolanaMessageAccount,
-        val idempotent: Boolean,
-    ) : SolanaInstruction
+        val form: CreateForm,
+    ) : SolanaInstruction {
+        val idempotent: Boolean get() = form == CreateForm.IDEMPOTENT
+    }
 
     /** ComputeBudget SetComputeUnitLimit (instruction tag 2). */
     data class SetComputeUnitLimit(
@@ -195,3 +198,9 @@ sealed interface SolanaInstruction {
         val knownProgram: Boolean,
     ) : SolanaInstruction
 }
+
+/**
+ * The data an Associated Token Account create carries: none ([BARE]), the Create tag 0 ([CREATE]), or the CreateIdempotent tag 1
+ * ([IDEMPOTENT]). The first two fail if the account exists; the program reads them alike, but they are different bytes.
+ */
+enum class CreateForm { BARE, CREATE, IDEMPOTENT }

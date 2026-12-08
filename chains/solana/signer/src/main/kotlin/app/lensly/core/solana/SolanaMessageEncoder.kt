@@ -1,6 +1,7 @@
 package app.lensly.core.solana
 
 import app.airvault.chains.solana.signer.COMPACT_U16_MAX
+import app.airvault.chains.solana.signer.CreateForm
 import app.airvault.chains.solana.signer.Fields
 import app.airvault.chains.solana.signer.SYSTEM_PROGRAM
 import app.airvault.chains.solana.signer.SolanaInstruction
@@ -91,8 +92,14 @@ object SolanaMessageEncoder {
             Fields.newAuthority to (ix.newAuthority?.let { u8(1) + key(it) } ?: u8(0)),
         )
         is SolanaInstruction.TokenCloseAccount -> one(KIND to u8(9))
-        // The one data byte is the CreateIdempotent tag, and the plain create has none: the Create Token Account row shows which.
-        is SolanaInstruction.AssociatedTokenCreate -> one(Fields.idempotent to if (ix.idempotent) u8(1) else ByteArray(0))
+        // The create is written in the form it was read in: no data, tag 0 or tag 1. The Create Token Account row shows which.
+        is SolanaInstruction.AssociatedTokenCreate -> one(
+            Fields.idempotent to when (ix.form) {
+                CreateForm.BARE -> ByteArray(0)
+                CreateForm.CREATE -> u8(0)
+                CreateForm.IDEMPOTENT -> u8(1)
+            },
+        )
         is SolanaInstruction.Raw -> one(Fields.data to hexBytes(ix.dataHex))
     }
 

@@ -1,5 +1,6 @@
 package app.lensly.core.solana
 
+import app.airvault.chains.solana.signer.CreateForm
 import app.airvault.chains.solana.signer.SolanaInstruction
 import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
@@ -80,7 +81,7 @@ class SolanaInstructionTest {
                     account = key(SolanaVectors.ATA_DST),
                     owner = key(SolanaVectors.OWNER),
                     mint = key(SolanaVectors.MINT),
-                    idempotent = true,
+                    form = CreateForm.IDEMPOTENT,
                 ),
                 SolanaInstruction.TokenTransferChecked(
                     programId = key(SolanaVectors.TOKEN),
@@ -106,7 +107,7 @@ class SolanaInstructionTest {
                     account = key(SolanaVectors.ATA22),
                     owner = key(SolanaVectors.OWNER22),
                     mint = key(SolanaVectors.MINT22),
-                    idempotent = false,
+                    form = CreateForm.BARE,
                 ),
                 SolanaInstruction.TokenTransferChecked(
                     programId = key(SolanaVectors.TOKEN_2022),

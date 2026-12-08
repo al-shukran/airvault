@@ -344,7 +344,7 @@ class SolanaSignedBytesFromReviewTest {
                 values.field("solana.account", instruction.account)
                 values.field("solana.owner", instruction.owner)
                 values.field("solana.mint", instruction.mint)
-                values.field("solana.idempotent", instruction.idempotent)
+                values.field("solana.idempotent", instruction.form)
                 values.field("solana.createPrograms", accounts.single().drop(4))
             }
             is SolanaInstruction.SetComputeUnitLimit -> values.field("solana.computeUnitLimit", instruction.units)
