@@ -1,5 +1,8 @@
 package app.lumio.data.electrum
 
+import app.lumio.btc.requireAmount
+import app.lumio.btc.requireBalance
+import app.lumio.btc.requireUnconfirmed
 import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -20,7 +23,10 @@ fun scripthash(scriptPubKey: ByteArray): String =
 
 internal fun ByteArray.toLowerHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-/** A scripthash's balance in satoshis, with the confirmed side and the unconfirmed side kept apart. */
+/**
+ * A scripthash's balance in satoshis, with the confirmed side and the unconfirmed side kept apart. The parse refuses a confirmed side outside the
+ * coin supply, an unconfirmed side below minus the supply or above it, and a sum outside the supply.
+ */
 data class ScripthashBalance(val confirmedSats: Long, val unconfirmedSats: Long)
 
 /**
@@ -42,7 +48,10 @@ data class HeaderTip(val height: Long, val hex: String)
 suspend fun ElectrumConnection.scripthashBalances(scripthashes: List<String>): List<Result<ScripthashBalance>> =
     scripthashBatch("blockchain.scripthash.get_balance", scripthashes) { reply ->
         val fields = reply.jsonObject
-        ScripthashBalance(fields.long("confirmed"), fields.long("unconfirmed"))
+        val confirmed = requireAmount(fields.long("confirmed"), "the confirmed balance")
+        val unconfirmed = requireUnconfirmed(fields.long("unconfirmed"), "the unconfirmed balance")
+        requireBalance(confirmed + unconfirmed, "the balance")
+        ScripthashBalance(confirmed, unconfirmed)
     }
 
 /** The history of each scripthash, in the order of [scripthashes]. */
@@ -50,7 +59,7 @@ suspend fun ElectrumConnection.scripthashHistories(scripthashes: List<String>): 
     scripthashBatch("blockchain.scripthash.get_history", scripthashes) { reply ->
         reply.jsonArray.map { item ->
             val fields = item.jsonObject
-            ScripthashHistoryItem(fields.string("tx_hash"), fields.long("height"), fields["fee"]?.jsonPrimitive?.long)
+            ScripthashHistoryItem(fields.string("tx_hash"), fields.long("height"), fields["fee"]?.jsonPrimitive?.long?.let { requireAmount(it, "the fee") })
         }
     }
 
@@ -59,7 +68,7 @@ suspend fun ElectrumConnection.scripthashUnspent(scripthashes: List<String>): Li
     scripthashBatch("blockchain.scripthash.listunspent", scripthashes) { reply ->
         reply.jsonArray.map { item ->
             val fields = item.jsonObject
-            ScripthashUnspent(fields.string("tx_hash"), fields.long("tx_pos").toInt(), fields.long("height"), fields.long("value"))
+            ScripthashUnspent(fields.string("tx_hash"), fields.long("tx_pos").toInt(), fields.long("height"), requireAmount(fields.long("value"), "the value"))
         }
     }
 
