@@ -465,7 +465,7 @@ class AlgorandSendTest {
         val plan = reviewPlan(
             scheduler(this), ALGORAND_TESTNET, AlgorandAccount.addressOf(signer), AlgorandAssets.native, AlgoAddress.encode(recipient),
             "1", 0x1234_5678L, 3, signer,
-        )
+        ).plan.getOrThrow()
 
         val txn = AlgoTxnDecoder.decode(plan.txnBytes) as Payment
         assertEquals(61_001_200UL, txn.firstValid)
@@ -484,7 +484,7 @@ class AlgorandSendTest {
                 reviewPlan(
                     scheduler(this), ALGORAND_TESTNET, AlgorandAccount.addressOf(signer), AlgorandAssets.native, AlgoAddress.encode(recipient),
                     "1", 0x1234_5678L, 3, signer,
-                )
+                ).plan.getOrThrow()
             }
         }
     }
