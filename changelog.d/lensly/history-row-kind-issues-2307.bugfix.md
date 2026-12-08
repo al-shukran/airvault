@@ -1,0 +1,1 @@
+The history shows each recorded row as its review did: a typed-data text that reads as an address stays text, and an address shown in the letter case it was signed in stays an address row with the same characters.
