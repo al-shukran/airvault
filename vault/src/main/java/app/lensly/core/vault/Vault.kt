@@ -760,8 +760,11 @@ class Vault constructor(
     private fun dropBiometricUnlock() {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (sealedKey.exists()) {
-            overwriteBestEffort(sealedKey)
-            sealedKey.delete()
+            try {
+                overwriteBestEffort(sealedKey)
+            } finally {
+                sealedKey.delete()
+            }
         }
         keystoreOrNull { keys.deleteBiometricKey() }
     }
@@ -1014,8 +1017,11 @@ class Vault constructor(
         }
         pool.forEach { file ->
             session.withKeyLocked {
-                overwriteBestEffort(file)
-                file.delete()
+                try {
+                    overwriteBestEffort(file)
+                } finally {
+                    file.delete()
+                }
             }
         }
     }
@@ -2251,8 +2257,11 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // promotion over what is left, and without the key file nothing opens, so its absence records the erase as the marker does (see
     // [Vault.eraseLocked]). The folder is synced so the delete outlives a power cut; one that cannot be synced does not stop the erase.
     listOf(layout.promotionMarker, layout.vaultKey).forEach {
-        overwriteBestEffort(it)
-        it.delete()
+        try {
+            overwriteBestEffort(it)
+        } finally {
+            it.delete()
+        }
     }
     try {
         syncDirectory(layout.root)

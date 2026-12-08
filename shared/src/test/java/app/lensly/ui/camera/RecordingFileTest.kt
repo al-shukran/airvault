@@ -1,6 +1,7 @@
 package app.lensly.ui.camera
 
 import androidx.camera.video.VideoRecordEvent
+import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.overwriteInPlace
 import java.io.File
 import java.io.IOException
@@ -112,6 +113,20 @@ class RecordingFileTest {
         val thrown = assertFailsWith<InternalError> { shredFile(file) { throw error } }
         assertSame(error, thrown)
         assertFalse(file.exists(), "the file survived an overwrite that threw an Error")
+    }
+
+    @Test
+    fun theVaultShredOfTheRecordingStillDeletesItWhenTheOverwriteThrowsAnError() {
+        // The startup, camera and wipe shreds of the plain recording run through VaultLayout.shredLocked. An Error that the best-effort
+        // overwrite does not catch still leaves no file, and is rethrown.
+        for (error in listOf<Error>(InternalError("vm"), StackOverflowError("deep"))) {
+            val recording = File(folder.root, "cache/recording.mp4").apply { parentFile.mkdirs(); writeBytes(ByteArray(16) { 7 }) }
+            val layout = VaultLayout(File(folder.root, "vault"), File(folder.root, "photos"), recording)
+
+            val thrown = assertFailsWith<Error> { layout.shredRecording(overwrite = { throw error }) }
+            assertSame(error, thrown)
+            assertFalse(recording.exists(), "the plain recording survived an overwrite that threw ${error::class.simpleName}")
+        }
     }
 
     @Test
