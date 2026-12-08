@@ -98,7 +98,8 @@ internal fun recordOutputsOf(outputs: List<BitcoinRecordOutput>): List<BitcoinRe
 
 /**
  * What a Bitcoin review showed of its PSBT. A record of any other request has none. [scriptType] is the Script Type of the account, as
- * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [outputsNotKept] counts the outputs
+ * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [feeRateTenths] is the rate in tenths of a sat/vB, the whole number the
+ * review computed, so no floating-point value is on its path. [outputsNotKept] counts the outputs
  * that [outputs] leaves out (see [recordOutputsOf]).
  */
 data class BitcoinRecordFacts(
@@ -106,7 +107,7 @@ data class BitcoinRecordFacts(
     val accountAddress: String,
     val outputs: List<BitcoinRecordOutput>,
     val feeSats: Long?,
-    val feeRateSatPerVb: Double?,
+    val feeRateTenths: Long?,
     val notices: List<BitcoinRecordNotice>,
     val outputsNotKept: Int = 0,
 )
@@ -179,8 +180,7 @@ fun bitcoinRecordFactsOf(reviewed: BitcoinReviewed, review: Review): BitcoinReco
         accountAddress = reviewed.account.firstReceiveAddress,
         outputs = kept,
         feeSats = reviewed.review.feeSats,
-        // Tenths over ten: the rate the review shows, which the history's "%.1f" writes back exactly.
-        feeRateSatPerVb = reviewed.review.feeRateTenths?.let { it / 10.0 },
+        feeRateTenths = reviewed.review.feeRateTenths,
         notices = review.warnings.map { BitcoinRecordNotice(NoticeLevel.WARN, it.message) },
         outputsNotKept = outputs.size - kept.size,
     )
