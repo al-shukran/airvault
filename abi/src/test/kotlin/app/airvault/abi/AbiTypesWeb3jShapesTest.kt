@@ -2,22 +2,26 @@ package app.airvault.abi
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** [AbiTypes] refuses the shapes web3j's encoder lays out unlike the Solidity ABI spec, and keeps every shape Lensly uses (FS-656). */
+/**
+ * [AbiTypes] refuses a fixed array of a dynamic type, which web3j's encoder lays out unlike the Solidity ABI spec, and keeps every shape
+ * Lensly uses (FS-656). A fixed array of a static tuple parses: web3j lays it out as the spec does ([AbiEncodingDifferentialTest]).
+ */
 class AbiTypesWeb3jShapesTest {
 
     @Test
     fun aFixedArrayOfADynamicTypeIsRefused() {
-        for (type in listOf("string[2]", "bytes[1]", "uint256[][2]", "(uint256,bytes)[2]", "(address,bytes[])[3]")) {
+        for (type in listOf("string[2]", "bytes[1]", "uint256[][2]", "(uint256,bytes)[2]", "(address,bytes[])[3]", "((uint256,string),address)[2]")) {
             assertNull(AbiTypes.parse(type), type)
         }
     }
 
     @Test
-    fun aFixedArrayOfTuplesIsRefused() {
-        for (type in listOf("(uint256,uint256)[2]", "(address)[1]", "((uint256,bool),address)[2]")) {
-            assertNull(AbiTypes.parse(type), type)
+    fun aFixedArrayOfStaticTuplesParses() {
+        for (type in listOf("(uint256,uint256)[2]", "(address)[1]", "((uint256,bool),address)[2]", "(uint256,uint256)[2][]")) {
+            assertEquals(type, AbiTypes.parse(type)?.canonical, type)
         }
     }
 
@@ -35,7 +39,14 @@ class AbiTypesWeb3jShapesTest {
     @Test
     fun aSignatureWithARefusedShapeIsRefused() {
         assertNull(AbiTypes.signature("f(string[2])"))
-        assertNull(AbiTypes.signature("f(address,(uint256,uint256)[2],bytes)"))
+        assertNull(AbiTypes.signature("f(address,(uint256,bytes)[2],bytes)"))
+    }
+
+    @Test
+    fun aSignatureWithAFixedArrayOfStaticTuplesParses() {
+        val (name, types) = assertNotNull(AbiTypes.signature("f(address,(uint256,uint256)[2],bytes)"))
+        assertEquals("f", name)
+        assertEquals(listOf("address", "(uint256,uint256)[2]", "bytes"), types.map { it.canonical })
     }
 
     @Test

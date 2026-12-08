@@ -1,0 +1,1 @@
+Lensly now decodes a whitelisted contract call whose argument is a fixed-length array of static tuples, such as `(uint256,uint256)[2]`, field by field instead of refusing it as unreadable; a fixed-length array of a dynamic type is still refused.
