@@ -7,6 +7,7 @@ import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.NOT_A_PSBT
 import app.airvault.core.signer.ParseOutcome
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.wallet.WalletKeyAccess
 import com.sparrowwallet.hummingbird.registry.CryptoPSBT
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
@@ -43,7 +44,7 @@ class BitcoinRefusalListTest {
             },
         )
 
-        val refusal = assertFailsWith<BtcRefusedException> { BtcFixtures.signerOf(native, seed).sign(none, BtcParsedScripts.of(none)) }.refusal
+        val refusal = assertFailsWith<BtcRefusedException> { BtcFixtures.signerOf(native, seed).sign(none, BtcParsedScripts.of(none), WalletKeyAccess(seed)) }.refusal
 
         assertEquals(BtcRefusal.SighashNotAll(1), refusal)
         assertEquals("Input 1 is signed with a sighash type other than ALL.", refusal.reason)

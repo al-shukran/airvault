@@ -1,8 +1,10 @@
 package app.lensly.app
 
 import app.airvault.core.model.Curve
+import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.KeyScopeViolation
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKeyAccess
 import app.lensly.app.export.LabelledPairingGolden
 import app.lensly.app.export.PairingAccount
 import app.lensly.app.export.PairingCodec
@@ -37,6 +39,7 @@ import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Psbt
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -469,6 +472,21 @@ class WalletStoreBitcoinTest {
                 }
             }
         }
+    }
+
+    /**
+     * The keys a Bitcoin review hands to `BtcSigner` are not a `KeyAccess`: they have no signing member, and a cast to `KeyAccess` throws, so
+     * the review cannot make a signature before an approval exists (#2658). They still read the wallet's own public key.
+     */
+    @Test
+    fun theReviewKeysCannotSign() {
+        val seed = Mnemonic.toSeed(words)
+        val keys: Any = bitcoinReviewKeys(seed)
+
+        assertFalse(keys is KeyAccess, "the review keys are a KeyAccess")
+        assertFailsWith<ClassCastException> { keys as KeyAccess }
+        val path = keyPath("m/84'/1'/0'/0/0")
+        assertTrue(WalletKeyAccess(seed).publicKey(Curve.SECP256K1, path).bytes.contentEquals((keys as PublicKeyAccess).publicKey(Curve.SECP256K1, path).bytes))
     }
 
     /** A key path such as `m/84'/1'/0'/1/3`. */
