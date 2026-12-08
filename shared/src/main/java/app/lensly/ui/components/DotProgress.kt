@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.LocalReducedMotion
 
 private const val PROGRESS_DOTS = 7
 private val PROGRESS_DOT_DIAMETER = 6.dp
@@ -23,23 +24,14 @@ private val PROGRESS_PITCH = 12.dp
 
 /**
  * Subtle dot-matrix progress: a row of dots with a soft highlight that moves along it. The highlight wraps around, so it
- * never stalls. [description] is what TalkBack reads for the row.
+ * never stalls, and under reduced motion it rests on the first dot. [description] is what TalkBack reads for the row.
  */
 @Composable
 fun DotProgress(
     modifier: Modifier = Modifier,
     description: String = "Unlocking",
 ) {
-    val transition = rememberInfiniteTransition(label = "unlock-progress")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = PROGRESS_DOTS.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "unlock-phase",
-    )
+    val phase = if (LocalReducedMotion.current) 0f else rememberUnlockPhase()
     val width = PROGRESS_PITCH * (PROGRESS_DOTS - 1) + PROGRESS_DOT_DIAMETER
     val colors = MaterialTheme.colorScheme
     Canvas(
@@ -62,4 +54,20 @@ fun DotProgress(
             )
         }
     }
+}
+
+/** The highlight's position along the row, from 0 up to [PROGRESS_DOTS] and then back to 0 on each loop. */
+@Composable
+private fun rememberUnlockPhase(): Float {
+    val transition = rememberInfiniteTransition(label = "unlock-progress")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = PROGRESS_DOTS.toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "unlock-phase",
+    )
+    return phase
 }
