@@ -1,0 +1,1 @@
+In a typed-data review, a Not Signed text that is printable but ends in " (not printable)" or " (shown as bytes)" is now shown as its bytes with " (shown as bytes)", so " (not printable)" follows only text that has a character Lensly cannot show.
