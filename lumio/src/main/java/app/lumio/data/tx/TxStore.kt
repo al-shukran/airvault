@@ -61,6 +61,15 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     }
 
     /**
+     * Gives the pending transaction [txId] of [account] the [status] that its receipt shows. A row that is no longer pending, such as the explorer's row
+     * of the same transaction, is left as it is, and so is a transaction the store does not hold.
+     */
+    suspend fun endPending(account: String, txId: String, status: TxStatus) {
+        val tx = tx(account, txId)?.takeIf { it.status == TxStatus.PENDING } ?: return
+        put(listOf(tx.copy(status = status)))
+    }
+
+    /**
      * Removes every transaction of [accounts], with its terms, and the comment on each transaction that no other account still lists. Remove Wallet calls
      * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired.
      */

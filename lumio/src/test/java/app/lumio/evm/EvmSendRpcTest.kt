@@ -6,6 +6,7 @@ import app.lumio.BroadcastRecorder
 import app.lumio.acceptedSignature
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.EvmReceipt
 import app.lumio.send.Landing
 import app.lumio.send.outcomeUnknown
 import app.lumio.tokens.Erc20
@@ -419,6 +420,21 @@ class EvmSendRpcTest {
 
         answers["eth_getTransactionReceipt"] = "{\"status\":\"0x0\"}"
         assertEquals(Landing.REFUSED, runBlocking { watch.landing(HASH) })
+    }
+
+    @Test
+    fun eachReceiptAPollReadsIsHandedOnSoItEndsThePendingRow() {
+        val send = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready()
+        val seen = CopyOnWriteArrayList<Pair<String, EvmReceipt>>()
+        val watch = EvmSendLanding(reads(), send, onReceipt = { hash, receipt -> seen += hash to receipt })
+        answers["eth_getTransactionReceipt"] = "null"
+
+        assertEquals(Landing.PENDING, runBlocking { watch.landing(HASH) })
+        assertEquals(emptyList<Pair<String, EvmReceipt>>(), seen.toList())
+
+        answers["eth_getTransactionReceipt"] = "{\"status\":\"0x0\"}"
+        assertEquals(Landing.REFUSED, runBlocking { watch.landing(HASH) })
+        assertEquals(listOf(HASH to EvmReceipt(success = false)), seen.toList())
     }
 
     @Test

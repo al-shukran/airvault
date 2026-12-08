@@ -1,0 +1,1 @@
+An EVM send now shows as pending in Lumio's transaction history from the moment the network accepts it until its receipt is seen, so its transaction page shows the Pending Send card while it confirms.
