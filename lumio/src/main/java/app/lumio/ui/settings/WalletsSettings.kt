@@ -32,6 +32,7 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirWalletEmblem
+import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.WalletEmblemTone
 import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
 import app.lumio.ui.wallets.RowDivider
@@ -133,13 +134,14 @@ fun WalletSettingsPage(wallet: PairedWallet, tone: WalletEmblemTone, offline: St
             val entries = wallet.addressBook.size
             SettingsFact(label = "Address Book", value = "$entries ${if (entries == 1) "entry" else "entries"}", last = true)
         }
+        Gap(14.dp)
         ClearAirRow(
             title = "Re-Pair with Lensly",
             description = "Adds new accounts, names and address-book entries. Keeps your watchlist and settings.",
             leading = { ClearAirGlyphDisc(ClearAirGlyph.REFRESH, size = 19.dp) },
             onClick = onRePair,
-            modifier = Modifier.padding(top = 14.dp, bottom = ClearAirSpacing.xxs),
         )
+        Gap(ClearAirSpacing.xxs)
         RowDivider(indent = ROW_DIVIDER_INDENT)
         ClearAirRow(
             title = "Remove from Lumio",

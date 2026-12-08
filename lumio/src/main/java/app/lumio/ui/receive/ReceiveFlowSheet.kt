@@ -72,6 +72,7 @@ import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
+import app.lumio.ui.kit.RowStack
 
 /** The logo of a row of the Receive sheet, drawn in the row's 36 dp disc. */
 private val LOGO_IN_DISC = 21.dp
@@ -176,18 +177,18 @@ internal fun ReceiveFlowSheet(
 }
 
 /**
- * The body of one step of the Receive sheet, [height] tall as its frame draws it: the step's [content] in a column that scrolls, and the step's [bottom] action
- * pinned to the foot. The content carries its own gutter, so a choice row sits full width as a kit row does, and every heading and note pads itself to the same
- * gutter.
+ * The body of one step of the Receive sheet, [height] tall as its frame draws it: the step's [content] in rows that scroll, each at its designed height, and the
+ * step's [bottom] action pinned to the foot. The content carries its own gutter, so a choice row sits full width as a kit row does, and every heading and note
+ * pads itself to the same gutter.
  */
 @Composable
 internal fun ReceiveSheetFrame(
     height: Dp,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().height(height).windowInsetsPadding(WindowInsets.navigationBars)) {
-        Column(
+        RowStack(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
