@@ -18,7 +18,11 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class BtcStore(private val cache: Cache, private val usedIndexes: BtcUsedIndexes) {
 
-    /** The last scan of the account [key], or null when there is none, or the stored copy does not read. */
+    /**
+     * The last scan of the account [key], or null when there is none, or the stored copy does not read. A stored scan is used only when it passes
+     * the checks a fresh scan passes (issue #2277): one whose balance, unspent values or unspent total leave the coin supply reads as no scan yet,
+     * until a scan replaces it. The used-address window lives in [BtcUsedIndexes] and stays.
+     */
     suspend fun snapshot(key: String): BtcSnapshot? = try {
         cache.get(CachePolicy.LastKnown, nameOf(key))?.let { SnapshotCodec.decode(it.value).values.firstOrNull() }
     } catch (e: IOException) {
@@ -66,7 +70,10 @@ class BtcStore(private val cache: Cache, private val usedIndexes: BtcUsedIndexes
     private fun nameOf(key: String): String = "btc-scan/$key"
 }
 
-/** The snapshot record: a version byte, the count, then each snapshot in full, in DataOutputStream style. */
+/**
+ * The snapshot record: a version byte, the count, then each snapshot in full, in DataOutputStream style. [decode] range-checks the amounts as a fresh
+ * scan does and refuses a record that fails, with the [IllegalArgumentException] that [BtcStore.snapshot] reads as no scan.
+ */
 private object SnapshotCodec {
     private const val VERSION = 5
     private const val MAX_ENTRIES = 256
@@ -116,14 +123,16 @@ private object SnapshotCodec {
             val identity = input.readUTF()
             val scannedAtMs = input.readLong()
             val tipHeight = input.readLong()
-            val confirmedSats = input.readLong()
-            val unconfirmedSats = input.readLong()
+            val confirmedSats = requireAmount(input.readLong(), "the stored confirmed balance")
+            val unconfirmedSats = requireUnconfirmed(input.readLong(), "the stored unconfirmed balance")
+            requireBalance(confirmedSats + unconfirmedSats, "the stored balance")
             val nextReceiveIndex = input.readInt()
             val utxoCount = input.readInt()
             require(utxoCount in 0..MAX_LIST) { "utxo count out of range" }
             val utxos = List(utxoCount) {
-                BtcUtxo(input.readUTF(), input.readInt(), input.readLong(), readOptionalLong(input))
+                BtcUtxo(input.readUTF(), input.readInt(), requireAmount(input.readLong(), "a stored unspent value"), readOptionalLong(input))
             }
+            requireNotNull(sumSats(utxos.map { it.valueSats })) { "the stored unspent total is out of range" }
             val txCount = input.readInt()
             require(txCount in 0..MAX_LIST) { "transaction count out of range" }
             val txs = List(txCount) {
