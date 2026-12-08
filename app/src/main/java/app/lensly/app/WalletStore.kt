@@ -1,11 +1,14 @@
 package app.lensly.app
 
+import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKeyAccess
+import app.airvault.core.signer.ScopedPublicKeyAccess
 import app.lensly.app.export.BrotliCompressor
 import app.lensly.app.export.BrotliEncoder
 import app.lensly.app.export.PairingCodec
@@ -51,6 +54,13 @@ import java.util.Arrays
 
 /** The mask of an unsigned 32-bit value, which a master fingerprint is when it is read as a Long. */
 private const val UINT32_MASK = 0xFFFFFFFFL
+
+/**
+ * The keys a Bitcoin review reads, from [seed]: the wallet's public keys behind the core's scope check for the Bitcoin app (spec 2.2 rule 6),
+ * as signing gets them in `VaultSignPorts.appSign`. A curve or path outside `bitcoinManifest.keys` throws `KeyScopeViolation` before the
+ * wallet's keys see the call (#2656). The object is a `ScopedPublicKeyAccess`, not a `KeyAccess`, so the review cannot sign (#2658).
+ */
+internal fun bitcoinReviewKeys(seed: ByteArray): PublicKeyAccess = ScopedPublicKeyAccess(bitcoinManifest.keys, WalletKeyAccess(seed))
 
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
@@ -185,6 +195,11 @@ sealed interface WalletSecret {
  */
 class WalletStore(
     private val session: VaultSession,
+    /**
+     * Test seam: a refusal that [bitcoinReview] takes in place of the island's verdict, so a test can reach the handling of an island
+     * refusal that no request reaches through the review's own checks. It can only refuse: null, the default, asks the island.
+     */
+    private val islandRefusalSeam: () -> Verdict.Refused? = { null },
     /** Test seam: called with each secret that [secret] reads, so a test can inspect its arrays after the call. */
     private val secretSeam: (WalletSecret) -> Unit = {},
 ) {
@@ -755,22 +770,28 @@ class WalletStore(
         if (stored.isEmpty()) throw BtcRefusedException(BtcRefusal.NoStoredAccount)
         // The output scripts are parsed before seedOf opens the keys, so no script of the request is parsed under them (#1930).
         val scripts = guardedDecode<BtcParsedScripts?>(null) { BtcParsedScripts.of(psbt) } ?: throw BtcRefusedException(BtcRefusal.NotAPsbt)
+        // A PSBT holds a master fingerprint in four bytes, and the island reads 32 bits. A wider one, which only a request built in code can
+        // carry, is not a PSBT Lensly reads, so the island is not asked (#2195).
+        val fingerprints = psbt.inputs.flatMap { input ->
+            input.derivationPaths.values.map { it.masterKeyFingerprint } + input.taprootDerivationPaths.values.map { it.masterKeyFingerprint }
+        }
+        if (fingerprints.any { it !in 0L..UINT32_MASK }) throw BtcRefusedException(BtcRefusal.NotAPsbt)
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
             // The island decides the wallet, the account and the address from the key paths the inputs name (FS-661). The selection and
             // the review still give the words: a refusal for the wallet or the account raises the selection's own refusal, as before.
-            val verdict = RequestAcceptance.decideForPaths(
+            val verdict = islandRefusalSeam() ?: RequestAcceptance.decideForPaths(
                 fingerprint = accounts.first().masterFingerprint.toInt(),
                 accounts = pathRequestAccounts(accounts),
                 claims = pathRequestClaims(psbt),
             )
             val chosen = runCatching { BtcAccountSelection.select(accounts, psbt) }
             if (verdict is Verdict.Refused && (verdict.reasons and (Islands.DIFFERENT_WALLET or Islands.UNKNOWN_ACCOUNT)) != 0) {
-                throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
+                throw chosen.exceptionOrNull() ?: BtcRefusedException(BtcRefusal.KeyOutsideAccount)
             }
             val account = chosen.getOrThrow()
-            val keys = WalletKeyAccess(seed)
+            val keys = bitcoinReviewKeys(seed)
             val review = BtcSigner(
                 account.network,
                 account.scriptType,
@@ -781,11 +802,7 @@ class WalletStore(
                 sourcePolicy,
                 feeThresholds,
             ).review(psbt, scripts)
-            // The review refuses a key outside the account in the words it has always given. One it accepts is refused all the same.
-            val acceptance = when (verdict) {
-                is Verdict.Accepted -> verdict.acceptance
-                is Verdict.Refused -> error("A rejected request has a refusal from the review")
-            }
+            val acceptance = acceptanceOf(verdict)
             val record = stored.first { it.key == Triple(account.scriptType, account.network, account.accountIndex) }
             val internal = internalAccountsOf(this, id) + ownBitcoinAccounts(id, stored, accounts)
             val owner = meta(id)
@@ -1717,4 +1734,16 @@ internal object WalletRecords {
             reset()
         }
     }
+}
+
+/**
+ * The island's acceptance of a Bitcoin request whose review accepted it. The review refuses a key outside the account in the words it has
+ * always given, so a [Verdict.Refused] reaches here only when the island refused what the review accepted. It is refused all the same, with
+ * a reason about the request and never as an unreadable wallet (#2195).
+ *
+ * @throws BtcRefusedException with [BtcRefusal.KeyOutsideAccount] when the island refused the request
+ */
+internal fun acceptanceOf(verdict: Verdict<RequestAcceptance>): RequestAcceptance = when (verdict) {
+    is Verdict.Accepted -> verdict.acceptance
+    is Verdict.Refused -> throw BtcRefusedException(BtcRefusal.KeyOutsideAccount)
 }

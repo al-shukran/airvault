@@ -55,10 +55,13 @@ import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.UNKNOWN_REQUEST
+import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
+import app.lensly.app.InternalAccount
 import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.SigningAccount
 import app.lensly.app.WalletApp
+import app.lensly.app.addressKeyOf
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
 import app.lensly.app.sign.SolanaSplFixtures
@@ -604,6 +607,62 @@ private fun solanaReviewOf(name: String, tokens: SolanaTokenList): SolanaRequest
     return (checked as SolanaRequestCheck.Result.Ok).review
 }
 
+/** The account that signs the approved cancel frame lensly-eth (#2807): PulsarNova in wallet Air 1. */
+private val CANCEL_SIGNER = SigningAccount(
+    name = "PulsarNova",
+    walletName = "Air 1",
+    address = Keys.toChecksumAddress("0x102030405060708090112131415161718191122d"),
+)
+
+/**
+ * The cancel of nonce 41 that the approved frame lensly-eth draws (#2807): an EIP-1559 transaction of 0 ETH and no calldata from
+ * [CANCEL_SIGNER] to itself, with the frame's fee, as the real [EvmReviewBuilder] reviews it.
+ */
+private fun cancelEthSample(): Review {
+    val tx = UnsignedTx(
+        type = TxType.EIP1559,
+        chainId = BigInteger.ONE,
+        nonce = BigInteger.valueOf(41),
+        to = CANCEL_SIGNER.address,
+        value = BigInteger.ZERO,
+        data = "0x",
+        gasLimit = BigInteger.valueOf(21_000),
+        gasPrice = null,
+        maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L),
+        maxFeePerGas = BigInteger.valueOf(14_000_000_000L),
+    )
+    val request = EthSignRequest(
+        requestId = null,
+        signData = checkNotNull(tx.encode()),
+        dataType = DataType.TYPED_TRANSACTION,
+        chainId = 1L,
+        derivationPath = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false)),
+        sourceFingerprint = null,
+        address = null,
+        origin = null,
+    )
+    val builder = EvmReviewBuilder(UR_REGISTRY, { data, params -> AbiDecoder.decode(data, params) })
+    val result = builder.review(EvmRequestParser.parsedOf(request), CANCEL_SIGNER.address)
+    return (result as? EvmReviewResult.Ok ?: error("the sample is refused: ${(result as? EvmReviewResult.Refused)?.reason}")).review
+}
+
+/** The cancel review as the approved frame lensly-eth draws it: PulsarNova, an account of this device, signs it. */
+@Composable
+private fun CancelReviewScreen(review: Review) {
+    ReviewScreen(
+        review = review,
+        signer = CANCEL_SIGNER,
+        // The app names every account of this device, so the From and To rows of a cancel name the signing account.
+        addressNotes = mapOf(
+            addressKeyOf(CANCEL_SIGNER.address) to AddressNotes(InternalAccount(displayName = null, autoName = "PulsarNova", label = null), entry = null),
+        ),
+        addressChain = EVM_FAMILY,
+        onApprove = {},
+        onReject = {},
+        networks = EVM_NETWORKS,
+    )
+}
+
 /** The account that signs the typed-data frames, whose address the From row shows. */
 private const val TYPED_SIGNER = "0xF278cF59F82eDcf871d630F28EcC8056f25C1cdb"
 
@@ -947,6 +1006,13 @@ class SignScreenshotTest {
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
     fun refusedUnknownRequestNight() = compose.snapshotUnknownRequestRefusal("sign_refused_unknown_request_night")
+
+    // The approved cancel frame lensly-eth (#2807): the real review of a cancel of nonce 41, at the phone size and at 360 dp, font 1.3.
+    @Test
+    fun lenslyCancelEth() = compose.snapshotFramed("lensly_cancel_eth", REVIEW_FRAME, 1f, {}) { CancelReviewScreen(review = cancelEthSample()) }
+
+    @Test
+    fun lenslyCancelEthStress() = compose.snapshotStress("lensly_cancel_eth_stress", null) { CancelReviewScreen(review = cancelEthSample()) }
 
     // The approved EIP-712 Batch with an empty array (#1855), and the Permit deadline, Address and non-printable rows of the approved
     // row strips (#1997 O1, O2 and #2055 O3). Each frame is the real review of its fixture, at the phone size and at 360 dp, font 1.3.
