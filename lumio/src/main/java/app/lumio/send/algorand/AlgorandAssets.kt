@@ -76,8 +76,10 @@ object AlgorandAssets {
      */
     fun units(text: String, decimals: Int, symbol: String): BigInteger {
         val trimmed = text.trim()
+        // A 0-decimal coin's units are its whole digits: Use Max fills 2^63 - 1, 19 digits. Other coins keep 18 whole digits.
+        val wholeDigits = if (decimals == 0) 19 else 18
         val places = if (decimals == 0) "" else "(\\.[0-9]{1,$decimals})?"
-        require(Regex("[0-9]{1,18}$places").matches(trimmed)) { "Enter an amount in $symbol, with up to $decimals decimal places." }
+        require(Regex("[0-9]{1,$wholeDigits}$places").matches(trimmed)) { "Enter an amount in $symbol, with up to $decimals decimal places." }
         val units = BigDecimal(trimmed).movePointRight(decimals).toBigIntegerExact()
         require(units.signum() > 0) { "Enter an amount above 0" }
         require(units.bitLength() < Long.SIZE_BITS) { "Enter a smaller amount." }
