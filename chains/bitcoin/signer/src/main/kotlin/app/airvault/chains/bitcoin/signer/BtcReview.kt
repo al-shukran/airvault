@@ -63,6 +63,39 @@ const val DEFAULT_VERSION = 2L
 /** The first sequence that does not signal replace-by-fee (BIP125). */
 internal const val NO_RBF_SEQUENCE = 0xFFFFFFFEL
 
+/** The first transaction version whose inputs can hold a relative lock (BIP68). Bitcoin compares the version as unsigned, as this Long is. */
+internal const val RELATIVE_LOCK_VERSION = 2L
+
+/** Bit 31 of a sequence: set, the sequence holds no relative lock (BIP68). */
+internal const val SEQUENCE_LOCK_DISABLE_BIT = 1L shl 31
+
+/** Bit 22 of a sequence: set, the relative lock counts units of [SEQUENCE_LOCK_UNIT_SECONDS] seconds; clear, it counts blocks (BIP68). */
+internal const val SEQUENCE_LOCK_TYPE_BIT = 1L shl 22
+
+/** The low 16 bits of a sequence: the length of its relative lock (BIP68). */
+internal const val SEQUENCE_LOCK_MASK = 0xFFFFL
+
+/** The seconds one unit of a time relative lock stands for (BIP68). */
+internal const val SEQUENCE_LOCK_UNIT_SECONDS = 512L
+
+/** A relative lock (BIP68): the transaction cannot confirm until this long after the coin its input spends confirmed. */
+sealed class RelativeLock {
+    data class Blocks(val blocks: Long) : RelativeLock()
+
+    data class Time(val seconds: Long) : RelativeLock()
+}
+
+/**
+ * The relative lock a [sequence] holds in a transaction of [version] (BIP68), or null for none: the version is 2 or higher, bit 31 is clear,
+ * and the low 16 bits n are above 0. Bit 22 clear is n blocks; set is n x 512 seconds.
+ */
+internal fun relativeLock(version: Long, sequence: Long): RelativeLock? {
+    if (version < RELATIVE_LOCK_VERSION || (sequence and SEQUENCE_LOCK_DISABLE_BIT) != 0L) return null
+    val n = sequence and SEQUENCE_LOCK_MASK
+    if (n == 0L) return null
+    return if ((sequence and SEQUENCE_LOCK_TYPE_BIT) != 0L) RelativeLock.Time(n * SEQUENCE_LOCK_UNIT_SECONDS) else RelativeLock.Blocks(n)
+}
+
 /**
  * One input of the request. [outPoint] is the output it spends. [ownerPath] is the full path of the key that signs it, or null for an input
  * this Account does not own. [sequence] is the input's nSequence, which says whether it signals replace-by-fee and whether the locktime holds
@@ -84,6 +117,9 @@ data class BtcReviewInput(
     /** True when the sequence signals replace-by-fee, so the owner can bump the fee of the request after it is sent. */
     val replaceableByFee: Boolean
         get() = sequence < NO_RBF_SEQUENCE
+
+    /** The relative lock this input's sequence holds in a transaction of [version], or null for none. */
+    fun relativeLock(version: Long): RelativeLock? = relativeLock(version, sequence)
 }
 
 /** One output of the request. Only a change-path address of this Account within the known index range is the user's own. */
@@ -111,9 +147,12 @@ data class BtcReviewOutput(
 sealed class BtcRefusal {
     abstract val reason: String
 
-    /** The Signing Source Policy is Companion only, and this request does not carry the Companion App's marker. */
+    /**
+     * The Signing Source Policy is Lumio Mark Only, and this request does not carry Lumio's mark. The mark is public, so the policy
+     * is a filter on a public mark, not a check of the source.
+     */
     data object SourceExcluded : BtcRefusal() {
-        override val reason: String = "Only the Companion Application may ask for a Bitcoin signature, and this request is not from it."
+        override val reason: String = "This request does not carry Lumio's mark. Lensly is set to sign only Bitcoin requests that carry it."
     }
 
     /** The input has no previous transaction, or under the active policy its amount cannot be verified. */
@@ -210,6 +249,14 @@ sealed class BtcRefusal {
     data class SigningFailed(val inputIndex: Int, val detail: String) : BtcRefusal() {
         override val reason: String
             get() = "Input $inputIndex could not be signed."
+    }
+
+    /**
+     * The island refused the key paths that the inputs name, and the review gave no refusal of its own. The island names no input, so the
+     * reason names none (#2195).
+     */
+    data object KeyOutsideAccount : BtcRefusal() {
+        override val reason: String = "An input of this request names a key that is not in this Bitcoin account."
     }
 
     /** The request's body is not a PSBT that the signer can read. */

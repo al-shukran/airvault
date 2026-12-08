@@ -1,5 +1,6 @@
 package app.lensly.core.algorand
 
+import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.airvault.chains.algorand.signer.AlgoTxnException
@@ -7,6 +8,7 @@ import app.lensly.core.wallet.toHex
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -78,10 +80,20 @@ class AlgoTxnEncoderTest {
     }
 
     @Test
-    fun `an all-zero receiver is refused`() {
-        val txn = payment().copy(receiver = ByteArray(32))
-        val error = assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodePayment(txn) }
-        assertTrue(checkNotNull(error.message).contains("This transaction has a zero or empty field"))
+    fun `an all-zero receiver is left out and decodes to the zero address`() {
+        val encoded = AlgoTxnEncoder.encodePayment(payment(amount = 0UL).copy(receiver = ByteArray(32)))
+        assertFalse(AlgoTxnEncoder.writtenKeys(AlgoTxnDecoder.decode(encoded)).contains("rcv"))
+        assertContentEquals(ByteArray(32), (AlgoTxnDecoder.decode(encoded) as Payment).receiver)
+    }
+
+    @Test
+    fun `an amount to the zero address is not encoded`() {
+        // Sent there it could never be spent again: the writer refuses it, as it did when every receiver was written out.
+        val payment = assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodePayment(payment().copy(receiver = ByteArray(32))) }
+        assertTrue(checkNotNull(payment.message).contains("zero or empty field"))
+        val transfer = AlgoTxnVectors.valid().filter { it.name.startsWith("axfer") }.map { AlgoTxnDecoder.decode(it.raw) }
+            .filterIsInstance<AssetTransfer>().first { it.amount > 0UL }
+        assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodeAssetTransfer(transfer.copy(receiver = ByteArray(32))) }
     }
 
     @Test

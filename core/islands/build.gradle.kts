@@ -19,4 +19,6 @@ kotlin {
 dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    // The constructor test reads Kotlin visibility, which Java reflection does not show.
+    testImplementation(kotlin("reflect"))
 }
