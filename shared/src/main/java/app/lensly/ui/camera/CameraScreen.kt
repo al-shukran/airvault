@@ -68,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.shredFile
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.ErrorState
 import app.lensly.ui.components.InlineBanner

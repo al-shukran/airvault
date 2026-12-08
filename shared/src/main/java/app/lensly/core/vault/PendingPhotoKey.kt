@@ -67,18 +67,18 @@ object PendingPhotoKey {
     }
 
     /** Erases the pending pair, the photos sealed to it, and the public half they were sealed to. */
-    internal fun erase(layout: VaultLayout, keys: KeystoreBackend) {
+    internal fun erase(layout: VaultLayout, keys: KeystoreBackend, overwrite: (File) -> Unit = ::overwriteInPlace) {
         synchronized(lock) {
-            layout.photoDir(side = 0).walkTopDown().filter { it.isFile }.forEach(::shred)
+            layout.photoDir(side = 0).walkTopDown().filter { it.isFile }.forEach { shredFile(it, overwrite) }
             layout.photoDir(side = 0).deleteRecursively()
             layout.photoKeyFile(side = 0).delete()
-            discard(layout, keys)
+            discard(layout, keys, overwrite)
         }
     }
 
     /** Deletes the pending private half and its Keystore key. The photos sealed to the pair stay where they are. */
-    internal fun discard(layout: VaultLayout, keys: KeystoreBackend) {
-        shred(layout.pendingKeyFile)
+    internal fun discard(layout: VaultLayout, keys: KeystoreBackend, overwrite: (File) -> Unit = ::overwriteInPlace) {
+        shredFile(layout.pendingKeyFile, overwrite)
         try {
             keystoreCall { keys.deletePendingPhotoKey() }
         } catch (e: VaultException) {
@@ -106,15 +106,5 @@ object PendingPhotoKey {
         } catch (e: IllegalArgumentException) {
             null
         }
-    }
-
-    /** Overwrites [file] with random bytes, then deletes it. */
-    private fun shred(file: File) {
-        try {
-            overwriteInPlace(file)
-        } catch (e: IOException) {
-            // Deleted below all the same.
-        }
-        file.delete()
     }
 }

@@ -611,9 +611,12 @@ class Vault constructor(
                             // The Keystore keys made here stay until the next create replaces them. deleteAll would also remove the pending
                             // photo key, which opens the photos taken before setup.
                             // Each file is overwritten first, as in a wipe, so the wrapped vault key does not survive in the storage.
-                            overwriteFiles(layout.root)
-                            FailureStore.forget(layout.root)
-                            layout.root.deleteRecursively()
+                            try {
+                                overwriteFiles(layout.root)
+                            } finally {
+                                FailureStore.forget(layout.root)
+                                layout.root.deleteRecursively()
+                            }
                         }
                     }
                     // The photo key is made now, so the cover can seal its first photo before anyone unlocks the vault.
@@ -783,13 +786,7 @@ class Vault constructor(
     /** Overwrites and deletes the sealed Vault Key of biometric unlock, and deletes its Keystore key. Safe to run again. */
     private fun dropBiometricUnlock() {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
-        if (sealedKey.exists()) {
-            try {
-                overwriteBestEffort(sealedKey)
-            } finally {
-                sealedKey.delete()
-            }
-        }
+        if (sealedKey.exists()) shredFile(sealedKey)
         keystoreOrNull { keys.deleteBiometricKey() }
     }
 
@@ -1049,13 +1046,7 @@ class Vault constructor(
             layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
         }
         pool.forEach { file ->
-            session.withKeyLocked {
-                try {
-                    overwriteBestEffort(file)
-                } finally {
-                    file.delete()
-                }
-            }
+            session.withKeyLocked { shredFile(file) }
         }
     }
 
@@ -2289,13 +2280,7 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // The promotion marker and the key file go next, before the wait below and the other files. Without the marker no unlock runs a
     // promotion over what is left, and without the key file nothing opens, so its absence records the erase as the marker does (see
     // [Vault.eraseLocked]). The folder is synced so the delete outlives a power cut; one that cannot be synced does not stop the erase.
-    listOf(layout.promotionMarker, layout.vaultKey).forEach {
-        try {
-            overwriteBestEffort(it)
-        } finally {
-            it.delete()
-        }
-    }
+    listOf(layout.promotionMarker, layout.vaultKey).forEach { shredFile(it) }
     try {
         syncDirectory(layout.root)
     } catch (e: IOException) {
@@ -2635,7 +2620,11 @@ internal fun shredTwinlessPhotos(layout: VaultLayout, side: Int, shred: (File) -
     twinless.forEach(shred)
 }
 
-internal fun shredPhotoFile(file: File) {
-    overwriteFiles(file)
-    file.deleteRecursively()
+/** Overwrites [file], or every file under it, then deletes it. The delete runs even when the overwrite throws, which is rethrown after it. */
+internal fun shredPhotoFile(file: File, overwrite: (File) -> Unit = ::overwriteFiles) {
+    try {
+        overwrite(file)
+    } finally {
+        file.deleteRecursively()
+    }
 }

@@ -3,6 +3,7 @@ package app.lensly.ui.camera
 import androidx.camera.video.VideoRecordEvent
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.overwriteInPlace
+import app.lensly.core.vault.shredFile
 import java.io.File
 import java.io.IOException
 import kotlin.test.assertEquals

@@ -341,6 +341,21 @@ fun overwriteBestEffort(file: File, overwrite: (File) -> Unit = ::overwriteInPla
     }
 }
 
+/**
+ * Overwrites [file] with random bytes (through [overwrite], best effort), then deletes it. True when it is gone.
+ * The delete always runs: a file whose overwrite failed is deleted all the same, and an [Error] that [overwriteBestEffort] does not catch
+ * is rethrown after the delete.
+ * Used by :vault.
+ */
+fun shredFile(file: File, overwrite: (File) -> Unit = ::overwriteInPlace): Boolean {
+    try {
+        overwriteBestEffort(file, overwrite)
+    } finally {
+        if (file.exists()) file.delete()
+    }
+    return !file.exists()
+}
+
 /** HMAC-SHA256 of [label] under [key]. Each vault derives its own subkeys this way, so no subkey reveals another vault's. Used by :vault's tests. */
 fun labelledHmac(key: ByteArray, label: String): ByteArray {
     val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
