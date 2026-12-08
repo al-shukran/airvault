@@ -1,0 +1,1 @@
+Lensly refuses a Bitcoin request for a reason the request gives alone, such as an input without its previous transaction or outputs worth more than the inputs, before it opens the wallet's seed or reads any key.

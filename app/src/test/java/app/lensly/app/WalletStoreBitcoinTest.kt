@@ -40,6 +40,7 @@ import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.Script
+import fr.acinq.bitcoin.SigHash
 import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Input
 import fr.acinq.bitcoin.psbt.KeyPathWithMaster
@@ -572,6 +573,40 @@ class WalletStoreBitcoinTest {
         )
         val refused = assertFailsWith<BtcRefusedException> { store.bitcoinReview(id, psbt, STRICT, SigningSourcePolicy.ANY) }
         assertEquals(BtcRefusal.SeveralAccounts, refused.refusal)
+    }
+
+    /**
+     * A refusal that the request gives alone opens no seed: `bitcoinReview` runs the key-free checks of `BtcSigner` for the stored account
+     * the request names before it reads the wallet's secret (#2961, #2977). The same request without its fault reads the secret once, so the
+     * count sees a read.
+     */
+    @Test
+    fun aRefusalThatNeedsNoKeyOpensNoSeed() {
+        val id = newWallet()
+        val account = walletAccount(BtcNetwork.MAINNET, 0)
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+        val pays = BtcFixtures.paying(account, paid = 30_000L, change = 60_000L)
+        val cases = listOf(
+            Triple("Lumio's mark missing", BtcFixtures.psbt(listOf(spend), pays), BtcRefusal.SourceExcluded),
+            Triple("one output spent by two inputs", BtcFixtures.psbt(listOf(spend, spend), pays), BtcRefusal.DuplicateInput(1)),
+            Triple("an input without its previous transaction", BtcFixtures.psbt(listOf(spend), pays, withPreviousTransaction = false), BtcRefusal.MissingPreviousTransaction(0)),
+            Triple("a sighash other than ALL", BtcFixtures.psbt(listOf(spend), pays, sighash = SigHash.SIGHASH_NONE), BtcRefusal.SighashNotAll(0)),
+            Triple("outputs worth more than the inputs", BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 50_000L, change = 60_000L)), BtcRefusal.OutputsExceedInputs),
+        )
+        val reads = mutableListOf<String>()
+        secretReadSeam = { wallet -> synchronized(reads) { reads += wallet } }
+        try {
+            for ((name, psbt, refusal) in cases) {
+                val source = if (refusal == BtcRefusal.SourceExcluded) SigningSourcePolicy.COMPANION_ONLY else SigningSourcePolicy.ANY
+                val refused = assertFailsWith<BtcRefusedException>(name) { store.bitcoinReview(id, psbt, STRICT, source) }
+                assertEquals(refusal, refused.refusal, name)
+                assertEquals(emptyList(), synchronized(reads) { reads.toList() }, "$name opened the seed")
+            }
+            store.bitcoinReview(id, BtcFixtures.psbt(listOf(spend), pays), STRICT, SigningSourcePolicy.ANY)
+            assertEquals(listOf(id), synchronized(reads) { reads.toList() }, "the review of a request it accepts reads the secret once")
+        } finally {
+            secretReadSeam = null
+        }
     }
 
     /**
