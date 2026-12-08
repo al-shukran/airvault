@@ -96,6 +96,9 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
             }
             is ScanStep.Complete -> {
                 finished = true
+                // The code read is a new one, so an earlier refusal no longer says anything about it.
+                if (refused) status = SCAN_HINT
+                refused = false
                 scope.launch {
                     // A refusal that cannot be read here leaves the check to the save, which makes it again (issue #1901).
                     val session = gate.openSession()
@@ -141,7 +144,7 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
         if (!finished && !refused) status = SCAN_STALLED
     }
     BackHandler { navController.popBackStack() }
-    PairScanScreen(chrome = chrome, progress = progress, status = status, complete = complete, onText = ::onText)
+    PairScanScreen(chrome = chrome, progress = progress, status = status, complete = complete, refused = refused, onText = ::onText)
 }
 
 /** The scan as a page pushed from Wallets, Settings or Re-Pair: back returns one page, and the lock locks Lumio. */

@@ -5,9 +5,16 @@ import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.airvault.chains.evm.ethereumMainnet
 import app.airvault.core.model.Curve
@@ -48,7 +55,7 @@ import org.robolectric.RobolectricTestRunner
 /**
  * A refusal on the pair scan stays on screen: the stall hint, which comes when no new part is read for 6 s, never replaces it (issue #2939). One case
  * per refusal path: a code that the scan refuses, and a pairing that gives an account of a paired wallet another key. The scan reads the code through
- * the debug fixture extra, and the test clock runs 7 s past the refusal.
+ * the debug fixture extra, and the test clock runs 7 s past the refusal. A refusal is spoken when it appears, and the next code read clears it.
  */
 @RunWith(RobolectricTestRunner::class)
 class PairScanRefusalHoldTest {
@@ -86,6 +93,26 @@ class PairScanRefusalHoldTest {
         assertRefusalHolds(refusal)
     }
 
+    /** A whole code read after a refusal clears it in place: the caption is the scan hint while the check shows, and then the review opens. */
+    @Test
+    fun aValidCodeAfterARefusalClearsIt() {
+        val refused = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(refused)).reason
+        val payload = PairFixtures.payloadOf(listOf(ethereum(PairFixtures.seed)))
+        val valid = UREncoder.encode(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, brotli = null)))
+        assertIs<ScanStep.Complete>(PairScan().onText(valid))
+
+        showScan(testVaultGate(newVault()), listOf(refused, valid))
+
+        waitFor(refusal)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText(SCAN_HINT).assertExists()
+        waitFor(REVIEW)
+    }
+
     /** With no refusal on screen, the stall hint still shows when no part comes. */
     @Test
     fun withoutARefusalTheStallHintShows() {
@@ -99,23 +126,32 @@ class PairScanRefusalHoldTest {
 
     /** Waits for [refusal] to show, then runs the clock past the stall time in small steps and checks that the refusal is still the status. */
     private fun assertRefusalHolds(refusal: String) {
-        compose.waitUntil(timeoutMillis = WAIT_MS) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isNotEmpty()
-        }
+        waitFor(refusal)
+        compose.onNodeWithText(refusal).assert(isPolite)
         repeat((HOLD_MS / STEP_MS).toInt()) { compose.mainClock.advanceTimeBy(STEP_MS) }
         compose.onNodeWithText(refusal).assertExists()
         assertEquals(0, compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().size)
     }
 
-    /** The scan route of the first run, reading [parts] in place of the camera, with [gate] as the vault the route reads. */
+    private fun waitFor(text: String) = compose.waitUntil(timeoutMillis = WAIT_MS) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** The scan route of the first run, reading [parts] in place of the camera, with [gate] as the vault the route reads, and a stand-in review. */
     private fun showScan(gate: VaultGate, parts: List<String>) {
         compose.mainClock.autoAdvance = false
         // The extra goes on the activity's own intent: ActivityScenario finds its activity by that intent, and a new one hangs the teardown.
         compose.activity.intent.putExtra("debugPairParts", parts.joinToString(" "))
         compose.setContent {
             CompositionLocalProvider(LocalContext provides GateContext(LocalContext.current, gate)) {
-                ClearAirTheme { PairScanRoute(rememberNavController(), PairDraft(), ROUTE, PairChrome.Onboarding) }
+                ClearAirTheme {
+                    val navController = rememberNavController()
+                    NavHost(navController, startDestination = ROUTE) {
+                        composable(ROUTE) { PairScanRoute(navController, PairDraft(), ROUTE, PairChrome.Onboarding) }
+                        composable(LumioRoute.PAIR_REVIEW) { Text(REVIEW) }
+                    }
+                }
             }
         }
     }
@@ -145,5 +181,7 @@ class PairScanRefusalHoldTest {
         const val WAIT_MS = 20_000L
         const val HOLD_MS = 7_000L
         const val STEP_MS = 100L
+        const val REVIEW = "Review"
+        val isPolite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
     }
 }

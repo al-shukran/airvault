@@ -48,7 +48,9 @@ import app.lumio.ui.scan.rememberCameraAccess
 /**
  * The camera scan for a pairing code: the Pair with Lensly page, with the live camera in its frame. [progress] fills the bar for an animated code, [status]
  * says what the scan is doing, and [complete] shows the check. The page draws the whole frame, so the scanner draws none of its own: while the scanner
- * cannot read, the status line says so in place of [status]. [frameSource] is for tests, which pass their own frames.
+ * cannot read, the status line says so in place of [status], unless [status] is a refusal ([refused]): a refusal is the only text that says why the
+ * pairing did not open, so it outranks the scanner's notice and is spoken when it appears (issue #2939). [frameSource] is for tests, which pass their
+ * own frames.
  */
 @Composable
 fun PairScanScreen(
@@ -57,6 +59,7 @@ fun PairScanScreen(
     status: String,
     onText: (String) -> Unit,
     complete: Boolean = false,
+    refused: Boolean = false,
     frameSource: FrameSource? = null,
 ) {
     val camera = rememberCameraAccess(frameSource)
@@ -66,7 +69,8 @@ fun PairScanScreen(
     PairWithLensly(
         chrome = chrome,
         progress = progress,
-        status = if (unreadable) DECODE_FAILED_TEXT else status,
+        status = if (unreadable && !refused) DECODE_FAILED_TEXT else status,
+        alert = refused,
         complete = complete,
         denied = denied,
         onOpenSettings = { context.openAppSettings() },
