@@ -2,6 +2,7 @@ package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -22,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The Last Chance pause of a signed send, as the Transactions settings set it: the countdown runs for that many seconds, then Lumio broadcasts the
- * transaction once. Zero sends at once.
+ * transaction once. At zero there is no countdown: nothing is broadcast until Send Now, and Stop, Don't Send discards the signed send.
  */
 @RunWith(RobolectricTestRunner::class)
 class SignedSendStepsTest {
@@ -37,7 +38,7 @@ class SignedSendStepsTest {
         clock = { 0L },
     )
 
-    private fun show(machine: SubmitMachine<*, String>, seconds: Int) {
+    private fun show(machine: SubmitMachine<*, String>, seconds: Int, onStop: () -> Unit = {}) {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -54,7 +55,7 @@ class SignedSendStepsTest {
                         explorerUrl = { null },
                         onExplorer = {},
                         onSent = {},
-                        onStop = {},
+                        onStop = onStop,
                         onDone = {},
                         onReview = {},
                         backLabel = "Review",
@@ -82,6 +83,11 @@ class SignedSendStepsTest {
         assertEquals(1, broadcasts.get())
     }
 
+    /** Taps Send Now: at zero seconds it is the only way the signed send goes out. */
+    private fun sendNow() {
+        compose.onNodeWithText("Send Now").performClick()
+    }
+
     private fun failing(error: Exception): SubmitMachine<Unit, String> =
         SubmitMachine(Unit, { throw error }, { SubmitFailure("The endpoint did not answer.") }, clock = { 0L })
 
@@ -91,6 +97,7 @@ class SignedSendStepsTest {
         show(failing(ProviderError.Transient(SocketTimeoutException("timeout"))), seconds = 0)
 
         compose.waitForIdle()
+        sendNow()
         compose.mainClock.advanceTimeBy(500L)
         compose.onAllNodesWithText("We Couldn't Confirm It Was Sent", ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(0)
@@ -108,6 +115,7 @@ class SignedSendStepsTest {
         show(failing(ProviderError.Fatal("The endpoint returned a JSON-RPC error.")), seconds = 0)
 
         compose.waitForIdle()
+        sendNow()
         compose.mainClock.advanceTimeBy(500L)
         compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("We Couldn't Confirm It Was Sent", ignoreCase = true).assertCountEquals(0)
@@ -127,6 +135,7 @@ class SignedSendStepsTest {
         show(refused, seconds = 0)
 
         compose.waitForIdle()
+        sendNow()
         compose.mainClock.advanceTimeBy(500L)
         compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("Your 0.25 MON is still in ${isolated("Account 1")}. The network did not take this send.").assertCountEquals(1)
@@ -150,6 +159,7 @@ class SignedSendStepsTest {
         show(machine, seconds = 0)
 
         compose.waitForIdle()
+        sendNow()
         compose.mainClock.advanceTimeBy(500L)
         compose.onAllNodesWithText("same signed transaction", substring = true, ignoreCase = true).assertCountEquals(1)
         compose.onNodeWithText("Try Again", ignoreCase = true).performClick()
@@ -169,11 +179,52 @@ class SignedSendStepsTest {
     }
 
     @Test
-    fun zeroSendsAtOnceWithoutAPause() {
+    fun zeroNeverBroadcastsOnItsOwnAndSendNowSendsOnce() {
         compose.mainClock.autoAdvance = false
         val broadcasts = AtomicInteger()
         show(machine(broadcasts), seconds = 0)
 
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600_000L)
+        compose.waitForIdle()
+        assertEquals(0, broadcasts.get())
+        compose.onAllNodesWithText("Lumio waits for Send Now to send 0.25 MON to FelixStone.").assertCountEquals(1)
+        compose.onAllNodesWithText("0").assertCountEquals(0)
+        compose.onNodeWithText("Send Now").assertIsEnabled()
+        compose.onNodeWithText("Stop, Don't Send").assertIsEnabled()
+
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.waitForIdle()
+        assertEquals(1, broadcasts.get())
+    }
+
+    @Test
+    fun zeroStopDontSendDiscardsTheSignedSend() {
+        compose.mainClock.autoAdvance = false
+        val broadcasts = AtomicInteger()
+        var stopped = 0
+        show(machine(broadcasts), seconds = 0, onStop = { stopped += 1 })
+
+        compose.waitForIdle()
+        compose.onNodeWithText("Stop, Don't Send").performClick()
+        compose.mainClock.advanceTimeBy(600_000L)
+        compose.waitForIdle()
+        assertEquals(1, stopped)
+        assertEquals(0, broadcasts.get())
+    }
+
+    @Test
+    fun oneSecondStillCountsDownThenBroadcastsOnce() {
+        compose.mainClock.autoAdvance = false
+        val broadcasts = AtomicInteger()
+        show(machine(broadcasts), seconds = 1)
+
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Sending 0.25 MON to FelixStone in 1 second.").assertCountEquals(1)
+        assertEquals(0, broadcasts.get())
+
+        compose.mainClock.advanceTimeBy(1_000L)
         compose.waitForIdle()
         assertEquals(1, broadcasts.get())
     }

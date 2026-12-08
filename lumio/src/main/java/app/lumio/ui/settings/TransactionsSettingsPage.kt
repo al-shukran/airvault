@@ -53,7 +53,7 @@ fun TransactionsSettingsPage(
             modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 4.dp),
         )
         SettingsExplainer(
-            text = "After Lensly signs, Lumio waits this long before sending, so you can still stop it. At 0 s it sends at once.",
+            text = "After Lensly signs, Lumio waits this long before sending, so you can still stop it. At 0 s, Lumio waits for Send Now and never sends on its own.",
             modifier = Modifier.padding(top = ClearAirSpacing.xs + 3.dp),
         )
         ClearAirNote(
