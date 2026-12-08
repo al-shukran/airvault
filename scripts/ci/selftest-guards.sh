@@ -12,7 +12,7 @@
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
-#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps, release-needs-rebuild with its CMake flags and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
@@ -892,6 +892,38 @@ mutate release.yml '.jobs.rebuild.steps |= [.[0], {"uses": "actions/download-art
 expect_environment_error "rebuild that downloads the artifact of build" 'rebuild uses actions/download-artifact'
 mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.uses // "" | test("^gradle/actions/setup-gradle@")) |= (.with.cache-disabled = false))'
 expect_environment_error "build and rebuild that restore the Gradle cache" 'rebuild sets up Gradle without cache-disabled'
+
+# Review fixes (#1944): a cache or artifact action under a sub-path or another owner, in build and rebuild; a hash comparison that reads
+# only part of each hash; the CMakeLists.txt flags the rebuild match needs.
+before_gradle='to_entries | map(select(.value.uses // "" | test("^gradle/actions/setup-gradle@"))) | .[0].key'
+for act in actions/cache/restore actions/cache/save Swatinem/rust-cache; do
+    step="{\"uses\": \"$act@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\", \"with\": {\"path\": \"~/.gradle/caches\", \"key\": \"k\"}}"
+    mutate release.yml "(.jobs.build.steps, .jobs.rebuild.steps) |= (($before_gradle) as \$i | .[:\$i] + [$step] + .[\$i:])"
+    expect_environment_error "build and rebuild that use $act after the refusal" "rebuild uses $act@"
+    mutate release.yml ".jobs.build.steps |= (($before_gradle) as \$i | .[:\$i] + [$step] + .[\$i:])"
+    expect_environment_error "build alone that uses $act after the refusal" "build uses $act@"
+done
+for run in '[ "${BUILD_SHA256:0:60}" = "${REBUILD_SHA256:0:60}" ] && [ -n "$BUILD_SHA256" ]' \
+    '[ "${BUILD_SHA256:0:63}" = "${REBUILD_SHA256:0:63}" ] && [ -n "$BUILD_SHA256" ]' \
+    '[ "${BUILD_SHA256: -4}" = "${REBUILD_SHA256: -4}" ] && [ -n "$BUILD_SHA256" ]'; do
+    mutate release.yml "($verify_step.run) = \"${run//\"/\\\"}\""
+    expect_environment_error "verify_rebuild comparing part of each hash: $run" 'verify_rebuild.s step exits'
+done
+cmake_with() { CMAKE_LISTS=$work/CMakeLists.txt "$guards"; }
+expect_cmake_error() {
+    # expect_cmake_error <name> <sed script>: the guard rejects a CMakeLists.txt copy changed by the sed script.
+    local output
+    sed "$2" app/src/main/cpp/CMakeLists.txt >"$work/CMakeLists.txt"
+    if cmp -s app/src/main/cpp/CMakeLists.txt "$work/CMakeLists.txt"; then fail "the CMakeLists.txt mutation changed nothing: $2"; fi
+    if output=$(cmake_with 2>&1); then fail "$1 was accepted"; elif ! grep -q 'CMakeLists.txt lacks' <<<"$output"; then fail "$1 was rejected for another reason: $output"; fi
+}
+cp app/src/main/cpp/CMakeLists.txt "$work/CMakeLists.txt"
+expect_pass "an unchanged copy of CMakeLists.txt" cmake_with
+expect_cmake_error "CMakeLists.txt without the prefix maps and build id" '/prefix-map/d; /build-id/d'
+expect_cmake_error "CMakeLists.txt without the source folder maps" 's/-f[a-z]*-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=\.//g'
+expect_cmake_error "CMakeLists.txt without the binary folder debug map" 's/-fdebug-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=\.//'
+expect_cmake_error "CMakeLists.txt without the build id" 's/ -Wl,--build-id=sha1//'
+expect_cmake_error "CMakeLists.txt with the build id only in a comment" 's/^target_link_options(brotlienc_jni PRIVATE -Wl,--build-id=sha1)/# &/'
 
 # --- A job that reads a signing secret has exactly the allowlisted steps (#1531): checkout, refusal, download-artifact, the sign script,
 # the keystore cleanup, upload-artifact. Each extra or changed step is rejected, wherever it sits.

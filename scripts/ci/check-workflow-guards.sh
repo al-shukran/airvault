@@ -11,7 +11,7 @@
 # permission, no Gradle, the secrets of one app only (#1493, GitHub advisory on repository-level signing secrets) and no step
 # other than the six of SIGN_STEPS (#1531, #1532). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
 # verify_rebuild; rebuild repeats build's steps on its own runner with no cache, artifact or secret; verify_rebuild fails unless both
-# reported the same unsigned SHA-256 (#1944).
+# reported the same unsigned SHA-256 (#1944). CMakeLists.txt keeps the prefix-map and build-id flags the rebuild match needs (check (d)).
 #
 # ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
 # GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
@@ -26,7 +26,7 @@
 # (or `sha256sum`) and paste the hash into SIGN_SCRIPT_SHA256 below, so a reviewer sees both edits together.
 #
 # Usage: scripts/ci/check-workflow-guards.sh   (the static step: scripts/ci/run-step.sh static, in ci.yml)
-# WORKFLOWS_DIR names another directory of workflows and SIGN_SCRIPT another sign script; scripts/ci/selftest-guards.sh uses them to
+# WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script and CMAKE_LISTS another CMakeLists.txt; scripts/ci/selftest-guards.sh uses them to
 # check the guard against broken copies.
 
 set -euo pipefail
@@ -54,6 +54,17 @@ expected="comment-run-\${{ github.event.issue.number }}-\${{ $gate }}"
 ci_group=$(yq '.concurrency.group' "$workflows/ci.yml")
 ci_expected="ci-\${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}"
 [ "$ci_group" = "$ci_expected" ] || fail "ci.yml concurrency.group is not exactly: $ci_expected (a push that shares a group with another push waits behind it)"
+
+# (d) app/src/main/cpp/CMakeLists.txt keeps the flags that make the native library the same bytes from any folder (#1944): both
+# prefix-map pairs and the content build id. Without them the rebuild differs and verify_rebuild blocks every release. Comment
+# lines do not count.
+cmake_lists=${CMAKE_LISTS:-app/src/main/cpp/CMakeLists.txt}
+for flag in '-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.' '-fdebug-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.' \
+    '-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=.' '-fdebug-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=.' '-Wl,--build-id=sha1'; do
+    if ! sed 's/#.*//' "$cmake_lists" 2>/dev/null | tr -s ' \t()' '\n' | grep -qxF -- "$flag"; then
+        fail "$cmake_lists lacks $flag outside a comment: without it the native library depends on the build folder and the release rebuild cannot match (#1944)"
+    fi
+done
 
 # (b) Secrets, in every workflow file, and the refusal order in release.yml (the python below; #624, #1408, #1451, #1465, #1470, #1481).
 # Every secret a workflow may read is listed here, one "file expression" per line. Anything else that mentions the secrets context
@@ -159,8 +170,15 @@ SIGN_NEEDS = ["build", "rebuild", "verify_rebuild"]
 # here with each pair of hashes in HASH_CASES.
 BUILD_HASH = "$" + "{{ needs.build.outputs.sha256 }}"
 REBUILD_HASH = "$" + "{{ needs.rebuild.outputs.sha256 }}"
-ARTIFACT_OR_CACHE = re.compile(r"actions/(upload-artifact|download-artifact|cache)@")
-HASH_CASES = [("a" * 64, "a" * 64), ("a" * 64, "b" * 64), ("b" * 64, "a" * 64), ("", ""), ("a" * 64, ""), ("", "a" * 64)]
+# An action that moves files between runs: actions/cache, actions/upload-artifact and actions/download-artifact with any sub-path
+# (actions/cache/restore, actions/cache/save), and any action whose name holds "cache" (Swatinem/rust-cache), in any letter case.
+ARTIFACT_OR_CACHE = re.compile(r"(?:actions/(?:upload-artifact|download-artifact|cache)(?:[/@]|$)|[^@]*cache)", re.I)
+# Two 64-character hashes that share their first 60 or 63 characters, or differ only in the first, must fail too, so a step that
+# compares a prefix or a suffix of the hashes is refused.
+HASH_CASES = [
+    ("a" * 64, "a" * 64), ("a" * 64, "b" * 64), ("b" * 64, "a" * 64), ("", ""), ("a" * 64, ""), ("", "a" * 64),
+    ("a" * 64, "a" * 60 + "b" * 4), ("a" * 60 + "b" * 4, "a" * 64), ("a" * 64, "a" * 63 + "b"), ("a" * 64, "b" + "a" * 63),
+]
 DOWNLOAD = re.compile(r"actions/download-artifact@[0-9a-f]{40}")
 UPLOAD = re.compile(r"actions/upload-artifact@[0-9a-f]{40}")
 DOWNLOAD_WITH = {"name": "unsigned-apk", "path": "unsigned"}
@@ -372,10 +390,11 @@ def check_rebuild(jobs):
     build_steps = [step for step in build.get("steps") or [] if not (isinstance(step, dict) and UPLOAD.fullmatch(str(step.get("uses", ""))))]
     if rebuild.get("steps") != build_steps:
         bad("rebuild's steps must be exactly build's steps without its upload-artifact step")
-    for step in job_steps(rebuild):
-        uses = str(step.get("uses", ""))
-        if ARTIFACT_OR_CACHE.match(uses):
-            bad("rebuild uses %s: no artifact or cache may pass between the builds" % uses)
+    for name, steps in (("build", build_steps), ("rebuild", rebuild.get("steps") or [])):
+        for step in steps:
+            uses = str(step.get("uses", "")) if isinstance(step, dict) else ""
+            if ARTIFACT_OR_CACHE.match(uses):
+                bad("%s uses %s: no artifact or cache may pass between the builds" % (name, uses))
         if uses.startswith("gradle/actions/setup-gradle@") and (step.get("with") or {}).get("cache-disabled") is not True:
             bad("rebuild sets up Gradle without cache-disabled: true, so it could restore a cache another run wrote")
     needs = verify.get("needs")
@@ -579,4 +598,4 @@ PY
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups and the nightly screenshots needs"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs and the reproducible native build flags"
