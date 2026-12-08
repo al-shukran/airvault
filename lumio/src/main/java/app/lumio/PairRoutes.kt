@@ -80,6 +80,8 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
     var status by remember { mutableStateOf(SCAN_HINT) }
     var finished by remember { mutableStateOf(false) }
     var complete by remember { mutableStateOf(false) }
+    // A refusal is the only text that says why the pairing did not open: it stays until a new part is read, and the stall hint never replaces it.
+    var refused by remember { mutableStateOf(false) }
     var parts by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -89,6 +91,7 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
             is ScanStep.Reading -> {
                 progress = step.fraction
                 status = readingStatus(step.received, step.expected)
+                refused = false
                 parts++
             }
             is ScanStep.Complete -> {
@@ -101,6 +104,7 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
                         scan = PairScan()
                         progress = null
                         status = refusal
+                        refused = true
                         finished = false
                         return@launch
                     }
@@ -118,6 +122,7 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
                 scan = PairScan()
                 progress = null
                 status = step.reason
+                refused = true
             }
             ScanStep.Ignored -> Unit
         }
@@ -130,10 +135,10 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
             onText(part)
         }
     }
-    // Each new part restarts the wait: when none comes for a while, the code is probably out of focus or in glare.
+    // Each new part restarts the wait: when none comes for a while, the code is probably out of focus or in glare. A refusal stays (issue #2939).
     LaunchedEffect(parts) {
         delay(STALL_AFTER_MS)
-        if (!finished) status = SCAN_STALLED
+        if (!finished && !refused) status = SCAN_STALLED
     }
     BackHandler { navController.popBackStack() }
     PairScanScreen(chrome = chrome, progress = progress, status = status, complete = complete, onText = ::onText)
