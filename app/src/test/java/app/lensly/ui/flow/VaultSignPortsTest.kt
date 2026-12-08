@@ -53,6 +53,8 @@ import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import fr.acinq.bitcoin.psbt.Input
+import fr.acinq.bitcoin.psbt.KeyPathWithMaster
 import fr.acinq.bitcoin.psbt.Psbt
 import app.airvault.core.signer.AppRequest
 import app.airvault.chains.algorand.AlgoAddress
@@ -67,7 +69,10 @@ import app.airvault.core.signer.ParseOutcome
 import app.lensly.app.VaultGate
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressBookStore
+import app.lensly.app.WalletRecords
 import app.lensly.app.WalletStore
+import app.lensly.app.secretReadSeam
+import app.airvault.core.model.DisplayValue
 import app.lensly.app.notesOf
 import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
@@ -389,6 +394,136 @@ class VaultSignPortsTest {
         }
     }
 
+    /**
+     * An Algorand request that names another wallet is refused when it is signed, with the reason appPrepare gives, even when it comes in a
+     * [AppPrepared.Ready] of this wallet with an approval made for exactly that request, wallet and account (#2192).
+     */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addAlgorandAccounts(id, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, algorandRequest(fingerprintOf(ports)))
+
+            assertNotSignedWithItsApproval(ports, session, ready, algorandRequest(fingerprintOf(ports) xor 1))
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The same as [aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand], for a Solana request that names another wallet. */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForSolana() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addSolanaAccounts(id, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val message = legacyTransfer(SolanaAccount.publicKey(seed(), 0))
+            val ready = reviewed(ports, id, solanaRequest(message, fingerprintOf(ports)))
+
+            assertNotSignedWithItsApproval(ports, session, ready, solanaRequest(message, fingerprintOf(ports) xor 1))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * The same as [aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand], for a Bitcoin request that claims inputs of two vault
+     * wallets, which appPrepare refuses as several accounts.
+     */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForBitcoin() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val store = WalletStore(session)
+            val other = store.create(name = "OTHER", deviceGenerated = false, words = words, passphrase = otherPassphrase, nowMs = 2L)
+            store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            store.addBitcoinAccounts(other, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ours = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val theirs = BtcAccount.fromSeed(Mnemonic.of(words).use { it.deriveSeed(otherPassphrase) }, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, bitcoinRequest(paidPsbt(ours), ours.masterFingerprint.toInt()))
+            val spends = listOf(
+                BtcFixtures.Spend(BtcFixtures.funding(ours, 0, 0, 100_000L), ours, 0, 0),
+                BtcFixtures.Spend(BtcFixtures.funding(theirs, 0, 0, 100_000L), theirs, 0, 0),
+            )
+            val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 150_000L))
+            val refused = bitcoinRequest(psbt, ours.masterFingerprint.toInt(), theirs.masterFingerprint.toInt())
+
+            assertNotSignedWithItsApproval(ports, session, ready, refused)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The same as [aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForAlgorand], for an Ethereum request that names another wallet. */
+    @Test
+    fun aRequestThePrepareCheckRefusesIsNotSignedEvenWithItsApprovalForEthereum() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+
+            assertNotSignedWithItsApproval(ports, session, ready, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports) xor 1))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A [AppPrepared.Ready] whose request prepares again as ready, but for another account or signer than the one it holds, is refused as a changed
+     * request, even with an approval made for that account, and no key is opened (#2192).
+     */
+    @Test
+    fun aReadyThatNamesAnotherAccountThanItsRequestIsNotSigned() {
+        val (session, id) = sessionWithTwoAccounts()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+            val accountOne = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports), account = 1L))
+            val otherAccount = ready.copy(accountIndex = accountOne.accountIndex)
+            val otherSigner = ready.copy(signer = accountOne.signer)
+            val approvals = listOf(otherAccount, otherSigner).map {
+                assertNotNull(Approval.of(it.review, it.review.checkLabels().toSet(), it.walletId, it.accountIndex, it.request.canonicalBytes()))
+            }
+            assertNotEquals(ready.accountIndex, otherAccount.accountIndex)
+            assertNotEquals(ready.signer, otherSigner.signer)
+            withoutSecret(session, id)
+
+            val refusals = listOf(otherAccount, otherSigner).zip(approvals).map { (forged, approval) ->
+                assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(forged, approval) } }.message
+            }
+
+            assertEquals(List(2) { "This request changed after you approved it. Nothing was signed." }, refusals)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * Asserts that [ports] does not sign [refused], a request that appPrepare refuses for the wallet of [ready], when it comes as [ready] with
+     * [refused] in it and an approval made for exactly that request, wallet and account. The refusal is the reason appPrepare gives. The wallet's
+     * secret is removed first, so a key opened before the refusal would fail on the missing secret with another message: no key is opened, and
+     * nothing is signed.
+     */
+    private fun assertNotSignedWithItsApproval(ports: VaultSignPorts, session: VaultSession, ready: AppPrepared.Ready, refused: AppRequest) {
+        val reason = assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(ready.walletId, refused) }).reason
+        val forged = ready.copy(request = refused)
+        val approval = assertNotNull(Approval.of(forged.review, forged.review.checkLabels().toSet(), forged.walletId, forged.accountIndex, forged.request.canonicalBytes()))
+        withoutSecret(session, forged.walletId)
+
+        val thrown = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(forged, approval) } }
+
+        assertEquals(reason, thrown.message)
+    }
+
+    /** Removes the secret of wallet [id], so any key opened for it fails. The review reads only public keys, so it still runs. */
+    private fun withoutSecret(session: VaultSession, id: String) {
+        session.deleteRecord(id, WalletRecords.SECRET)
+        assertEquals(null, WalletStore(session).secret(id))
+    }
+
     /** The sign prompt takes the App Password of the real vault, and refuses its Duress Password, which opens only the decoy. */
     @Test
     fun theSignPromptInTheRealVaultRejectsTheDuressPassword() {
@@ -417,7 +552,7 @@ class VaultSignPortsTest {
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray(), DecoyVault::populate) { DecoyVault.fillRecords(it, AppSettings()) })
             real.close()
         }
         return vault
@@ -496,7 +631,11 @@ class VaultSignPortsTest {
         }
     }
 
-    /** A request that also claims an input of a key outside the vault names the routed wallet's account alone, and signs only that input. */
+    /**
+     * A request that also claims an input of a key outside the vault, whose derivation names that key's own fingerprint (a payjoin or another
+     * party's input, #1954), names the routed wallet's account alone: it is reviewed with the outside-inputs warning, not refused as several
+     * accounts, and only the input of this wallet is signed.
+     */
     @Test
     fun aBitcoinRequestWithAnOutsideInputSignsOnlyTheAccountOfTheRoutedWallet() {
         val (session, id) = sessionWithWallet()
@@ -515,7 +654,97 @@ class VaultSignPortsTest {
             val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertEquals(listOf(fingerprintOf(ports)), ready.request.header.signers.map { it.fingerprint })
+            assertTrue("bitcoin.external-inputs" in ready.review.warnings.map { it.code }, ready.review.warnings.toString())
             assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
+            val response = BitcoinSigner().sign(BitcoinSigner().decode(ready.request), approval, WalletKeyAccess(seed()))
+            val signed = BtcPsbt.parse(assertIs<Cbor.Bytes>(Cbor.decode(response.cbor)).value)
+            assertTrue(signed.inputs[0].partialSigs.isNotEmpty(), "the input of this wallet must be signed")
+            assertTrue(signed.inputs[1].partialSigs.isEmpty(), "the foreign input must stay unsigned")
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A testnet4 request whose first path is another cosigner's, on mainnet's coin type, and whose later input names this wallet's account, is
+     * reviewed and signed on testnet4: the header names the chain of the routed wallet's account path, not the chain the parser read first (#1953).
+     */
+    @Test
+    fun aRequestWhoseFirstPathIsAnotherCosignersIsOnTheNetworkOfTheRoutedWallet() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ours = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val cosigner = BtcAccount.fromSeed(ByteArray(16) { 9 }, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0)
+            val spends = listOf(
+                BtcFixtures.Spend(BtcFixtures.funding(cosigner, 0, 0, 50_000L), cosigner, 0, 0),
+                BtcFixtures.Spend(BtcFixtures.funding(ours, 0, 0, 100_000L, salt = 2), ours, 0, 0),
+            )
+            val ports = VaultSignPorts(context, holderOf(session))
+            val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 110_000L))
+            val parsed = bitcoinRequestNaming(psbt, BITCOIN_MAINNET, listOf(accountRefOf(cosigner), accountRefOf(ours)))
+            val ready = reviewed(ports, id, parsed)
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+            assertEquals(BITCOIN_TESTNET4, ready.request.header.chain)
+            assertEquals(BITCOIN_TESTNET4, ready.review.chain)
+            assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
+        } finally {
+            session.close()
+        }
+    }
+
+    /** A mainnet request whose first path is a cosigner's on testnet4 stays on mainnet, the network of the routed wallet's account path (#1953). */
+    @Test
+    fun aForeignTestnetPathDoesNotMoveAMainnetRequest() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, BulkCap.DEFAULT.accounts)
+            val ours = BtcAccount.fromSeed(seed(), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0)
+            val cosigner = BtcAccount.fromSeed(ByteArray(16) { 9 }, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spends = listOf(
+                BtcFixtures.Spend(BtcFixtures.funding(cosigner, 0, 0, 50_000L), cosigner, 0, 0),
+                BtcFixtures.Spend(BtcFixtures.funding(ours, 0, 0, 100_000L, salt = 2), ours, 0, 0),
+            )
+            val ports = VaultSignPorts(context, holderOf(session))
+            val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 110_000L))
+            val parsed = bitcoinRequestNaming(psbt, BITCOIN_TESTNET4, listOf(accountRefOf(cosigner), accountRefOf(ours)))
+            val ready = reviewed(ports, id, parsed)
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+            assertEquals(BITCOIN_MAINNET, ready.request.header.chain)
+            assertEquals(BITCOIN_MAINNET, ready.review.chain)
+            assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A request whose header names another chain than the network its account path names is still refused at sign time, even under an approval
+     * of that chain, and nothing is signed: setting the chain from the account path takes nothing away from the signer's own check (#1953).
+     */
+    @Test
+    fun theAccountChainCheckStillRefusesAMismatch() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
+            val ready = reviewed(ports, id, bitcoinRequest(psbt, account.masterFingerprint.toInt()))
+            val mismatched = ready.copy(
+                request = ready.request.copy(header = ready.request.header.copy(chain = BITCOIN_MAINNET)),
+                review = ready.review.copy(chain = BITCOIN_MAINNET),
+            )
+            val approval = assertNotNull(
+                Approval.of(mismatched.review, mismatched.review.checkLabels().toSet(), mismatched.walletId, mismatched.accountIndex, mismatched.request.canonicalBytes()),
+            )
+
+            val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(mismatched, approval) } }
+
+            assertEquals("The account's network is not the request's chain.", refused.message)
         } finally {
             session.close()
         }
@@ -574,6 +803,29 @@ class VaultSignPortsTest {
 
             assertEquals(BtcRefusal.SeveralAccounts.reason, assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(id, request) }).reason)
             assertEquals(BtcRefusal.SeveralAccounts.reason, assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(other, request) }).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Bitcoin request refused for the key path an input names shows the reason for that input, and not that the wallet could not be read
+     * (#2195). Branch 2 holds no address of the account.
+     */
+    @Test
+    fun aBitcoinKeyPathRefusalShowsItsReason() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
+                .withDerivation(0, KeyPathWithMaster(account.masterFingerprint, account.path.derive(2L).derive(0L)))
+            val ports = VaultSignPorts(context, holderOf(session))
+
+            val prepared = runBlocking { ports.appPrepare(id, bitcoinRequest(psbt, account.masterFingerprint.toInt())) }
+
+            assertEquals(BtcRefusal.InputOutsideAccount(0).reason, assertIs<AppPrepared.Refused>(prepared).reason)
         } finally {
             session.close()
         }
@@ -762,6 +1014,81 @@ class VaultSignPortsTest {
         }
     }
 
+    /**
+     * A Single Key wallet's review reads no private key: its address is the one its metadata stores. The key is read once, when the approved request
+     * is signed (#2661).
+     */
+    @Test
+    fun aSingleKeyWalletIsReviewedWithoutReadingItsKey() {
+        val key = walletKey(3)
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val reads = mutableListOf<String>()
+        try {
+            val id = WalletStore(session).createSingleKey("KEY", key.copyOf(), nowMs = 1L)
+            secretReadSeam = { wallet -> synchronized(reads) { reads += wallet } }
+            val ports = VaultSignPorts(context, holderOf(session))
+            val request = evmRequest(transfer(MONAD), MONAD, address = Numeric.hexStringToByteArray(AccountAddresses.addressOfPrivateKey(key)))
+
+            val ready = reviewed(ports, id, request)
+            assertEquals(emptyList(), synchronized(reads) { reads.toList() }, "the review read a secret")
+
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+            runBlocking { ports.appSign(ready, approval) }
+            assertEquals(listOf(id), synchronized(reads) { reads.toList() }, "signing reads the key once")
+        } finally {
+            secretReadSeam = null
+            session.close()
+        }
+    }
+
+    /** The review of a Mnemonic wallet's request reads the private key of no Single Key wallet the vault also holds (#2661). */
+    @Test
+    fun aReviewOfAnotherWalletReadsNoSingleKey() {
+        val (session, id) = sessionWithWallet()
+        val reads = mutableListOf<String>()
+        try {
+            val single = WalletStore(session).createSingleKey("KEY", walletKey(3), nowMs = 2L)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val fingerprint = checkNotNull(runBlocking { ports.wallets() }.single { it.id == id }.masterFingerprint)
+            secretReadSeam = { wallet -> synchronized(reads) { reads += wallet } }
+
+            reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
+
+            assertFalse(single in synchronized(reads) { reads.toList() }, "the review read the Single Key's secret")
+        } finally {
+            secretReadSeam = null
+            session.close()
+        }
+    }
+
+    /**
+     * A Single Key wallet whose stored address is not its key's address is reviewed with the stored address, and its signature is refused as a
+     * sender mismatch: nothing is signed for an address the review did not show (#2661).
+     */
+    @Test
+    fun aStoredAddressThatIsNotTheKeysSignsNothing() {
+        val key = walletKey(3)
+        val stored = AccountAddresses.addressOfPrivateKey(walletKey(4))
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        try {
+            val store = WalletStore(session)
+            val id = store.createSingleKey("KEY", key.copyOf(), nowMs = 1L)
+            val damaged = assertNotNull(store.meta(id)).copy(singleKeyAddress = stored)
+            session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(damaged))
+            val ports = VaultSignPorts(context, holderOf(session))
+
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, address = Numeric.hexStringToByteArray(stored)))
+            val from = ready.review.sections.flatMap { it.rows }.single { it.label == "From" }
+            assertEquals(stored.lowercase(), assertIs<DisplayValue.Address>(from.value).address.lowercase())
+
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+            val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
+            assertEquals("Key does not match account", refused.message)
+        } finally {
+            session.close()
+        }
+    }
+
     /** A transaction on a chain outside the manifest is reviewed with a warning, and signed as well, as the sign flow always signed such a request. */
     @Test
     fun aTransactionOnAChainOutsideTheManifestIsSignedToo() {
@@ -943,6 +1270,57 @@ class VaultSignPortsTest {
 
             assertEquals("This request changed after you approved it. Nothing was signed.", refused.message)
             assertEquals(expectedEvmFrames(transfer(MONAD), walletKey(0)), runBlocking { ports.appSign(approved, approval) })
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * The same as [anApprovalSignsNoOtherRequestOfTheSameAccountAndChain], for personal messages (#1949). The owner approves one message from the
+     * test wallet's account 0. Another message from the same account, on the same chain, is refused when it is signed, and nothing is signed for it.
+     * The EVM signer checks only the chain and the sender of a message, so only the approval tells the two apart. The approved message still signs.
+     */
+    @Test
+    fun anApprovalOfOneMessageSignsNoOtherMessage() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val fingerprint = fingerprintOf(ports)
+            val approved = reviewed(ports, id, personalMessage("Log in to example.org", fingerprint))
+            val other = reviewed(ports, id, personalMessage("Send all funds to 0x9858", fingerprint))
+            val approval = approvalOf(approved)
+
+            val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(other, approval) } }
+
+            assertEquals("This request changed after you approved it. Nothing was signed.", refused.message)
+            assertTrue(runBlocking { ports.appSign(approved, approval) }.isNotEmpty())
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * An approval is for one kind of request (#1949). The approval of a transfer from account 0 signs no personal message from the same account on
+     * the same chain, and the approval of such a message signs no transfer. Each is refused before any key is opened, and nothing is signed.
+     */
+    @Test
+    fun anApprovalOfOneKindSignsNoRequestOfAnotherKind() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val fingerprint = fingerprintOf(ports)
+            val transaction = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
+            val message = reviewed(ports, id, personalMessage("Log in to example.org", fingerprint))
+
+            val messageWithTransactionApproval = assertFailsWith<IllegalArgumentException> {
+                runBlocking { ports.appSign(message, approvalOf(transaction)) }
+            }
+            val transactionWithMessageApproval = assertFailsWith<IllegalArgumentException> {
+                runBlocking { ports.appSign(transaction, approvalOf(message)) }
+            }
+
+            assertEquals("This request changed after you approved it. Nothing was signed.", messageWithTransactionApproval.message)
+            assertEquals("This request changed after you approved it. Nothing was signed.", transactionWithMessageApproval.message)
         } finally {
             session.close()
         }
@@ -1453,6 +1831,17 @@ class VaultSignPortsTest {
         return assertIs<ParseOutcome.Parsed>(AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, cbor, ParserLimits())).request
     }
 
+    /** [this] with every derivation of input [index] replaced by [derivation], as a request built in code can carry it. */
+    private fun Psbt.withDerivation(index: Int, derivation: KeyPathWithMaster): Psbt = copy(
+        inputs = inputs.mapIndexed { i, input ->
+            if (i != index) {
+                input
+            } else {
+                assertIs<Input.WitnessInput.PartiallySignedWitnessInput>(input).copy(derivationPaths = input.derivationPaths.mapValues { derivation })
+            }
+        },
+    )
+
     private fun bitcoinRequest(psbt: Psbt, vararg fingerprints: Int, urType: String = "crypto-psbt"): AppRequest = AppRequest(
         RequestHeader(
             app = bitcoinManifest.id,
@@ -1462,6 +1851,18 @@ class VaultSignPortsTest {
             requestId = null,
         ),
         BtcPsbt.requestBody(urType, Psbt.write(psbt).toByteArray()),
+    )
+
+    /** The Bitcoin request of [psbt] whose header names [chain] and [signers], as the parser makes it, with the PSBT's own bytes as its body. */
+    private fun bitcoinRequestNaming(psbt: Psbt, chain: ChainId, signers: List<SignerRef>): AppRequest = AppRequest(
+        RequestHeader(app = bitcoinManifest.id, chain = chain, kind = RequestKind.TRANSACTION, signers = signers, requestId = null),
+        BtcPsbt.requestBody("crypto-psbt", Psbt.write(psbt).toByteArray()),
+    )
+
+    /** The signer reference of native segwit [account]: its master fingerprint and its account path m/84'/coin'/account'. */
+    private fun accountRefOf(account: BtcAccount): SignerRef = SignerRef(
+        account.masterFingerprint.toInt(),
+        listOf(PathStep(84, hardened = true), PathStep(account.network.coinType, hardened = true), PathStep(account.accountIndex, hardened = true)),
     )
 
     /** The frames of the response [BitcoinSigner] makes for [request] under [approval], signed with the test wallet's keys. */
@@ -1528,6 +1929,14 @@ class VaultSignPortsTest {
     /** The review of [request] against wallet [id], which must pass every check. */
     private fun reviewed(ports: VaultSignPorts, id: String, request: AppRequest): AppPrepared.Ready =
         assertIs<AppPrepared.Ready>(runBlocking { ports.appPrepare(id, request) })
+
+    /** The approval of [ready] with every check of its review ticked. */
+    private fun approvalOf(ready: AppPrepared.Ready): Approval =
+        assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+    /** The eth-sign-request a wallet sends for the personal message [text] from account 0 of the wallet with [fingerprint], on Monad. */
+    private fun personalMessage(text: String, fingerprint: Int): AppRequest =
+        evmRequest(text.toByteArray(Charsets.UTF_8), MONAD, fingerprint = fingerprint, dataType = DataType.PERSONAL_MESSAGE)
 
     /** The frames [ports] answers [request] with, once it is reviewed and every check of its review is ticked. */
     private fun signedFrames(ports: VaultSignPorts, id: String, request: AppRequest): List<String> {
@@ -1623,6 +2032,8 @@ class VaultSignPortsTest {
         const val ARBITRUM = 42161L
         const val RECIPIENT = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
         val EVM_REQUEST_ID = ByteArray(16) { 0x33 }
+        val BITCOIN_MAINNET = bitcoinManifest.networks.single { !it.testnet }.chainId
+        val BITCOIN_TESTNET4 = bitcoinManifest.networks.single { it.testnet }.chainId
 
         /** A Hyperliquid L1 Agent message: its domain names chain 1337, and its connection ID is the dummy one of the Hyperliquid SDK's signing tests. */
         const val HYPERLIQUID_AGENT = """{"types":{"Agent":[{"name":"source","type":"string"},{"name":"connectionId","type":"bytes32"}],""" +

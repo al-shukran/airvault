@@ -2,7 +2,9 @@ package app.lumio.btc
 
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lumio.home.HomeBalances
 import app.lumio.pair.PairFixtures
+import java.math.BigDecimal
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -32,6 +34,34 @@ class PortfolioTest {
         assertEquals(0L, sections[0].unconfirmedSats)
         assertEquals(5_000_000L, sections[1].confirmedSats, "testnet4 total holds only the testnet4 account")
         assertEquals(-700L, sections[1].unconfirmedSats)
+    }
+
+    @Test
+    fun aNetworkTotalAboveTheCoinSupplyShowsNoAmount() {
+        val supply = 2_100_000_000_000_000L
+        val taprootRef = BtcAccountRef("wallet-1", PairFixtures.account(seed, BtcNetwork.MAINNET, ScriptType.TAPROOT))
+        val rows = listOf(
+            BtcRow(mainnetRef, snapshot(mainnetRef, confirmed = supply, unconfirmed = -supply)),
+            BtcRow(taprootRef, snapshot(taprootRef, confirmed = 1L, unconfirmed = -1L)),
+        )
+
+        val section = BtcPortfolio.sections(rows).single()
+        assertNull(section.confirmedSats, "each account is in range, and their sum is not")
+        assertNull(section.unconfirmedSats)
+        assertEquals(HomeBalances.bitcoin(rows.map { BtcRow(it.ref, null) }), HomeBalances.bitcoin(rows), "no amount, as before a first scan")
+        assertTrue(HomeBalances.bitcoin(rows).isEmpty())
+        for (row in rows) {
+            val own = HomeBalances.bitcoin(listOf(row)).single().balance
+            assertEquals(0, BigDecimal.valueOf(row.snapshot!!.confirmedSats, 8).compareTo(own), "each account row keeps its own balance")
+        }
+
+        // No false refusal: two accounts that hold the supply together.
+        val atSupply = listOf(
+            BtcRow(mainnetRef, snapshot(mainnetRef, confirmed = supply - 1, unconfirmed = 0L)),
+            BtcRow(taprootRef, snapshot(taprootRef, confirmed = 1L, unconfirmed = 0L)),
+        )
+        assertEquals(supply, BtcPortfolio.sections(atSupply).single().confirmedSats)
+        assertEquals(0, BigDecimal("21000000").compareTo(HomeBalances.bitcoin(atSupply).single().balance))
     }
 
     @Test

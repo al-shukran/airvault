@@ -2,6 +2,7 @@ package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
+import app.lensly.core.wallet.WalletKeyAccess
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.OutPoint
 import fr.acinq.bitcoin.Satoshi
@@ -37,7 +38,7 @@ class BtcSignerRefusalTest {
             val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
             val psbt = BtcFixtures.psbt(listOf(spend), outputs(account, 90_000L), withPreviousTransaction = false)
             assertRefusal(BtcRefusal.MissingPreviousTransaction(0)) { BtcFixtures.signerOf(account, seed).review(psbt) }
-            assertRefusal(BtcRefusal.MissingPreviousTransaction(0)) { BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt)) }
+            assertRefusal(BtcRefusal.MissingPreviousTransaction(0)) { BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)) }
         }
     }
 
@@ -91,11 +92,15 @@ class BtcSignerRefusalTest {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, 100_000L), native, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L))
         assertRefusal(BtcRefusal.SourceExcluded) { signer.review(psbt) }
-        assertRefusal(BtcRefusal.SourceExcluded) { signer.sign(psbt, BtcParsedScripts.of(psbt)) }
+        assertRefusal(BtcRefusal.SourceExcluded) { signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)) }
+        assertEquals(
+            "This request does not carry Lumio's mark. Lensly is set to sign only Bitcoin requests that carry it.",
+            BtcRefusal.SourceExcluded.reason,
+        )
 
         val marked = BtcPsbt.withCompanionMarker(psbt)
         assertEquals(10_000L, signer.review(marked).feeSats)
-        assertTrue(signer.sign(marked, BtcParsedScripts.of(marked)).psbt.inputs[0].partialSigs.isNotEmpty())
+        assertTrue(signer.sign(marked, BtcParsedScripts.of(marked), WalletKeyAccess(seed)).psbt.inputs[0].partialSigs.isNotEmpty())
     }
 
     @Test
@@ -109,9 +114,9 @@ class BtcSignerRefusalTest {
     fun sighashOtherThanAllIsRefusedForAnOwnedInput() {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, 100_000L), native, 0, 0)
         val none = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L), sighash = SigHash.SIGHASH_NONE)
-        assertRefusal(BtcRefusal.SighashNotAll(0)) { BtcFixtures.signerOf(native, seed).sign(none, BtcParsedScripts.of(none)) }
+        assertRefusal(BtcRefusal.SighashNotAll(0)) { BtcFixtures.signerOf(native, seed).sign(none, BtcParsedScripts.of(none), WalletKeyAccess(seed)) }
         val all = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L), sighash = SigHash.SIGHASH_ALL)
-        assertTrue(BtcFixtures.signerOf(native, seed).sign(all, BtcParsedScripts.of(all)).psbt.inputs[0].partialSigs.isNotEmpty())
+        assertTrue(BtcFixtures.signerOf(native, seed).sign(all, BtcParsedScripts.of(all), WalletKeyAccess(seed)).psbt.inputs[0].partialSigs.isNotEmpty())
     }
 
     @Test
@@ -136,7 +141,7 @@ class BtcSignerRefusalTest {
         val other = BtcFixtures.psbt(listOf(spend), listOf(TxOut(Satoshi(90_000L), ByteVector(native.scriptPubKey(0, 6)))))
         val signer = BtcFixtures.signerOf(native, seed)
         assertFailsWith<IllegalArgumentException> { signer.review(psbt, BtcParsedScripts.of(other)) }
-        assertFailsWith<IllegalArgumentException> { signer.sign(psbt, BtcParsedScripts.of(other)) }
+        assertFailsWith<IllegalArgumentException> { signer.sign(psbt, BtcParsedScripts.of(other), WalletKeyAccess(seed)) }
         // Scripts read from the same request are accepted.
         signer.review(psbt, BtcParsedScripts.of(psbt))
     }
@@ -208,7 +213,7 @@ class BtcSignerRefusalTest {
         val foreign = BtcAccount.fromSeed(ByteArray(16) { 9 }, testnet4, ScriptType.NATIVE_SEGWIT)
         val spend = BtcFixtures.Spend(BtcFixtures.funding(foreign, 0, 0, 100_000L), foreign, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L))
-        assertRefusal(BtcRefusal.NothingToSign) { BtcFixtures.signerOf(native, seed).sign(psbt, BtcParsedScripts.of(psbt)) }
+        assertRefusal(BtcRefusal.NothingToSign) { BtcFixtures.signerOf(native, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)) }
     }
 
     @Test
@@ -223,9 +228,9 @@ class BtcSignerRefusalTest {
         assertEquals(100_000L, review.inputs[0].amountSats)
         assertNull(review.feeSats, "a fee is never taken from unverified amounts")
         assertTrue(review.requiresConfirmation)
-        assertRefusal(BtcRefusal.ConfirmationRequired) { signer.sign(psbt, BtcParsedScripts.of(psbt)) }
+        assertRefusal(BtcRefusal.ConfirmationRequired) { signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)) }
 
-        val signed = signer.sign(psbt, BtcParsedScripts.of(psbt), unverifiedAmountsConfirmed = true).psbt
+        val signed = signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed), unverifiedAmountsConfirmed = true).psbt
         val tx = BtcFixtures.finalize(signed, listOf(spend))
         assertTrue(BtcFixtures.verifies(tx, listOf(funding.txOut[0])))
     }
@@ -241,7 +246,7 @@ class BtcSignerRefusalTest {
         assertFalse(review.inputs[0].amountVerified, "the amount is still shown as unverified")
         assertFalse(review.requiresConfirmation)
         assertNull(review.feeSats)
-        val tx = BtcFixtures.finalize(signer.sign(psbt, BtcParsedScripts.of(psbt)).psbt, listOf(spend))
+        val tx = BtcFixtures.finalize(signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt, listOf(spend))
         assertTrue(BtcFixtures.verifies(tx, listOf(funding.txOut[0])))
     }
 
@@ -300,7 +305,7 @@ class BtcSignerRefusalTest {
             val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
             val psbt = BtcFixtures.previousTransactionOnly(spend, outputs(account, 90_000L))
             assertRefusal(BtcRefusal.SegwitWithoutWitness(0)) { BtcFixtures.signerOf(account, seed).review(psbt) }
-            assertRefusal(BtcRefusal.SegwitWithoutWitness(0)) { BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt)) }
+            assertRefusal(BtcRefusal.SegwitWithoutWitness(0)) { BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)) }
         }
     }
 
@@ -313,7 +318,7 @@ class BtcSignerRefusalTest {
         val input = withRedeem.inputs[0] as Input.NonWitnessInput.PartiallySignedNonWitnessInput
         val psbt = withRedeem.copy(inputs = listOf(input.copy(redeemScript = null)))
         assertRefusal(BtcRefusal.ScriptTypeNotUsed(0)) { BtcFixtures.signerOf(nested, seed).review(psbt) }
-        assertRefusal(BtcRefusal.ScriptTypeNotUsed(0)) { BtcFixtures.signerOf(nested, seed).sign(psbt, BtcParsedScripts.of(psbt)) }
+        assertRefusal(BtcRefusal.ScriptTypeNotUsed(0)) { BtcFixtures.signerOf(nested, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)) }
     }
 
     @Test
@@ -321,7 +326,7 @@ class BtcSignerRefusalTest {
         val legacy = BtcAccount.fromSeed(seed, testnet4, ScriptType.LEGACY)
         val spend = BtcFixtures.Spend(BtcFixtures.funding(legacy, 0, 0, 100_000L), legacy, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(legacy, 90_000L))
-        assertTrue(BtcFixtures.signerOf(legacy, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt.inputs[0].partialSigs.isNotEmpty())
+        assertTrue(BtcFixtures.signerOf(legacy, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt.inputs[0].partialSigs.isNotEmpty())
     }
 
     /**

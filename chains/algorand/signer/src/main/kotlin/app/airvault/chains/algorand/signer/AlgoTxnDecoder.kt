@@ -22,18 +22,19 @@ class AlgoTxnException(message: String) : Exception(message)
  *
  * Also refused:
  * - a zero or empty value written out, such as `amt` 0, an all-zero address, or an empty `note` or `gen`;
- * - a missing `type`, `snd`, `fv`, `lv` or `gh`, a missing `rcv` (payment), or a missing `xaid` or `arcv` (asset
- *   transfer). go-algorand requires only `snd` and `type` (`required` tags in
- *   https://github.com/algorand/go-algorand/blob/master/data/transactions/transaction.go). The review also needs the
- *   validity window and the network, so the rest are required here;
+ * - a missing `type`, `snd`, `fv`, `lv` or `gh`, or a missing `xaid` (asset transfer). go-algorand requires only
+ *   `snd` and `type` (`required` tags in https://github.com/algorand/go-algorand/blob/master/data/transactions/transaction.go).
+ *   The review also needs the validity window, the network's genesis hash and the asset, so the rest are required here;
  * - `fv` after `lv` (`WellFormed`, same file);
  * - a field the transaction type does not use, and any field this decoder does not know;
  * - a length over its bound: `note` at most 1024 bytes (`MaxTxnNoteBytes`), `gen` at most 128 bytes (`MaxGenesisIDLen`,
  *   https://github.com/algorand/go-algorand/blob/master/config/bounds/bounds.go), 32-byte fields exactly 32 bytes, and
  *   the whole transaction at most [MAX_TXN_BYTES]. `gen` and `type` must be valid UTF-8.
  *
- * Omitted optional values decode to zero: `fee`, `amt` and `aamt` are 0, `gen` and `note` are empty, and the other
- * optional fields are null.
+ * Omitted optional values decode to zero: `fee`, `amt` and `aamt` are 0, `gen` and `note` are empty, an omitted `rcv`
+ * (payment) or `arcv` (asset transfer) is the zero address, the 32 zero bytes canonical encoding leaves out, and the other
+ * optional fields are null. The check decides what such a receiver may be sent, and finds the network of an omitted `gen`
+ * by its genesis hash.
  */
 object AlgoTxnDecoder {
     /** The largest transaction accepted. The fixed fields, a 1024-byte note and a 128-byte genesis ID total about 1.6 KB. */
@@ -137,7 +138,7 @@ object AlgoTxnDecoder {
                 sender = sender, fee = fee, firstValid = firstValid, lastValid = lastValid,
                 genesisId = genesisId, genesisHash = genesisHash, note = note, lease = lease, group = group,
                 rekeyTo = rekeyTo,
-                receiver = f.requiredBytes("rcv"), amount = f.uint("amt") ?: 0UL, closeTo = f.bytes("close"),
+                receiver = f.bytes("rcv") ?: zeroAddress(), amount = f.uint("amt") ?: 0UL, closeTo = f.bytes("close"),
             )
         } else {
             AssetTransfer(
@@ -145,7 +146,7 @@ object AlgoTxnDecoder {
                 genesisId = genesisId, genesisHash = genesisHash, note = note, lease = lease, group = group,
                 rekeyTo = rekeyTo,
                 assetId = f.requiredUInt("xaid"), amount = f.uint("aamt") ?: 0UL,
-                receiver = f.requiredBytes("arcv"), closeTo = f.bytes("aclose"), assetSender = f.bytes("asnd"),
+                receiver = f.bytes("arcv") ?: zeroAddress(), closeTo = f.bytes("aclose"), assetSender = f.bytes("asnd"),
             )
         }
     }
@@ -155,6 +156,9 @@ object AlgoTxnDecoder {
     private fun Map<String, Any>.text(key: String): String? = this[key] as String?
     private fun Map<String, Any>.requiredBytes(key: String): ByteArray = bytes(key) ?: throw missing(key)
     private fun Map<String, Any>.requiredUInt(key: String): ULong = uint(key) ?: throw missing(key)
+
+    /** The zero address: what an omitted receiver names, since canonical encoding leaves out a zero value. */
+    private fun zeroAddress() = ByteArray(32)
 
     private fun missing(key: String) = AlgoTxnException("missing required field '$key'")
 

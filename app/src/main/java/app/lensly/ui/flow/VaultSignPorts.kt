@@ -8,6 +8,7 @@ import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.airvault.chains.bitcoin.signer.NOT_A_PSBT
+import app.airvault.chains.bitcoin.signer.chainOfAccount
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.DataType
@@ -185,9 +186,11 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
 }
 
 /**
- * The app's [SignFlowPorts]. Wallet reads go through the open session, and only [appSign] reads a secret. The address check
- * and the review use the public xpub, so the mnemonic is not needed to show them. Everything scanned is parsed by [parser],
- * which is the Parser Sandbox.
+ * The app's [SignFlowPorts]. Wallet reads go through the open session, and only [appSign] gets keys that can sign. The address
+ * check and the review use the public xpub, so the mnemonic is not needed to show them, with two exceptions: the Bitcoin review
+ * opens the seed to derive the account and its public keys, and hands `BtcSigner` a `PublicKeyAccess`, which cannot sign
+ * (FS-656 P3.5, P3.5b); a Single Key wallet's address is derived from its private key (P3.6). Everything scanned is parsed by
+ * [parser], which is the Parser Sandbox.
  */
 internal class VaultSignPorts(
     private val context: Context,
@@ -391,7 +394,7 @@ internal class VaultSignPorts(
 
     /**
      * Reviews the Bitcoin [appRequest] against wallet [walletId], under the owner's Bitcoin policies. The request keeps the signer references of
-     * wallet [walletId] alone, so its signature names the one account it was reviewed under. A request whose claimed inputs belong to two vault
+     * wallet [walletId] alone, so its signature names the one account it was reviewed under, and its header names the chain of the first of them. A request whose claimed inputs belong to two vault
      * wallets is refused as [BtcRefusal.SeveralAccounts], since one signature cannot cover both. A request the rules refuse is [AppPrepared.Refused].
      */
     private suspend fun bitcoinPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
@@ -408,9 +411,10 @@ internal class VaultSignPorts(
         }
         val claimed = appRequest.header.signers.mapNotNull { it.fingerprint }.filter { it in vaultFingerprints }.distinct()
         if (claimed.size > 1) return@withContext AppPrepared.Refused(BtcRefusal.SeveralAccounts.reason)
-        val request = appRequest.copy(
-            header = appRequest.header.copy(signers = appRequest.header.signers.filter { it.fingerprint == masterFingerprint }),
-        )
+        val signers = appRequest.header.signers.filter { it.fingerprint == masterFingerprint }
+        // The network is the routed wallet's own account path's, not a cosigner's whose path the parser met first (#1953).
+        val chain = signers.firstOrNull()?.let(::chainOfAccount) ?: appRequest.header.chain
+        val request = appRequest.copy(header = appRequest.header.copy(signers = signers, chain = chain))
         val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             val settings = SettingsStore(session).load()
@@ -498,13 +502,21 @@ internal class VaultSignPorts(
      * Signs the approved request through its app's `SignerApp.sign`, with the wallet's key access scoped to the app's key scopes, so a path outside
      * them throws [KeyScopeViolation] before any key is derived. The seed is zeroed inside [WalletStore.withKeys]. A Bitcoin refusal reads as the
      * refusal of any other app: its reason is the message. The request, its header and its body, and the wallet and account that sign it, must be
-     * the ones [approval] was given for, or nothing is signed and no key is opened (#656).
+     * the ones [approval] was given for, or nothing is signed and no key is opened (#656). The request is then prepared again, and it must be ready
+     * for the same wallet, account and signer, or nothing is signed and no key is opened (#2192).
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
         val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             if (!approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes())) {
                 throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+            }
+            // Every check of appPrepare, the island's verdict included, runs again on the request that is signed, before any key is opened.
+            when (val again = appPrepare(ready.walletId, ready.request)) {
+                is AppPrepared.Refused -> throw IllegalArgumentException(again.reason)
+                is AppPrepared.Ready -> if (again.walletId != ready.walletId || again.accountIndex != ready.accountIndex || again.signer != ready.signer) {
+                    throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+                }
             }
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = signDecodedRequest(signer, ready.request, approval) { sign ->
@@ -573,8 +585,8 @@ internal class VaultSignPorts(
 
     /**
      * The view of wallet [meta], which sits at [position] in the list the owner sees. Its name and Visual Identity, and the
-     * Visual Identity of each account, come from the owner's profile records. A Single Key's address is read from its key,
-     * which is zeroed again. Null when the wallet's records cannot be read, so a scan of every wallet skips it.
+     * Visual Identity of each account, come from the owner's profile records. A Single Key's address is the one its metadata
+     * stores, so its key is not read. Null when the wallet's records cannot be read, so a scan of every wallet skips it.
      */
     private fun viewOf(session: VaultSession, meta: WalletMeta, position: Int): WalletView? {
         val store = WalletStore(session)
@@ -607,7 +619,7 @@ internal class VaultSignPorts(
                         )
                     }
                 }
-                // The address is the only public fact a Single Key has, so the key is read once, for its address.
+                // The address is the only public fact a Single Key has. Its metadata stores it, so the key is not read (#2661).
                 WalletKind.SINGLE_KEY -> WalletView.singleKey(
                     id = meta.id,
                     address = store.addresses(meta.id, 1).single(),

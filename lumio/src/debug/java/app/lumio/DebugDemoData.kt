@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.model.AccountId
 import app.lensly.app.export.PairingPayload
@@ -135,15 +134,15 @@ internal object DebugDemoData {
 
     /** A signed send of the demo: its broadcast answers with the transaction's hash, or fails as a refused one does. */
     fun signedMachine(failed: Boolean): SubmitMachine<PairedSignature<ByteArray>, String> = SubmitMachine(
-        signed = PairedSignature.of(demoAcceptance(), ByteArray(1)),
+        signed = demoSignature(),
         broadcast = { signed -> if (failed) throw IOException("The demo network refused the transaction.") else "0x" + signed.value.joinToString("") { "%02x".format(it) }.padEnd(64, 'a') },
         describe = { SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
     )
 
-    /** The island's acceptance of the demo's signature. Its facts are all true, so the island accepts them. */
-    private fun demoAcceptance(): ResponseAcceptance {
-        val verdict = ResponseAcceptance.decide(answersThisRequest = true, signatureVerifies = true, signerIsPairedAccount = true)
-        return (verdict as Verdict.Accepted<ResponseAcceptance>).acceptance
+    /** The demo's signature, with the island's acceptance. Its facts are all true, so the island accepts them. */
+    private fun demoSignature(): PairedSignature<ByteArray> {
+        val verdict = PairedSignature.decide(answersThisRequest = true, signatureVerifies = true, signerIsPairedAccount = true) { ByteArray(1) }
+        return (verdict as Verdict.Accepted<PairedSignature<ByteArray>>).acceptance
     }
 
     /** The Last Chance countdown: held long while the frame is Last Chance, so the page can be captured, and zero for the frames after it, which send at once. */

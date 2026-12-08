@@ -64,6 +64,8 @@ object AlgorandRefusals {
         AlgorandRequestCheck.CLAWBACK_REFUSED,
         AlgorandRequestCheck.UNKNOWN_NETWORK,
         AlgorandRequestCheck.GENESIS_HASH_MISMATCH,
+        AlgorandRequestCheck.ZERO_ADDRESS_PAYMENT,
+        AlgorandRequestCheck.ZERO_ADDRESS_TRANSFER,
         AlgorandRequestCheck.NOT_A_TRANSACTION,
         AlgorandRequestCheck.DIFFERENT_ADDRESS,
     )

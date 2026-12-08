@@ -165,6 +165,18 @@ internal class FailureStore(
         )
 
     /**
+     * Saves the erase the vault is about to run as owed: the count goes above the erase count (see [FailureDelay.eraseOwed]), so a new
+     * process erases before any password or key is tried, even when the erase leaves no record of its own. A count that owes the erase
+     * already, the tamper count of a state that does not verify included, is left as it is. A save that fails is not held in memory: the
+     * vault keeps the erase owed itself, and runs the erase whatever this throws (see [Vault.eraseLocked]).
+     */
+    fun recordEraseOwed(clock: Clock) {
+        val state = load(clock)
+        if (FailureDelay.eraseOwed(state)) return
+        trySave(state.copy(seq = state.seq + 1, failures = state.wipeAfter + 1), clock)
+    }
+
+    /**
      * Clears the failure count after a right password that opened the real vault, and marks the success (see
      * [FailureState.succeededSinceFailure]). The vault saves the count before the password is checked (see [recordFailure]), so a right
      * password makes this save as well. The state is written even when there was nothing to clear, so the reset costs the same two writes

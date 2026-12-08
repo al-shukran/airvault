@@ -33,10 +33,10 @@ The apps stay Kotlin. Each property's decision lives in a small Rust island in `
 
 | Issue | Specification | Status |
 | :--- | :--- | :--- |
-| #657 | [FS-657: Key Scope Boundaries](fs-657-key-scope-boundaries.md) | P1 ARGUED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 0. Accepted lines: 15. Outside facts: 2. |
+| #657 | [FS-657: Key Scope Boundaries](fs-657-key-scope-boundaries.md) | P1 ARGUED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 1. Accepted lines: 15. Outside facts: 2. |
 | #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | P1 ASSUMED; P2 GUARDED; P3 none; P4 TESTED. Open lines: 0. Accepted lines: 15. Outside facts: 1. |
 | #661 | [FS-661: Pairing and Transport Acceptance](fs-661-pairing-and-transport.md) | P1 ASSUMED; P2 ASSUMED; P3 none; P4 TESTED. Open lines: 0. Accepted lines: 12. Outside facts: 1. |
 | #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 0. Accepted lines: 21. Outside facts: 3. |
-| #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED. Open lines: 0. Accepted lines: 35. Outside facts: 5. |
+| #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED. Open lines: 5. Accepted lines: 33. Outside facts: 5. |
 | #659 | [FS-659: Canonical Encodings](fs-659-canonical-encodings.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 0. Accepted lines: 14. Outside facts: 2. |
 | #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | P1 ASSUMED; P2 ASSUMED; P3 ARGUED; P4 GUARDED. Open lines: 0. Accepted lines: 34. Outside facts: 4. |

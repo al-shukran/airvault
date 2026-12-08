@@ -46,10 +46,10 @@ import app.lumio.btc.btcText
 import app.lumio.btc.coinAddress
 import app.lumio.btc.indexerOf
 import app.lumio.btc.networkId
+import app.lumio.btc.settlement
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.ProviderError
-import app.lumio.data.provider.Tx
 import app.lumio.data.sched.Priority
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.recordBroadcast
@@ -65,7 +65,6 @@ import app.lumio.send.Landing
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
-import app.lumio.send.bitcoinLanding
 import app.lumio.send.bitcoinOwnChoices
 import app.lumio.ui.pair.PairLabels
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
@@ -353,7 +352,7 @@ internal fun BtcSendRoute(
                         signed = paired,
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
-                                BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
+                                BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
                                     val inputs = current.plan.coins.map { "${it.previous.txid}:${it.vout}" }
                                     attempts.recordBroadcast(current.plan.sendId, current.plan.account.receiveAddress(0), planNetwork.networkId(), txid, BigInteger.valueOf(current.plan.feeSats), AttemptSlot.Bitcoin(inputs))
                                 }
@@ -467,7 +466,7 @@ internal fun BtcSendRoute(
         )
         BtcSendStep.Amount -> {
             val pool = spendable
-            val total = pool?.coins?.sumOf { it.valueSats }
+            val total = pool?.availableSats
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val sent = preview
@@ -634,7 +633,7 @@ internal fun BtcSendRoute(
                             if (vault == null || app.lumioVault() !== vault) {
                                 Landing.PENDING
                             } else {
-                                bitcoinLanding(app.scheduler.run(Tx(current.plan.network.networkId(), txid), Priority.BACKGROUND))
+                                app.scheduler.settlement(current.plan.network.networkId(), txid, Priority.BACKGROUND)
                             }
                         },
                     )

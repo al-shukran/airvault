@@ -20,12 +20,18 @@ class PublicKey(val curve: Curve, val bytes: ByteArray)
 class EcdsaSignature(val r: ByteArray, val s: ByteArray, val recoveryId: Int)
 
 /**
+ * Key access that reads public keys only. It has no signing member, so code that holds only this type cannot make a signature: the
+ * Bitcoin review holds its keys as this type (FS-656 P3.5, #2658).
+ */
+interface PublicKeyAccess {
+    fun publicKey(curve: Curve, path: Path): PublicKey
+}
+
+/**
  * The key access a chain app gets (spec 3.2). Key material exists only inside these calls and is zeroed after. No method returns
  * a private key, the seed or the mnemonic, so a chain module, which compiles against this interface only, cannot name one (FS-657).
  */
-interface KeyAccess {
-    fun publicKey(curve: Curve, path: Path): PublicKey
-
+interface KeyAccess : PublicKeyAccess {
     fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature
 
     fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray
