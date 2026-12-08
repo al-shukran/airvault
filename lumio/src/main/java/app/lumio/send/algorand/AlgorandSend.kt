@@ -159,8 +159,8 @@ object AlgorandSend {
     /** The ALGO text of [micro] as the amount field takes it: the digits, with no trailing zeros. */
     fun algoText(micro: BigInteger): String = BigDecimal(micro).movePointLeft(DECIMALS).stripTrailingZeros().toPlainString()
 
-    /** The largest amount a transaction carries: 2^63 - 1 microAlgos, the most that [plan] accepts. */
-    private val SIGNED_LIMIT: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)
+    /** The largest amount a transaction carries: 2^63 - 1 base units (microAlgos, or an asset's units), the most that [plan] and [AsaSend.plan] accept. */
+    internal val SIGNED_LIMIT: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)
 
     /**
      * The most that can be sent from [funds] with [fee]: the balance less the fee and the minimum balance, and never more than a transaction carries.

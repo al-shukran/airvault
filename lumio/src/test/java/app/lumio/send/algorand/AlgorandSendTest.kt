@@ -262,7 +262,24 @@ class AlgorandSendTest {
 
             assertEquals(SIGNED_LIMIT, max, "at balance $balance")
             assertEquals(signed.fee, AlgorandSend.estimateFee(huge, signer, recipient, max), "at balance $balance")
+            // The Amount page prices the amount Use Max fills, 13 whole ALGO digits, as itself.
+            assertEquals(signed.fee, algorandAmountFee(huge, signer, recipient, AlgorandSend.algoText(max)), "at balance $balance")
             assertEquals(max, BigInteger((AlgoTxnDecoder.decode(signed.txnBytes) as Payment).amount.toString()), "at balance $balance")
+        }
+    }
+
+    @Test
+    fun assetUseMaxOnAHoldingAboveTheSignedRangeFillsAnAmountTheFormAccepts() {
+        // An asset's total is a uint64, so a holding of 2^63 base units or more exists on chain. Use Max fills at most 2^63 - 1 of it, an amount
+        // the form and the plan accept, not the whole holding that the form refuses.
+        for (decimals in listOf(1, 6)) {
+            for (held in listOf(SIGNED_LIMIT + BigInteger.ONE, BigInteger.ONE.shiftLeft(64) - BigInteger.ONE)) {
+                val asset = AlgorandAsset(assetId = 31_566_704uL, symbol = "TOK", decimals = decimals, held = held)
+                val max = checkNotNull(algorandAmountValues(funds, signer, recipient, "", asset).max)
+
+                assertEquals(SIGNED_LIMIT, max, "held $held, decimals $decimals")
+                assertEquals(null, amountError(AlgorandAssets.text(max, decimals), asset, max), "held $held, decimals $decimals")
+            }
         }
     }
 
@@ -271,6 +288,7 @@ class AlgorandSendTest {
         val costly = AlgorandFunds(balance = BigInteger.valueOf(10_000_000L), params = params.copy(feePerByte = 10L))
         AlgorandSend.estimateFee(costly, signer, recipient, SIGNED_LIMIT)
         val outside = listOf(
+            BigInteger.valueOf(-1),
             SIGNED_LIMIT + BigInteger.ONE,
             BigInteger.ONE.shiftLeft(64) - BigInteger.ONE,
             BigInteger.ONE.shiftLeft(64),
