@@ -44,6 +44,7 @@ import app.lensly.ui.camera.FrameSourceHandle
 import app.lensly.ui.qr.DECODE_FAILED_TEXT
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.pair.PairImport
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairScanScreen
 import app.lumio.ui.pair.PairWithLensly
@@ -204,6 +205,31 @@ class PairCameraTest {
         compose.onAllNodesWithText(DECODE_FAILED_TEXT).assertCountEquals(1)
         compose.onAllNodesWithText(SCAN_HINT).assertCountEquals(0)
         compose.onNodeWithText(DECODE_FAILED_TEXT).assert(isPolite)
+    }
+
+    /** A refusal outranks the scanner's notice: while the scanner cannot read, a refusal stays the status line and is spoken (issue #2939). */
+    @Test
+    fun aRefusalOutranksAnUnreadableScanner() {
+        sandboxCannotBind()
+        val oneFrame = FrameSource { emit ->
+            emit(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+            FrameSourceHandle { }
+        }
+        var status by mutableStateOf(SCAN_HINT)
+        var refused by mutableStateOf(false)
+        compose.setContent {
+            Theme {
+                PairScanScreen(chrome = PairChrome.Onboarding, progress = null, status = status, onText = {}, refused = refused, frameSource = oneFrame)
+            }
+        }
+        compose.waitUntil(timeoutMillis = 30_000) { compose.onAllNodesWithText(DECODE_FAILED_TEXT).fetchSemanticsNodes().isNotEmpty() }
+
+        status = PairImport.NOT_A_PAIRING
+        refused = true
+
+        compose.onAllNodesWithText(PairImport.NOT_A_PAIRING).assertCountEquals(1)
+        compose.onAllNodesWithText(DECODE_FAILED_TEXT).assertCountEquals(0)
+        compose.onNodeWithText(PairImport.NOT_A_PAIRING).assert(isPolite)
     }
 
     /** The reply card says the same in its words, in place of the parts read. */
