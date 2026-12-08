@@ -1,0 +1,1 @@
+Lensly reviews an EVM transaction of 0 coins with no data to the signing account as "Cancel Transaction", with a caution that names its nonce and says it can stop a pending transaction with that nonce only if it confirms first.

@@ -206,9 +206,10 @@ object VaultRole {
 /**
  * The vault format version. `header.bin` and `unlock.bin` both hold it after their magic, and the slot key label names it (see [Vault]).
  * A vault with a file of any other version is unverifiable, so an unlock erases it, and nothing is migrated (see [VaultFormatChangedException]).
- * Used by :vault.
+ * Used by :vault. Format 6 (#2661): a Single Key wallet's meta record holds its address, and no older meta record is read, so a vault of
+ * Lensly 1.3.0 (format 5) is erased at its first unlock, not opened with its wallets unreadable.
  */
-const val VAULT_FORMAT_VERSION: Byte = 5
+const val VAULT_FORMAT_VERSION: Byte = 6
 
 /**
  * Contents of `unlock.bin`, which holds one slot for the real vault and one for the decoy vault that a Duress Password

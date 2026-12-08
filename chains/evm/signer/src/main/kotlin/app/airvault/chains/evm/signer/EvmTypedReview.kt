@@ -3,6 +3,7 @@ package app.airvault.chains.evm.signer
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.EMPTY_ARRAY_LABEL
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.ReviewRow
@@ -96,7 +97,7 @@ private class TypedRows(private val leafRow: (path: String, type: String, value:
 
     override fun array(path: String, type: String, items: List<List<ReviewRow>>): List<ReviewRow> {
         val none = if (items.isEmpty()) {
-            listOf(ReviewRow("(none)", null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
+            listOf(ReviewRow(EMPTY_ARRAY_LABEL, null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
         } else {
             emptyList()
         }

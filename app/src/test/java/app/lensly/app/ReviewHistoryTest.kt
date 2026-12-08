@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import app.airvault.core.model.Danger
+import app.airvault.core.model.RecordRow
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.BitcoinRecordNotice
 import app.lensly.app.sign.BitcoinRecordOutput
@@ -39,8 +40,8 @@ private fun reviewOf(atMs: Long, outcome: ReviewOutcome = ReviewOutcome.SIGNED) 
     to = RECIPIENT,
     amount = "1.5 USDC",
     tokenContract = CONTRACT_ADDR,
-    fee = listOf("Gas Limit" to "21000", "Max Fee" to "0.0021 MON"),
-    params = listOf("to" to RECIPIENT, "value" to "1500000 (1.5 USDC)"),
+    fee = listOf(RecordRow("Gas Limit", "21000", isAddress = false), RecordRow("Max Fee", "0.0021 MON", isAddress = false)),
+    params = listOf(RecordRow("to", RECIPIENT, isAddress = true), RecordRow("value", "1500000 (1.5 USDC)", isAddress = false)),
     origin = "https://app.example",
     refusal = null,
     dataHash = "ab".repeat(32),
@@ -91,6 +92,20 @@ class ReviewHistoryTest {
         history.append(wallet, reviewOf(atMs = 1_000L))
 
         assertEquals(listOf(reviewOf(atMs = 1_000L)), history.list(wallet))
+    }
+
+    /** Each row keeps its kind when written and read back: a text row that reads as an address stays text, and an address row stays one. */
+    @Test
+    fun eachRowKeepsItsKindWhenReadBack() {
+        val wallet = newWallet("MAIN")
+        val rows = listOf(RecordRow("note (string)", RECIPIENT, isAddress = false), RecordRow("owner (address)", RECIPIENT, isAddress = true))
+        val record = reviewOf(atMs = 1_000L).copy(fee = rows.reversed(), params = rows)
+
+        history.append(wallet, record)
+
+        val read = history.list(wallet).single()
+        assertEquals(rows, read.params)
+        assertEquals(rows.reversed(), read.fee)
     }
 
     @Test
@@ -146,7 +161,7 @@ class ReviewHistoryTest {
     fun aLongMessageAndUnicodeTextAreKept() {
         val wallet = newWallet("MAIN")
         val message = "Sign in · 署名 " + "x".repeat(70_000)
-        val record = reviewOf(atMs = 7L).copy(params = listOf("message" to message), function = "Sign message 署名")
+        val record = reviewOf(atMs = 7L).copy(params = listOf(RecordRow("message", message, isAddress = false)), function = "Sign message 署名")
 
         history.append(wallet, record)
 

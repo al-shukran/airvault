@@ -1,5 +1,6 @@
 package app.lumio.data.provider.blockchair
 
+import app.lumio.btc.MAX_SATS
 import app.lumio.data.config.Limits
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
@@ -108,7 +109,7 @@ class BlockchairProvider(fallbackOnly: Boolean = false) : Provider {
         return Utxo(
             txid = output["transaction_hash"].hexHash(),
             vout = output["index"].whole(0, Int.MAX_VALUE.toLong()).toInt(),
-            valueSats = output["value"].whole(0, Long.MAX_VALUE),
+            valueSats = output["value"].whole(0, MAX_SATS),
             blockHeight = output["block_id"].whole(-1, Long.MAX_VALUE).takeIf { it >= 0 },
         )
     }
