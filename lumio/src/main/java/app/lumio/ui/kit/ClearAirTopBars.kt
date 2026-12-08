@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -110,7 +111,7 @@ fun ClearAirRootTopBar(
                 inlineContent = if (switcher) mapOf(SWITCHER to switcherChevron(palette.ink2)) else emptyMap(),
                 style = topBarTitle,
                 color = palette.ink,
-                modifier = Modifier.weight(1f, fill = false).then(if (switcher) Modifier.semantics { text = AnnotatedString(title) } else Modifier),
+                modifier = Modifier.weight(1f, fill = false).then(if (switcher) Modifier.semantics { text = AnnotatedString(title) } else Modifier).semantics { heading() },
             )
         }
         if (onSearch != null) ClearAirIconButton(glyph = ClearAirGlyph.SEARCH, label = "Search", onClick = onSearch)
@@ -146,7 +147,7 @@ fun ClearAirPageTopBar(
         Row(modifier = Modifier.weight(1f).padding(start = TITLE_START), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
-                modifier = Modifier.weight(1f, fill = index == null).spokenMint(title),
+                modifier = Modifier.weight(1f, fill = index == null).spokenMint(title).semantics { heading() },
                 style = topBarTitle,
                 color = palette.ink,
                 textAlign = TextAlign.Start,
