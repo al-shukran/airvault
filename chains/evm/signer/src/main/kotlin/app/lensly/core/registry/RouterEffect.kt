@@ -245,7 +245,7 @@ internal sealed interface RouterEffect {
                     shown(token, Display.Symbol(c))
                 }
             }
-            if (alreadyPaid) payerIsUser.exempt(ALREADY_PAID_PAYER)
+            if (alreadyPaid) payerIsUser.exempt(alreadyPaidPayerExemption())
             tail(c, recipient, payerIsUser.takeUnless { alreadyPaid })
         }
     }
@@ -714,7 +714,7 @@ private val ALL_BALANCE = Display.Choice(mapOf(CONTRACT_BALANCE to "all "))
 private val ALREADY_PAID = Display.Choice(mapOf(BigInteger.ZERO to " already sent to the Uniswap v2 pool"))
 
 /** The payer flag of a Universal Router v2 swap of ALREADY_PAID, which makes no payment, so the flag is not used. */
-private val ALREADY_PAID_PAYER = Exemption("Payer flag of the Uniswap v2 swap", "No payment is made when the amount is already paid.")
+private fun alreadyPaidPayerExemption() = Exemption("Payer flag of the Uniswap v2 swap", "No payment is made when the amount is already paid.")
 
 /** A Universal Router swap's payerIsUser of true, shown by its wording before the payer's name. */
 private val PAID_BY = Display.Choice(mapOf(BigInteger.ONE to "paid by "))

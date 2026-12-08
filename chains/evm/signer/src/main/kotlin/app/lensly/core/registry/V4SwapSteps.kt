@@ -35,11 +35,11 @@ internal object V4SwapSteps {
     /** The most pools one path may hold. This is a Lensly bound: a longer path is shown as raw input. */
     private const val MAX_HOPS = 4
 
-    /** Each pool of a route and each hook has its own row, so each call makes its own [Exemption]. */
+    /** Each pool of a route, each hook and each settle of the native coin has its own row, so each call makes its own [Exemption]. */
     private fun tickSpacingExemption() =
         Exemption("Pool tick spacing", "The review shows the pool's tokens, fee and any hook, but two pools that share these can have different tick spacings.")
     private fun hookDataExemption() = Exemption("Hook data", "Only the pool's hook reads it, and a warning names the hook if the pool has one.")
-    private val NATIVE_PAYER_EXEMPTION = Exemption("Payer flag", "A native coin always comes from the router.")
+    private fun nativePayerExemption() = Exemption("Payer flag", "A native coin always comes from the router.")
 
     /** LPFeeLibrary.MAX_LP_FEE, in hundredths of a bip: 1,000,000 is 100%. */
     private val MAX_LP_FEE: BigInteger = BigInteger.valueOf(1_000_000)
@@ -203,7 +203,7 @@ internal object V4SwapSteps {
     private fun settle(c: StepCall, parts: V4Parts, v: List<StepValue>): Step {
         val (currency, amount, payer) = v
         // A native coin comes from the router whoever is named as payer, so the payer flag is not shown for it.
-        if (currency.peekAddress() == NATIVE_COIN) payer.exempt(NATIVE_PAYER_EXEMPTION)
+        if (currency.peekAddress() == NATIVE_COIN) payer.exempt(nativePayerExemption())
         return c.apply(RouterEffect.V4Settle(parts, currency, amount, payer))
     }
 
