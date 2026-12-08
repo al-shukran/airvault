@@ -70,6 +70,15 @@ class ReviewRecordSlotBoundTest {
     fun aDeclaredRtlOverrideFieldIsSignedAndItsRecordSavedCut() =
         assertSavedCut(mail("\u202E".repeat(20_000)))
 
+    /** A row cut to fit the slot is kept as text: a cut address must never be listed or shown as an address. */
+    @Test
+    fun anAddressRowCutToFitTheSlotIsNotKeptAsAnAddress() {
+        val record = signAndRecord(mailTo("\u202E".repeat(20_000), AGENT))
+        assertTrue(record.params.any { "more bytes" in it.text }, "no row is kept cut")
+        val cutAddresses = record.params.filter { it.isAddress && "more bytes" in it.text }
+        assertTrue(cutAddresses.isEmpty(), "a cut row is kept as an address: ${cutAddresses.map { it.text }}")
+    }
+
     /** The longest printable unsigned text fits the slot, so its record keeps the text whole. */
     @Test
     fun theLongestPrintableUnsignedTextIsKeptWhole() {
@@ -117,6 +126,12 @@ class ReviewRecordSlotBoundTest {
         "{\"types\":{\"EIP712Domain\":[$DOMAIN_TYPES],\"Mail\":[{\"name\":\"contents\",\"type\":\"string\"}]},\"primaryType\":\"Mail\"," +
             "\"domain\":{\"name\":\"Test\",\"version\":\"1\",\"chainId\":42161,\"verifyingContract\":\"0x0000000000000000000000000000000000000001\"}," +
             "\"message\":{\"contents\":\"$contents\"}}"
+
+    /** A Mail whose declared string [contents] comes before its declared address [to], so the rows are kept in that order. */
+    private fun mailTo(contents: String, to: String): String =
+        "{\"types\":{\"EIP712Domain\":[$DOMAIN_TYPES],\"Mail\":[{\"name\":\"contents\",\"type\":\"string\"},{\"name\":\"to\",\"type\":\"address\"}]}," +
+            "\"primaryType\":\"Mail\",\"domain\":{\"name\":\"Test\",\"version\":\"1\",\"chainId\":42161,\"verifyingContract\":\"0x0000000000000000000000000000000000000001\"}," +
+            "\"message\":{\"contents\":\"$contents\",\"to\":\"$to\"}}"
 
     private fun sessionWithWallet(): Pair<VaultSession, String> {
         val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })

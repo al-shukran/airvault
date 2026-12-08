@@ -124,7 +124,8 @@ private fun fittedToSlot(record: ReviewRecord): ReviewRecord {
     val params = record.params.map { row ->
         val label = cutTo(row.label, left).also { left -= utf8Size(it) }
         val text = cutTo(row.text, left).also { left -= utf8Size(it) }
-        RecordRow(label, text, isAddress = row.isAddress)
+        // A cut text is no longer an address: kept as text, it is never listed or shown as one.
+        RecordRow(label, text, isAddress = row.isAddress && text == row.text)
     }
     return record.copy(params = params)
 }
