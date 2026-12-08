@@ -32,8 +32,8 @@ fun recordChainOf(record: ReviewRecord): ChainId? = when {
 
 /**
  * The addresses [record] shows, in the order the detail shows them. A Bitcoin record gives each output with an address. Any other record
- * gives its account, its recipient and its token contract, then each fee and parameter row whose value is an address on the record's
- * chain. A value that is not an address on that chain is text, and it is not listed.
+ * gives its account, its recipient and its token contract, then each fee and parameter row the review showed as an address
+ * ([app.airvault.core.model.RecordRow.isAddress]). A row the review showed as text is not listed, whatever its text reads as.
  */
 fun recordAddressesOf(record: ReviewRecord): List<RecordAddress> {
     val chain = recordChainOf(record) ?: return emptyList()
@@ -42,12 +42,10 @@ fun recordAddressesOf(record: ReviewRecord): List<RecordAddress> {
             ?.let { RecordAddress("Output $index", it, chain, output.isOwnChange) }
     }
     val fields = listOfNotNull(
-        record.address?.let { "Account" to it },
-        record.to?.let { "To" to it },
-        record.tokenContract?.let { "Token Contract" to it },
+        record.address?.let { RecordAddress("Account", it, chain) },
+        record.to?.let { RecordAddress("To", it, chain) },
+        record.tokenContract?.let { RecordAddress("Token Contract", it, chain) },
     )
-    val rows = (fields + record.fee + record.params).mapNotNull { (label, value) ->
-        value.takeIf { canonicalAddressOn(it, chain) != null }?.let { RecordAddress(label, it, chain) }
-    }
-    return outputs + rows
+    val rows = (record.fee + record.params).filter { it.isAddress }.map { RecordAddress(it.label, it.text, chain) }
+    return outputs + fields + rows
 }
