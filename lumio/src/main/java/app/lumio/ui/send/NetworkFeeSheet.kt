@@ -33,9 +33,7 @@ import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
-import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirStopSlider
-import app.lumio.ui.kit.ClearAirTone
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -50,9 +48,9 @@ internal const val NO_ESTIMATE_SHEET_NOTE =
         "the send can fail and still cost its fee."
 
 /**
- * The fee sheet of an EVM send (F3). A discrete slider picks the stop, and Advanced opens the gas limit and two gwei fields for the fee cap and the
- * priority fee. The stops scale the suggested priority fee by one half, one and two; the fee cap moves by the same amount, so it never falls below
- * the priority fee, and the gas limit stays as it is. Nothing is saved: when the sheet closes, the send with the owner's valid fees is passed to
+ * The fee and nonce sheet of an EVM send (F3, #2763). A discrete slider picks the stop, and Advanced opens the nonce, the gas limit and two gwei fields
+ * for the fee cap and the priority fee. The stops scale the suggested priority fee by one half, one and two; the fee cap moves by the same amount, so it
+ * never falls below the priority fee, and the nonce and the gas limit stay as they are. Nothing is saved: when the sheet closes, the send with the owner's valid fees is passed to
  * [onApply], and an edit that is refused is dropped. With [noEstimate] the gas could not be estimated, and a note says the gas limit is a starting point.
  */
 @Composable
@@ -87,7 +85,7 @@ fun SendFeeSheet(
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 11.dp)) {
             // The amount sits at the end of the title's line, or moves whole to a line of its own when it does not fit beside the title (#2287).
             LabelAmount(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), baseline = false) {
-                Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
+                Text(text = "Fee and Nonce", style = ClearAirType.titleL, color = palette.ink)
                 Text(
                     text = valid?.let { "Up to ${EvmFormat.amount(it.send.maxFeeWei, it.send.chain.decimals, it.send.chain.symbol)}" } ?: "Check the fees",
                     style = ClearAirType.rowValue,
@@ -103,7 +101,7 @@ fun SendFeeSheet(
             ClearAirStopSlider(
                 labels = FeeStop.entries.map { it.label },
                 selected = stop.ordinal,
-                onSelect = { index -> fields = fieldsFor(suggested, FeeStop.entries[index], fields.gasLimit) },
+                onSelect = { index -> fields = fieldsFor(suggested, FeeStop.entries[index], fields) },
                 modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
                 labelLift = 2.dp,
             )
@@ -115,12 +113,20 @@ fun SendFeeSheet(
             )
             if (advanced) {
                 ClearAirField(
+                    label = "Nonce",
+                    value = fields.nonce,
+                    onValueChange = { fields = fields.copy(nonce = it) },
+                    error = errors[EvmField.NONCE],
+                    keyboard = KeyboardType.Number,
+                    modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
+                )
+                ClearAirField(
                     label = "Gas Limit",
                     value = fields.gasLimit,
                     onValueChange = { fields = fields.copy(gasLimit = it) },
                     error = errors[EvmField.GAS_LIMIT],
                     keyboard = KeyboardType.Number,
-                    modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
+                    modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs),
                 )
                 ClearAirField(
                     label = "Max Fee per Gas",
@@ -141,9 +147,9 @@ fun SendFeeSheet(
                     modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs),
                 )
             }
+            // An alert note wraps in full: a nonce warning is longer than one line, and a one-line mark would cut the sentence.
             valid?.warnings?.forEach { warning ->
-                Spacer(Modifier.height(ClearAirSpacing.xs))
-                ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+                ClearAirAlertNote(text = warning, modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs))
             }
             valid?.let { ok ->
                 LabelAmount(modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.md), baseline = false) {
@@ -169,8 +175,11 @@ internal fun stopOf(suggested: PreparedSend, fields: EvmAdvancedFields): FeeStop
     }
 }
 
-/** The fields of [stop] for [suggested]: its priority fee, and its fee cap moved by the same amount. The gas limit stays at [gasLimit]. */
-internal fun fieldsFor(suggested: PreparedSend, stop: FeeStop, gasLimit: String = suggested.gasLimit.toString()): EvmAdvancedFields {
+/**
+ * The fields of [stop] for [suggested]: its priority fee, and its fee cap moved by the same amount, copied onto [current]. The nonce and the gas limit
+ * stay as [current] has them, so the slider never changes the nonce.
+ */
+internal fun fieldsFor(suggested: PreparedSend, stop: FeeStop, current: EvmAdvancedFields = EvmAdvanced.fieldsOf(suggested)): EvmAdvancedFields {
     val base = suggested.maxPriorityFeePerGas
     val priority = when (stop) {
         FeeStop.Slow -> base / TWO
@@ -178,7 +187,7 @@ internal fun fieldsFor(suggested: PreparedSend, stop: FeeStop, gasLimit: String 
         FeeStop.Fast -> base * TWO
     }
     val cap = suggested.maxFeePerGas + (priority - base)
-    return EvmAdvanced.fieldsOf(suggested).copy(gasLimit = gasLimit, maxFeeGwei = gweiText(cap), maxPriorityGwei = gweiText(priority))
+    return current.copy(maxFeeGwei = gweiText(cap), maxPriorityGwei = gweiText(priority))
 }
 
 private fun weiOf(gwei: String): BigInteger = BigDecimal(gwei).movePointRight(GWEI_DECIMALS).toBigIntegerExact()
