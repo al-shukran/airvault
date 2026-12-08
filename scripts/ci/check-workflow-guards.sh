@@ -177,6 +177,8 @@ REBUILD_HASH = "$" + "{{ needs.rebuild.outputs.sha256 }}"
 # another action, a container, needs, a token, vars) fails, so a new channel cannot pass unnoticed: adding one means editing this list.
 REBUILD_KEYS = {"name", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
 REBUILD_RUN_KEYS = {"name", "id", "env", "run"}
+# verify_rebuild has only these job keys (no environment, container or if), runs on SIGN_RUNS_ON and has exactly contents: read.
+VERIFY_KEYS = {"name", "needs", "runs-on", "timeout-minutes", "permissions", "steps"}
 REBUILD_USES_KEYS = {"name", "uses", "with"}
 REBUILD_ACTIONS = {
     "actions/checkout": {"persist-credentials": False, "fetch-depth": 0},
@@ -444,6 +446,12 @@ def check_rebuild(jobs):
         for step in steps if isinstance(steps, list) else [steps]:
             for problem in step_problems(step):
                 bad("%s %s: only the allow-list in check_rebuild may run in build and rebuild, so no cache, artifact or other run's output reaches them" % (name, problem))
+    if set(verify) - VERIFY_KEYS:
+        bad("verify_rebuild has the job keys %s outside %s" % (", ".join(sorted(set(verify) - VERIFY_KEYS)), ", ".join(sorted(VERIFY_KEYS))))
+    if verify.get("runs-on") != SIGN_RUNS_ON:
+        bad("verify_rebuild must run on the GitHub-hosted image %s (it has %r)" % (SIGN_RUNS_ON, verify.get("runs-on")))
+    if verify.get("permissions") != {"contents": "read"}:
+        bad("verify_rebuild's permissions must be exactly contents: read")
     needs = verify.get("needs")
     needs = [needs] if isinstance(needs, str) else needs
     if not isinstance(needs, list) or sorted(needs) != ["build", "rebuild"]:

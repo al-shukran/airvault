@@ -884,6 +884,12 @@ mutate release.yml '.jobs.rebuild.needs = "build"'
 expect_environment_error "rebuild that needs build" 'rebuild has the job keys needs outside'
 mutate release.yml '.jobs.rebuild.runs-on = "self-hosted"'
 expect_environment_error "rebuild on a self-hosted runner" 'rebuild must run on the GitHub-hosted image'
+mutate release.yml '.jobs.verify_rebuild.runs-on = "self-hosted"'
+expect_environment_error "verify_rebuild on a self-hosted runner" 'verify_rebuild must run on the GitHub-hosted image'
+mutate release.yml '.jobs.verify_rebuild.permissions.contents = "write"'
+expect_environment_error "verify_rebuild with contents: write" "verify_rebuild's permissions must be exactly contents: read"
+mutate release.yml '.jobs.verify_rebuild.environment = "release"'
+expect_environment_error "verify_rebuild in the release environment" 'verify_rebuild has the job keys environment outside'
 mutate release.yml '.jobs.rebuild.outputs.sha256 = "${{ needs.build.outputs.sha256 }}"'
 expect_environment_error "rebuild reporting the hash of build" "rebuild's outputs must be build's"
 mutate release.yml 'del(.jobs.rebuild.steps[] | select(.name == "Build the release APK with R8"))'
@@ -1250,6 +1256,7 @@ expect_scope "a source that a test of its module reaches through a caller (#2619
 expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/DeviceTest.kt
 expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
 expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
+expect_scope "the CMakeLists.txt whose flags the release rebuild needs selects the workflow guard (#1944)" 'guards=mnemonics brotli workflow-guards&selftest=false' app/src/main/cpp/CMakeLists.txt
 expect_scope "the version catalog" 'gradle=full&manifest=true&fuzz=true&deps=true&selftest=false' gradle/libs.versions.toml
 expect_scope "the wrapper" 'gradle=full&wrapper=true' gradle/wrapper/gradle-wrapper.jar
 expect_scope "a licence file" 'gradle=full' licenses/THIRD-PARTY-NOTICES.txt
