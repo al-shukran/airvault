@@ -200,7 +200,15 @@ class BtcSendPlan(
     val sendId: String = UUID.randomUUID().toString(),
     /** The held coins, marked or unchecked, among [coins]. When there is one, the review shows a Coins row and needs the owner's tick. */
     val heldSpent: HeldCoins = HeldCoins.NONE,
+    /**
+     * The remainder too small to pay out as change, which the send adds to its fee: the fee less the rate times the vsize, rounded up. 0 when the
+     * change is kept or there is no remainder. When it is above 0, the review shows the effective fee rate (issue #1925).
+     */
+    val droppedChangeSats: Long = 0L,
 ) {
+    /** The fee rate the send pays, in tenths of a sat/vB: the fee times 10 divided by the vsize, rounded up, so it is never below the real one. */
+    val effectiveRateTenths: Long get() = effectiveRateTenths(feeSats, vsize)
+
     /** The unsigned transaction. A signed request must carry it unchanged. */
     val tx: Transaction get() = psbt.global.tx
 
@@ -211,8 +219,11 @@ class BtcSendPlan(
     fun parts(): List<String> = BtcPsbt.encodeUrParts(psbt)
 }
 
-/** The coins a send spends, the fee they pay, and the change that comes back (0 when there is none). */
-internal class CoinPick(val coins: List<BtcCoin>, val feeSats: Long, val changeSats: Long)
+/**
+ * The coins a send spends, the fee they pay, and the change that comes back (0 when there is none). [droppedChangeSats] is the remainder too small to
+ * pay out, added to the fee (0 when there is none).
+ */
+internal class CoinPick(val coins: List<BtcCoin>, val feeSats: Long, val changeSats: Long, val droppedChangeSats: Long = 0L)
 
 /**
  * A send of one account, built from public data only. Lumio reads the account's coins, picks the ones to spend, builds the unsigned PSBT,
@@ -347,6 +358,7 @@ object BtcSend {
             vsize = BtcFeeRate.estimatedVsize(psbt.global.tx, account.scriptType),
             psbt = psbt,
             heldSpent = HeldCoins.of(pick.coins, spendable::stateOf),
+            droppedChangeSats = pick.droppedChangeSats,
         )
     }
 
@@ -546,7 +558,15 @@ internal fun payWith(
     val change = total - amountSats - feeWithChange
     if (change >= DUST_SATS) return CoinPick(coins.toList(), feeWithChange, change)
     val feeWithout = feeFor(vsizeOf(coins, false), feeRateSatPerVb)
-    return if (total - amountSats >= feeWithout) CoinPick(coins.toList(), total - amountSats, 0L) else null
+    val remainder = total - amountSats - feeWithout
+    return if (remainder >= 0) CoinPick(coins.toList(), total - amountSats, 0L, droppedChangeSats = remainder) else null
+}
+
+/** The fee rate of [feeSats] over [vsize] vbytes in tenths of a sat/vB, rounded up. Integer arithmetic only, so the shown rate is never below the real one. */
+internal fun effectiveRateTenths(feeSats: Long, vsize: Long): Long {
+    require(feeSats >= 0 && vsize > 0) { "A fee rate needs a fee of 0 or more and a vsize above 0." }
+    val tenths = Math.multiplyExact(feeSats, 10L)
+    return tenths / vsize + if (tenths % vsize == 0L) 0L else 1L
 }
 
 /** The address that holds [coin] of [account]: a receive or a change address, by the coin's branch. */

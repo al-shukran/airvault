@@ -288,6 +288,39 @@ class LumioCoverageScreenshotTest {
     }
 
     /**
+     * The review of a send whose remainder is too small to pay out as change (issue #1925): 330 sats go to the fee, so the Effective Rate row and
+     * its note show after Fee.
+     */
+    @Test
+    fun bitcoinSendReviewEffectiveRate() {
+        val coin = BtcCoin(BtcFixtures.funding(btcAccount, 0, 0, 100_000L), 0, 0, 0)
+        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0, states = mapOf((coin.previous.txid.toString() to coin.vout) to OrdState.PLAIN))
+        val amount = BtcSend.maxAmountSats(btcAccount.watchOnly(), spendable, btcPlan.recipient, 12.0)!! - 330
+        val plan = BtcSend.plan(btcAccount.watchOnly(), spendable, btcPlan.recipient, amount, 12.0)
+        val rows = btcRows(plan, "Native SegWit", "m/84'/0'/0'")
+        assertEquals("Change of 330 sats was too small to send back, so it was added to the fee.", rows.single { it.label == "Effective Rate" }.note)
+        compose.lumioSnapshot("bitcoin_send_review_effective_rate") {
+            SendReviewPage(
+                heading = AnnotatedString("Send ${btcText(plan.amountSats)} from Native SegWit to ${groupAddress(plan.recipient)}?"),
+                toTitle = groupAddress(plan.recipient),
+                toDetail = "",
+                toAddress = plan.recipient,
+                validLine = "Address is valid on Bitcoin Mainnet",
+                firstTime = null,
+                rows = rows,
+                warnings = emptyList(),
+                notice = null,
+                onShow = {},
+                onEdit = {},
+                backLabel = "Amount",
+                offline = null,
+                onBack = {},
+                onLock = {},
+            )
+        }
+    }
+
+    /**
      * The review of a send that spends held coins (issue #1924): two marked and one unchecked are needed on top of the plain one, so the Coins row,
      * the warning and the unticked box show, and Show to Lensly is disabled with the hint under it.
      */

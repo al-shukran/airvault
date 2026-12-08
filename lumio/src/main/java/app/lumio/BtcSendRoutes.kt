@@ -688,17 +688,27 @@ internal fun bitcoinSendAccount(session: VaultSession, walletId: String, account
 @VisibleForTesting
 internal fun btcNetworkName(network: BtcNetwork): String = if (network == BtcNetwork.TESTNET4) "Bitcoin Testnet4" else "Bitcoin Mainnet"
 
-/** The rows under the recipient on the Review page: the amount's fee, the inputs the send spends, the change when there is some, the network, and the account. */
+/** The rows under the recipient on the Review page: the amount's fee, the effective fee rate when a remainder went to the fee, the inputs the send spends, the change when there is some, the network, and the account. */
 @VisibleForTesting
 internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", btcText(plan.amountSats)))
     add(SummaryRow("Fee", btcText(plan.feeSats)))
+    if (plan.droppedChangeSats > 0) {
+        add(SummaryRow("Effective Rate", effectiveRateText(plan.effectiveRateTenths), note = effectiveRateNote(plan.droppedChangeSats)))
+    }
     add(SummaryRow("Spends", "${plan.coins.size} ${if (plan.coins.size == 1) "Input" else "Inputs"}"))
     coinsRowText(plan.heldSpent)?.let { add(SummaryRow("Coins", it)) }
     if (plan.changeSats > 0) add(SummaryRow("Change", btcText(plan.changeSats)))
     add(SummaryRow("Network", btcNetworkName(plan.network)))
     add(SummaryRow("From", "$fromName, $fromPath"))
 }
+
+/** The value of the review's Effective Rate row: the rate in tenths of a sat/vB, with one decimal, as "12.1 sat/vB". */
+internal fun effectiveRateText(tenths: Long): String = "${tenths / 10}.${tenths % 10} sat/vB"
+
+/** The note of the review's Effective Rate row: why the fee is above the chosen rate (issue #1925). */
+internal fun effectiveRateNote(droppedChangeSats: Long): String =
+    "Change of $droppedChangeSats sats was too small to send back, so it was added to the fee."
 
 /** The value of the review's Coins row: "2 Marked", "1 Unchecked" or "2 Marked, 1 Unchecked". Null when the send spends no held coin, and no row shows. */
 internal fun coinsRowText(held: HeldCoins): String? =
