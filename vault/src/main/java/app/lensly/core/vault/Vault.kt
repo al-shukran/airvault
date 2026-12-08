@@ -182,6 +182,9 @@ class Vault constructor(
     /** Syncs the folder after the promotion marker is renamed, the claimed mark included. Tests swap it to fail, or to see the order. */
     internal var syncMarkerFolder: (File) -> Unit = ::syncDirectory
 
+    /** Runs right after a promotion's commit, before the sealed key of biometric unlock is sealed again. Tests swap it to die there. */
+    internal var promotionCommitted: () -> Unit = {}
+
     /**
      * Waits for the cleanup that the last unlock started. A caller that opens a session only to read from it keeps the session open until
      * this returns, since the cleanup needs that session (see [startPromotionCleanup]).
@@ -305,6 +308,35 @@ class Vault constructor(
                     return@withLock null
                 }
                 openSessionLocked(OpenGate.KeyOnly(vaultKey, side), finishPromotion = false)
+            }
+        }
+
+    /**
+     * True when a promotion marker is present once this vault's own recovery of a promotion that a stop cut short has run (see
+     * [recoverPromotionLocked]): the marker is pending or claimed for the `unlock.bin` in place or for a temp file beside it, or it cannot be
+     * read. The sealed Vault Key of biometric unlock may then still be the one sealed before the promotion, so [BiometricUnlock.unlock] deletes
+     * it unopened. A promotion that never committed is undone by the recovery, so it answers false and biometric unlock stays on.
+     */
+    internal suspend fun promotionMarkerPresent(): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (!layout.exists()) return@withLock false
+                try {
+                    val state = try {
+                        failureStore().load(clock)
+                    } catch (e: VaultException) {
+                        null
+                    } catch (e: IOException) {
+                        null
+                    }
+                    state?.let { recoverPromotionLocked(it.keyFileDigest) }
+                    markerState(inPlaceDigest()) != PromotionMarker.NONE ||
+                        keyFileTemps().any { markerState(VaultKeyFile.digestOf(it.readBytes())) != PromotionMarker.NONE }
+                } catch (e: VaultException) {
+                    true
+                } catch (e: IOException) {
+                    true
+                }
             }
         }
 
@@ -620,14 +652,12 @@ class Vault constructor(
             dropPromotionMarker()
             return false
         }
+        promotionCommitted()
         // The sealed Vault Key of biometric unlock holds the old vault's key, which the commit has made useless. It is sealed again for the
-        // promoted vault now, not with the cleanup, so no window is left in which the old one exists.
-        val sealedPlain = opened.vaultKey + VaultRole.sideOf(opened.role).toByte()
-        try {
-            resealBiometricUnlock(sealedPlain)
-        } finally {
-            Arrays.fill(sealedPlain, 0.toByte())
-        }
+        // promoted vault now, before anything drops the marker, so a marker on disk always means the sealed key may be stale: a stop before
+        // this line is repaired by the next password unlock (see [openSessionLocked]), and biometric unlock deletes it unopened meanwhile
+        // (see [promotionMarkerPresent]).
+        resealBiometricUnlock(opened.vaultKey, VaultRole.sideOf(opened.role))
         // The state is written even when it cannot be read back: the commit stands, and a count that stays is the stricter one.
         bestEffort { opened.store.recordSuccess(opened.store.load(clock), clock) }
         return true
@@ -714,20 +744,24 @@ class Vault constructor(
     }
 
     /**
-     * Seals [plain], the promoted Vault Key and its side, in place of the old vault's sealed key, when there is one. A seal that fails
-     * drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock is off.
+     * Seals the promoted [vaultKey] and its [side] in place of the old vault's sealed key, when there is one. A seal that fails, with any
+     * exception, drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock
+     * is off.
      */
-    private fun resealBiometricUnlock(plain: ByteArray) {
+    private fun resealBiometricUnlock(vaultKey: ByteArray, side: Int) {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (!sealedKey.exists()) return
-        val sealed = keystoreOrNull { keys.biometricSeal(plain) }
-        if (sealed != null) {
-            try {
+        val plain = vaultKey + side.toByte()
+        try {
+            val sealed = keys.biometricSeal(plain)
+            if (sealed != null) {
                 writeAtomically(sealedKey, sealed)
                 return
-            } catch (e: IOException) {
-                // Dropped below, as a seal that fails is.
             }
+        } catch (e: Exception) {
+            // Dropped below, as a seal that fails is.
+        } finally {
+            Arrays.fill(plain, 0.toByte())
         }
         bestEffort { dropBiometricUnlock() }
     }
@@ -773,6 +807,9 @@ class Vault constructor(
         // A promoted decoy that a kill left without record files takes spares over before anything writes a record, so none is added.
         if (finishPromotion && state != null && state != PromotionMarker.NONE) {
             session.promotionPending = true
+            // A stop between the commit and the seal of [promoteLocked] left the sealed key of the old vault. It is sealed again for this
+            // vault, or dropped, before anything clears the marker.
+            resealBiometricUnlock(vaultKey, side)
             // Only the first unlock after the commit claims and resets. A marker that outlives it is not a reason to patch a record
             // that has been damaged since: that record is unverifiable, as in any other vault.
             // A claim that throws at any step stays unmarked, because [bestEffort] swallows the throw before [markClaimed] runs.
@@ -1764,8 +1801,7 @@ class Vault constructor(
      */
     private fun recoverPromotionLocked(stateDigest: String) {
         // Only a temp file is left to finish or undo. Without one the marker is not read, so a password check makes no Keystore call.
-        val prefix = "${layout.vaultKey.name}."
-        val temps = layout.root.listFiles().orEmpty().filter { file -> file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".tmp") }
+        val temps = keyFileTemps()
         if (temps.isEmpty()) return
         val inPlace = inPlaceDigest()
         if (markerState(inPlace) != PromotionMarker.NONE) return
@@ -1790,6 +1826,12 @@ class Vault constructor(
             dropPromotionMarker()
             temp.delete()
         }
+    }
+
+    /** The temp files that a commit of `unlock.bin` leaves beside it until its rename. */
+    private fun keyFileTemps(): List<File> {
+        val prefix = "${layout.vaultKey.name}."
+        return layout.root.listFiles().orEmpty().filter { file -> file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".tmp") }
     }
 
     /**
