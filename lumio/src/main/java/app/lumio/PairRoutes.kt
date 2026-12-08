@@ -25,6 +25,8 @@ import app.lumio.pair.FirstSync
 import app.lumio.pair.FirstSyncImport
 import app.lumio.pair.FirstSyncImports
 import app.lumio.pair.AccountDiff
+import app.lumio.pair.BookDiff
+import app.lumio.pair.PairBookDiff
 import app.lumio.pair.PairAccountDiff
 import app.lumio.pair.PairScan
 import app.lumio.pair.PairedWallet
@@ -144,7 +146,7 @@ internal fun PairPage(navController: NavHostController, draft: PairDraft, route:
 
 /**
  * The review of the pairing that the scan read. Saving stores it, and the owner returns to Home. For a wallet that is already paired it lists the
- * accounts the pairing adds and removes. A pairing that the save refuses shows the refusal in place of the save failure: the scan refuses it before
+ * accounts the pairing adds and removes, and for every pairing what it changes in the wallet's Address Book. A pairing that the save refuses shows the refusal in place of the save failure: the scan refuses it before
  * the review opens, so this is only reached when the wallet changed in between.
  */
 @Composable
@@ -170,6 +172,14 @@ internal fun PairReviewRoute(
             }
         }
     }
+    // What the pairing changes in the Address Book that Lumio holds for its wallet. A book that cannot be read counts as empty (issue #1900).
+    val book by produceState<BookDiff?>(initialValue = null, session, pairing) {
+        value = if (session == null || pairing == null) {
+            null
+        } else {
+            onVault(PairBookDiff.diff(emptyList(), pairing.addressBook)) { PairBookDiff.of(session, pairing) }
+        }
+    }
     if (session == null || pairing == null) {
         LaunchedEffect(Unit) { navController.backToAccounts() }
         return
@@ -181,6 +191,7 @@ internal fun PairReviewRoute(
         error = error ?: stored?.takeIf { it.second.conflict }?.let { PairAccountDiff.refusal(it.first) },
         added = diff?.added.orEmpty(),
         removed = diff?.removed.orEmpty(),
+        book = book,
         onSave = {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {

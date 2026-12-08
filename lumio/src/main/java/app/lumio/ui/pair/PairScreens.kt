@@ -17,6 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import app.airvault.core.model.AddressGroups
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.addressChainLabel
 import app.lensly.app.export.PairingPayload
 import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.camera.openAppSettings
@@ -26,6 +32,7 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.net.Networks
+import app.lumio.pair.BookDiff
 import app.lumio.pair.DiffAccount
 import app.lumio.pair.PairChain
 import app.lumio.pair.PairImport
@@ -73,6 +80,8 @@ fun PairScanScreen(
  * book. Only public addresses and names cross from Lensly, and saving keeps them behind the Lumio password. [alreadyPaired] means saving replaces what
  * Lumio holds for the wallet. [error] is shown when a save failed. For a wallet that is already paired, [added] and [removed] are the accounts that
  * saving adds and removes, each listed with its name, app and path and its full address in groups of 4 (a Bitcoin account has no single address).
+ * [book] is what saving changes in the wallet's Address Book (issue #1900): under the Address Book row, the entries that are Changed, New and Removed,
+ * each with its name, network and full address in groups of 4, then the count of the rest. Null while the stored book is read.
  */
 @Composable
 fun PairReviewScreen(
@@ -84,6 +93,7 @@ fun PairReviewScreen(
     onLock: () -> Unit,
     added: List<DiffAccount> = emptyList(),
     removed: List<DiffAccount> = emptyList(),
+    book: BookDiff? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val ethereum = PairImport.accountsOf(pairing, Networks.EIP155).size
@@ -107,6 +117,7 @@ fun PairReviewScreen(
             if (pairing.addressBook.isNotEmpty()) {
                 AppRow(app = "Address Book", value = countOf(pairing.addressBook.size, "entry", "entries"))
             }
+            book?.let { BookSections(it) }
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
                 Spacer(Modifier.height(ClearAirSpacing.lg))
                 Text(text = "Public addresses and names only", style = ClearAirType.body, color = palette.ink)
@@ -173,6 +184,65 @@ private fun AccountSection(title: String, accounts: List<DiffAccount>) {
             )
         }
     }
+}
+
+/**
+ * What saving changes in the Address Book, in the order Changed, New, Removed: one row per entry, with its name as the title and its network as the
+ * caption, and its full address under it in the address style. A Changed row adds the old value that differs. The rest are counted on one line.
+ */
+@Composable
+private fun BookSections(book: BookDiff) {
+    val palette = LocalClearAirPalette.current
+    if (book.changed.isNotEmpty()) {
+        BookSection(title = "CHANGED · ${book.changed.size}", entries = book.changed.map { it.entry }) { index ->
+            val change = book.changed[index]
+            change.wasAddress?.let { address ->
+                BookNote(
+                    buildAnnotatedString {
+                        append("Was ")
+                        withStyle(ADDRESS_LINE_STYLE.toSpanStyle()) { append(AddressGroups.group(address)) }
+                    },
+                )
+            }
+            change.wasName?.let { name -> BookNote(buildAnnotatedString { append("Was named $name") }) }
+        }
+    }
+    if (book.new.isNotEmpty()) BookSection(title = "NEW · ${book.new.size}", entries = book.new)
+    if (book.removed.isNotEmpty()) BookSection(title = "REMOVED · ${book.removed.size}", entries = book.removed)
+    if (book.unchanged > 0) {
+        Text(
+            text = "${book.unchanged} unchanged",
+            style = ClearAirType.body,
+            color = palette.ink2,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
+        )
+    }
+}
+
+/** A list of Address Book entries under [title]: each with its name, network and full address, then the [notes] of its place in the list. */
+@Composable
+private fun BookSection(title: String, entries: List<AddressBookEntry>, notes: @Composable (Int) -> Unit = {}) {
+    ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+    entries.forEachIndexed { index, entry ->
+        ClearAirRow(title = entry.name, description = addressChainLabel(entry.address), divider = index > 0)
+        ClearAirAddressGrid(
+            address = entry.address,
+            style = ADDRESS_LINE_STYLE,
+            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
+        )
+        notes(index)
+    }
+}
+
+/** The old value of a Changed entry, under its address. */
+@Composable
+private fun BookNote(text: AnnotatedString) {
+    Text(
+        text = text,
+        style = ClearAirType.body,
+        color = LocalClearAirPalette.current.ink2,
+        modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
+    )
 }
 
 /** The name of the Lensly app that holds the accounts of [chain], as the rows above name it. */
