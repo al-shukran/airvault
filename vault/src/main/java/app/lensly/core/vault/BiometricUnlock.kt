@@ -62,7 +62,8 @@ interface BiometricCrypto {
  *
  * The Vault Key is the secret the password opens. It is copied only to seal it and to unlock, and each copy is zeroed after use. A Duress
  * Password unlock promotes the Decoy Vault and seals the promoted Vault Key in the file again, so biometric unlock stays on for it when
- * the real vault had it on (see `Vault.promoteLocked`).
+ * the real vault had it on (see `Vault.promoteLocked`). A stop before that seal leaves the promotion marker, and then the next password unlock
+ * seals it again or deletes it, and a biometric unlock deletes it unopened.
  */
 class BiometricUnlock internal constructor(
     private val file: File,
@@ -132,10 +133,22 @@ class BiometricUnlock internal constructor(
     /**
      * Opens the real vault with the owner's biometric, when biometric unlock is on. A cancel is [BiometricOutcome.Declined]. A failure,
      * such as a key that Android invalidated after a new enrollment, or a sealed key that does not name this vault, turns biometric unlock
-     * off and is [BiometricOutcome.TurnedOff].
+     * off and is [BiometricOutcome.TurnedOff]. So does a promotion marker that a stop left (see [Vault.promotionMarkerPresent]): the sealed key
+     * may be the one of the vault from before the promotion, so it is deleted without being opened, and the password is the way in.
      */
     suspend fun unlock(vault: Vault): BiometricOutcome {
         if (!isOn()) return BiometricOutcome.Declined
+        val promotionMarked = try {
+            vault.promotionMarkerPresent()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            true
+        }
+        if (promotionMarked) {
+            deleteSealedKey()
+            return BiometricOutcome.TurnedOff
+        }
         val plain = try {
             crypto.unwrap(readWrapped()) ?: return BiometricOutcome.Declined
         } catch (e: CancellationException) {
