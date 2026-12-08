@@ -1,0 +1,1 @@
+A wipe, an erase of photos taken before setup, a wallet slot cleanup, or a photo or review pool cleanup now tries every file even when one of them fails, so no later file is left on the phone by the first failure.

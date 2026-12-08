@@ -205,24 +205,26 @@ object WalletFolder {
      * not in the layout is removed. Returns false when the old key could not be deleted: the Keystore failed, and the next unlock deletes
      * that key, since no folder names it any more.
      *
-     * @throws IOException if a file cannot be read or written.
+     * @throws IOException if a file cannot be read or written. Every stray is still removed and the layout's files are still written first.
      */
     fun makeUnused(dir: File, keys: KeystoreBackend): Boolean {
         dir.mkdirs()
         val erased = retireKey(dir, keys)
         val wanted = NAMES.map { fileNameOf(it) }.toSet() + KEY_FILE_NAME
-        dir.listFiles().orEmpty().forEach { child ->
-            if (!child.isFile || child.name !in wanted) {
-                // The delete runs even when the overwrite throws, so a stray never keeps the slot from being unused.
+        val strays = dir.listFiles().orEmpty().filter { !it.isFile || it.name !in wanted }
+        // Every stray goes, and the layout's files are written, even when an overwrite throws, so a stray never keeps the slot from being unused.
+        try {
+            strays.forEachThenRethrow { child ->
                 try {
                     if (child.isFile) overwriteInPlace(child)
                 } finally {
                     child.deleteRecursively()
                 }
             }
+        } finally {
+            writeUnusedKeyFile(dir, keys)
+            NAMES.forEach { name -> writeRandom(File(dir, fileNameOf(name)), sizeOf(name)) }
         }
-        writeUnusedKeyFile(dir, keys)
-        NAMES.forEach { name -> writeRandom(File(dir, fileNameOf(name)), sizeOf(name)) }
         return erased
     }
 

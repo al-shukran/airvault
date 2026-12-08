@@ -356,6 +356,24 @@ fun shredFile(file: File, overwrite: (File) -> Unit = ::overwriteInPlace): Boole
     return !file.exists()
 }
 
+/**
+ * Runs [action] on every element, even after one throws, so a shred batch never stops at its first failure and leaves the later files.
+ * The first failure is rethrown once every element was tried, with the later ones added to it as suppressed.
+ * Used by :vault.
+ */
+fun <T> Iterable<T>.forEachThenRethrow(action: (T) -> Unit) {
+    var failure: Throwable? = null
+    for (element in this) {
+        try {
+            action(element)
+        } catch (e: Throwable) {
+            val first = failure
+            if (first == null) failure = e else if (e !== first) first.addSuppressed(e)
+        }
+    }
+    failure?.let { throw it }
+}
+
 /** HMAC-SHA256 of [label] under [key]. Each vault derives its own subkeys this way, so no subkey reveals another vault's. Used by :vault's tests. */
 fun labelledHmac(key: ByteArray, label: String): ByteArray {
     val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }

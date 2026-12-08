@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.SecretKey
 import kotlin.test.assertContentEquals
@@ -520,6 +521,70 @@ class VaultPromotionTest {
 
         assertTrue(thrown === error, "the Error is rethrown as it was")
         assertFalse(photo.exists(), "the photo survived an overwrite that threw an Error")
+    }
+
+    @Test
+    fun theTwinlessShredTriesEveryPhotoWhenEachOverwriteThrowsAnError() {
+        // #2956: the first twinless photo whose overwrite threw an Error ended the loop, so the later ones stayed.
+        layout.photoDir(0).mkdirs()
+        val twinless = listOf("twinless-a", "twinless-b").map { File(layout.photoDir(1).apply { mkdirs() }, it).apply { writeBytes(ByteArray(10)) } }
+
+        failingShreds { shredTwinlessPhotos(layout, side = 0) }
+
+        assertTrue(twinless.none { it.exists() }, "a twinless photo survived")
+    }
+
+    @Test
+    fun theFolderRepairTriesEveryFileOfBothFoldersWhenEachOverwriteThrowsAnError() {
+        // #2956: the first leftover whose overwrite threw an Error ended the repair, so the later ones and the other folder's stayed.
+        val leftovers = listOf(0, 1).map { side -> File(layout.photoDir(side).apply { mkdirs() }, "leftover-$side.tmp").apply { writeBytes(ByteArray(10)) } }
+
+        failingShreds { repairPhotoFolders(layout) }
+
+        assertTrue(leftovers.none { it.exists() }, "a leftover survived")
+    }
+
+    @Test
+    fun aPhotoDropShredsEveryStrayAndStillEndsOnceWhenEachOverwriteThrowsAnError() {
+        // #2956: the first stray whose overwrite threw an Error ended the drop, so the later strays stayed.
+        layout.photoDir(0).mkdirs()
+        val strays = listOf("stray-a", "stray-b").map { File(layout.photoDir(1).apply { mkdirs() }, it).apply { writeBytes(ByteArray(10)) } }
+        val ends = CopyOnWriteArrayList<Boolean>()
+
+        failingShreds { startPhotoCopies(layout, side = 1, keyFile = ByteArray(32), realPhotoKey = null, generation = -1L) { ends += it } }
+        PhotoStore.whileNoSaveRuns {}
+
+        assertTrue(strays.none { it.exists() }, "a stray survived")
+        assertEquals(listOf(false), ends.toList(), "the run ends once")
+    }
+
+    @Test
+    fun theCleanupShredsEveryStrayPoolFileWhenEachOverwriteThrowsAnError() {
+        // #2956: the first pool file whose overwrite threw an Error ended the cleanup's loop, so the later strays stayed.
+        setUpForPromotion().second.key.fill(0)
+        val strays = listOf("stray-a.bin", "stray-b.bin").map { File(layout.reviewPool.apply { mkdirs() }, it).apply { writeBytes(ByteArray(64)) } }
+        shredOverwriteForTesting = { if (it in strays) throw InternalError("vm") else overwriteInPlace(it) }
+        try {
+            val promoted = unlocked(P2)
+            awaitCleanup()
+            promoted.close()
+        } finally {
+            shredOverwriteForTesting = null
+        }
+
+        assertTrue(strays.none { it.exists() }, "a stray pool file survived")
+    }
+
+    /** Runs [shreds] with every overwrite of the vault's shreds throwing the same [Error], and checks that the Error reaches the caller. */
+    private fun failingShreds(shreds: () -> Unit) {
+        val error = InternalError("vm")
+        shredOverwriteForTesting = { throw error }
+        val thrown = try {
+            assertFailsWith<InternalError> { shreds() }
+        } finally {
+            shredOverwriteForTesting = null
+        }
+        assertTrue(thrown === error, "the Error is rethrown as it was")
     }
 
     @Test

@@ -1045,8 +1045,8 @@ class Vault constructor(
             val owned = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }
             layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
         }
-        pool.forEach { file ->
-            session.withKeyLocked { shredFile(file) }
+        pool.forEachThenRethrow { file ->
+            session.withKeyLocked { shredFile(file, ::shredOverwrite) }
         }
     }
 
@@ -2259,7 +2259,8 @@ private fun bootCountOf(context: Context): Int? = try {
  * such an erase, since nothing records it. A file left behind is already overwritten, so it no longer verifies and the next unlock attempt
  * erases it.
  *
- * @throws VaultException if the marker cannot be written, if some file could not be removed, or if [deleteKeys] threw.
+ * @throws VaultException if the marker cannot be written, if some file could not be removed, or if [deleteKeys] threw. An [Error] that
+ * an overwrite throws is rethrown as it is, once every file was tried.
  */
 fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // Every run of photo copies still queued stops at its next task, which ends it and zeroes its keys.
@@ -2280,7 +2281,10 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // The promotion marker and the key file go next, before the wait below and the other files. Without the marker no unlock runs a
     // promotion over what is left, and without the key file nothing opens, so its absence records the erase as the marker does (see
     // [Vault.eraseLocked]). The folder is synced so the delete outlives a power cut; one that cannot be synced does not stop the erase.
-    listOf(layout.promotionMarker, layout.vaultKey).forEach { shredFile(it) }
+    // A shred that throws stops no other file: what it threw is rethrown once the erase has run.
+    val shredFailure = runCatching {
+        listOf(layout.promotionMarker, layout.vaultKey).forEachThenRethrow { shredFile(it, ::shredOverwrite) }
+    }.exceptionOrNull()
     try {
         syncDirectory(layout.root)
     } catch (e: IOException) {
@@ -2296,10 +2300,9 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     }
     // Each file is overwritten before it is deleted, so no record, key file, pool slot or photo survives in the storage.
     // A pass over the records folder (see [VaultRecordNames.rewriteAll]) must not put a record back, so the files go under its lock.
-    VaultRecordNames.underFolderLock {
-        overwriteFiles(layout.root)
-        overwriteFiles(layout.photos)
-    }
+    val overwriteFailure = runCatching {
+        VaultRecordNames.underFolderLock { listOf(layout.root, layout.photos).forEachThenRethrow(::overwriteFiles) }
+    }.exceptionOrNull()
     val rootGone = VaultRecordNames.underFolderLock {
         // A root that exists but cannot be listed still holds files that could not be deleted, so it does not count as empty.
         val rootFiles = layout.root.listFiles()
@@ -2312,12 +2315,15 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     val photosGone = layout.photos.deleteRecursively()
     // A plain video that an interrupted recording left in the cache goes with the vault.
     val recordingGone = layout.shredRecording()
-    if (!rootGone || !photosGone || !recordingGone || !(layout.wipeMarker.delete() || !layout.wipeMarker.exists())) {
-        throw VaultException("Some vault files could not be deleted.", keyFailure ?: markerFailure)
+    val filesGone = rootGone && photosGone && recordingGone && (layout.wipeMarker.delete() || !layout.wipeMarker.exists())
+    if (filesGone) {
+        // No file is left, so the count this process holds goes too. Until here it stays: an erase that stopped keeps the count that called for it.
+        FailureStore.forget(layout.root)
+        layout.root.delete()
     }
-    // No file is left, so the count this process holds goes too. Until here it stays: an erase that stopped keeps the count that called for it.
-    FailureStore.forget(layout.root)
-    layout.root.delete()
+    listOfNotNull(shredFailure, overwriteFailure).reduceOrNull { first, later -> first.apply { if (later !== first) addSuppressed(later) } }
+        ?.let { throw it }
+    if (!filesGone) throw VaultException("Some vault files could not be deleted.", keyFailure ?: markerFailure)
     // Nothing is left that the keys protect. A key that could not be deleted is inert, and the next create replaces it.
     if (keyFailure != null) throw keyFailure
 }
@@ -2341,7 +2347,16 @@ private fun markWipe(layout: VaultLayout) {
 
 /** Overwrites every file under [dir] in place. A file that cannot be overwritten is still deleted by the caller. */
 private fun overwriteFiles(dir: File) {
-    dir.walkTopDown().filter { it.isFile }.forEach { overwriteBestEffort(it) }
+    dir.walkTopDown().filter { it.isFile }.toList().forEachThenRethrow { overwriteBestEffort(it, ::shredOverwrite) }
+}
+
+/** Test hook: replaces the overwrite of the files that the erase and the photo and pool shreds of this file overwrite, so a test can make it fail. */
+@Volatile
+internal var shredOverwriteForTesting: ((File) -> Unit)? = null
+
+private fun shredOverwrite(file: File) {
+    val hook = shredOverwriteForTesting
+    if (hook != null) hook(file) else overwriteInPlace(file)
 }
 
 /**
@@ -2402,7 +2417,7 @@ private fun ByteArray.tracked(): ByteArray = also { keyCopyForTesting?.invoke(it
  * The first half of [dropSidePhotos]. It runs on the sealer and queues the copies. See there for the arguments. [generation] was taken
  * when the start was queued, so a run that an earlier call queued, or a wipe, stops that run at its next task.
  */
-private fun startPhotoCopies(
+internal fun startPhotoCopies(
     layout: VaultLayout,
     side: Int,
     keyFile: ByteArray,
@@ -2412,6 +2427,8 @@ private fun startPhotoCopies(
 ) {
     val folder = layout.photoDir(side)
     val source = layout.photoDir(1 - side)
+    // A stray whose shred throws stops neither the other strays nor the copies: what it threw is rethrown once the run is queued.
+    var strayFailure: Throwable? = null
     try {
         var keyWritten = false
         try {
@@ -2423,7 +2440,7 @@ private fun startPhotoCopies(
         val photos = source.listFiles().orEmpty().filter { it.isFile }
         val names = photos.map { it.name }.toSet()
         val (kept, strays) = folder.listFiles().orEmpty().partition { it.name in names }
-        strays.forEach(::shredPhotoFile)
+        strayFailure = runCatching { strays.forEachThenRethrow(::shredPhotoFile) }.exceptionOrNull()
         val keptNames = kept.map { it.name }.toSet()
         // The cover clears the modification time of every photo it saves, so a file written here gets the same time.
         fun resealed(photo: File) =
@@ -2453,6 +2470,7 @@ private fun startPhotoCopies(
         onEnd(false)
         throw e
     }
+    strayFailure?.let { throw it }
 }
 
 /** Counts the runs of photo copies that have not ended, so a caller can wait for them (see [Vault.awaitPhotoCopies]). */
@@ -2596,11 +2614,11 @@ private fun writeRandomTwin(source: File, target: File) {
  * folder: the cover saves each photo twice and the gallery deletes both, so a file alone is what a kill between the two steps left, and
  * it must not show that a Duress Password was set or keep a deleted photo readable. Runs on the sealer, so no save is half way.
  */
-private fun repairPhotoFolders(layout: VaultLayout) {
+internal fun repairPhotoFolders(layout: VaultLayout) {
     val folders = (0..1).map { layout.photoDir(it).listFiles().orEmpty().filter { file -> file.isFile } }
-    folders.forEachIndexed { side, files ->
+    folders.withIndex().forEachThenRethrow { (side, files) ->
         val others = folders[1 - side].map { it.name }.toSet()
-        files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEach(::shredPhotoFile)
+        files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
     }
 }
 
@@ -2617,7 +2635,7 @@ internal fun shredTwinlessPhotos(layout: VaultLayout, side: Int, shred: (File) -
         layout.photoDir(1 - side).listFiles().orEmpty().filter { it.name !in kept }
     }
     // Outside the sealer: a new photo has a new name, so none of these files gains a twin, and the vault's lock is not held while a video seals.
-    twinless.forEach(shred)
+    twinless.forEachThenRethrow(shred)
 }
 
 /** Overwrites [file], or every file under it, then deletes it. The delete runs even when the overwrite throws, which is rethrown after it. */

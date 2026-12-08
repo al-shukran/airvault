@@ -7,6 +7,7 @@ import java.util.concurrent.RejectedExecutionException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +39,25 @@ class VaultWipeTest {
         layout.photoDir(1).mkdirs()
         File(layout.photoDir(1), "IMG_2.jpg").writeBytes(byteArrayOf(13))
         return layout
+    }
+
+    @Test
+    fun anErrorInEveryOverwriteStillLetsEveryFileGoAndIsThrownAfter() {
+        // #2956: the first shred whose overwrite threw an Error ended the erase, so the key file and every file after it stayed.
+        val layout = populated()
+        val error = InternalError("vm")
+        shredOverwriteForTesting = { throw error }
+
+        val thrown = try {
+            assertFailsWith<InternalError> { wipeVault(layout) {} }
+        } finally {
+            shredOverwriteForTesting = null
+        }
+
+        assertSame(error, thrown)
+        assertFalse(layout.exists())
+        assertFalse(layout.root.exists())
+        assertFalse(layout.photos.exists())
     }
 
     @Test
