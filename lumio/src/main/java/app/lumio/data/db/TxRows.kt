@@ -58,10 +58,10 @@ abstract class TxDao {
     abstract suspend fun insertTerms(terms: List<TxTermRow>)
 
     @Query("DELETE FROM tx_term WHERE txId = :txId AND accountKey = :accountKey")
-    abstract suspend fun deleteTerms(txId: ByteArray, accountKey: ByteArray)
+    abstract suspend fun deleteTerms(txId: ByteArray, accountKey: ByteArray): Int
 
     @Query("DELETE FROM tx WHERE txId = :txId AND accountKey = :accountKey")
-    abstract suspend fun deleteRow(txId: ByteArray, accountKey: ByteArray)
+    abstract suspend fun deleteRow(txId: ByteArray, accountKey: ByteArray): Int
 
     @Query("SELECT * FROM tx WHERE txId = :txId AND accountKey = :accountKey")
     abstract suspend fun row(txId: ByteArray, accountKey: ByteArray): TxRow?
@@ -77,7 +77,7 @@ abstract class TxDao {
         "DELETE FROM tx_term WHERE (accountKey != :commentKey AND NOT EXISTS (SELECT 1 FROM tx WHERE tx.txId = tx_term.txId AND tx.accountKey = tx_term.accountKey)) " +
             "OR (accountKey = :commentKey AND NOT EXISTS (SELECT 1 FROM tx_comment WHERE tx_comment.txId = tx_term.txId))",
     )
-    abstract suspend fun deleteOrphanTerms(commentKey: ByteArray)
+    abstract suspend fun deleteOrphanTerms(commentKey: ByteArray): Int
 
     @Query("SELECT EXISTS(SELECT 1 FROM tx WHERE txId = :txId)")
     abstract suspend fun hasRow(txId: ByteArray): Boolean
@@ -97,7 +97,7 @@ abstract class TxDao {
     abstract suspend fun insertComment(comment: TxComment)
 
     @Query("DELETE FROM tx_comment WHERE txId = :txId")
-    abstract suspend fun deleteComment(txId: ByteArray)
+    abstract suspend fun deleteComment(txId: ByteArray): Int
 
     @Query("SELECT * FROM tx_comment WHERE txId = :txId")
     abstract suspend fun comment(txId: ByteArray): TxComment?
@@ -105,29 +105,30 @@ abstract class TxDao {
     @Query("SELECT * FROM tx_comment")
     abstract suspend fun comments(): List<TxComment>
 
-    /** Writes [row] with [terms], replacing the terms the row had before. */
+    /** Writes [row] with [terms], replacing the row and the terms it had before. Returns how many rows and terms the write removed. */
     @Transaction
-    open suspend fun writeRow(row: TxRow, terms: List<TxTermRow>) {
+    open suspend fun writeRow(row: TxRow, terms: List<TxTermRow>): Int {
+        val removed = deleteRow(row.txId, row.accountKey) + deleteTerms(row.txId, row.accountKey)
         insertRow(row)
-        deleteTerms(row.txId, row.accountKey)
         insertTerms(terms)
+        return removed
     }
 
-    /** Deletes the row of [txId] for [accountKey], and its terms. */
+    /** Deletes the row of [txId] for [accountKey], and its terms. Returns how many rows and terms it removed. */
     @Transaction
-    open suspend fun removeRow(txId: ByteArray, accountKey: ByteArray) {
-        deleteRow(txId, accountKey)
-        deleteTerms(txId, accountKey)
+    open suspend fun removeRow(txId: ByteArray, accountKey: ByteArray): Int {
+        val removed = deleteRow(txId, accountKey) + deleteTerms(txId, accountKey)
+        return removed
     }
 
     /**
      * Stores [comment] for [txId], with [terms] under [commentKey], replacing the comment's earlier terms. A null [comment] clears it, and its terms with it.
      */
     @Transaction
-    open suspend fun writeComment(txId: ByteArray, commentKey: ByteArray, comment: TxComment?, terms: List<TxTermRow>) {
-        deleteTerms(txId, commentKey)
-        deleteComment(txId)
+    open suspend fun writeComment(txId: ByteArray, commentKey: ByteArray, comment: TxComment?, terms: List<TxTermRow>): Int {
+        val removed = deleteTerms(txId, commentKey) + deleteComment(txId)
         if (comment != null) insertComment(comment)
         insertTerms(terms)
+        return removed
     }
 }

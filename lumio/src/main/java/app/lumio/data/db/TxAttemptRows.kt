@@ -48,10 +48,10 @@ abstract class TxAttemptDao {
     abstract suspend fun all(): List<TxAttemptRow>
 
     @Query("DELETE FROM tx_attempt WHERE accountKey = :accountKey")
-    abstract suspend fun deleteAccount(accountKey: ByteArray)
+    abstract suspend fun deleteAccount(accountKey: ByteArray): Int
 
     @Query("DELETE FROM tx_attempt WHERE sendKey = :sendKey AND attemptIndex = :attemptIndex")
-    abstract suspend fun delete(sendKey: ByteArray, attemptIndex: Int)
+    abstract suspend fun delete(sendKey: ByteArray, attemptIndex: Int): Int
 
     /** Runs the checkpoint of [query], which truncates the log (see [TxDao.truncateLog]). */
     @RawQuery
