@@ -20,6 +20,7 @@ import app.lumio.data.provider.AddressUtxos
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.RawTx
+import app.lumio.data.provider.SHAPE_MESSAGE
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import com.sparrowwallet.hummingbird.UR
@@ -234,6 +235,14 @@ object BtcSend {
             val tx = Transaction.read(raw)
             require(tx.txid.toString() == txid) { "The server's transaction does not match the id it was asked for." }
             tx
+        }
+        // A coin's value is taken from the server's raw transaction, so the output it spends must be an amount and equal the listed value, which the
+        // listing's parse already checked against the coin supply (issue #2275). Any other answer is an unreadable one.
+        for ((_, _, utxo) in listed) {
+            val value = previous.getValue(utxo.txid).txOut.getOrNull(utxo.vout)?.amount?.sat
+            if (value == null || value !in 0..MAX_SATS || value != utxo.valueSats) {
+                throw BtcReadException(BtcReadStep.PREVIOUS_TRANSACTIONS, ProviderError.Unreadable(SHAPE_MESSAGE))
+            }
         }
         val marked = indexer?.markedOutputs(listed.map { it.third.txid to it.third.vout }).orEmpty()
         val coins = listed.map { (branch, index, utxo) ->

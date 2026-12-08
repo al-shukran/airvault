@@ -160,6 +160,31 @@ class BtcSendNetworkTest {
         return BtcFixtures.Spend(funding, account, 0, 0)
     }
 
+    /** Receive address 0 listed as holding one confirmed output of 100,000 sat, whose raw transaction pays [rawValue] at that output. */
+    private fun fundListedAt100kWithRawValue(rawValue: Long) {
+        val funding = BtcFixtures.funding(account, 0, 0, rawValue)
+        raw[funding.txid.toString()] = Transaction.write(funding).toHex()
+        val address = watch.receiveAddress(0)
+        fake.stats[address] = addressJson(chain = side(fundedSum = 100_000L, fundedCount = 1, txCount = 1))
+        fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000}}]"""
+    }
+
+    private fun assertPreviousTransactionUnreadable(rawValue: Long) = runBlocking<Unit> {
+        fundListedAt100kWithRawValue(rawValue)
+        val error = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.PREVIOUS_TRANSACTIONS, error.step)
+        assertTrue(error.failure is ProviderError.Unreadable, error.failure.toString())
+    }
+
+    @Test
+    fun aPreviousOutputAboveTheCoinSupplyIsUnreadable() = assertPreviousTransactionUnreadable(MAX_SATS + 1)
+
+    @Test
+    fun aNegativePreviousOutputIsUnreadable() = assertPreviousTransactionUnreadable(-2L)
+
+    @Test
+    fun aPreviousOutputThatDiffersFromTheListedValueIsUnreadable() = assertPreviousTransactionUnreadable(100_001L)
+
     /** A plan that spends the funding and its signed transaction, as Lensly answers it. */
     private fun signedSend(): Pair<BtcSendPlan, PairedSignature<Transaction>> {
         val spend = fund()
