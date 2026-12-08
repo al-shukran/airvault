@@ -94,9 +94,14 @@ internal object EsploraParse {
     fun addressStats(text: String): EsploraAddressStats = guard(text) { root ->
         val chain = side(root.obj("chain_stats"))
         val mempool = side(root.obj("mempool_stats"))
-        // A mempool side may spend more than it funds (a pending spend of confirmed coins), but the confirmed chain may not, and the total may not be negative.
-        require(chain.net >= 0) { "the confirmed spend is more than was funded" }
-        require(chain.net + mempool.net >= 0) { "the balance is negative" }
+        // A mempool side may spend more than it funds (a pending spend of confirmed coins), but the confirmed chain may not, and the total may not be
+        // negative. No address holds more than every coin, so the confirmed and the combined balance stay inside the money range. The sums are exact.
+        val confirmed = Math.subtractExact(chain.fundedSum, chain.spentSum)
+        val combined = Math.addExact(confirmed, Math.subtractExact(mempool.fundedSum, mempool.spentSum))
+        require(confirmed >= 0) { "the confirmed spend is more than was funded" }
+        require(confirmed <= MAX_SATS) { "the confirmed balance is out of range" }
+        require(combined >= 0) { "the balance is negative" }
+        require(combined <= MAX_SATS) { "the balance is out of range" }
         EsploraAddressStats(chain, mempool)
     }
 
@@ -211,6 +216,9 @@ internal object EsploraParse {
     } catch (e: IllegalArgumentException) {
         throw EsploraException("The server's answer is not in the Esplora format.", e)
     } catch (e: IllegalStateException) {
+        throw EsploraException("The server's answer is not in the Esplora format.", e)
+    } catch (e: ArithmeticException) {
+        // A sum that does not fit 64 bits is refused like any other answer out of range, never wrapped.
         throw EsploraException("The server's answer is not in the Esplora format.", e)
     }
 

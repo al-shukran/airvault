@@ -186,9 +186,11 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
 }
 
 /**
- * The app's [SignFlowPorts]. Wallet reads go through the open session, and only [appSign] reads a secret. The address check
- * and the review use the public xpub, so the mnemonic is not needed to show them. Everything scanned is parsed by [parser],
- * which is the Parser Sandbox.
+ * The app's [SignFlowPorts]. Wallet reads go through the open session, and only [appSign] gets keys that can sign. The address
+ * check and the review use the public xpub, so the mnemonic is not needed to show them, with two exceptions: the Bitcoin review
+ * opens the seed to derive the account and its public keys, and hands `BtcSigner` a `PublicKeyAccess`, which cannot sign
+ * (FS-656 P3.5, P3.5b); a Single Key wallet's address is derived from its private key (P3.6). Everything scanned is parsed by
+ * [parser], which is the Parser Sandbox.
  */
 internal class VaultSignPorts(
     private val context: Context,
