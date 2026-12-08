@@ -560,6 +560,17 @@ class BtcSendNetworkTest {
     }
 
     @Test
+    fun aHeldCoinWhosePreviousOutputDiffersFromTheListedValueIsUnreadable() = runBlocking<Unit> {
+        // A replacement spends the coins a pending send holds, so their values are checked as the free coins' are (#2275).
+        fundListedAt100kWithRawValue(100_001L)
+        val funding = BtcFixtures.funding(account, 0, 0, 100_001L)
+        fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(funding.txid.toString(), 0, 100_000L)
+        val error = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.PREVIOUS_TRANSACTIONS, error.step)
+        assertTrue(error.failure is ProviderError.Unreadable, error.failure.toString())
+    }
+
+    @Test
     fun aCoinSpentAfterTheAmountPageReadIsNotPlannedAtReview() = runBlocking<Unit> {
         val spend = fund()
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
