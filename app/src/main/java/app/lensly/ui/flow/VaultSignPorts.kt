@@ -500,13 +500,21 @@ internal class VaultSignPorts(
      * Signs the approved request through its app's `SignerApp.sign`, with the wallet's key access scoped to the app's key scopes, so a path outside
      * them throws [KeyScopeViolation] before any key is derived. The seed is zeroed inside [WalletStore.withKeys]. A Bitcoin refusal reads as the
      * refusal of any other app: its reason is the message. The request, its header and its body, and the wallet and account that sign it, must be
-     * the ones [approval] was given for, or nothing is signed and no key is opened (#656).
+     * the ones [approval] was given for, or nothing is signed and no key is opened (#656). The request is then prepared again, and it must be ready
+     * for the same wallet, account and signer, or nothing is signed and no key is opened (#2192).
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
         val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             if (!approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes())) {
                 throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+            }
+            // Every check of appPrepare, the island's verdict included, runs again on the request that is signed, before any key is opened.
+            when (val again = appPrepare(ready.walletId, ready.request)) {
+                is AppPrepared.Refused -> throw IllegalArgumentException(again.reason)
+                is AppPrepared.Ready -> if (again.walletId != ready.walletId || again.accountIndex != ready.accountIndex || again.signer != ready.signer) {
+                    throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+                }
             }
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = signDecodedRequest(signer, ready.request, approval) { sign ->
