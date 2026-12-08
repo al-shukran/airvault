@@ -449,6 +449,33 @@ class SendScreenshotTest {
         )
     }
 
+    /** The approved sent frame for Ethereum (sent-eth, 411 dp at 100 % font), with its copy. */
+    @Composable
+    private fun EthereumSentFrame() = SendOnItsWayPage(
+        headline = "Your ETH Is on Its Way",
+        summary = "4.85 ETH to 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2",
+        network = "Ethereum",
+        timing = "Waiting for the network to confirm the transaction.",
+        recipient = "0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2",
+        signedAtMs = GOLDEN_CLOCK_MS,
+        sentAtMs = GOLDEN_CLOCK_MS,
+        arrived = false,
+        explorerLabel = "View on Explorer",
+        onExplorer = {},
+        onDone = {},
+        onCancel = {},
+        backLabel = "",
+        onBack = {},
+        onLock = {},
+    )
+
+    @Test
+    fun ethereumSendOnItsWayFrame() = compose.lumioSnapshot("ethereum_send_on_its_way_frame") { EthereumSentFrame() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun ethereumSendOnItsWayFrameLight() = compose.lumioSnapshot("ethereum_send_on_its_way_frame_light") { EthereumSentFrame() }
+
     @Test
     fun ethereumSendOnItsWay() = compose.lumioSnapshot("ethereum_send_on_its_way", frame = SEND_FRAME) {
         OnTestnet { SendOnItsWayPage(
@@ -463,6 +490,7 @@ class SendScreenshotTest {
             explorerLabel = "View on Explorer",
             onExplorer = {},
             onDone = {},
+            onCancel = {},
             backLabel = "",
             onBack = {},
             onLock = {},

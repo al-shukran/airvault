@@ -353,7 +353,7 @@ internal fun SendRoute(
                                 EvmOwnPending.recordingBroadcast(record = { EvmSentNonces.add(session, walletId, chain.chainId, send.from, send.nonce) }) {
                                     EvmSend.broadcast(reads, chain, sent)
                                 }.also { txid ->
-                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
+                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), maxFeePerGas = send.maxFeePerGas)
                                 }
                             }
                         },

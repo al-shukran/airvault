@@ -424,11 +424,15 @@ class VaultFormatV4Test {
         folder.setWritable(false)
         try {
             assumeFalse("The folder is still writable, so the count cannot fail here.", folder.canWrite())
-            assertEquals(UnlockResult.Erased, rig.attempt(APP))
-            assertEquals(1, rig.erased)
+            // The erase can record itself neither by its marker nor by removing the key file, so it is not reported, and it is owed.
+            assertEquals(UnlockResult.Rejected, rig.attempt(APP))
+            assertEquals(0, rig.erased)
         } finally {
             folder.setWritable(true)
         }
+        // With the folder writable again, the next try finishes the owed erase.
+        assertEquals(UnlockResult.Erased, rig.attempt(APP))
+        assertEquals(1, rig.erased)
     }
 
     @Test
