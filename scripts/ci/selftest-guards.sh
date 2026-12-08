@@ -12,7 +12,7 @@
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
-#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps, release-needs-rebuild with its CMake flags and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
@@ -857,6 +857,108 @@ mutate release.yml '.jobs.publish.steps += [{"name": "Late", "run": "true", "env
 expect_environment_error "the publish job reading a keystore secret" 'without environment: release'
 mutate release.yml '.jobs.build.if = "always()"'
 expect_environment_error "a build job that runs on always()" 'not one of the expressions listed in JOB_IF'
+# release-needs-rebuild (#1944): a sign job needs build, rebuild and verify_rebuild; rebuild repeats build's steps on a runner of its own,
+# with no cache, artifact or secret; verify_rebuild fails unless both jobs reported the same unsigned SHA-256.
+for job in sign_lensly sign_lumio; do
+    mutate release.yml ".jobs.$job.needs = \"build\""
+    expect_environment_error "$job that needs only build" 'runs-on must be'
+    mutate release.yml ".jobs.$job.needs = [\"build\", \"rebuild\"]"
+    expect_environment_error "$job that does not need verify_rebuild" 'runs-on must be'
+done
+for job in rebuild verify_rebuild; do
+    mutate release.yml "del(.jobs.$job)"
+    expect_environment_error "no $job job" 'release-needs-rebuild: release.yml must have the jobs'
+done
+verify_step='.jobs.verify_rebuild.steps[0]'
+for run in 'true' 'test -n "$BUILD_SHA256"' '[ "$BUILD_SHA256" = "$REBUILD_SHA256" ] || echo differ' '[ "$BUILD_SHA256" = "$REBUILD_SHA256" ]'; do
+    mutate release.yml "($verify_step.run) = \"${run//\"/\\\"}\""
+    expect_environment_error "verify_rebuild with the run: $run" 'verify_rebuild.s step exits'
+done
+mutate release.yml "$verify_step.env.REBUILD_SHA256 = \"\${{ needs.build.outputs.sha256 }}\""
+expect_environment_error "verify_rebuild comparing build with itself" 'verify_rebuild must have exactly one step'
+mutate release.yml "$verify_step += {\"continue-on-error\": true}"
+expect_environment_error "verify_rebuild with continue-on-error on its step" 'verify_rebuild must have exactly one step'
+mutate release.yml '.jobs.verify_rebuild.needs = ["rebuild"]'
+expect_environment_error "verify_rebuild that does not need build" 'verify_rebuild must need exactly build and rebuild'
+mutate release.yml '.jobs.rebuild.needs = "build"'
+expect_environment_error "rebuild that needs build" 'rebuild has the job keys needs outside'
+mutate release.yml '.jobs.rebuild.runs-on = "self-hosted"'
+expect_environment_error "rebuild on a self-hosted runner" 'rebuild must run on the GitHub-hosted image'
+mutate release.yml '.jobs.verify_rebuild.runs-on = "self-hosted"'
+expect_environment_error "verify_rebuild on a self-hosted runner" 'verify_rebuild must run on the GitHub-hosted image'
+mutate release.yml '.jobs.verify_rebuild.permissions.contents = "write"'
+expect_environment_error "verify_rebuild with contents: write" "verify_rebuild's permissions must be exactly contents: read"
+mutate release.yml '.jobs.verify_rebuild.environment = "release"'
+expect_environment_error "verify_rebuild in the release environment" 'verify_rebuild has the job keys environment outside'
+mutate release.yml '.jobs.rebuild.outputs.sha256 = "${{ needs.build.outputs.sha256 }}"'
+expect_environment_error "rebuild reporting the hash of build" "rebuild's outputs must be build's"
+mutate release.yml 'del(.jobs.rebuild.steps[] | select(.name == "Build the release APK with R8"))'
+expect_environment_error "rebuild without the Gradle build step" "rebuild's steps must be exactly build's"
+mutate release.yml '.jobs.rebuild.steps |= [.[0], {"uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "with": {"name": "unsigned-apk", "path": "unsigned"}}] + .[1:]'
+expect_environment_error "rebuild that downloads the artifact of build" 'rebuild uses actions/download-artifact'
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.uses // "" | test("^gradle/actions/setup-gradle@")) |= (.with.cache-disabled = false))'
+expect_environment_error "build and rebuild that restore the Gradle cache" 'rebuild uses gradle/actions/setup-gradle@[0-9a-f]* with the inputs'
+
+# Review fixes (#1944): a cache or artifact action under a sub-path or another owner, in build and rebuild; a hash comparison that reads
+# only part of each hash; the CMakeLists.txt flags the rebuild match needs.
+before_gradle='to_entries | map(select(.value.uses // "" | test("^gradle/actions/setup-gradle@"))) | .[0].key'
+for act in actions/cache/restore actions/cache/save Swatinem/rust-cache; do
+    step="{\"uses\": \"$act@55cc8345863c7cc4c66a329aec7e433d2d1c52a9\", \"with\": {\"path\": \"~/.gradle/caches\", \"key\": \"k\"}}"
+    mutate release.yml "(.jobs.build.steps, .jobs.rebuild.steps) |= (($before_gradle) as \$i | .[:\$i] + [$step] + .[\$i:])"
+    expect_environment_error "build and rebuild that use $act after the refusal" "rebuild uses $act@"
+    mutate release.yml ".jobs.build.steps |= (($before_gradle) as \$i | .[:\$i] + [$step] + .[\$i:])"
+    expect_environment_error "build alone that uses $act after the refusal" "build uses $act@"
+done
+for run in '[ "${BUILD_SHA256:0:60}" = "${REBUILD_SHA256:0:60}" ] && [ -n "$BUILD_SHA256" ]' \
+    '[ "${BUILD_SHA256:0:63}" = "${REBUILD_SHA256:0:63}" ] && [ -n "$BUILD_SHA256" ]' \
+    '[ "${BUILD_SHA256: -4}" = "${REBUILD_SHA256: -4}" ] && [ -n "$BUILD_SHA256" ]'; do
+    mutate release.yml "($verify_step.run) = \"${run//\"/\\\"}\""
+    expect_environment_error "verify_rebuild comparing part of each hash: $run" 'verify_rebuild.s step exits'
+done
+cmake_with() { CMAKE_LISTS=$work/CMakeLists.txt "$guards"; }
+expect_cmake_error() {
+    # expect_cmake_error <name> <sed script>: the guard rejects a CMakeLists.txt copy changed by the sed script.
+    local output
+    sed "$2" app/src/main/cpp/CMakeLists.txt >"$work/CMakeLists.txt"
+    if cmp -s app/src/main/cpp/CMakeLists.txt "$work/CMakeLists.txt"; then fail "the CMakeLists.txt mutation changed nothing: $2"; fi
+    if output=$(cmake_with 2>&1); then fail "$1 was accepted"; elif ! grep -q 'CMakeLists.txt lacks' <<<"$output"; then fail "$1 was rejected for another reason: $output"; fi
+}
+cp app/src/main/cpp/CMakeLists.txt "$work/CMakeLists.txt"
+expect_pass "an unchanged copy of CMakeLists.txt" cmake_with
+expect_cmake_error "CMakeLists.txt without the prefix maps and build id" '/prefix-map/d; /build-id/d'
+expect_cmake_error "CMakeLists.txt without the source folder maps" 's/-f[a-z]*-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=\.//g'
+expect_cmake_error "CMakeLists.txt without the binary folder debug map" 's/-fdebug-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=\.//'
+expect_cmake_error "CMakeLists.txt without the build id" 's/ -Wl,--build-id=sha1//'
+expect_cmake_error "CMakeLists.txt with the build id only in a comment" 's/^target_link_options(brotlienc_jni PRIVATE -Wl,--build-id=sha1)/# &/'
+
+# Channel allow-list (#1944, Decision 2026-12-08): build and rebuild hold only the actions, inputs, expressions and runner variables that
+# check_rebuild lists. One case per channel through which a cache, an artifact or another run's output could reach the rebuild. Each
+# changes build and rebuild alike, so only the allow-list can reject it. The needs and outputs channels are the cases "rebuild that
+# needs build" and "rebuild reporting the hash of build" above.
+both() { mutate release.yml "(.jobs.build.steps, .jobs.rebuild.steps) |= (($before_gradle) as \$i | .[:\$i] + [$1] + .[\$i:])"; }
+pin=55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+both '{"uses": "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", "with": {"distribution": "temurin", "java-version": "17"}}'
+expect_pass "build and rebuild with a second listed action and its listed inputs" guard_with
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.uses // "" | test("^actions/setup-java@")) |= (.with.cache = "gradle"))'
+expect_environment_error "channel, cache input of a setup action: setup-java with cache: gradle" 'rebuild uses actions/setup-java@[0-9a-f]* with the inputs'
+both "{\"uses\": \"gradle/gradle-build-action@$pin\", \"with\": {\"arguments\": \"help\"}}"
+expect_environment_error "channel, cache action without cache in its name: gradle/gradle-build-action" 'rebuild uses gradle/gradle-build-action@'
+both "{\"uses\": \"actions/cache/restore@$pin\", \"with\": {\"path\": \"~/.gradle/caches\", \"key\": \"gradle-k\", \"restore-keys\": \"gradle-\"}}"
+expect_environment_error "channel, restore keys: actions/cache/restore with restore-keys" 'rebuild uses actions/cache/restore@'
+both "{\"uses\": \"dawidd6/action-download-artifact@$pin\", \"with\": {\"workflow\": \"release.yml\", \"name\": \"unsigned-apk\"}}"
+expect_environment_error "channel, artifact of another run: dawidd6/action-download-artifact" 'rebuild uses dawidd6/action-download-artifact@'
+both '{"name": "Fetch", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "gh run download --name unsigned-apk"}'
+expect_environment_error "channel, artifact through the token in a run step" 'rebuild reads .*github.token'
+mutate release.yml '.jobs.rebuild.needs = "build" | (.jobs.rebuild.steps[] | select(.id == "stage") | .env.BUILT) = "${{ needs.build.outputs.sha256 }}"'
+expect_environment_error "channel, env from build: rebuild that needs build and reads its hash" 'rebuild reads .*needs.build.outputs.sha256'
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.id == "stage") |= (.env.LAST = "${{ vars.LAST_UNSIGNED_SHA256 }}"))'
+expect_environment_error "channel, env from outside the commit: a repository variable in build and rebuild" 'rebuild reads .*vars.LAST_UNSIGNED_SHA256'
+both '{"uses": "docker://ghcr.io/example/android-builder:latest", "with": {"args": "assembleRelease"}}'
+expect_environment_error "channel, container image: a docker:// step" 'rebuild uses docker://ghcr.io/example/android-builder:latest, which is not one of'
+mutate release.yml '.jobs.build.container = "ghcr.io/example/android-builder:latest" | .jobs.rebuild.container = "ghcr.io/example/android-builder:latest"'
+expect_environment_error "channel, container image: a job container" 'rebuild has the job keys container outside'
+both '{"name": "Gradle options", "run": "echo \"GRADLE_OPTS=-Dorg.gradle.caching=true\" >> \"$GITHUB_ENV\""}'
+expect_environment_error "channel, GITHUB_ENV: a run step that changes the environment of later steps" 'rebuild names GITHUB_ENV'
 
 # --- A job that reads a signing secret has exactly the allowlisted steps (#1531): checkout, refusal, download-artifact, the sign script,
 # the keystore cleanup, upload-artifact. Each extra or changed step is rejected, wherever it sits.
@@ -1154,6 +1256,7 @@ expect_scope "a source that a test of its module reaches through a caller (#2619
 expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/DeviceTest.kt
 expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
 expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
+expect_scope "the CMakeLists.txt whose flags the release rebuild needs selects the workflow guard (#1944)" 'guards=mnemonics brotli workflow-guards&selftest=false' app/src/main/cpp/CMakeLists.txt
 expect_scope "the version catalog" 'gradle=full&manifest=true&fuzz=true&deps=true&selftest=false' gradle/libs.versions.toml
 expect_scope "the wrapper" 'gradle=full&wrapper=true' gradle/wrapper/gradle-wrapper.jar
 expect_scope "a licence file" 'gradle=full' licenses/THIRD-PARTY-NOTICES.txt

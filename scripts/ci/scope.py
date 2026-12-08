@@ -54,7 +54,7 @@ GUARDS = [  # name, the files it reads
     ("fs-claims", r"^docs/formal-verification/|^islands/|\.(kt|java)$|^README\.md$"),
     ("refusal-echo", r"(?i)\.kt$|^scripts/ci/check-refusal-echo\.sh$"),
     ("brotli", r"^app/src/main/cpp/(brotli/|CMakeLists\.txt$)|^scripts/ci/check-brotli\.sh$"),
-    ("workflow-guards", r"^\.github/"),
+    ("workflow-guards", r"^\.github/|^app/src/main/cpp/CMakeLists\.txt$"),
 ]
 DOC = re.compile(r"\.md$|^docs/|^changelog\.d/|^signatures/|^LICENSE$|^\.gitignore$|^\.gitattributes$")
 GATE = re.compile(r"^\.github/workflows/ci\.yml$|^scripts/ci/(run-step\.sh|scope\.py|selected-tests\.init\.gradle)$")
