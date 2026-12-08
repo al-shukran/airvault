@@ -167,6 +167,40 @@ class SignDecodedRequestTest {
 
     private fun le64(value: Long): ByteArray = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(value).array()
 
+    /** An Algorand request that a rule of the check refuses from the transaction alone, a rekey, is refused at decode, so no key is opened (#2887). */
+    @Test
+    fun anAlgorandRequestTheRulesRefuseOpensNoKey() {
+        val path = listOf(PathStep(44, true), PathStep(283, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
+        val components = path.flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
+        val body = Cbor.encode(
+            Cbor.Dict(
+                listOf(
+                    Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(ByteArray(16) { 0x11 })),
+                    Cbor.Uint(2L) to Cbor.Bytes(ALGO_REKEY_TXN),
+                    Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components), Cbor.Uint(2L) to Cbor.Uint(0x12121212L)))),
+                    Cbor.Uint(4L) to Cbor.Text(""),
+                    Cbor.Uint(5L) to Cbor.Text("lumio"),
+                    Cbor.Uint(6L) to Cbor.Uint(1L),
+                ),
+            ),
+        )
+        val header = RequestHeader(
+            AlgorandSigner.manifest.id, AlgorandSigner.manifest.networks.first().chainId, RequestKind.TRANSACTION,
+            listOf(SignerRef(0x12121212, path)), ByteArray(16) { 0x11 },
+        )
+        val events = mutableListOf<String>()
+
+        val refused = assertFailsWith<IllegalArgumentException> {
+            signDecodedRequest(AlgorandSigner, AppRequest(header, body), approval) { sign ->
+                events += "open"
+                sign(WalletKeyAccess(ByteArray(64)))
+            }
+        }
+
+        assertEquals(emptyList<String>(), events, "the keys were opened")
+        assertEquals(CANNOT_BE_READ, refused.message)
+    }
+
     /** Solana and Algorand return a body they cannot read as a value, not a throw, so the refusal is checked on that value before any key opens. */
     private fun <D : Any> assertRefusedBeforeAnyKeyOpens(signer: SignerApp<D>, undecodable: AppRequest) {
         val events = mutableListOf<String>()
@@ -219,5 +253,14 @@ class SignDecodedRequestTest {
 
         /** A legacy transaction with one signer, [SOL_SIGNER], no instructions and a zero blockhash. */
         val SOL_TRANSACTION: ByteArray = byteArrayOf(1, 0, 0, 1) + SOL_SIGNER + ByteArray(32) + byteArrayOf(0)
+
+        /** The SDK's `pay_rekey` vector: a testnet payment that rekeys its sender to another address. */
+        val ALGO_REKEY_TXN: ByteArray = (
+            "89a3666565cd03e8a26676ce02faf080a367656eac746573746e65742d76312e30a26768c4204863b518a4b3c84ec810f22d" +
+                "4f1081cb0f71f059a7ac20dec62f7f70e5093a22a26c76ce02faf468a3726376c4207491ae7345271b581e36e46aba59dd01" +
+                "79b9bd1467c72e3c660fc8c2bd2c6538a572656b6579c4208d3ed18cb82bd72eab9a1bc21a77eeb097b7fd68f973f706036d" +
+                "219a165d006da3736e64c4207491ae7345271b581e36e46aba59dd0179b9bd1467c72e3c660fc8c2bd2c6538a474797065a3" +
+                "706179"
+            ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }
 }

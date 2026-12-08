@@ -1,0 +1,1 @@
+Lensly refuses an Algorand request that its rules refuse from the transaction alone (rekey, clawback, zero address, network) before it opens any key, and checks those rules again before it reads the signing key.
