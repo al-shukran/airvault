@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import android.app.Application
 import android.content.ComponentName
@@ -44,6 +47,7 @@ import app.lensly.ui.camera.FrameSourceHandle
 import app.lensly.ui.qr.DECODE_FAILED_TEXT
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.pair.PairAccountDiff
 import app.lumio.pair.PairImport
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairScanScreen
@@ -131,6 +135,49 @@ class PairCameraTest {
             // The mock's bracket box ends 62 dp above the camera's foot, and its bar is 4 dp thick, 20 dp above the foot.
             assertTrue(text.top >= camera.bottom - 62.dp, "\"$each\" overlaps the brackets: ${text.top} against ${camera.bottom - 62.dp}")
             assertTrue(text.bottom <= camera.bottom - 24.dp, "\"$each\" overlaps the bar: ${text.bottom} against ${camera.bottom - 24.dp}")
+        }
+    }
+
+    /**
+     * A refusal shows in full on a 360 dp phone at font size 1.3: the 161-character changed-key refusal and the others are laid out whole in the card
+     * under the camera, never cut short with an ellipsis, and the camera's one-line caption does not repeat them (issue #2985).
+     */
+    @Test
+    fun everyRefusalShowsInFullOnANarrowPhoneAtLargeFont() {
+        var status by mutableStateOf(PairAccountDiff.refusal("Demo"))
+        compose.setContent {
+            Theme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+                    Box(modifier = Modifier.size(PHONE_WIDTH, PHONE_HEIGHT)) {
+                        PairWithLensly(
+                            chrome = PairChrome.Page(title = "Pair with Lensly", onBack = {}, onLock = {}),
+                            progress = null,
+                            status = status,
+                            complete = false,
+                            denied = false,
+                            onOpenSettings = {},
+                            alert = true,
+                        ) { }
+                    }
+                }
+            }
+        }
+
+        val refusals = listOf(PairAccountDiff.refusal("Demo"), PairImport.NOT_A_PAIRING, PairImport.PRIVATE_KEY_REFUSAL, PairImport.CANNOT_BE_READ, PairImport.NAMES_TOO_LONG)
+        assertEquals(161, refusals.first().length)
+        for (each in refusals) {
+            status = each
+            compose.waitForIdle()
+            compose.onAllNodesWithText(each).assertCountEquals(1)
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(each).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val last = layout.lineCount - 1
+
+            assertFalse(layout.hasVisualOverflow, "\"$each\" overflows its card")
+            assertFalse(layout.isLineEllipsized(last), "\"$each\" is cut short")
+            assertEquals(each.length, layout.getLineEnd(last), "\"$each\" is not laid out whole")
+            compose.onNodeWithText(each).assert(isPolite)
         }
     }
 
