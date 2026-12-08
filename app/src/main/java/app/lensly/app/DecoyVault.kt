@@ -14,11 +14,8 @@ internal object DecoyVault {
 
     private const val ENTROPY_BYTES = 32
 
-    /**
-     * Creates the decoy's first wallet in [session], then saves [settings] there, so the decoy carries the owner's settings and does not look
-     * freshly installed. [session] must be the new, empty decoy session. Only the non-secret settings are copied; no wallet or address book is.
-     */
-    fun populate(session: VaultSession, settings: AppSettings) {
+    /** Creates the decoy's first wallet in [session], which must be the new, empty decoy session. */
+    fun populate(session: VaultSession) {
         val entropy = ByteArray(ENTROPY_BYTES).also { SecureRandom().nextBytes(it) }
         try {
             Mnemonic.fromEntropy(entropy).use { words ->
@@ -33,6 +30,14 @@ internal object DecoyVault {
         } finally {
             entropy.fill(0)
         }
+    }
+
+    /**
+     * Saves [settings] into the decoy of [session], so the decoy carries the owner's settings and does not look freshly installed. Runs
+     * after the vault reset the decoy's records (see [app.lensly.core.vault.Vault.setDuress]), which would clear a record saved before.
+     * Only the non-secret settings are copied; no wallet or address book is.
+     */
+    fun fillRecords(session: VaultSession, settings: AppSettings) {
         SettingsStore(session).save(settings)
     }
 }

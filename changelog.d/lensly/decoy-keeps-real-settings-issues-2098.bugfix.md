@@ -1,0 +1,1 @@
+The Decoy Vault made when a Duress Password is set now starts with the settings of the real vault, instead of the default settings. A setup that cannot save those settings into the decoy fails, and no Duress Password is set.
