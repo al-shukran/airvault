@@ -84,13 +84,29 @@ class ScopedKeyAccess(
         return delegate.signEd25519(curve, path, message)
     }
 
-    private fun requireInScope(curve: Curve, path: Path) {
-        if (!scopes.allows(curve, path)) refuse(KeyScopeViolation(curve, path))
-    }
+    private fun requireInScope(curve: Curve, path: Path) = scopes.requireAllows(curve, path, onViolation)
+}
 
-    /** Tells [onViolation] of a refused call, then throws it. */
-    private fun refuse(violation: KeyScopeViolation): Nothing {
-        onViolation(violation)
-        throw violation
+/**
+ * The same run-time check as [ScopedKeyAccess] (spec 2.2 rule 6) for key access that reads public keys only. A request that no scope
+ * allows throws [KeyScopeViolation] before [delegate] sees it. It has no signing member, so its holder cannot sign (#2658).
+ */
+class ScopedPublicKeyAccess(
+    private val scopes: List<KeyScope>,
+    private val delegate: PublicKeyAccess,
+    /** Told of each refused call before it throws, as in [ScopedKeyAccess]. */
+    private val onViolation: (KeyScopeViolation) -> Unit = {},
+) : PublicKeyAccess {
+    override fun publicKey(curve: Curve, path: Path): PublicKey {
+        scopes.requireAllows(curve, path, onViolation)
+        return delegate.publicKey(curve, path)
     }
+}
+
+/** The check both key access wrappers make: when no scope allows [path] on [curve], tells [onViolation] of the refusal, then throws it. */
+private fun List<KeyScope>.requireAllows(curve: Curve, path: Path, onViolation: (KeyScopeViolation) -> Unit) {
+    if (allows(curve, path)) return
+    val violation = KeyScopeViolation(curve, path)
+    onViolation(violation)
+    throw violation
 }
