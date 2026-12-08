@@ -28,6 +28,25 @@ class PairBookDiffTest {
     }
 
     @Test
+    fun aChangedLabelOrGroupIsListedAsChanged() {
+        // The save writes the label and the group, so an entry that keeps its name and address but not them is altered (PR #2906 review).
+        val relabeled = ALICE.copy(label = "Spending")
+        val regrouped = COLD.copy(group = "Exchange")
+
+        val diff = PairBookDiff.diff(listOf(ALICE, COLD), listOf(relabeled, regrouped))
+
+        assertEquals(listOf(BookChange(relabeled, wasAddress = null, wasName = null), BookChange(regrouped, wasAddress = null, wasName = null)), diff.changed)
+        assertEquals(emptyList<AddressBookEntry>(), diff.new)
+        assertEquals(emptyList<AddressBookEntry>(), diff.removed)
+        assertEquals(0, diff.unchanged)
+    }
+
+    @Test
+    fun aStoredEmptyLabelIsTheSameAsNone() {
+        assertEquals(BookDiff(emptyList(), emptyList(), emptyList(), unchanged = 1), PairBookDiff.diff(listOf(COLD.copy(label = null)), listOf(COLD.copy(label = ""))))
+    }
+
+    @Test
     fun aChangedAddressIsListedAsChanged() {
         val attacker = ALICE.copy(address = MALLORY_ADDRESS)
 
