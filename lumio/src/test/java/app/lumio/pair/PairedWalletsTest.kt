@@ -148,6 +148,25 @@ class PairedWalletsTest {
         assertEquals(PairFixtures.address(PairFixtures.seed, 0), listed.evmAddresses.first())
     }
 
+    /** The check is made in save itself, not only on the review: a direct save of a changed key throws the refusal and writes nothing (issue #1901). */
+    @Test
+    fun saveItselfRefusesAChangedKey() {
+        val saved = PairedWallets.save(session, payload(accounts = listOf(account(0, "A"), account(1, "B"))), nowMs = 100L)
+        val before = PairedWallets.list(session)
+        val writes = session.writeCount
+        val changed = PairFixtures.payloadOf(
+            listOf(account(0, "A"), PairFixtures.ethereumAccount(1, "B", seed = PairFixtures.otherSeed)),
+        )
+
+        val refusal = runCatching { PairedWallets.save(session, changed, nowMs = 200L) }.exceptionOrNull()
+
+        assertTrue("A changed key is refused, not saved: $refusal", refusal is PairingRefusal)
+        assertEquals(PairAccountDiff.refusal("Demo"), refusal?.message)
+        assertEquals(writes, session.writeCount)
+        assertEquals(before, PairedWallets.list(session))
+        assertEquals(listOf(saved.id), session.listWallets())
+    }
+
     @Test
     fun repairingWithoutBitcoinRemovesTheBitcoinAccountsItHeld() {
         PairedWallets.save(

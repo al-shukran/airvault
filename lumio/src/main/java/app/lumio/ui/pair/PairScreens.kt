@@ -26,7 +26,11 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.net.Networks
+import app.lumio.pair.DiffAccount
+import app.lumio.pair.PairChain
 import app.lumio.pair.PairImport
+import app.lumio.ui.kit.ADDRESS_LINE_STYLE
+import app.lumio.ui.kit.ClearAirAddressGrid
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirPageTopBar
 import app.lumio.ui.kit.ClearAirPrimaryButton
@@ -67,7 +71,8 @@ fun PairScanScreen(
 /**
  * The review of a scanned pairing, before anything is saved (I11, "Add Air 1?"): the wallet's name, one row per app with its count, and the address
  * book. Only public addresses and names cross from Lensly, and saving keeps them behind the Lumio password. [alreadyPaired] means saving replaces what
- * Lumio holds for the wallet. [error] is shown when a save failed.
+ * Lumio holds for the wallet. [error] is shown when a save failed. For a wallet that is already paired, [added] and [removed] are the accounts that
+ * saving adds and removes, each listed with its name, app and path and its full address in groups of 4 (a Bitcoin account has no single address).
  */
 @Composable
 fun PairReviewScreen(
@@ -77,6 +82,8 @@ fun PairReviewScreen(
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onLock: () -> Unit,
+    added: List<DiffAccount> = emptyList(),
+    removed: List<DiffAccount> = emptyList(),
 ) {
     val palette = LocalClearAirPalette.current
     val ethereum = PairImport.accountsOf(pairing, Networks.EIP155).size
@@ -118,6 +125,10 @@ fun PairReviewScreen(
                         color = palette.ink2,
                     )
                 }
+            }
+            if (added.isNotEmpty()) AccountSection(title = "ADDED · ${added.size}", accounts = added)
+            if (removed.isNotEmpty()) AccountSection(title = "REMOVED · ${removed.size}", accounts = removed)
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
                 error?.let {
                     Spacer(Modifier.height(ClearAirSpacing.md))
                     Text(text = it, style = ClearAirType.body, color = palette.rose)
@@ -143,6 +154,33 @@ private fun AppRow(app: String, value: String) {
         title = app,
         trailing = { Text(text = value, style = ClearAirType.rowValue, color = palette.ink2) },
     )
+}
+
+/**
+ * A list of accounts that an update adds or removes, under [title]: one row per account, with its name as the title and its app and path as the
+ * caption, and its full address under it in the address style. A Bitcoin account shows its name, app and path only.
+ */
+@Composable
+private fun AccountSection(title: String, accounts: List<DiffAccount>) {
+    ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+    accounts.forEachIndexed { index, account ->
+        ClearAirRow(title = account.name, description = "${appOf(account.chain)} · ${account.path}", divider = index > 0)
+        account.address?.let { address ->
+            ClearAirAddressGrid(
+                address = address,
+                style = ADDRESS_LINE_STYLE,
+                modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
+            )
+        }
+    }
+}
+
+/** The name of the Lensly app that holds the accounts of [chain], as the rows above name it. */
+private fun appOf(chain: PairChain): String = when (chain) {
+    PairChain.EVM -> "Ethereum App"
+    PairChain.BITCOIN -> "Bitcoin App"
+    PairChain.SOLANA -> "Solana App"
+    PairChain.ALGORAND -> "Algorand App"
 }
 
 /** "1 account", "2 accounts": the count of [noun], or of [plural] when it is not one. */

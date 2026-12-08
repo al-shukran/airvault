@@ -230,11 +230,15 @@ object PairedWallets {
     /**
      * Stores [pairing], as Lensly exported it. Lensly is the source of truth: the names, labels and groups, the accounts, the keys and the
      * Address Book replace what Lumio held for the same fingerprint, so an account or an entry that Lensly no longer lists is removed. A new
-     * fingerprint makes a new wallet.
+     * fingerprint makes a new wallet. A pairing that gives an account path of the readable wallet of its fingerprint another key or address is
+     * refused, and nothing is written (see [refusalOf]).
+     * @throws PairingRefusal with the refusal that [refusalOf] gives.
      */
     fun save(session: VaultSession, pairing: PairingPayload, nowMs: Long): PairSaved {
-        val paired = list(session).firstOrNull { it.fingerprint == pairing.fingerprint }?.let { it.id to it.createdAtMs }
-            ?: unreadableWith(session, pairing.fingerprint)
+        val stored = list(session).firstOrNull { it.fingerprint == pairing.fingerprint }
+        // The check runs here, not only on the review, so no caller can store a changed key (issue #1901).
+        refusalFor(stored, pairing)?.let { throw PairingRefusal(it) }
+        val paired = stored?.let { it.id to it.createdAtMs } ?: unreadableWith(session, pairing.fingerprint)
         val id = paired?.first ?: session.createWallet()
         try {
             session.putRecords(id, recordsFor(pairing, createdAtMs = paired?.second ?: nowMs), deletesFor(pairing))
@@ -245,6 +249,18 @@ object PairedWallets {
         }
         return PairSaved(id, created = paired == null)
     }
+
+    /**
+     * The refusal that [save] gives [pairing], or null when it would save it: a pairing with the fingerprint of a readable paired wallet that gives
+     * one of the wallet's account paths another key or address is refused (see [PairAccountDiff]). A wallet of that fingerprint that does not read
+     * is replaced, as it always was, since nothing of it can be compared.
+     */
+    fun refusalOf(session: VaultSession, pairing: PairingPayload): String? =
+        refusalFor(list(session).firstOrNull { it.fingerprint == pairing.fingerprint }, pairing)
+
+    /** The refusal of [pairing] against [stored], the readable wallet of its fingerprint, or null when there is none or nothing conflicts. */
+    private fun refusalFor(stored: PairedWallet?, pairing: PairingPayload): String? =
+        stored?.takeIf { PairAccountDiff.diff(it, pairing).conflict }?.let { PairAccountDiff.refusal(it.name) }
 
     /**
      * Erases the paired wallet [id], its records, its Address Book and the highest used indexes of its Bitcoin accounts. The folder keeps its shape, as

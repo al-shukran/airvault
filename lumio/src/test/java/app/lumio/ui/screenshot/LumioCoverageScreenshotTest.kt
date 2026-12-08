@@ -28,6 +28,7 @@ import app.lensly.core.btc.BtcMultiAddressSpend
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnly
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.LenslyScreen
@@ -51,8 +52,10 @@ import app.lumio.evm.CustomNetworkField
 import app.lumio.evm.EvmRefusal
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.rpcInUse
+import app.lumio.pair.PairAccountDiff
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
+import app.lumio.pair.PairedWallet
 import app.lumio.tokens.Token
 import app.lumio.ui.pair.PairLabels
 import app.lumio.ui.pair.PairReviewScreen
@@ -426,6 +429,32 @@ class LumioCoverageScreenshotTest {
     @Test
     fun pairReviewWhenAlreadyPaired() = compose.lumioSnapshot("pair_review_already_paired") {
         PairReviewScreen(pairing = pairing(withBitcoin = false), alreadyPaired = true, error = null, onSave = {}, onCancel = {}, onLock = {})
+    }
+
+    /** The Update page of a pairing that adds one Ethereum account and removes one Solana account of the paired wallet (issue #1901). */
+    @Test
+    fun pairReviewWhenAlreadyPairedWithAccountChanges() = compose.lumioSnapshot("pair_review_update_accounts") {
+        val stored = PairedWallet(
+            id = "stored",
+            name = "Demo",
+            fingerprint = PairFixtures.fingerprint(PairFixtures.seed).toLong() and 0xFFFFFFFFL,
+            createdAtMs = 1L,
+            bitcoin = emptyList(),
+            evmAccounts = PairFixtures.evmAccounts(1),
+            solana = listOf(SolanaAccount.publicKey(PairFixtures.seed, 0)),
+        )
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"), PairFixtures.ethereumAccount(1, "Trading")))
+        val diff = PairAccountDiff.diff(stored, pairing)
+        PairReviewScreen(
+            pairing = pairing,
+            alreadyPaired = true,
+            error = null,
+            onSave = {},
+            onCancel = {},
+            onLock = {},
+            added = diff.added,
+            removed = diff.removed,
+        )
     }
 
     @Test

@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
+import app.lensly.app.vaultGate
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
@@ -23,9 +24,12 @@ import app.lumio.network.NetworkMode
 import app.lumio.pair.FirstSync
 import app.lumio.pair.FirstSyncImport
 import app.lumio.pair.FirstSyncImports
+import app.lumio.pair.AccountDiff
+import app.lumio.pair.PairAccountDiff
 import app.lumio.pair.PairScan
 import app.lumio.pair.PairedWallet
 import app.lumio.pair.PairedWallets
+import app.lumio.pair.PairingRefusal
 import app.lumio.pair.ScanStep
 import app.lumio.pair.SyncRow
 import app.lumio.pair.SyncStep
@@ -61,12 +65,14 @@ private const val FIXTURE_FRAME_MS = 350L
 
 /**
  * The scan for a pairing code, on [route] and drawn with [chrome]: the first run's step 10 or a page pushed from Wallets, Settings or Re-Pair. Each
- * frame goes through [PairScan]. A complete pairing opens the review, and a refused code is reported before the scan starts again. Back leaves the
- * scan: from the first run it opens Home, as the system back does.
+ * frame goes through [PairScan]. A complete pairing opens the review, and a refused code is reported before the scan starts again. A pairing that
+ * [PairedWallets.save] would refuse, one that gives an account of a paired wallet another key, is refused here in the same way, so the review does
+ * not open for it and a code still in view is refused again in place. Back leaves the scan: from the first run it opens Home, as the system back does.
  */
 @Composable
 internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, route: String, chrome: PairChrome) {
     val activity = LocalActivity.current
+    val gate = LocalContext.current.vaultGate()
     var scan by remember { mutableStateOf(PairScan()) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var status by remember { mutableStateOf(SCAN_HINT) }
@@ -85,11 +91,21 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
             }
             is ScanStep.Complete -> {
                 finished = true
-                draft.pairing = step.pairing
-                progress = 1f
-                complete = true
-                // The bar fills and the check shows for a moment before the review opens (section 2.1).
                 scope.launch {
+                    // A refusal that cannot be read here leaves the check to the save, which makes it again (issue #1901).
+                    val session = gate.openSession()
+                    val refusal = session?.let { open -> onVault(null) { PairedWallets.refusalOf(open, step.pairing) } }
+                    if (refusal != null) {
+                        scan = PairScan()
+                        progress = null
+                        status = refusal
+                        finished = false
+                        return@launch
+                    }
+                    draft.pairing = step.pairing
+                    progress = 1f
+                    complete = true
+                    // The bar fills and the check shows for a moment before the review opens (section 2.1).
                     delay(COMPLETE_MS)
                     navController.navigate(LumioRoute.PAIR_REVIEW) {
                         popUpTo(route) { inclusive = true }
@@ -126,7 +142,11 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
 internal fun PairPage(navController: NavHostController, draft: PairDraft, route: String, title: String, onLock: () -> Unit) =
     PairScanRoute(navController, draft, route, PairChrome.Page(title = title, onBack = { navController.popBackStack() }, onLock = onLock))
 
-/** The review of the pairing that the scan read. Saving stores it, and the owner returns to Home. */
+/**
+ * The review of the pairing that the scan read. Saving stores it, and the owner returns to Home. For a wallet that is already paired it lists the
+ * accounts the pairing adds and removes. A pairing that the save refuses shows the refusal in place of the save failure: the scan refuses it before
+ * the review opens, so this is only reached when the wallet changed in between.
+ */
 @Composable
 internal fun PairReviewRoute(
     navController: NavHostController,
@@ -140,30 +160,37 @@ internal fun PairReviewRoute(
     val pairing = remember { draft.pairing }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val alreadyPaired by produceState(initialValue = false, session, pairing) {
+    // The paired wallet of the pairing's fingerprint, by its name, and what the pairing changes in its accounts. Null for a wallet that is not paired.
+    val stored by produceState<Pair<String, AccountDiff>?>(initialValue = null, session, pairing) {
         value = if (session == null || pairing == null) {
-            false
+            null
         } else {
-            onVault(false) { PairedWallets.list(session).any { it.fingerprint == pairing.fingerprint } }
+            onVault(null) {
+                PairedWallets.list(session).firstOrNull { it.fingerprint == pairing.fingerprint }?.let { it.name to PairAccountDiff.diff(it, pairing) }
+            }
         }
     }
     if (session == null || pairing == null) {
         LaunchedEffect(Unit) { navController.backToAccounts() }
         return
     }
+    val diff = stored?.second
     PairReviewScreen(
         pairing = pairing,
-        alreadyPaired = alreadyPaired,
-        error = error,
+        alreadyPaired = stored != null,
+        error = error ?: stored?.takeIf { it.second.conflict }?.let { PairAccountDiff.refusal(it.first) },
+        added = diff?.added.orEmpty(),
+        removed = diff?.removed.orEmpty(),
         onSave = {
             scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    runCatching { PairedWallets.save(session, pairing, System.currentTimeMillis()) }.getOrNull()?.also {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { PairedWallets.save(session, pairing, System.currentTimeMillis()) }.onSuccess {
                         runCatching { FinishSetupStore.tick(session, FinishItem.PAIR) }
                     }
                 }
+                val saved = result.getOrNull()
                 if (saved == null) {
-                    error = SAVE_FAILED
+                    error = (result.exceptionOrNull() as? PairingRefusal)?.message ?: SAVE_FAILED
                 } else {
                     draft.clear()
                     onChanged()
