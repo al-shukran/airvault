@@ -89,6 +89,12 @@ class AlgorandPaymentPlan(
 }
 
 /**
+ * A signature that the island accepted for [plan]. The broadcast sends [plan]'s transaction with [signature], on [plan]'s network, so no network
+ * or plan is passed beside it.
+ */
+class AlgorandSignedSend(val plan: AlgorandSendPlan, val signature: ByteArray)
+
+/**
  * An Algorand payment from one account: the amount rules, the fee, the plan that Lensly signs, the check of the signature that comes back, and the
  * broadcast. Lumio holds no key. It builds the transaction from public reads, and it sends only a signed transaction whose signature checks against
  * the account's public key over "TX" and the transaction bytes.
@@ -220,7 +226,7 @@ object AlgorandSend {
      * public key over "TX" and the transaction bytes before anything is sent: a signature for another request, another account, or another
      * transaction is refused, with the reason.
      */
-    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): PairedSignature<ByteArray> {
+    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): PairedSignature<AlgorandSignedSend> {
         val answer: AlgoSignature = when (val result = AlgoSignature.decode(ur)) {
             is AlgoSignature.Result.Ok -> result.signature
             is AlgoSignature.Result.Rejected -> throw IllegalArgumentException(NOT_A_SIGNATURE)
@@ -230,7 +236,7 @@ object AlgorandSend {
             signatureVerifies = AlgoSignedTxn.verify(plan.signer, plan.txnBytes, answer.signature),
             // An answer that names a public key must name the account's. One that names none is checked by its signature alone.
             signerIsPairedAccount = answer.publicKey?.contentEquals(plan.signer) ?: true,
-        ) { AlgoSignedTxn.assemble(plan.txnBytes, answer.signature) }
+        ) { AlgorandSignedSend(plan, answer.signature) }
         return when (verdict) {
             is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons)
@@ -247,12 +253,19 @@ object AlgorandSend {
     )
 
     /**
-     * Sends [signed] on the plan's network and returns the transaction ID. The network must report the ID of the plan's transaction, so the owner is
-     * never sent to a transaction that Lumio did not sign.
+     * Sends the transaction of [signed]'s plan, with its signature, on the plan's network and returns the transaction ID. Before any call, the ID of
+     * the bytes must be the ID of the plan's transaction and the signature must be the account's over it; otherwise nothing is sent. The network must
+     * then report the ID of the plan's transaction, so the owner is never sent to a transaction that Lumio did not sign.
      */
-    suspend fun broadcast(scheduler: Scheduler, plan: AlgorandSendPlan, signed: PairedSignature<ByteArray>): String {
+    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<AlgorandSignedSend>): String {
+        val plan = signed.value.plan
+        val signature = signed.value.signature
+        val raw = AlgoSignedTxn.assemble(plan.txnBytes, signature)
         val expected = AlgoSignedTxn.txid(plan.txnBytes)
-        val reported = scheduler.run(Broadcast(plan.network, signed.value), Priority.FOREGROUND)
+        check(AlgoSignedTxn.signedTxid(raw) == expected && AlgoSignedTxn.verify(plan.signer, plan.txnBytes, signature)) {
+            "A broadcast sends only the transaction of its own plan, with the account's signature over it."
+        }
+        val reported = scheduler.run(Broadcast(plan.network, raw), Priority.FOREGROUND)
         // The network accepted the broadcast, so the transaction may be on it: the cause marks the outcome unknown.
         if (reported != expected) throw IllegalArgumentException(WRONG_TXID, ProviderError.Unreadable(WRONG_TXID))
         return reported

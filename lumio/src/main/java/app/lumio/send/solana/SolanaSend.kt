@@ -86,8 +86,11 @@ class SolanaSendPlan(
     val recipientAddress: String get() = Base58.encode(recipient)
 }
 
-/** A signed transaction, as `sendTransaction` takes it, and the signature the network must report for it. */
-class SolanaSignedSend(val raw: ByteArray, val signature: String)
+/**
+ * A signed transaction of [plan], as `sendTransaction` takes it, and the signature the network must report for it. The broadcast uses [plan]'s
+ * network, so no network is passed beside it.
+ */
+class SolanaSignedSend(val plan: SolanaSendPlan, val raw: ByteArray, val signature: String)
 
 /**
  * The nonce that a send names: the one-time setup while the account has no nonce account, or the nonce value that an initialized nonce account of the
@@ -307,6 +310,7 @@ object SolanaSend {
             signerIsPairedAccount = true,
         ) {
             SolanaSignedSend(
+                plan = plan,
                 raw = SolanaTransaction.signed(listOf(answer.signature), plan.message),
                 signature = Base58.encode(answer.signature),
             )
@@ -327,11 +331,15 @@ object SolanaSend {
     )
 
     /**
-     * Sends [signed] and returns its signature. The network must report the signature of [signed], so the owner is never sent to a transaction that
-     * Lumio did not sign. The call is routed by the scheduler, as every Solana call is.
+     * Sends [signed] on its plan's network and returns its signature. Before any call, its bytes must be the ones its plan's message and its signature
+     * make; otherwise nothing is sent. The network must report the signature of [signed], so the owner is never sent to a transaction that Lumio did
+     * not sign. The call is routed by the scheduler, as every Solana call is.
      */
-    suspend fun broadcast(scheduler: Scheduler, network: NetworkId, signed: PairedSignature<SolanaSignedSend>): String {
-        val reported = scheduler.run(Broadcast(network, signed.value.raw), Priority.FOREGROUND)
+    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<SolanaSignedSend>): String {
+        val send = signed.value
+        val assembled = runCatching { SolanaTransaction.signed(listOf(Base58.decode(send.signature)), send.plan.message) }.getOrNull()
+        check(assembled != null && assembled.contentEquals(send.raw)) { "A broadcast sends only the transaction of its own plan, with its signature." }
+        val reported = scheduler.run(Broadcast(send.plan.network, send.raw), Priority.FOREGROUND)
         if (reported != signed.value.signature) {
             // The network accepted the broadcast, so the transaction may be on it: the cause marks the outcome unknown.
             val words = "The server reported a different signature. Check the explorer before you send again."

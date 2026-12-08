@@ -353,7 +353,7 @@ internal fun BtcSendRoute(
                         signed = paired,
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
-                                BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
+                                BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
                                     val inputs = current.plan.coins.map { "${it.previous.txid}:${it.vout}" }
                                     attempts.recordBroadcast(current.plan.sendId, current.plan.account.receiveAddress(0), planNetwork.networkId(), txid, BigInteger.valueOf(current.plan.feeSats), AttemptSlot.Bitcoin(inputs))
                                 }

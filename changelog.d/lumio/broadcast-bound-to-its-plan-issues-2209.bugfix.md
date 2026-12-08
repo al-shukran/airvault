@@ -1,0 +1,1 @@
+Lumio broadcasts a signed send only on the network of the plan it was signed for, and only after checking that the bytes are that plan's transaction with the accepted signature, so a signature can no longer be sent with another plan's transaction or on another network.
