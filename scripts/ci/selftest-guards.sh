@@ -8,7 +8,7 @@
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
-#   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
+#   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess, signs with a chain primitive or, under chains/bitcoin/, casts to a KeyAccess type without being listed (FS-657, #2658)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)

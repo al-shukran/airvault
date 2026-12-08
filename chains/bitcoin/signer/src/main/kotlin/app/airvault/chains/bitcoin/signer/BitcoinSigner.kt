@@ -63,7 +63,7 @@ class BitcoinSigner(
         val account = accountOf(request.header.signers)
         require(chainIdOf(account.network) == request.header.chain) { ACCOUNT_CHAIN_REFUSED }
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.fingerprint, keys, inputPolicy, sourcePolicy, feeThresholds)
-        val signed = signer.sign(decoded.psbt, decoded.scripts, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
+        val signed = signer.sign(decoded.psbt, decoded.scripts, keys, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
         return SignResponse(decoded.urType, BtcPsbt.cborOf(signed.psbt))
     }
 }
