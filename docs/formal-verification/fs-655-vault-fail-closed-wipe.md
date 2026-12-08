@@ -89,3 +89,10 @@ Notes explain. They are not claims, and nothing below is evidence.
   (2026-12-05): without the range test in `parse`, both P1.5 tests fail; without the `eraseLocked` call, or with `isBlocked` as `>= 0`,
   or with `checkDelay` always blocked, the named `VaultEraseTest` tests fail, and `blocksUntilTheDelayHasRunOut` fails on `>= 0`.
 - No Lean file copies vault or delay code, so this document has no copy line.
+- #2231 (PR #2900): an erase the vault starts first saves the failure count as the erase count plus one (`FailureStore.recordEraseOwed`),
+  and a count above the erase count erases before any password or key is tried (`FailureDelay.eraseOwed`, read in
+  `Vault.checkFailureStateLocked` and `Vault.unlockWithVaultKey`): `aWrongLastTryKilledAfterItsOwedCountErasesFirstAfterARestart`,
+  `aBiometricUnlockOnAnOwedCountErases`. A count at the erase count gets one verdict, as after a try cut short:
+  `aRightLastTryCutShortByACrashOpensAfterARestart`, `aBiometricUnlockAfterACrashOnTheRightLastTryOpens`. When every write fails right after
+  the last allowed try is counted, a restart gives that one verdict and the next restart erases first, so at most one verdict follows the
+  last allowed try: `withEveryWriteFailingARestartGivesOneMoreVerdictOnly`. No claim line covers this.
