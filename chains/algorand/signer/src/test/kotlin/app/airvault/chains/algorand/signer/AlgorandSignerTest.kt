@@ -2,6 +2,7 @@ package app.airvault.chains.algorand.signer
 
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.AlgoSignResponse
+import app.airvault.chains.algorand.AlgorandNetwork
 import app.airvault.chains.algorand.bytesToSign
 import app.airvault.core.model.Approval
 import app.airvault.core.model.Curve
@@ -68,6 +69,71 @@ class AlgorandSignerTest {
         assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")
     }
 
+    /**
+     * Each rule of the check that refuses from the transaction alone refuses at decode, with the reason the check gives, so the signing path
+     * opens no key for it (#2887). The transport decoder accepts every request of the table.
+     */
+    @Test
+    fun decodeRefusesEveryRequestTheRequestOnlyRulesRefuse() {
+        for ((name, reason, request) in requestOnlyRefusals()) {
+            val algo = assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(request.body), name).request
+            assertEquals(reason, assertIs<AlgorandRequestCheck.Result.Refused>(AlgorandRequestCheck.check(algo, listOf(ALGO_SENDER)), name).reason, name)
+            assertEquals(reason, assertIs<AlgorandDecoded.Rejected>(AlgorandSigner.decode(request), name).reason, name)
+        }
+    }
+
+    /** A decoded value made without [AlgorandSigner.decode] is refused by the same rules before the account's public key is read (#2887). */
+    @Test
+    fun signRunsTheRequestOnlyRulesBeforeItReadsAKey() {
+        for ((name, reason, request) in requestOnlyRefusals()) {
+            val algo = assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(request.body), name).request
+            val unchecked = AlgorandDecoded.Ok(request, algo, AlgoTxnDecoder.decode(algo.signData))
+            val keys = FakeKeys(derived = ALGO_SENDER)
+
+            val refused = assertFailsWith<IllegalArgumentException>(name) { AlgorandSigner.sign(unchecked, approval, keys) }
+
+            assertEquals(reason, refused.message, name)
+            assertEquals(0, keys.publicKeyReads, name)
+            assertTrue(keys.signed.isEmpty(), name)
+        }
+    }
+
+    /** The valid requests of this class decode as Ok: the request-only rules refuse none of them, a close-out without a receiver included. */
+    @Test
+    fun decodeAcceptsTheValidRequests() {
+        val valid = listOf(paymentFields(), assetTransferFields(), paymentFields() - "rcv" - "amt", assetTransferFields() - "arcv" - "aamt")
+        assertIs<AlgorandDecoded.Ok>(AlgorandSigner.decode(request))
+        for (fields in valid) assertIs<AlgorandDecoded.Ok>(AlgorandSigner.decode(unparsed(fields)), fields.keys.toString())
+    }
+
+    /**
+     * One request for each rule of the check that refuses from the transaction alone, named, with the reason the check gives. Each is sent by
+     * [ALGO_SENDER], the key of account 0, so no rule that reads a key refuses it first.
+     */
+    private fun requestOnlyRefusals(): List<Triple<String, String, AppRequest>> = listOf(
+        Triple("a rekey", AlgorandRequestCheck.REKEY_REFUSED, unparsed(paymentFields() + ("rekey" to Pack.Bin(ByteArray(32) { 8 })))),
+        Triple("a clawback", AlgorandRequestCheck.CLAWBACK_REFUSED, unparsed(assetTransferFields() + ("asnd" to Pack.Bin(ByteArray(32) { 5 })))),
+        Triple("a payment to the zero address", AlgorandRequestCheck.ZERO_ADDRESS_PAYMENT, unparsed(paymentFields() - "rcv")),
+        Triple("a transfer to the zero address", AlgorandRequestCheck.ZERO_ADDRESS_TRANSFER, unparsed(assetTransferFields() - "arcv")),
+        Triple("a network Lensly does not sign for", AlgorandRequestCheck.UNKNOWN_NETWORK, unparsed(paymentFields() + ("gen" to Pack.Str("betanet-v1.0")))),
+        Triple(
+            "a genesis hash of another network",
+            AlgorandRequestCheck.GENESIS_HASH_MISMATCH,
+            unparsed(paymentFields() + ("gh" to Pack.Bin(AlgorandNetwork.MAINNET.genesisHash))),
+        ),
+    )
+
+    /** The fields of a testnet transfer of 5 units of asset 31566704 from [ALGO_SENDER], as [paymentFields] for a payment. */
+    private fun assetTransferFields(): Map<String, Pack> = paymentFields() - "amt" - "rcv" + mapOf(
+        "type" to Pack.Str("axfer"),
+        "xaid" to Pack.UInt(31_566_704),
+        "aamt" to Pack.UInt(5),
+        "arcv" to Pack.Bin(ByteArray(32) { 9 }),
+    )
+
+    /** The request for the transaction [fields] with the header of [request], built without the parser, which refuses some of these itself. */
+    private fun unparsed(fields: Map<String, Pack>): AppRequest = AppRequest(request.header, algoRequestCbor(canonicalTxn(fields)))
+
     /** The request as the parser reads it, for the transaction [TXN] on account 0 of [PATH]. */
     private val request: AppRequest = assertIs<ParseOutcome.Parsed>(
         AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, requestCbor(), ParserLimits()),
@@ -84,7 +150,13 @@ class AlgorandSignerTest {
     private class FakeKeys(private val derived: ByteArray) : KeyAccess {
         val signed = mutableListOf<ByteArray>()
 
-        override fun publicKey(curve: Curve, path: Path): PublicKey = PublicKey(curve, derived)
+        /** How many times a public key was read. */
+        var publicKeyReads = 0
+
+        override fun publicKey(curve: Curve, path: Path): PublicKey {
+            publicKeyReads++
+            return PublicKey(curve, derived)
+        }
 
         override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
             signed += message

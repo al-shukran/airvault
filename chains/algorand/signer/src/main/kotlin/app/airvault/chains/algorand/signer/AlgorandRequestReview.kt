@@ -194,7 +194,8 @@ object AlgorandRequestCheck {
 
     /**
      * [checkSigner] for [txn], the transaction that [signData] reads to, which the caller decoded before any key was opened. The rules are the
-     * same as for [signData] read here, so a signer that checks [txn] refuses what the review refused.
+     * same as for [signData] read here, so a signer that checks [txn] refuses what the review refused. The rules of [requestOnlyRefusal] run
+     * first, so a request that breaks one of them and also names another sender gives that rule's reason.
      */
     fun checkSigner(
         signData: ByteArray,
@@ -205,20 +206,34 @@ object AlgorandRequestCheck {
         assets: AsaCatalog = AsaCatalog.EMPTY,
         origin: String? = null,
     ): Result {
-        if (txn.rekeyTo != null) return Result.Refused(REKEY_REFUSED)
+        requestOnlyRefusal(txn)?.let { return Result.Refused(it) }
         if (!txn.sender.contentEquals(signer)) return Result.Refused(NOT_THIS_SENDER)
-        if (txn is AssetTransfer && txn.assetSender != null) return Result.Refused(CLAWBACK_REFUSED)
-        zeroAddressRefusal(txn)?.let { return Result.Refused(it) }
-        // A transaction without a genesis ID names its network by the genesis hash alone; one with an ID must name a known network.
-        val network = if (txn.genesisId.isEmpty()) {
-            AlgorandNetwork.ofGenesisHash(txn.genesisHash)
-        } else {
-            AlgorandNetwork.ofGenesisId(txn.genesisId)
-        } ?: return Result.Refused(UNKNOWN_NETWORK)
-        if (!txn.genesisHash.contentEquals(network.genesisHash)) return Result.Refused(GENESIS_HASH_MISMATCH)
+        val network = networkOf(txn) ?: return Result.Refused(UNKNOWN_NETWORK)
         val asset = (txn as? AssetTransfer)?.let { assets.lookup(network, it.assetId) }
         return Result.Ok(AlgorandRequestReview(index, signer, txn, network, signData, requestId, asset, origin))
     }
+
+    /**
+     * The refusal of [txn] by the rules whose input is the transaction alone, or null when none of them refuses it: a rekey, a clawback, an
+     * amount sent to the zero address, a network Lensly does not sign for, or a genesis hash that is not its network's. These rules read no
+     * key, so [AlgorandSigner.decode] runs them before any key is opened, and [checkSigner] runs them first (#2887). The rules that read the
+     * wallet's keys or the signing key ([UNKNOWN_ACCOUNT], [NOT_THIS_SENDER], [DIFFERENT_ADDRESS]) are not here.
+     */
+    fun requestOnlyRefusal(txn: AlgoTxn): String? {
+        if (txn.rekeyTo != null) return REKEY_REFUSED
+        if (txn is AssetTransfer && txn.assetSender != null) return CLAWBACK_REFUSED
+        zeroAddressRefusal(txn)?.let { return it }
+        val network = networkOf(txn) ?: return UNKNOWN_NETWORK
+        if (!txn.genesisHash.contentEquals(network.genesisHash)) return GENESIS_HASH_MISMATCH
+        return null
+    }
+
+    /**
+     * The network [txn] names, or null for one Lensly does not sign for. A transaction without a genesis ID names its network by the genesis
+     * hash alone; one with an ID must name a known network.
+     */
+    private fun networkOf(txn: AlgoTxn): AlgorandNetwork? =
+        if (txn.genesisId.isEmpty()) AlgorandNetwork.ofGenesisHash(txn.genesisHash) else AlgorandNetwork.ofGenesisId(txn.genesisId)
 
     /**
      * The refusal of an amount above zero sent to the zero address, or null. The decoder reads an omitted receiver as the zero address, so a
