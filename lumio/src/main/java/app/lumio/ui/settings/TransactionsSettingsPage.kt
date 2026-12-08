@@ -56,12 +56,15 @@ fun TransactionsSettingsPage(
             text = "After Lensly signs, Lumio waits this long before sending, so you can still stop it. At 0 s, Lumio waits for Send Now and never sends on its own.",
             modifier = Modifier.padding(top = ClearAirSpacing.xs + 3.dp),
         )
-        ClearAirNote(
-            text = "The countdown shows on \"Signed by Lensly\", with Send Now and Stop, Don't Send. " +
-                "The default is ${TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS} seconds.",
-            modifier = Modifier.padding(top = ClearAirSpacing.md + 2.dp),
-            vertical = 14.dp,
-        )
+        // At 0 s there is no countdown, so the note that names it shows only above 0 s.
+        if (settings.lastChanceSeconds > 0) {
+            ClearAirNote(
+                text = "The countdown shows on \"Signed by Lensly\", with Send Now and Stop, Don't Send. " +
+                    "The default is ${TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS} seconds.",
+                modifier = Modifier.padding(top = ClearAirSpacing.md + 2.dp),
+                vertical = 14.dp,
+            )
+        }
         comments()
     }
 }
