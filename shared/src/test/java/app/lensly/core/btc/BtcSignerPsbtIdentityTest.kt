@@ -56,7 +56,7 @@ class BtcSignerPsbtIdentityTest {
                         InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING
                     }
 
-                    val signed = BtcFixtures.signerOf(account, seed, policy).sign(psbt, BtcParsedScripts.of(psbt), unverifiedAmountsConfirmed = true).psbt
+                    val signed = BtcFixtures.signerOf(account, seed, policy).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed), unverifiedAmountsConfirmed = true).psbt
 
                     val label = "${type.name} sighash=$sighash previousTransaction=$withPrevious"
                     assertFalse(Psbt.write(signed).toByteArray().contentEquals(Psbt.write(psbt).toByteArray()), "$label: nothing was signed")
@@ -79,7 +79,7 @@ class BtcSignerPsbtIdentityTest {
         // Inputs total 140,000 sats and outputs total 135,000 sats.
         val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(account, paid = 100_000L, change = 35_000L))
 
-        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt
+        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt
 
         assertFalse(Psbt.write(signed).toByteArray().contentEquals(Psbt.write(psbt).toByteArray()), "nothing was signed")
         assertContentEquals(
@@ -98,13 +98,13 @@ class BtcSignerPsbtIdentityTest {
         val marked = plain.withInputEntries(0, listOf(BtcPsbt.RISK_MARK))
 
         val signer = BtcFixtures.signerOf(account, seed)
-        val signed = signer.sign(marked, BtcParsedScripts.of(marked)).psbt
+        val signed = signer.sign(marked, BtcParsedScripts.of(marked), WalletKeyAccess(seed)).psbt
 
         assertContentEquals(
             Psbt.write(oracle(marked, listOf(0 to spend))).toByteArray(),
             Psbt.write(signed).toByteArray(),
         )
-        assertEquals(signer.sign(plain, BtcParsedScripts.of(plain)).psbt.inputs[0].partialSigs, signed.inputs[0].partialSigs)
+        assertEquals(signer.sign(plain, BtcParsedScripts.of(plain), WalletKeyAccess(seed)).psbt.inputs[0].partialSigs, signed.inputs[0].partialSigs)
         assertEquals(listOf(BtcPsbt.RISK_MARK), signed.inputs[0].unknown)
     }
 

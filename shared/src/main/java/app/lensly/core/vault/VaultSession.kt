@@ -814,6 +814,7 @@ class VaultSession constructor(
      * photo copies of a Duress Password are not all made (see [photoCopiesPending]) the decoy's public key after it.
      */
     fun photoPrivateKey(): ByteArray? = synchronized(this) {
+        if (photoPrivateKeyHookForTesting?.invoke(side) == false) return@synchronized null
         val record = getVaultRecord(VaultRecordNames.PHOTO_KEY) ?: return@synchronized null
         try {
             record.copyOfRange(0, minOf(record.size, MediaEnvelope.KEY_BYTES))
@@ -986,6 +987,10 @@ var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
 /** Test hook: called when [VaultSession.ensurePhotoKeyRecord] runs. A throw fails it. Used by :vault's tests. */
 @Volatile
 var photoKeyHookForTesting: (() -> Unit)? = null
+
+/** Test hook: called with the vault's side when [VaultSession.photoPrivateKey] runs. A throw fails the read; false reads as no photo key. Used by :vault's tests. */
+@Volatile
+var photoPrivateKeyHookForTesting: ((Int) -> Boolean)? = null
 
 internal fun encodeBlob(sealed: ByteArray): ByteArray = byteArrayOf(BLOB_VERSION) + sealed
 
