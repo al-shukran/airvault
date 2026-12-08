@@ -1174,6 +1174,57 @@ class VaultSignPortsTest {
     }
 
     /**
+     * The same as [anApprovalSignsNoOtherRequestOfTheSameAccountAndChain], for personal messages (#1949). The owner approves one message from the
+     * test wallet's account 0. Another message from the same account, on the same chain, is refused when it is signed, and nothing is signed for it.
+     * The EVM signer checks only the chain and the sender of a message, so only the approval tells the two apart. The approved message still signs.
+     */
+    @Test
+    fun anApprovalOfOneMessageSignsNoOtherMessage() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val fingerprint = fingerprintOf(ports)
+            val approved = reviewed(ports, id, personalMessage("Log in to example.org", fingerprint))
+            val other = reviewed(ports, id, personalMessage("Send all funds to 0x9858", fingerprint))
+            val approval = approvalOf(approved)
+
+            val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(other, approval) } }
+
+            assertEquals("This request changed after you approved it. Nothing was signed.", refused.message)
+            assertTrue(runBlocking { ports.appSign(approved, approval) }.isNotEmpty())
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * An approval is for one kind of request (#1949). The approval of a transfer from account 0 signs no personal message from the same account on
+     * the same chain, and the approval of such a message signs no transfer. Each is refused before any key is opened, and nothing is signed.
+     */
+    @Test
+    fun anApprovalOfOneKindSignsNoRequestOfAnotherKind() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val fingerprint = fingerprintOf(ports)
+            val transaction = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
+            val message = reviewed(ports, id, personalMessage("Log in to example.org", fingerprint))
+
+            val messageWithTransactionApproval = assertFailsWith<IllegalArgumentException> {
+                runBlocking { ports.appSign(message, approvalOf(transaction)) }
+            }
+            val transactionWithMessageApproval = assertFailsWith<IllegalArgumentException> {
+                runBlocking { ports.appSign(transaction, approvalOf(message)) }
+            }
+
+            assertEquals("This request changed after you approved it. Nothing was signed.", messageWithTransactionApproval.message)
+            assertEquals("This request changed after you approved it. Nothing was signed.", transactionWithMessageApproval.message)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * An approval is for the whole request, its header included (#656). The owner approves a transfer from account 0 of the test wallet. The same
      * transfer whose header names another master fingerprint is another request. The review does not show that fingerprint, and the EVM signer does
      * not read it, so only the approval refuses it: it is refused before any key is opened, and nothing is signed for it.
@@ -1765,6 +1816,14 @@ class VaultSignPortsTest {
     /** The review of [request] against wallet [id], which must pass every check. */
     private fun reviewed(ports: VaultSignPorts, id: String, request: AppRequest): AppPrepared.Ready =
         assertIs<AppPrepared.Ready>(runBlocking { ports.appPrepare(id, request) })
+
+    /** The approval of [ready] with every check of its review ticked. */
+    private fun approvalOf(ready: AppPrepared.Ready): Approval =
+        assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+    /** The eth-sign-request a wallet sends for the personal message [text] from account 0 of the wallet with [fingerprint], on Monad. */
+    private fun personalMessage(text: String, fingerprint: Int): AppRequest =
+        evmRequest(text.toByteArray(Charsets.UTF_8), MONAD, fingerprint = fingerprint, dataType = DataType.PERSONAL_MESSAGE)
 
     /** The frames [ports] answers [request] with, once it is reviewed and every check of its review is ticked. */
     private fun signedFrames(ports: VaultSignPorts, id: String, request: AppRequest): List<String> {
