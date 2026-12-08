@@ -8,6 +8,7 @@ import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.wallet.WalletKeyAccess
 import app.lensly.core.wallet.toHex
 import app.lumio.data.Clock
 import app.lumio.data.MonotonicClock
@@ -166,7 +167,7 @@ class BtcSendNetworkTest {
         val coin = BtcCoin(spend.funding, 0, 0, 0)
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, BtcSpendable(listOf(coin), nextChangeIndex = 0), recipient, 30_000L, 2.0)
-        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur))
+        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur))
         return plan to tx
     }
 
@@ -528,7 +529,7 @@ class BtcSendNetworkTest {
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
         assertTrue(plan.psbt.inputs.single().unknown.isEmpty(), "an unmarked input carries no mark, so Lensly shows its caution")
-        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur))
+        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur))
         assertEquals(plan.tx.txOut, tx.value.txOut)
     }
 
