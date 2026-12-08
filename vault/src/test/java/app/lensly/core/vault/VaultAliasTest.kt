@@ -12,6 +12,12 @@ class VaultAliasTest {
         listOf("k1", "k2", "k3", "k4", "k5", "k6", "k7.4", "k8.abc", "k11").forEach { assertTrue(VaultKeystore.isVaultAlias(it), it) }
     }
 
+    /** Disable, invalidation, a failed reseal and a wipe delete the biometric key through this list, so a Lumio 1.1.0 key (k6) goes too. */
+    @Test
+    fun theBiometricKeyIsDeletedInBothForms() {
+        assertEquals(listOf("k11", "k6"), VaultKeystore.BIOMETRIC_KEY_ALIASES)
+    }
+
     @Test
     fun theRegistrysFloorAndRevocationKeysAreLeft() {
         listOf("k9.12", "k10.00000000deadbeef").forEach { assertFalse(VaultKeystore.isVaultAlias(it), it) }

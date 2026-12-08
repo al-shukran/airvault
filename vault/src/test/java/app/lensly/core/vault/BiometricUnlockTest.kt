@@ -408,6 +408,72 @@ class BiometricUnlockTest {
         assertFalse(biometric.releasedKeyPresent())
     }
 
+/**
+     * The Keystore refuses to delete the 1.1.0 key after the move wrote the current form (a stop between the write and the delete leaves
+     * the same state). The next unlock reads the file as the 1.1.0 form, fails, and turns biometric unlock off. It fails closed: no other
+     * vault opens, and the password still works.
+     */
+    @Test
+    fun aRefusedReleasedKeyDeleteAfterTheMoveTurnsItOffAtTheNextUnlockAndThePasswordStillWorks() {
+        val session = openApp()
+        installReleasedForm(session)
+        session.close()
+        biometric.refuseReleasedDelete = true
+
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+        assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
+
+        assertFalse(unlock.isOn())
+        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
+        assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session.close()
+    }
+
+    /** A 1.1.0 key with no file, as a 1.1.0 enable stopped during its prompt leaves it, is deleted by enable, so the next unlock opens. */
+    @Test
+    fun anEnableDeletesAStaleReleasedKeySoTheNextUnlockOpens() {
+        biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val session = openApp()
+        val vaultKey = session.copyOfVaultKey()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+
+        assertFalse(biometric.releasedKeyPresent(), "the stale 1.1.0 key is deleted")
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertContentEquals(vaultKey, opened.copyOfVaultKey())
+        opened.close()
+    }
+
+    /** A disable whose 1.1.0 key delete the Keystore refused leaves that key. The next enable deletes it, so the unlock after opens. */
+    @Test
+    fun anEnableAfterADisableThatLeftTheReleasedKeyOpensAtTheNextUnlock() {
+        val session = openApp()
+        installReleasedForm(session)
+        biometric.refuseReleasedDelete = true
+        runBlocking { unlock.disable() }
+        assertTrue(!unlock.isOn() && biometric.releasedKeyPresent(), "no file, and the 1.1.0 key is left")
+        biometric.refuseReleasedDelete = false
+
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+    }
+
+    /** A stale 1.1.0 key that the Keystore will not delete makes enable fail, so biometric unlock is never on in a form unlock misreads. */
+    @Test
+    fun anEnableWhoseStaleReleasedKeyCannotBeDeletedLeavesItOff() {
+        biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        biometric.refuseReleasedDelete = true
+        val session = openApp()
+
+        assertFalse(runBlocking { unlock.enable(session) })
+        session.close()
+
+        assertFalse(unlock.isOn())
+        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
+        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(vault) })
+    }
+
     @Test
     fun anInvalidatedReleasedKeyTurnsItOff() {
         val session = openApp()
@@ -688,6 +754,9 @@ class BiometricUnlockTest {
         var releasedKey: SecretKey? = null
         var onReleasedKeyDeleted: (() -> Unit)? = null
 
+        /** True while the Keystore refuses to delete the 1.1.0 key, as `AndroidBiometricCrypto` swallows such a refusal. */
+        var refuseReleasedDelete = false
+
         /** A copy of every value a prompt opened. */
         val opened = mutableListOf<ByteArray>()
 
@@ -715,7 +784,7 @@ class BiometricUnlockTest {
 
         override fun deleteKey() {
             keyMade = false
-            releasedKey = null
+            if (!refuseReleasedDelete) releasedKey = null
         }
 
         override fun releasedKeyPresent(): Boolean = releasedKey != null
@@ -728,6 +797,7 @@ class BiometricUnlockTest {
         }
 
         override fun deleteReleasedKey() {
+            if (refuseReleasedDelete) return
             releasedKey = null
             onReleasedKeyDeleted?.invoke()
         }

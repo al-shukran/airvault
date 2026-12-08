@@ -190,7 +190,10 @@ object VaultKeystore {
      * Deletes the biometric unlock key in both forms, the current one and Lumio 1.1.0's, whichever the Keystore holds. Each one is tried even
      * after the other is refused, and the first refusal is rethrown at the end.
      */
-    fun deleteBiometricKey() = forEachKeepingFirstFailure(listOf(BIOMETRIC_KEY_ALIAS, RELEASED_BIOMETRIC_KEY_ALIAS)) { delete(it) }
+    fun deleteBiometricKey() = forEachKeepingFirstFailure(BIOMETRIC_KEY_ALIASES) { delete(it) }
+
+    /** The aliases [deleteBiometricKey] deletes: the current biometric key, then Lumio 1.1.0's. */
+    internal val BIOMETRIC_KEY_ALIASES = listOf(BIOMETRIC_KEY_ALIAS, RELEASED_BIOMETRIC_KEY_ALIAS)
 
     /** True when the Keystore holds Lumio 1.1.0's biometric unlock key, so the sealed Vault Key is in the 1.1.0 form. */
     fun hasReleasedBiometricKey(): Boolean = keyStore().containsAlias(RELEASED_BIOMETRIC_KEY_ALIAS)
