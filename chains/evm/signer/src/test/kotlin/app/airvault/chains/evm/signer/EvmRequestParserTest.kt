@@ -131,7 +131,33 @@ class EvmRequestParserTest {
         val parsed = parsedOf(txRequest(preEip155, DataType.TRANSACTION))
 
         assertEquals(null, reviewChainId(EvmRequestBody.decode(parsed.body)))
-        assertEquals(NO_NETWORK, assertIs<EvmReviewResult.Refused>(reviewOf(parsed)).reason)
+        // The reader does not decode a transaction without the EIP-155 fields, so its reason is shown, as with the chain field (#2933).
+        val reason = "This request holds data that is not valid, or that is in a form Lensly does not read."
+        assertEquals(reason, assertIs<EvmReviewResult.Refused>(reviewOf(parsed)).reason)
+        assertEquals(reason, assertIs<EvmReviewResult.Refused>(reviewOf(parsedOf(txRequest(preEip155, DataType.TRANSACTION, 1L)))).reason)
+    }
+
+    // #2933: a transaction that does not decode is refused with the reader's reason, with or without the chain field, never as naming
+    // no network.
+    @Test
+    fun aTransactionThatDoesNotDecodeIsRefusedWithTheReadersReasonWithOrWithoutTheChainField() {
+        val type3 = typedTx(TxType.EIP1559, 1L).also { it[0] = 0x03 }
+        val shortTo = legacyFields(listOf(RlpString.create(BigInteger.ONE), RlpString.create(ByteArray(0)), RlpString.create(ByteArray(0))))
+            .toMutableList().also { it[3] = RlpString.create(Numeric.hexStringToByteArray(TO).copyOf(19)) }
+        val cases = listOf(
+            Triple("type 0x03 on chain 1", txRequest(type3, DataType.TYPED_TRANSACTION), txRequest(type3, DataType.TYPED_TRANSACTION, 1L)) to
+                "only EIP-2930 (type 0x01) and EIP-1559 (type 0x02) typed transactions are supported",
+            Triple(
+                "legacy on chain 1 with a 19-byte to",
+                txRequest(RlpEncoder.encode(RlpList(shortTo)), DataType.TRANSACTION),
+                txRequest(RlpEncoder.encode(RlpList(shortTo)), DataType.TRANSACTION, 1L),
+            ) to "to must be 20 bytes, or empty for contract creation",
+        )
+        for ((case, reason) in cases) {
+            val (name, withoutField, withField) = case
+            assertEquals(reason, assertIs<EvmReviewResult.Refused>(reviewOf(parsedOf(withoutField)), name).reason, name)
+            assertEquals(reason, assertIs<EvmReviewResult.Refused>(reviewOf(parsedOf(withField)), name).reason, name)
+        }
     }
 
     @Test

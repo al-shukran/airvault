@@ -63,6 +63,13 @@ internal fun reviewChainId(parsed: ParsedRequest): Long? =
     (parsed.typed as? TypedDataParser.Result.Ok)?.data?.domainChainId?.longValueExact() ?: readChainId(parsed)
 
 /**
+ * The refusal of [parsed] when [reviewChainId] names no chain. A transaction that did not decode names none, and is refused with the
+ * transaction reader's reason, as the same request with the chain field is; any other request is refused as naming no network (#2933).
+ */
+internal fun noChainRefusal(parsed: ParsedRequest): String =
+    (parsed.tx as? UnsignedTx.Result.Rejected)?.let { EvmRefusals.shown(it.reason) } ?: NO_NETWORK
+
+/**
  * The parser of eth-sign-request (spec 3.2). It reads the request and parses its data: a transaction as RLP, typed data as EIP-712 and a
  * call or multicall inside the transaction. The result is kept as the body, which the app reads back with [EvmRequestBody.decode]. A request
  * that a parse refuses still carries the refusal in its body, so the review shows it.
