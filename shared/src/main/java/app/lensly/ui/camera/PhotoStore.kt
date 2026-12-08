@@ -4,6 +4,7 @@ import android.media.MediaDataSource
 import app.lensly.core.vault.MediaEnvelope
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.commitTemp
+import app.lensly.core.vault.overwriteBestEffort
 import app.lensly.core.vault.overwriteInPlace
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -246,14 +247,17 @@ private fun withoutRecord(plain: ByteArray): ByteArray {
 internal suspend fun shredThenStart(shred: () -> Boolean, shredContext: CoroutineContext, start: () -> Boolean): Boolean =
     withContext(shredContext) { shred() } && start()
 
-/** Overwrites [file] with random bytes (through [overwrite]), then deletes it. A file that cannot be overwritten is deleted all the same. True when it is gone. */
+/**
+ * Overwrites [file] with random bytes (through [overwrite]), then deletes it. True when it is gone. The delete is always tried: a file
+ * whose overwrite failed is deleted all the same, and an [Error] that [overwriteBestEffort] does not catch is rethrown after the delete.
+ */
 internal fun shredFile(file: File, overwrite: (File) -> Unit = ::overwriteInPlace): Boolean {
     try {
-        overwrite(file)
-    } catch (e: IOException) {
-        // Deleted below all the same.
+        overwriteBestEffort(file, overwrite)
+    } finally {
+        if (file.exists()) file.delete()
     }
-    return !file.exists() || file.delete()
+    return !file.exists()
 }
 
 /** The plain bytes of one sealed video after its record, read through [reader]. Each read decrypts only the chunks it needs. */

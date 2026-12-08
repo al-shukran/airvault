@@ -2,6 +2,7 @@ package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
+import app.lensly.core.wallet.WalletKeyAccess
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.TxOut
@@ -44,13 +45,27 @@ class BtcSignerTest {
             assertTrue(review.allInputsVerified)
             assertFalse(review.requiresConfirmation)
 
-            val signed = signer.sign(psbt, BtcParsedScripts.of(psbt)).psbt
+            val signed = signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt
             val tx = BtcFixtures.finalize(signed, listOf(spend))
             val prevouts = BtcFixtures.prevouts(listOf(spend))
             assertTrue(BtcFixtures.verifies(tx, prevouts), "${type.name}: interpreter rejects the signed transaction")
             // Negative control: an output changed after signing must fail, so the check above means something.
             val tampered = tx.copy(txOut = tx.txOut.mapIndexed { i, out -> if (i == 0) out.copy(amount = Satoshi(30_001L)) else out })
             assertFalse(BtcFixtures.verifies(tampered, prevouts), "${type.name}: a changed output still verifies")
+        }
+    }
+
+    @Test
+    fun signingKeysOfAnotherSeedThanTheReviewKeysAreRefusedForEveryScriptType() {
+        val otherSeed = seed.copyOf().also { it[0] = (it[0] + 1).toByte() }
+        for (type in ScriptType.entries) {
+            val account = BtcAccount.fromSeed(seed, testnet4, type)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), paying(account, paid = 30_000L, change = 60_000L))
+            val signer = BtcFixtures.signerOf(account, seed)
+            assertFailsWith<IllegalStateException>(type.name) {
+                signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(otherSeed))
+            }
         }
     }
 
@@ -70,7 +85,7 @@ class BtcSignerTest {
             review.inputs.map { it.ownerPath },
         )
 
-        val tx = BtcFixtures.finalize(BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt, spends)
+        val tx = BtcFixtures.finalize(BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt, spends)
         assertTrue(BtcFixtures.verifies(tx, BtcFixtures.prevouts(spends)))
     }
 
@@ -84,7 +99,7 @@ class BtcSignerTest {
         )
         // Inputs total 110,000 sats and outputs total 105,000 sats.
         val psbt = BtcFixtures.psbt(spends, paying(account, paid = 80_000L, change = 25_000L))
-        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt))
+        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed))
 
         assertNull(signed.review.inputs[1].ownerPath)
         assertTrue(signed.review.inputs[1].amountVerified)
@@ -115,7 +130,7 @@ class BtcSignerTest {
         val account = BtcAccount.fromSeed(seed, testnet4, ScriptType.TAPROOT)
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
         val psbt = BtcPsbt.withCompanionMarker(BtcFixtures.psbt(listOf(spend), paying(account, paid = 30_000L, change = 60_000L)))
-        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt
+        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt
         assertTrue(BtcPsbt.hasCompanionMarker(signed))
 
         val bytes = Psbt.write(signed).toByteArray()

@@ -1,6 +1,7 @@
 package app.lensly.app.sign
 
 import app.airvault.chains.algorand.AlgorandNetwork
+import app.airvault.core.model.RecordRow
 import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.EVM_FAMILY
@@ -9,8 +10,9 @@ import kotlin.test.assertEquals
 import org.junit.Test
 
 /**
- * Which addresses the Activity detail lists for a record, on each chain. A value is listed only when it is an address on the record's own
- * chain, so a legacy Bitcoin address in a Solana row is text, and a number that has the shape of a Solana address is not one.
+ * Which addresses the Activity detail lists for a record, on each chain. A row is listed only when the review showed it as an address, so a
+ * text row is never listed, whatever its text reads as: a legacy Bitcoin address in a Solana memo, or a number with the shape of a Solana
+ * address.
  */
 class RecordAddressesTest {
 
@@ -32,8 +34,8 @@ class RecordAddressesTest {
         address: String? = null,
         to: String? = null,
         tokenContract: String? = null,
-        fee: List<Pair<String, String>> = emptyList(),
-        params: List<Pair<String, String>> = emptyList(),
+        fee: List<RecordRow> = emptyList(),
+        params: List<RecordRow> = emptyList(),
         bitcoin: BitcoinRecordFacts? = null,
     ) = ReviewRecord(
         atMs = 1_700_000_000_000L,
@@ -54,6 +56,10 @@ class RecordAddressesTest {
         bitcoin = bitcoin,
     )
 
+    private fun address(label: String, value: String) = RecordRow(label, value, isAddress = true)
+
+    private fun text(label: String, value: String) = RecordRow(label, value, isAddress = false)
+
     @Test
     fun aBitcoinRecordListsEachOutputAddressAndMarksItsChange() {
         val facts = BitcoinRecordFacts(
@@ -65,7 +71,7 @@ class RecordAddressesTest {
                 BitcoinRecordOutput(address = bitcoinChange, script = null, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
-            feeRateSatPerVb = 2.0,
+            feeRateTenths = 20L,
             notices = emptyList(),
         )
         val rec = record(kind = ReviewKind.BITCOIN_TRANSACTION, networkName = "Bitcoin Testnet4", bitcoin = facts)
@@ -87,8 +93,9 @@ class RecordAddressesTest {
             address = evmSender,
             to = evmRecipient,
             tokenContract = evmContract,
-            fee = listOf("Gas Limit" to "21000"),
-            params = listOf("spender" to evmSpender, "value" to "25000000", "note" to "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"),
+            fee = listOf(text("Gas Limit", "21000")),
+            // The note reads as an address, but the review showed it as text.
+            params = listOf(address("spender", evmSpender), text("value", "25000000"), text("note", evmRecipient)),
         )
 
         assertEquals(EVM_FAMILY, recordChainOf(rec))
@@ -117,13 +124,13 @@ class RecordAddressesTest {
             networkName = "Solana",
             address = solanaSigner,
             params = listOf(
-                "Program" to solanaProgram,
-                "Mint" to solanaMint,
-                "Amount" to "1000000",
-                // A number of 32 base58 digits has the shape of a Solana address, but it is not a 32-byte key.
-                "Lamports" to "12345678912345678912345678912345",
-                // A legacy Bitcoin address is not a Solana address, even though it is base58.
-                "Memo" to bitcoinPaid,
+                address("Program", solanaProgram),
+                address("Mint", solanaMint),
+                text("Amount", "1000000"),
+                // A number of 32 base58 digits has the shape of a Solana address; the review showed it as text.
+                text("Lamports", "12345678912345678912345678912345"),
+                // A memo that reads as an address the review showed as text.
+                text("Memo", solanaSigner),
             ),
         )
 
@@ -144,10 +151,10 @@ class RecordAddressesTest {
             networkName = AlgorandNetwork.TESTNET.displayName,
             address = algorandSender,
             params = listOf(
-                "Receiver" to algorandReceiver,
-                "Asset creator" to algorandReceiver,
-                "Amount" to "1000",
-                "Note" to bitcoinPaid,
+                address("Receiver", algorandReceiver),
+                address("Asset creator", algorandReceiver),
+                text("Amount", "1000"),
+                text("Note", algorandSender),
             ),
         )
 
@@ -172,7 +179,7 @@ class RecordAddressesTest {
 
     @Test
     fun aRecordWithNoChainAndNoAddressListsNothing() {
-        val rec = record(kind = ReviewKind.MESSAGE, params = listOf("text" to "hello"))
+        val rec = record(kind = ReviewKind.MESSAGE, params = listOf(text("text", "hello")))
 
         assertEquals(null, recordChainOf(rec))
         assertEquals(emptyList(), recordAddressesOf(rec))
