@@ -44,7 +44,7 @@ To install Lensly:
 1. On an online computer, download the APK and `SHA256SUMS` from the release page.
 2. Check the APK's hash against `SHA256SUMS`: `shasum -a 256 <apk>` on macOS, or `sha256sum <apk>` on Linux.
 3. Check the signing certificate with `apksigner verify --print-certs <apk>`, from the Android SDK build-tools. Compare the certificate SHA-256 digest with the one in the release notes.
-4. Move the APK to the offline phone by USB with `adb install -r <apk>`, or by file copy and a normal install.
+4. Move the APK to the offline phone by USB with `adb install <apk>`, or by file copy and a normal install. To update, uninstall the old version first (`adb uninstall app.lensly`, or in Android settings), then install the new APK.
 
 A hash from the same release page shows that the file matches that page. It does not show who signed the file. Only the certificate digest, compared with the digest of an earlier release you installed, shows that the signing key is the same.
 
@@ -64,4 +64,4 @@ If Android requires developer verification for sideloaded apps, AirVault will re
 
 Obtainium applies to Lumio only, the companion app on the online phone. It can track Lumio's GitHub releases and install their APKs. It is an optional way to update Lumio, and the checks above are then yours to make for each update.
 
-Never install Obtainium, or any other app that checks for updates over a network, on the Lensly phone. Lensly is updated only by manual sideload transfer: follow the steps above, then move the APK to the offline phone over USB with `adb install -r`, after the hash and signing-certificate checks pass.
+Never install Obtainium, or any other app that checks for updates over a network, on the Lensly phone. Lensly is updated only by manual sideload transfer: follow the steps above, then uninstall the old version and move the APK to the offline phone over USB with `adb install`, after the hash and signing-certificate checks pass.

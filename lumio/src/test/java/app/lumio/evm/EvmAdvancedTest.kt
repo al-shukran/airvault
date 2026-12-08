@@ -22,7 +22,10 @@ import org.web3j.utils.Numeric
 class EvmAdvancedTest {
     private val sepolia = EvmChain(11155111L, "Sepolia", "ETH", 18, testnet = true, explorerUrl = null)
 
-    /** The send the network prepared: nonce 7, 21000 gas, a fee cap of 30 gwei and a priority fee of 1.5 gwei, with 1 ETH in the balance. */
+    /**
+     * The send the network prepared: nonce 7 (the pending count), a confirmed count of 5, 21000 gas, a fee cap of 30 gwei and a priority fee of
+     * 1.5 gwei, with 1 ETH in the balance.
+     */
     private val suggested = PreparedSend(
         chain = sepolia,
         index = 0,
@@ -34,6 +37,7 @@ class EvmAdvancedTest {
         maxFeePerGas = gwei("30"),
         maxPriorityFeePerGas = gwei("1.5"),
         balanceWei = BigInteger.TEN.pow(18),
+        confirmedNonce = 5,
     )
 
     /** The fields of [suggested] with one of them replaced. */
@@ -63,7 +67,29 @@ class EvmAdvancedTest {
         for (bad in listOf("-1", "1.5", "", "abc", "99999999999999999999")) {
             assertEquals("Enter the nonce as a whole number, 0 or more.", errorsOf(edit(nonce = bad))[EvmField.NONCE], "nonce '$bad'")
         }
-        assertEquals(0L, validOf(edit(nonce = "0")).send.nonce)
+    }
+
+    @Test
+    fun aNonceBelowTheConfirmedCountIsRefused() {
+        assertEquals(
+            "Nonce 4 is already used by a confirmed transaction. Use 5 or more.",
+            errorsOf(edit(nonce = "4"))[EvmField.NONCE],
+        )
+        assertEquals(
+            "Nonce 0 is already used by a confirmed transaction. Use 5 or more.",
+            errorsOf(edit(nonce = "0"))[EvmField.NONCE],
+        )
+    }
+
+    @Test
+    fun nonceZeroIsValidOnAFreshAccount() {
+        val fresh = PreparedSend(
+            suggested.chain, suggested.index, suggested.from, suggested.to, suggested.valueWei, 0, suggested.gasLimit, suggested.maxFeePerGas,
+            suggested.maxPriorityFeePerGas, suggested.balanceWei, confirmedNonce = 0,
+        )
+        val check = assertIs<EvmAdvancedCheck.Valid>(EvmAdvanced.check(fresh, edit(nonce = "0")))
+        assertEquals(0L, check.send.nonce)
+        assertEquals(emptyList(), check.warnings)
     }
 
     @Test
@@ -118,11 +144,32 @@ class EvmAdvancedTest {
     }
 
     @Test
-    fun aNonceBelowThePendingOneIsWarnedAsAReplacement() {
-        assertEquals(
-            listOf("The nonce is below the pending nonce 7. This transaction replaces a pending one."),
-            validOf(edit(nonce = "6")).warnings,
+    fun aNonceOfAPendingTransactionIsWarned() {
+        for (n in listOf(5L, 6L)) {
+            assertEquals(
+                listOf("Nonce $n belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."),
+                validOf(edit(nonce = n.toString())).warnings,
+            )
+        }
+    }
+
+    @Test
+    fun theNextNonceWithNothingPendingHasNoWarning() {
+        val settled = PreparedSend(
+            suggested.chain, suggested.index, suggested.from, suggested.to, suggested.valueWei, 5, suggested.gasLimit, suggested.maxFeePerGas,
+            suggested.maxPriorityFeePerGas, suggested.balanceWei, confirmedNonce = 5,
         )
+        assertEquals(emptyList(), assertIs<EvmAdvancedCheck.Valid>(EvmAdvanced.check(settled, edit(nonce = "5"))).warnings)
+    }
+
+    @Test
+    fun aNonceOneAboveThePendingCountNamesTheOneGap() {
+        assertEquals(listOf("Nonce 7 is not used yet. This send can wait until it is."), validOf(edit(nonce = "8")).warnings)
+    }
+
+    @Test
+    fun aNonceFurtherAboveNamesTheRangeOfGaps() {
+        assertEquals(listOf("Nonces 7 to 9 are not used yet. This send can wait until they are."), validOf(edit(nonce = "10")).warnings)
     }
 
     @Test
@@ -145,7 +192,10 @@ class EvmAdvancedTest {
 
     @Test
     fun theSignRequestCarriesTheEditedTransaction() {
-        val send = validOf(edit(nonce = "9", gasLimit = "30000", maxFee = "40", priority = "2")).send
+        val check = validOf(edit(nonce = "9", gasLimit = "30000", maxFee = "40", priority = "2"))
+        // A nonce above the pending count is warned, not refused: the send with it is the one that is signed.
+        assertEquals(listOf("Nonces 7 to 8 are not used yet. This send can wait until they are."), check.warnings)
+        val send = check.send
         val requestId = ByteArray(16) { 0x33 }
 
         val parsed = readRequest(partsOf(EthSignRequestEncoder.encode(EvmSend.request(send, FINGERPRINT, requestId))))

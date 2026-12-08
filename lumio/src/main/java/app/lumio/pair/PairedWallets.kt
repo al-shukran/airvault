@@ -17,6 +17,7 @@ import app.lensly.core.vault.WalletRecordNames
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcUsed
 import app.lumio.btc.BtcUsedIndexes
+import app.lumio.evm.EvmSentNonces
 import app.lumio.data.net.Networks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -297,13 +298,15 @@ object PairedWallets {
     }
 
     /**
-     * Erases the paired wallet [id], its records, its Address Book and the highest used indexes of its Bitcoin accounts. The folder keeps its shape, as
-     * every wallet folder does. Deleting is the only signal that the pairing is gone, since an unreadable pairing keeps its indexes.
+     * Erases the paired wallet [id], its records, its Address Book, the highest used indexes of its Bitcoin accounts and the nonces of its EVM sends.
+     * The folder keeps its shape, as every wallet folder does. Deleting is the only signal that the pairing is gone, since an unreadable pairing keeps
+     * its indexes.
      */
     fun delete(session: VaultSession, id: String) {
         session.deleteWallet(id)
         PairAddressBooks.replace(session, id, emptyList())
         BtcUsedIndexes.dropWallet(session, id)
+        EvmSentNonces.dropWallet(session, id)
     }
 
     /**

@@ -1977,6 +1977,28 @@ class EvmReviewTest {
     }
 
     @Test
+    fun twoPermitsInARouterCallShowTheirUnshownValuesPerPermit() {
+        // #2306: two PERMIT2_PERMIT (0x0a), then a PERMIT2_PERMIT and a PERMIT2_PERMIT_BATCH (0x03) of one detail, each with an empty signature.
+        fun detail(nonce: Long) = word(USDC_LOWER) + word(BigInteger.TEN.pow(6)) + word(BigInteger.valueOf(1_800_000_000L)) + word(BigInteger.valueOf(nonce))
+        fun single(nonce: Long) = detail(nonce) + word(UR_V2) + word(BigInteger.ZERO) + word(BigInteger.valueOf(7L * 32)) + word(BigInteger.ZERO)
+        val batch = word(BigInteger.valueOf(2L * 32)) + word(BigInteger.valueOf(10L * 32)) + word(BigInteger.valueOf(3L * 32)) + word(UR_V2) +
+            word(BigInteger.ZERO) + word(BigInteger.ONE) + detail(1) + word(BigInteger.ZERO)
+        val expected = listOf("First", "Second").flatMap { n ->
+            listOf(
+                "$n permit nonce not shown. Permit2 checks it against its stored nonce.",
+                "$n permit signature deadline not shown. Permit2 checks it when the permit is used.",
+                "$n permit signature not shown. Permit2 checks it against the permit.",
+            )
+        } + "Router deadline not shown. The router checks it before it runs the commands."
+
+        listOf(byteArrayOf(0x0a, 0x0a) to listOf(single(0), single(1)), byteArrayOf(0x0a, 0x03) to listOf(single(0), batch)).forEach { (commands, inputs) ->
+            val review = reviewOf(txParsed(UR_V2_TX, urExecute(commands, inputs)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+
+            assertEquals(expected, unshownRowsOf(review), commands.toHex())
+        }
+    }
+
+    @Test
     fun aV4SwapInARouterCallShowsEightLinesInSignedOrder() {
         // Five values with their reason, then the swap's pool with no hook, its empty hook data (#2305) and the take-all minimum of 0, each
         // as the line of its Default.

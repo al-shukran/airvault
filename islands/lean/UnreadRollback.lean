@@ -782,7 +782,7 @@ def commandTypeDecl : String := "\n".intercalate [
   "    private fun commandType(part: StepValue, mask: Int): StepValue {",
   "        if (part.peekWord().toInt() and mask.inv() == 0) return part",
   "        val (type, flags) = part.split(BigInteger.valueOf(mask.toLong()))",
-  "        flags.exempt(COMMAND_FLAGS_EXEMPTION)",
+  "        flags.exempt(commandFlagsExemption())",
   "        return type",
   "    }"
 ] ++ "\n"

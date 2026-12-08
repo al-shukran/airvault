@@ -165,7 +165,7 @@ private const val NOT_PRINTABLE_SUFFIX = " (not printable)"
 /**
  * [text] as a review shows it: the text itself when every character is printable, otherwise its UTF-8 bytes in hex. A backslash, a line
  * break, a tab and the Unicode line and paragraph separators are escaped, so the text stays on one line. Two different strings with no
- * unpaired surrogate never show the same text here; `unsignedShown` may still cut a long text. Every shipped caller gets its text from
+ * unpaired surrogate never show the same text here, and no caller cuts the text. Every shipped caller gets its text from
  * the typed-data parser, which decodes the input with a strict UTF-8 decoder and refuses a lone surrogate, raw or escaped.
  */
 internal fun printableOrHex(text: String): String =
