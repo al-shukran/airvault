@@ -182,6 +182,26 @@ class LumioDatabaseTest {
         assertMarkerGone()
     }
 
+    /**
+     * Issue #2148: when [LumioDatabase.open] returns on a version 3 file, neither the file nor its write-ahead log holds a value of the old
+     * transaction columns. No checkpoint runs before the bytes are read: a copy of the file made right after the upgrade, or an app killed before
+     * any later checkpoint, must not hold them either. Both files are read while the database is still open, since closing it checkpoints the log.
+     */
+    @Test
+    fun theOldTransactionValuesAreGoneFromTheFileAndTheLogWhenOpenReturns() {
+        builtByVersionThree()
+        assertEquals(true, file.readBytes().containsBytes(marker), "the fixture holds the marker")
+
+        val db = LumioDatabase.open(context, file)
+        val wal = File(tmp.root, "lumio-data.db-wal")
+        val mainBytes = file.readBytes()
+        val walBytes = if (wal.exists()) wal.readBytes() else ByteArray(0)
+        db.close()
+
+        assertFalse(mainBytes.containsBytes(marker), "lumio-data.db holds an old transaction value when open returns")
+        assertFalse(walBytes.containsBytes(marker), "lumio-data.db-wal holds an old transaction value when open returns")
+    }
+
     @Test
     fun theDatabaseZeroesWhatItDeletesEvenWhenTheConnectionStartedWithItOff() = runBlocking {
         val db = LumioDatabase.open(context, file) {

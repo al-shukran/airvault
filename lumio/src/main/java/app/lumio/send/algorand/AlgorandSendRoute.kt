@@ -44,6 +44,10 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -363,8 +367,7 @@ internal fun AlgorandSendRoute(
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 AlgorandSend.broadcast(scheduler, sent).also { txid ->
-                                    val plan = current.plan
-                                    attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, AlgorandSend.attemptSlot(plan))
+                                    attempts.recordAlgorandBroadcast(current.plan, selected, txid)
                                 }
                             }
                         },
@@ -704,7 +707,7 @@ private fun balanceText(funds: AlgorandFunds?, asset: AlgorandAsset): String? = 
 /**
  * What the Amount page shows from [funds] for a send of [amount] in [selected] to [to]: the fee of an ALGO send ([fee]), the most that can be sent,
  * which Use Max fills ([max]), what an ALGO send leaves after its fee ([leaves]), and the balance line ([balance]). Each is null until the funds are
- * read, or when it does not apply. An asset's most is what the account holds.
+ * read, or when it does not apply. An asset's most is what the account holds, never more than a transaction carries.
  */
 internal class AlgorandAmountValues(val fee: BigInteger?, val max: BigInteger?, val leaves: String?, val balance: String?)
 
@@ -715,7 +718,7 @@ internal fun algorandAmountValues(funds: AlgorandFunds?, signer: ByteArray, to: 
     val max = when {
         funds == null -> null
         isAlgo -> to?.let { AlgorandSend.maxSendable(funds, signer, it) }
-        else -> selected.held
+        else -> selected.held?.min(AlgorandSend.SIGNED_LIMIT)
     }
     val leaves = if (funds != null && fee != null) {
         runCatching { AlgorandAssets.units(amount, selected.decimals, selected.symbol) }.getOrNull()
@@ -753,4 +756,23 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
     val units = runCatching { AlgorandAssets.units(text, asset.decimals, asset.symbol) }.getOrElse { return it.message ?: "Enter an amount in ${asset.symbol}." }
     if (max != null && units > max) return "More than your available ${AlgorandAssets.text(max, asset.decimals)} ${asset.symbol}"
     return null
+}
+
+/**
+ * Stores the broadcast of an Algorand send: its lease and valid rounds as the slot, and what it moves and to whom. An asset transfer's asset is the asset,
+ * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves.
+ */
+internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String) {
+    afterBroadcast {
+        val slot = AlgorandSend.attemptSlot(plan)
+        val asset = when (plan) {
+            is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
+                ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
+            else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
+        }
+        recordBroadcast(
+            plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot,
+            amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+        )
+    }
 }

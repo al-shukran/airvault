@@ -20,8 +20,12 @@ import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.RawTx
 import app.lumio.data.provider.SHAPE_MESSAGE
+import app.lumio.data.provider.Utxo
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.SendAttempt
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Bitcoin
 import fr.acinq.bitcoin.Satoshi
@@ -31,6 +35,7 @@ import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Psbt
 import fr.acinq.bitcoin.utils.Either
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -134,12 +139,15 @@ private suspend fun <T> attempt(read: suspend () -> T): T = try {
 /**
  * The unspent outputs of one account that a send may spend, and the change index a send pays its change to: the first unused change address.
  * [heldByPendingSend] is true when a confirmed output was left out, because an unconfirmed transaction of the account already spends it.
+ * [pendingCoins] holds those left-out outputs, keyed by the txid of the unconfirmed transaction that spends them. A new send spends them only
+ * to replace that transaction ([BtcSend.canReplace]).
  * [states] holds the [OrdState] of each coin, keyed by transaction id and output index; see [stateOf].
  */
 class BtcSpendable(
     val coins: List<BtcCoin>,
     val nextChangeIndex: Int,
     val heldByPendingSend: Boolean = false,
+    val pendingCoins: Map<String, List<BtcCoin>> = emptyMap(),
     private val states: Map<Pair<String, Int>, OrdState> = emptyMap(),
 ) {
     init {
@@ -187,7 +195,13 @@ data class HeldCoins(val marked: Int, val unchecked: Int, val sats: Long) {
 internal fun unrecordedState(coin: BtcCoin): OrdState = if (coin.riskMarked) OrdState.MARKED else OrdState.UNCHECKED
 
 /** The refusal when the coins that are left cannot pay a send, because an unconfirmed send of the account already spends the others. */
-private const val PENDING_SPEND_WORDS = "A send that hasn't confirmed yet is using these coins. Wait for it, or speed it up."
+internal const val PENDING_SPEND_WORDS = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
+
+/**
+ * The fee rate a replacement pays for its own size on top of the fees it replaces (BIP125 rule 4), in sat/vB. Bitcoin Core's incremental relay
+ * fee is 100 sat/kvB on master and 1,000 sat/kvB in older releases, so 1 sat/vB meets both.
+ */
+private const val INCREMENTAL_RELAY_SAT_PER_VB = 1L
 
 /**
  * A send from one account, as far as Lumio can build it without a key: the coins it spends, the fee and the change, and the unsigned PSBT
@@ -246,7 +260,8 @@ object BtcSend {
      * The confirmed unspent outputs of [account], each with the derivation of its key, and the first change index that has never been used.
      * It reads the same chains as the scan, with the gap limit, and never a balance that the scan would not reach. Unconfirmed outputs are
      * left out, so a send never spends an output that a node may not yet relay. Confirmed outputs that an unconfirmed transaction of the account
-     * already spends are left out too, so a send never replaces one that is still pending. With an [indexer], each coin gets the [OrdState] that
+     * already spends are left out of the coins too, and kept in [BtcSpendable.pendingCoins] by that transaction, so a send replaces one that is
+     * still pending only when it is planned to ([BtcSend.plan] with a replaced attempt). With an [indexer], each coin gets the [OrdState] that
      * the indexer's answer gives its output, and a marked coin carries the risk mark (spec 5.5); an unchecked coin does not carry it, as the request
      * has no third state, and Lensly shows its caution for an input that is not marked. Without an indexer, every coin is plain and none is marked.
      *
@@ -286,21 +301,23 @@ object BtcSend {
         }
         // The server may still list an output that an unconfirmed send of the account spends, so the account's transactions are asked of the
         // server afresh, not from a reading that may be a minute old. Each holding address is asked once.
+        // Each outpoint that an unconfirmed transaction spends, with the txid of that transaction.
         val spentPending = holders.flatMap { (_, hit) ->
             readStep(BtcReadStep.ACCOUNT_TRANSACTIONS) { scheduler.run(AddressTxs(net, hit.address), Priority.FOREGROUND) }
         }.filter { it.blockHeight == null }
-            .flatMap { tx -> tx.inputs.mapNotNull { input -> input.txid?.let { txid -> input.vout?.let { txid to it } } } }
-            .toSet()
-        val listed = confirmed.filter { (_, _, utxo) -> (utxo.txid to utxo.vout) !in spentPending }
-        val previous = listed.map { it.third.txid }.distinct().associateWith { txid ->
+            .flatMap { tx -> tx.inputs.mapNotNull { input -> input.txid?.let { txid -> input.vout?.let { (txid to it) to tx.txid } } } }
+            .toMap()
+        val (held, listed) = confirmed.partition { (_, _, utxo) -> (utxo.txid to utxo.vout) in spentPending }
+        val previous = (listed + held).map { it.third.txid }.distinct().associateWith { txid ->
             val raw = readStep(BtcReadStep.PREVIOUS_TRANSACTIONS) { scheduler.run(RawTx(net, txid), Priority.FOREGROUND) }
             val tx = Transaction.read(raw)
             require(tx.txid.toString() == txid) { "The server's transaction does not match the id it was asked for." }
             tx
         }
         // A coin's value is taken from the server's raw transaction, so the output it spends must be an amount and equal the listed value, which the
-        // listing's parse already checked against the coin supply (issue #2275). Any other answer is an unreadable one.
-        for ((_, _, utxo) in listed) {
+        // listing's parse already checked against the coin supply (issue #2275). Any other answer is an unreadable one. This holds for the coins
+        // a pending send holds too, since a replacement spends them.
+        for ((_, _, utxo) in listed + held) {
             val value = previous.getValue(utxo.txid).txOut.getOrNull(utxo.vout)?.amount?.sat
             if (value == null || value !in 0..MAX_SATS || value != utxo.valueSats) {
                 throw BtcReadException(BtcReadStep.PREVIOUS_TRANSACTIONS, ProviderError.Unreadable(SHAPE_MESSAGE))
@@ -308,21 +325,72 @@ object BtcSend {
         }
         // Each listed value is an amount, but the coins of several addresses may still add up past the coin supply. Such a listing is an
         // unreadable answer, never a total of 0 available (decision 2026-12-08, #2276).
-        if (sumSats(listed.map { it.third.valueSats }) == null) {
+        if (sumSats((listed + held).map { it.third.valueSats }) == null) {
             throw BtcReadException(BtcReadStep.UNSPENT_OUTPUTS, ProviderError.Unreadable(SHAPE_MESSAGE))
         }
-        val outputs = listed.map { it.third.txid to it.third.vout }
+        val outputs = (listed + held).map { it.third.txid to it.third.vout }
         // No indexer for the network means no check was configured, so none failed: every coin is plain (issue #1898, Decision 1).
         val states = indexer?.states(outputs) ?: outputs.associateWith { OrdState.PLAIN }
-        val coins = listed.map { (branch, index, utxo) ->
-            BtcCoin(previous.getValue(utxo.txid), utxo.vout, branch, index, riskMarked = states[utxo.txid to utxo.vout] == OrdState.MARKED)
+        fun coinOf(found: Triple<Int, Int, Utxo>): BtcCoin {
+            val (branch, index, utxo) = found
+            return BtcCoin(previous.getValue(utxo.txid), utxo.vout, branch, index, riskMarked = states[utxo.txid to utxo.vout] == OrdState.MARKED)
         }
+        val coins = listed.map(::coinOf)
+        val pendingCoins = held.groupBy({ (_, _, utxo) -> spentPending.getValue(utxo.txid to utxo.vout) }, ::coinOf)
         // The walk above may trust a reading a minute old, so the address that the change goes to is asked of the server itself, as other wallets
         // do at send time: a send that another send or another wallet has just paid change to must not pay change there again.
         val usedChange = change.used.map { it.index }.toSet()
         val fresh = statsOf(cached = false)
         val nextChangeIndex = generateSequence(0) { it + 1 }.first { it !in usedChange && !fresh(account.changeAddress(it)).used }
-        return BtcSpendable(coins, nextChangeIndex, heldByPendingSend = listed.size < confirmed.size, states = states)
+        return BtcSpendable(coins, nextChangeIndex, heldByPendingSend = held.isNotEmpty(), pendingCoins = pendingCoins, states = states)
+    }
+
+    /**
+     * True when a new send may spend the coins of [attempt] to replace it: [attempt] is the unconfirmed transaction that holds coins of
+     * [spendable], it spends exactly those coins, and it keeps its virtual size, which the fee rate it must beat is read from. Coins held by an
+     * unconfirmed transaction that no attempt matches (one Lumio did not send) are never offered.
+     */
+    fun canReplace(spendable: BtcSpendable, attempt: SendAttempt): Boolean {
+        val slot = attempt.slot as? AttemptSlot.Bitcoin ?: return false
+        if (attempt.feeDetail !is AttemptFeeDetail.Bitcoin) return false
+        val held = spendable.pendingCoins[attempt.txid] ?: return false
+        return held.size == slot.inputs.size && held.map(::outpointOf).toSet() == slot.inputs.toSet()
+    }
+
+    /**
+     * The least fee a send of [vsize] vbytes pays to replace [replacing] (BIP125 rules 3 and 4, Bitcoin Core's rate rule): the fee of [replacing] plus
+     * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and a fee rate above the rate of [replacing]. [replacing] must pass [canReplace].
+     */
+    fun replacementMinFee(replacing: SendAttempt, vsize: Long): Long {
+        val oldVsize = BigInteger.valueOf(checkNotNull(replacing.feeDetail as? AttemptFeeDetail.Bitcoin) { "A replaced attempt keeps its vsize." }.vsize)
+        val oldFee = replacing.plannedFee
+        val size = BigInteger.valueOf(vsize)
+        val relay = oldFee + size * BigInteger.valueOf(INCREMENTAL_RELAY_SAT_PER_VB)
+        // The smallest fee whose rate is above the old one: fee * oldVsize > oldFee * vsize.
+        val aboveRate = oldFee * size / oldVsize + BigInteger.ONE
+        return relay.max(aboveRate).longValueExact()
+    }
+
+    /**
+     * The smallest whole fee rate, from 1 to 1,000 sat/vB, at which the send of [amountSats] to [recipient] that replaces [replacing] pays at least
+     * [replacementMinFee] for its own size; 1,000 when no rate in that range does. Throws as [plan] does when the coins do not cover a rate it tries.
+     */
+    fun replacementRate(
+        account: BtcWatchOnlyAccount,
+        spendable: BtcSpendable,
+        recipient: String,
+        amountSats: Long,
+        replacing: SendAttempt,
+        chosen: List<BtcCoin>? = null,
+    ): Double {
+        var rate = MIN_FEE_RATE
+        while (true) {
+            val plan = plan(account, spendable, recipient, amountSats, rate, chosen, replacing)
+            val need = replacementMinFee(replacing, plan.vsize)
+            if (plan.feeSats >= need || rate >= MAX_FEE_RATE) return rate
+            // A higher rate can add a coin, which makes the send larger, so the rate is checked again against its new size.
+            rate = minOf(MAX_FEE_RATE, maxOf(rate + 1, ceil(need.toDouble() / plan.vsize)))
+        }
     }
 
     /**
@@ -338,6 +406,10 @@ object BtcSend {
     /**
      * The send of [amountSats] to [recipient] at [feeRateSatPerVb]. The recipient must be an address of the account's network. Throws
      * IllegalArgumentException, with the owner's words, when the coins do not cover the amount and the fee.
+     *
+     * With [replacing], an attempt that passes [canReplace], the send spends every coin of that attempt first, in its order, and then other coins
+     * ([chosen], else the confirmed coins) only when the amount and the fee need them. Its fee is the fee rate's, as for any send:
+     * [replacementRate] gives the least rate that meets [replacementMinFee].
      */
     fun plan(
         account: BtcWatchOnlyAccount,
@@ -346,6 +418,7 @@ object BtcSend {
         amountSats: Long,
         feeRateSatPerVb: Double,
         chosen: List<BtcCoin>? = null,
+        replacing: SendAttempt? = null,
     ): BtcSendPlan {
         require(amountSats >= DUST_SATS) { "The amount is below the dust limit of $DUST_SATS sat." }
         val network = account.network
@@ -358,7 +431,14 @@ object BtcSend {
         fun vsizeOf(coins: List<BtcCoin>, withChange: Boolean): Long =
             BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs(if (withChange) 0L else null)), account.scriptType)
         // The automatic choice, or the owner's own coins picked by the same rule of fee and change, so the Review plan and the amount page agree.
-        val pick = if (chosen == null) {
+        val pick = if (replacing != null) {
+            check(canReplace(spendable, replacing)) { "A replacing send is planned only for an attempt whose coins are pending." }
+            val byOutpoint = spendable.pendingCoins.getValue(replacing.txid).associateBy(::outpointOf)
+            val held = (replacing.slot as AttemptSlot.Bitcoin).inputs.map(byOutpoint::getValue)
+            val others = (chosen ?: spendable.coins).filter { outpointOf(it) !in byOutpoint }.sortedWith(coinOrder(spendable::stateOf))
+            (0..others.size).firstNotNullOfOrNull { payWith(held + others.take(it), amountSats, feeRateSatPerVb, ::vsizeOf) }
+                ?: throw IllegalArgumentException(if (chosen == null) BALANCE_SHORT_WORDS else SHORT_CHOICE_WORDS)
+        } else if (chosen == null) {
             try {
                 chooseCoins(spendable.coins, amountSats, feeRateSatPerVb, ::vsizeOf, spendable::stateOf)
             } catch (e: IllegalArgumentException) {
@@ -547,6 +627,9 @@ private fun coinOrder(stateOf: (BtcCoin) -> OrdState): Comparator<BtcCoin> = com
     }
 }.thenByDescending { it.valueSats }
 
+/** The words for confirmed coins that cannot pay the amount and the fee. */
+private const val BALANCE_SHORT_WORDS = "The confirmed balance does not cover this amount and its fee."
+
 /** The words for a coin choice that cannot pay the amount and the fee. */
 internal const val SHORT_CHOICE_WORDS = "These coins don't cover the amount and the fee."
 
@@ -571,7 +654,7 @@ internal fun chooseCoins(
         payWith(chosen, amountSats, feeRateSatPerVb, vsizeOf)?.let { return it }
     }
     BtcSendInput.overBalance(amountSats, sumSats(coins.map { it.valueSats }) ?: 0L)?.let { throw IllegalArgumentException(it) }
-    throw IllegalArgumentException("The confirmed balance does not cover this amount and its fee.")
+    throw IllegalArgumentException(BALANCE_SHORT_WORDS)
 }
 
 /**
@@ -600,6 +683,9 @@ internal fun effectiveRateTenths(feeSats: Long, vsize: Long): Long {
     val tenths = Math.multiplyExact(feeSats, 10L)
     return tenths / vsize + if (tenths % vsize == 0L) 0L else 1L
 }
+
+/** The outpoint of [coin] as an attempt's slot names it: txid and vout joined by a colon. */
+internal fun outpointOf(coin: BtcCoin): String = "${coin.previous.txid}:${coin.vout}"
 
 /** The address that holds [coin] of [account]: a receive or a change address, by the coin's branch. */
 internal fun coinAddress(account: BtcWatchOnlyAccount, coin: BtcCoin): String =

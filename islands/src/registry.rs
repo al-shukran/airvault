@@ -1,20 +1,23 @@
-//! The key-scope construction rules that `ChainRegistry` enforces (spec 2.2 rules 1 to 5, 7 and 8), which make up FS-657 property 1: an
+//! The key-scope construction rules that `ChainRegistry` enforces (spec 2.2 rules 1 to 5 and 7 to 9), which make up FS-657 property 1: an
 //! app requests only the paths of its own chain. Kotlin builds the registry and its refusal messages. This island decides which rule a
 //! set of apps breaks first, and where, in the order `ChainRegistry` checks them.
 //!
 //! The inputs are flat `u64` slices that Kotlin builds (`appWords` and `setWords` in core/model ChainRegistry.kt):
-//! - An app is `[n, coin x n, mask x n, s, curve x s, count x s, prefix x P]`. `coin` is the slip44 value of one of its networks, and
-//!   `mask` holds the curves its namespace allows, with bit `c` set for curve code `c` (0 for a namespace with no entry). `curve` is
+//! - An app is `[n, coin x n, mask x n, ok x n, s, curve x s, count x s, prefix x P]`. `coin` is the slip44 value of one of its networks,
+//!   `mask` holds the curves its namespace allows, with bit `c` set for curve code `c` (0 for a namespace with no entry), and `ok` is 1
+//!   when its namespace allows its coin type (`COIN_TYPES_BY_NAMESPACE`, spec 2.2 rule 9) and 0 otherwise. `curve` is
 //!   the code of a key scope, `count` its number of prefixes, and `P` the sum of the counts. A prefix is `[L, level x L]`. A level holds
 //!   its index in bits 0 to 31, bit 32 when it is hardened, and bit 33 when it is a wildcard, whose index is 0. The prefixes are listed
 //!   scope by scope, in order.
 //! - A set of apps is `[k, len x k, app x k, m, (i, j) x m]`: the word count of each app, the apps, and the `m` pairs of apps that link
 //!   their keys with `sharesKeysWith`, each with i < j.
 //!
-//! A refusal gives the first rule broken, in the order `ChainRegistry` checks them, and where. For rules 1 to 4 and 7, `at[0]` is the
-//! global index of the prefix (over the app's prefixes in order). For rule 8, `at[0]` is the scope (NONE for an unknown namespace) and
-//! `at[1]` the network. For rule 5, `at` holds the two apps and the global indexes of the two overlapping prefixes. An input that does
-//! not parse is refused as MALFORMED, so ACCEPT always means a well-formed input. An input beyond a size limit (`MAX_APPS`,
+//! A refusal gives the first rule broken, in the order `ChainRegistry` checks them, and where. Rule 9 comes first: an app whose words
+//! hold an `ok` word other than 1 is refused by rule 9 at the first such network, `at[1]`, whatever its other words hold; an `ok` word
+//! past the end of the words is not read. For rules 1 to 4 and 7, `at[0]` is the global index of the prefix (over the app's prefixes in
+//! order). For rule 8, `at[0]` is the scope (NONE for an unknown namespace) and `at[1]` the network. For rule 5, `at` holds the two
+//! apps and the global indexes of the two overlapping prefixes. Any other input that does not parse is refused as MALFORMED, so ACCEPT
+//! always means a well-formed input. An input beyond a size limit (`MAX_APPS`,
 //! `MAX_NETWORKS`, `MAX_SCOPES`, `MAX_PREFIXES` or `MAX_LEVELS`) is refused with its `CAPACITY_*` verdict, 10 to 14, so every decision
 //! reads its fixed arrays only in range. The proofs in `mod proofs` cover the shipped registry's size, and the registry's differential
 //! test covers larger registries (FS-657).
@@ -22,8 +25,8 @@
 
 /// The verdict for a set the rules accept.
 pub const ACCEPT: u64 = 0;
-/// The verdict for an input that does not parse.
-pub const MALFORMED: u64 = 9;
+/// The verdict for an input that does not parse. It is not 9, which is spec 2.2 rule 9.
+pub const MALFORMED: u64 = 15;
 /// A location that does not apply.
 pub const NONE: u64 = u64::MAX;
 
@@ -212,7 +215,7 @@ impl<'a> App<'a> {
         if networks > MAX_NETWORKS {
             return Err(CAPACITY_NETWORKS);
         }
-        let scopes_at = 2 * networks + 1;
+        let scopes_at = 3 * networks + 1;
         let scopes = usize::try_from(*words.get(scopes_at).ok_or(MALFORMED)?).map_err(|_| MALFORMED)?;
         if scopes > MAX_SCOPES {
             return Err(CAPACITY_SCOPES);
@@ -338,9 +341,42 @@ impl<'a> Set<'a> {
     }
 }
 
-/// The rules of spec 2.2 that `ChainRegistry` checks for one app, in the order of `ChainRegistry.checkManifest`: rules 1 to 4 and 7 on
-/// each prefix, scope by scope, then rule 8 on each network and each key scope. `words` is the app's encoding.
+/// The rules of spec 2.2 that `ChainRegistry` checks for one app, in the order of `ChainRegistry.checkManifest`: rule 9 on each network
+/// first, then rules 1 to 4 and 7 on each prefix, scope by scope, then rule 8 on each network and each key scope. `words` is the app's
+/// encoding.
 pub fn check_manifest(words: &[u64]) -> Verdict {
+    if let Some(network) = first_unset_flag(words) {
+        return refused(9, [NONE, network as u64, NONE, NONE]);
+    }
+    check_key_rules(words)
+}
+
+/// Spec 2.2 rule 9 on an app's words: the first network whose `ok` word is not 1, or None when every `ok` word the words hold is 1. The
+/// `ok` words of an app of `n` networks start at word 1 + 2n; those past the end of the words are not read.
+///
+/// Its loop has a loop invariant under Kani, so `words` may have any length.
+fn first_unset_flag(words: &[u64]) -> Option<usize> {
+    let networks = *words.first()?;
+    let start = usize::try_from(networks.checked_mul(2)?.checked_add(1)?).ok()?;
+    let after = words.get(start..)?;
+    let count = if (after.len() as u64) < networks { after.len() } else { networks as usize };
+    let flags = &after[..count];
+    let mut network = 0;
+    #[cfg_attr(kani, kani::loop_invariant(network <= flags.len() && proofs::set_below(flags, network)))]
+    #[cfg_attr(kani, kani::loop_modifies(&network))]
+    while network < flags.len() && flags[network] == 1 {
+        network += 1;
+    }
+    if network < flags.len() {
+        Some(network)
+    } else {
+        None
+    }
+}
+
+/// Spec 2.2 rules 1 to 4, 7 and 8 for one app whose `ok` words are all 1: rules 1 to 4 and 7 on each prefix, scope by scope, then rule 8
+/// on each network and each key scope.
+fn check_key_rules(words: &[u64]) -> Verdict {
     let app = match App::parse(words) {
         Ok(app) => app,
         Err(rule) => return refused(rule, [NONE; 4]),
@@ -448,11 +484,19 @@ mod tests {
         WILDCARD | if hardened { HARDENED } else { 0 }
     }
 
-    /// An app: its networks as (coin, mask) pairs, and its scopes as (curve, prefixes) pairs, where a prefix is its level words.
+    /// An app: its networks as (coin, mask) pairs, each with the `ok` word 1, and its scopes as (curve, prefixes) pairs, where a prefix
+    /// is its level words.
     fn app(networks: &[(u64, u64)], scopes: &[(u64, Vec<Vec<u64>>)]) -> Vec<u64> {
+        let flagged: Vec<(u64, u64, u64)> = networks.iter().map(|n| (n.0, n.1, 1)).collect();
+        app_with_flags(&flagged, scopes)
+    }
+
+    /// An app: its networks as (coin, mask, ok) triples, and its scopes as (curve, prefixes) pairs.
+    fn app_with_flags(networks: &[(u64, u64, u64)], scopes: &[(u64, Vec<Vec<u64>>)]) -> Vec<u64> {
         let mut words = vec![networks.len() as u64];
         words.extend(networks.iter().map(|n| n.0));
         words.extend(networks.iter().map(|n| n.1));
+        words.extend(networks.iter().map(|n| n.2));
         words.push(scopes.len() as u64);
         words.extend(scopes.iter().map(|s| s.0));
         words.extend(scopes.iter().map(|s| s.1.len() as u64));
@@ -503,6 +547,24 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_coin_type_its_namespace_forbids() {
+        // A Solana network on Bitcoin's coin type 0, with an ED25519_SLIP10 scope on m/44'/0'/*': Kotlin writes its ok word 0. Rule 9
+        // refuses it before rule 8, which the SECP mask would break too, and it names the first network whose ok word is not 1.
+        let slip10 = (ED25519_SLIP10, vec![vec![fixed(44, true), fixed(0, true), wild(true)]]);
+        let solana_on_zero = app_with_flags(&[(0, 1 << ED25519_SLIP10, 0)], &[slip10]);
+        assert_eq!(check_manifest(&solana_on_zero), refused(9, [NONE, 0, NONE, NONE]));
+        let second = app_with_flags(&[(60, EVM_MASK, 1), (501, EVM_MASK, 0), (283, EVM_MASK, 0)], &[evm_scope()]);
+        assert_eq!(check_manifest(&second), refused(9, [NONE, 1, NONE, NONE]));
+        // With every ok word 1 the verdict is the one of the other rules: rule 8 here, and acceptance for a well-formed app.
+        assert_eq!(check_manifest(&app_with_flags(&[(60, 0, 1)], &[evm_scope()])), refused(8, [NONE, 0, NONE, NONE]));
+        assert_eq!(check_manifest(&app_with_flags(&[(60, EVM_MASK, 1)], &[evm_scope()])).rule, ACCEPT);
+        // An ok word other than 0 or 1 is refused too, and so is a truncated app whose ok word is 0.
+        assert_eq!(check_manifest(&app_with_flags(&[(60, EVM_MASK, 2)], &[evm_scope()])).rule, 9);
+        assert_eq!(check_manifest(&[1, 60, EVM_MASK, 0]).rule, 9);
+        assert_eq!(check_manifest(&[1, 60, EVM_MASK, 1]).rule, MALFORMED);
+    }
+
+    #[test]
     fn refuses_an_overlap_between_two_apps_unless_they_link() {
         let first = app(&[(60, EVM_MASK)], &[evm_scope()]);
         let second = app(&[(60, EVM_MASK)], &[evm_scope()]);
@@ -529,6 +591,7 @@ mod tests {
 #[cfg(kani)]
 mod proofs {
     use super::*;
+    use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
     /// The most networks an app has in the bounded proofs. The shipped Ethereum-family app has three networks (Ethereum, Monad testnet
     /// and Ethereum Sepolia), and Solana has three.
@@ -875,7 +938,7 @@ mod proofs {
 
 
     /// (d) `check_manifest` panics on no input and indexes nothing out of bounds: any words, up to 6 of them, give a verdict whose rule
-    /// the island numbers, 0 to 14. Every loop runs over a count that the words give and that the length bounds.
+    /// the island numbers, 0 to 15. Every loop runs over a count that the words give and that the length bounds.
     #[kani::proof]
     #[kani::unwind(8)]
     fn check_manifest_never_panics_on_any_words() {
@@ -883,7 +946,115 @@ mod proofs {
         let len: usize = kani::any();
         kani::assume(len <= 6);
         let verdict = check_manifest(&words[..len]);
-        assert!(verdict.rule <= CAPACITY_LEVELS);
+        assert!(verdict.rule <= MALFORMED);
+    }
+
+    /// Two networks of the rule 9 proofs. The loop invariant of `first_unset_flag` says that the `ok` word of each is 1 once the walk has
+    /// passed it. A harness gives them any values, so what the harness proves of them holds for every network. With a loop invariant Kani
+    /// gives every static any first value, so a harness sets each static it uses.
+    static PROBES: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+
+    /// The loop invariant of `first_unset_flag` over its `ok` words `flags`, at network `network`: the `ok` word of each probe network
+    /// is 1 if the walk has passed it.
+    pub fn set_below(flags: &[u64], network: usize) -> bool {
+        let (a, b) = (PROBES[0].load(Relaxed), PROBES[1].load(Relaxed));
+        (a >= network || a >= flags.len() || flags[a] == 1) && (b >= network || b >= flags.len() || flags[b] == 1)
+    }
+
+    /// Whether `check_key_rules` was called, the words it received, and the verdict it answered.
+    static CALLED: AtomicUsize = AtomicUsize::new(0);
+    static PASSED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+    static ANSWERED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+    /// Stands in for `check_key_rules` (rules 1 to 4, 7 and 8): it records the words it receives and answers any verdict, which it
+    /// records too.
+    fn key_rules_spy(words: &[u64]) -> Verdict {
+        CALLED.store(1, Relaxed);
+        PASSED[0].store(words.as_ptr() as usize, Relaxed);
+        PASSED[1].store(words.len(), Relaxed);
+        let verdict = Verdict { rule: kani::any(), at: kani::any() };
+        ANSWERED[0].store(verdict.rule, Relaxed);
+        let mut i = 0;
+        while i < 4 {
+            ANSWERED[1 + i].store(verdict.at[i], Relaxed);
+            i += 1;
+        }
+        verdict
+    }
+
+    /// Any words the JNI export can pass: any length up to `i32::MAX` (a Java array is no longer), and any values.
+    fn any_words() -> &'static [u64] {
+        let words = kani::arbitrary::any_slice_ref_unbounded::<u64>();
+        kani::assume(words.len() <= i32::MAX as usize);
+        words
+    }
+
+    /// The index of the `ok` word of network `network` in `words`, as the module documentation lays it out: word 1 + 2n + network for an
+    /// app of n networks, when the app has that network and the words hold that word.
+    fn ok_word(words: &[u64], network: usize) -> Option<usize> {
+        let n = *words.first()?;
+        if network as u64 >= n {
+            return None;
+        }
+        let at = n.checked_mul(2)?.checked_add(1)?.checked_add(network as u64)?;
+        if at < words.len() as u64 {
+            Some(at as usize)
+        } else {
+            None
+        }
+    }
+
+    /// Rule 9 comes first, for words of any length: when the words hold an `ok` word other than 1 (here the one of network `flagged`),
+    /// `check_manifest` refuses by rule 9 without checking any other rule, at a network no later than `flagged` whose `ok` word is not
+    /// 1, and every network before it (the probe, any network) has an `ok` word of 1. So the refusal names the first network whose
+    /// namespace does not allow its coin type.
+    #[kani::proof]
+    #[kani::stub(check_key_rules, key_rules_spy)]
+    fn check_manifest_refuses_a_coin_flag_of_zero_first() {
+        let words = any_words();
+        let probe: usize = kani::any();
+        let flagged: usize = kani::any();
+        PROBES[0].store(flagged, Relaxed);
+        PROBES[1].store(probe, Relaxed);
+        CALLED.store(0, Relaxed);
+        let Some(at) = ok_word(words, flagged) else { return };
+        kani::assume(words[at] != 1);
+        let verdict = check_manifest(words);
+        assert!(CALLED.load(Relaxed) == 0);
+        assert!(verdict.rule == 9 && verdict.at[0] == NONE && verdict.at[2] == NONE && verdict.at[3] == NONE);
+        assert!(verdict.at[1] <= flagged as u64);
+        let first = verdict.at[1] as usize;
+        let first_at = ok_word(words, first);
+        assert!(matches!(first_at, Some(i) if words[i] != 1));
+        if probe < first {
+            assert!(matches!(ok_word(words, probe), Some(i) if words[i] == 1));
+        }
+    }
+
+    /// Rule 9 changes no other verdict, for words of any length: `check_manifest` answers exactly what rules 1 to 4, 7 and 8
+    /// (`check_key_rules`) answer for the same words, unless it refuses by rule 9 at a network whose `ok` word is in the words and is
+    /// not 1. So when every `ok` word is 1, the verdict is the one of the rules before rule 9 was added.
+    #[kani::proof]
+    #[kani::stub(check_key_rules, key_rules_spy)]
+    fn rule_nine_changes_nothing_when_every_flag_is_set() {
+        let words = any_words();
+        PROBES[0].store(kani::any(), Relaxed);
+        PROBES[1].store(kani::any(), Relaxed);
+        CALLED.store(0, Relaxed);
+        let verdict = check_manifest(words);
+        if CALLED.load(Relaxed) == 1 {
+            assert!(PASSED[0].load(Relaxed) == words.as_ptr() as usize && PASSED[1].load(Relaxed) == words.len());
+            assert!(verdict.rule == ANSWERED[0].load(Relaxed));
+            let mut i = 0;
+            while i < 4 {
+                assert!(verdict.at[i] == ANSWERED[1 + i].load(Relaxed));
+                i += 1;
+            }
+        } else {
+            assert!(verdict.rule == 9);
+            let at = ok_word(words, verdict.at[1] as usize);
+            assert!(matches!(at, Some(i) if words[i] != 1));
+        }
     }
 
 }
@@ -917,6 +1088,9 @@ mod shape_tests {
         }
         for _ in 0..networks {
             words.push(rng.below(8));
+        }
+        for _ in 0..networks {
+            words.push(rng.below(2));
         }
         let scopes = rng.below(3);
         words.push(scopes);

@@ -1,6 +1,7 @@
 package app.airvault.chains.evm.signer
 
 import app.airvault.abi.AbiDecoder
+import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
@@ -9,6 +10,7 @@ import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.SummaryPart
+import app.airvault.core.model.checkLabels
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import app.lensly.core.registry.DenylistEntry
@@ -22,6 +24,8 @@ import app.lensly.core.ur.PathStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val OWNER = "0x0bf93ea5a1fa4ce3dd22c7ffd314462d3869777f"
@@ -32,12 +36,17 @@ private const val TYPED_UNKNOWN_TOKEN = "0x2222222222222222222222222222222222222
 private const val TYPED_MAX_UINT256 = "115792089237316195423570985008687907853269984665640564039457584007913129639935"
 private const val TYPED_MAX_UINT160 = "1461501637330902918203684832716283019655932542975"
 private const val PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+private const val TYPED_DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
+private const val TYPED_DAI_CHECKSUM = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+private const val UNREAD_PERMIT_CODE = "evm.unread-permit"
+private const val UNREAD_PERMIT_TEXT = "Lensly cannot read this permit. It can let another address spend your tokens."
+private const val UNREAD_PERMIT_TICK = "I understand Lensly cannot read this permit."
 private const val PERMIT_WARNING = "A signed permit lets a spender move your tokens without a transaction. Scam sites use it to drain wallets."
 
 /** The registry the typed review reads: Ethereum with USDC, and a denylist entry the tests choose. */
 private val TYPED_REGISTRY = Registry(
     networks = listOf(NetworkEntry(1, "Ethereum", "ETH", 18, FeeModel.L1, "Etherscan", testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)),
-    tokens = listOf(TokenEntry(1, TYPED_USDC, "USDC", "USD Coin", 6)),
+    tokens = listOf(TokenEntry(1, TYPED_USDC, "USDC", "USD Coin", 6), TokenEntry(1, TYPED_DAI, "DAI", "Dai Stablecoin", 18)),
 )
 
 private val TYPED_PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
@@ -87,6 +96,57 @@ private fun permitBatchTransferFromJson(): String =
         """"primaryType":"PermitBatchTransferFrom","domain":{"name":"Permit2","chainId":1,"verifyingContract":"$PERMIT2"},""" +
         """"message":{"permitted":[{"token":"$TYPED_USDC","amount":"5"},{"token":"$TYPED_USDC","amount":"6"}],""" +
         """"spender":"$TYPED_SPENDER","nonce":"0","deadline":"1900000000"}}"""
+
+/** A DAI-style Permit for [OWNER] that sets [allowed] for [TYPED_SPENDER] until [expiry]. It has no amount: allowed = true grants every token. */
+private fun daiPermitJson(allowed: Boolean = true, expiry: String = "1900000000"): String =
+    """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
+        """{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
+        """"Permit":[{"name":"holder","type":"address"},{"name":"spender","type":"address"},{"name":"nonce","type":"uint256"},""" +
+        """{"name":"expiry","type":"uint256"},{"name":"allowed","type":"bool"}]},"primaryType":"Permit",""" +
+        """"domain":{"name":"Dai Stablecoin","version":"1","chainId":1,"verifyingContract":"$TYPED_DAI"},""" +
+        """"message":{"holder":"$OWNER","spender":"$TYPED_SPENDER","nonce":"0","expiry":"$expiry","allowed":$allowed}}"""
+
+/** The witness struct of the Permit2 witness fixtures: an order the spender must fill. Its type and member names are free. */
+private const val WITNESS_TYPE = """"Order":[{"name":"swapper","type":"address"},{"name":"minimumOut","type":"uint256"}]"""
+private const val WITNESS_VALUE = """"witness":{"swapper":"$OWNER","minimumOut":"777"}"""
+
+/** A Permit2 witness transfer (UniswapX) of USDC for [amount], with one [WITNESS_TYPE] witness. */
+private fun permitWitnessTransferFromJson(amount: String): String =
+    """{"types":{"PermitWitnessTransferFrom":[{"name":"permitted","type":"TokenPermissions"},{"name":"spender","type":"address"},""" +
+        """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"},{"name":"witness","type":"Order"}],""" +
+        """"TokenPermissions":[{"name":"token","type":"address"},{"name":"amount","type":"uint256"}],$WITNESS_TYPE},""" +
+        """"primaryType":"PermitWitnessTransferFrom","domain":{"name":"Permit2","chainId":1,"verifyingContract":"$PERMIT2"},""" +
+        """"message":{"permitted":{"token":"$TYPED_USDC","amount":"$amount"},"spender":"$TYPED_SPENDER",""" +
+        """"nonce":"0","deadline":"1900000000",$WITNESS_VALUE}}"""
+
+/** The batch form of [permitWitnessTransferFromJson]: two USDC amounts, [first] and [second]. */
+private fun permitBatchWitnessTransferFromJson(first: String, second: String): String =
+    """{"types":{"PermitBatchWitnessTransferFrom":[{"name":"permitted","type":"TokenPermissions[]"},{"name":"spender","type":"address"},""" +
+        """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"},{"name":"witness","type":"Order"}],""" +
+        """"TokenPermissions":[{"name":"token","type":"address"},{"name":"amount","type":"uint256"}],$WITNESS_TYPE},""" +
+        """"primaryType":"PermitBatchWitnessTransferFrom","domain":{"name":"Permit2","chainId":1,"verifyingContract":"$PERMIT2"},""" +
+        """"message":{"permitted":[{"token":"$TYPED_USDC","amount":"$first"},{"token":"$TYPED_USDC","amount":"$second"}],""" +
+        """"spender":"$TYPED_SPENDER","nonce":"0","deadline":"1900000000",$WITNESS_VALUE}}"""
+
+/** A Permit2 PermitBatch allowance of USDC for 5 and 6. */
+private fun permitBatchJson(): String =
+    """{"types":{"PermitBatch":[{"name":"details","type":"PermitDetails[]"},{"name":"spender","type":"address"},""" +
+        """{"name":"sigDeadline","type":"uint256"}],""" +
+        """"PermitDetails":[{"name":"token","type":"address"},{"name":"amount","type":"uint160"},""" +
+        """{"name":"expiration","type":"uint48"},{"name":"nonce","type":"uint48"}]},""" +
+        """"primaryType":"PermitBatch","domain":{"name":"Permit2","chainId":1,"verifyingContract":"$PERMIT2"},""" +
+        """"message":{"details":[{"token":"$TYPED_USDC","amount":"5","expiration":"1900000000","nonce":"0"},""" +
+        """{"token":"$TYPED_USDC","amount":"6","expiration":"1900000000","nonce":"0"}],""" +
+        """"spender":"$TYPED_SPENDER","sigDeadline":"1900000000"}}"""
+
+/** A message of primary type [primaryType] that matches no permit layout Lensly reads: an owner, an operator and a flag. */
+private fun unreadPermitJson(primaryType: String): String =
+    """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},""" +
+        """{"name":"verifyingContract","type":"address"}],""" +
+        """"$primaryType":[{"name":"owner","type":"address"},{"name":"operator","type":"address"},{"name":"approved","type":"bool"},""" +
+        """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}]},"primaryType":"$primaryType",""" +
+        """"domain":{"name":"Collection","chainId":1,"verifyingContract":"$TYPED_UNKNOWN_TOKEN"},""" +
+        """"message":{"owner":"$OWNER","operator":"$TYPED_SPENDER","approved":true,"nonce":"0","deadline":"1900000000"}}"""
 
 /** An ERC-2612 Permit of USDC for [value], with a memo member the Permit layout does not have. */
 private fun permitWithMemoJson(value: String): String =
@@ -506,5 +566,141 @@ class EvmTypedReviewTest {
 
         assertEquals("0x01", row.value.text())
         assertEquals(listOf("Not printable"), row.notes)
+    }
+
+    /** #1948: a DAI-style permit has no amount. allowed = true grants every token, so it carries the unlimited warning on that field. */
+    @Test
+    fun aDaiPermitThatAllowsWarnsAgainstAnUnlimitedApproval() {
+        val review = typedReview(daiPermitJson(allowed = true))
+
+        val summary = review.sections.single { it.heading == "Summary" }.rows
+        assertEquals(listOf("Token", "Spender", "Allowed", "Expiry"), summary.map { it.label })
+        assertEquals("Dai Stablecoin (DAI) $TYPED_DAI_CHECKSUM", rowOf(review, "Summary", "Token").value.text())
+        assertEquals(TYPED_SPENDER, rowOf(review, "Summary", "Spender").value.text())
+        assertEquals("Yes, unlimited", rowOf(review, "Summary", "Allowed").value.text())
+        assertEquals(FieldPath("eip712.allowed"), rowOf(review, "Summary", "Allowed").field)
+        assertEquals("17 Mar 2030, 17:46:40 UTC", rowOf(review, "Summary", "Expiry").value.text())
+        val warning = review.warnings.single()
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals("evm.unlimited-approval", warning.code)
+        assertEquals("Unlimited approval: this contract can spend all your DAI", warning.message)
+        assertEquals(FieldPath("eip712.allowed"), warning.field)
+        assertEquals("I understand this approval is unlimited.", warning.acknowledge)
+        assertTrue(review.warnings.none { it.code == UNREAD_PERMIT_CODE })
+    }
+
+    @Test
+    fun aDaiPermitThatDoesNotAllowHasNoWarning() {
+        val review = typedReview(daiPermitJson(allowed = false))
+
+        assertEquals(listOf("Token", "Spender", "Allowed", "Expiry"), review.sections.single { it.heading == "Summary" }.rows.map { it.label })
+        assertEquals("No", rowOf(review, "Summary", "Allowed").value.text())
+        assertTrue(review.warnings.isEmpty(), "no warning: ${review.warnings}")
+    }
+
+    /** The DAI contract reads expiry 0 as no expiry; a 1970 date would read as already expired. */
+    @Test
+    fun aDaiPermitWithExpiryZeroSaysNoExpiry() {
+        assertEquals("No expiry", rowOf(typedReview(daiPermitJson(expiry = "0")), "Summary", "Expiry").value.text())
+    }
+
+    @Test
+    fun aPermit2WitnessTransferWithTheMaximumAmountWarnsAndShowsItsWitness() {
+        val review = typedReview(permitWitnessTransferFromJson(amount = TYPED_MAX_UINT256))
+
+        assertEquals("USD Coin (USDC) $TYPED_USDC_CHECKSUM", rowOf(review, "Summary", "Token").value.text())
+        assertEquals(TYPED_SPENDER, rowOf(review, "Summary", "Spender").value.text())
+        assertTrue(rowOf(review, "Summary", "Amount").value.text().startsWith("Unlimited"))
+        assertEquals("17 Mar 2030, 17:46:40 UTC", rowOf(review, "Summary", "Deadline").value.text())
+        val warning = review.warnings.single()
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals("evm.unlimited-approval", warning.code)
+        assertEquals("Unlimited approval: this contract can spend all your USDC", warning.message)
+        assertEquals(FieldPath("eip712.permitted.amount"), warning.field)
+        assertEquals("I understand this approval is unlimited.", warning.acknowledge)
+        assertWitnessRows(review)
+    }
+
+    @Test
+    fun aPermit2WitnessTransferWithAnOrdinaryAmountHasNoWarning() {
+        val review = typedReview(permitWitnessTransferFromJson(amount = "1000"))
+
+        assertEquals("USD Coin (USDC) $TYPED_USDC_CHECKSUM", rowOf(review, "Summary", "Token").value.text())
+        assertEquals("0.001 USDC", rowOf(review, "Summary", "Amount").value.text())
+        assertTrue(review.warnings.isEmpty(), "no warning: ${review.warnings}")
+        assertWitnessRows(review)
+    }
+
+    @Test
+    fun aPermit2BatchWitnessTransferWithAMaximumAmountWarns() {
+        val review = typedReview(permitBatchWitnessTransferFromJson(first = "5", second = TYPED_MAX_UINT256))
+
+        assertEquals(TYPED_SPENDER, rowOf(review, "Summary", "Spender").value.text())
+        assertEquals("0.000005 USDC", rowOf(review, "Summary", "Amount 1").value.text())
+        assertTrue(rowOf(review, "Summary", "Amount 2").value.text().startsWith("Unlimited"))
+        val warning = review.warnings.single()
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals("evm.unlimited-approval", warning.code)
+        assertEquals(FieldPath("eip712.permitted[1].amount"), warning.field)
+        assertEquals("I understand this approval is unlimited.", warning.acknowledge)
+        assertWitnessRows(review)
+    }
+
+    /** Each member of the witness is a row of the message tree, on its own field path. */
+    private fun assertWitnessRows(review: Review) {
+        val rows = review.sections.single { it.heading == "Message" }.rows
+        assertTrue(rows.any { it.label == "witness (Order)" })
+        assertEquals(OWNER, rowOf(review, "Message", "swapper (address)").value.text().lowercase())
+        assertEquals(FieldPath("eip712.witness.swapper"), rowOf(review, "Message", "swapper (address)").field)
+        assertEquals("777", rowOf(review, "Message", "minimumOut (uint256)").value.text())
+        assertEquals(FieldPath("eip712.witness.minimumOut"), rowOf(review, "Message", "minimumOut (uint256)").field)
+    }
+
+    @Test
+    fun aPermitLenslyCannotReadIsADangerThatNeedsItsTick() {
+        val review = typedReview(unreadPermitJson("PermitForAll"))
+
+        assertTrue(review.sections.none { it.heading == "Summary" }, "no summary is guessed for a permit Lensly cannot read")
+        assertEquals(TYPED_SPENDER, rowOf(review, "Message", "operator (address)").value.text().lowercase())
+        assertEquals("true", rowOf(review, "Message", "approved (bool)").value.text())
+        val warning = review.warnings.single { it.code == UNREAD_PERMIT_CODE }
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals(UNREAD_PERMIT_TEXT, warning.message)
+        assertEquals(UNREAD_PERMIT_TICK, warning.acknowledge)
+        val checks = review.checkLabels().toSet()
+        assertTrue(UNREAD_PERMIT_TICK in checks)
+        assertNull(Approval.of(review, checks - UNREAD_PERMIT_TICK, "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, checks, "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun anyPrimaryTypeNamedPermitInAnyCaseWithNoKnownLayoutWarns() {
+        // "Permit" here declares neither the ERC-2612 members nor the DAI ones.
+        for (name in listOf("batchPERMIT", "Permit", "permit", "SignedPermitAction")) {
+            val review = typedReview(unreadPermitJson(name))
+
+            val warning = review.warnings.single { it.code == UNREAD_PERMIT_CODE }
+            assertEquals(Danger.DANGER, warning.level, name)
+            assertEquals(UNREAD_PERMIT_TEXT, warning.message, name)
+            assertEquals(UNREAD_PERMIT_TICK, warning.acknowledge, name)
+        }
+    }
+
+    @Test
+    fun aKnownPermitLayoutNeverCarriesTheCannotReadWarning() {
+        val known = listOf(
+            permitJson(),
+            permitSingleWithMemoJson("5"),
+            permitBatchJson(),
+            permitTransferFromJson(),
+            permitBatchTransferFromJson(),
+        )
+        for (json in known) {
+            val review = typedReview(json)
+
+            assertTrue(review.sections.any { it.heading == "Summary" }, json.take(60))
+            assertTrue(review.warnings.none { it.code == UNREAD_PERMIT_CODE }, json.take(60))
+            assertTrue(review.warnings.isEmpty(), "a limited amount has no warning: ${json.take(60)}")
+        }
     }
 }
