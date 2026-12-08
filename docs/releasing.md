@@ -55,6 +55,13 @@ means changing the allowlist in the guard (`SIGN_STEPS`) in the same pull reques
 needs the same scrutiny, because it runs with the signing secrets, and the guard pins its SHA-256 (`SIGN_SCRIPT_SHA256`), so the
 same pull request updates that constant.
 
+The guard holds `rebuild`, and `build` without its upload, to an allow-list, so no cache, artifact or output of another job or run
+reaches the rebuild. `rebuild` has only the job keys `name`, `runs-on`, `timeout-minutes`, `permissions`, `outputs` and
+`steps`. Each step is a run step or one of `actions/checkout`, `actions/setup-java` and `gradle/actions/setup-gradle`, pinned by
+SHA, with exactly the inputs of `REBUILD_ACTIONS` (`cache-disabled: true` for Gradle, no cache input for Java). The only expressions
+are `github.ref_name` and step outputs, and the only runner variables are `GITHUB_OUTPUT`, `GITHUB_SHA` and `GITHUB_REF_NAME`.
+A new action, input, expression or variable in the release build means changing that list in the same pull request.
+
 ## What the Build and Sign Split Protects
 
 The split keeps the signing keys away from project build code. Gradle, the build plugins and every dependency run in the `build`

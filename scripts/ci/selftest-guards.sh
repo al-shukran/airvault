@@ -881,7 +881,7 @@ expect_environment_error "verify_rebuild with continue-on-error on its step" 've
 mutate release.yml '.jobs.verify_rebuild.needs = ["rebuild"]'
 expect_environment_error "verify_rebuild that does not need build" 'verify_rebuild must need exactly build and rebuild'
 mutate release.yml '.jobs.rebuild.needs = "build"'
-expect_environment_error "rebuild that needs build" 'rebuild has needs'
+expect_environment_error "rebuild that needs build" 'rebuild has the job keys needs outside'
 mutate release.yml '.jobs.rebuild.runs-on = "self-hosted"'
 expect_environment_error "rebuild on a self-hosted runner" 'rebuild must run on the GitHub-hosted image'
 mutate release.yml '.jobs.rebuild.outputs.sha256 = "${{ needs.build.outputs.sha256 }}"'
@@ -891,7 +891,7 @@ expect_environment_error "rebuild without the Gradle build step" "rebuild's step
 mutate release.yml '.jobs.rebuild.steps |= [.[0], {"uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "with": {"name": "unsigned-apk", "path": "unsigned"}}] + .[1:]'
 expect_environment_error "rebuild that downloads the artifact of build" 'rebuild uses actions/download-artifact'
 mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.uses // "" | test("^gradle/actions/setup-gradle@")) |= (.with.cache-disabled = false))'
-expect_environment_error "build and rebuild that restore the Gradle cache" 'rebuild sets up Gradle without cache-disabled'
+expect_environment_error "build and rebuild that restore the Gradle cache" 'rebuild uses gradle/actions/setup-gradle@[0-9a-f]* with the inputs'
 
 # Review fixes (#1944): a cache or artifact action under a sub-path or another owner, in build and rebuild; a hash comparison that reads
 # only part of each hash; the CMakeLists.txt flags the rebuild match needs.
@@ -924,6 +924,35 @@ expect_cmake_error "CMakeLists.txt without the source folder maps" 's/-f[a-z]*-p
 expect_cmake_error "CMakeLists.txt without the binary folder debug map" 's/-fdebug-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=\.//'
 expect_cmake_error "CMakeLists.txt without the build id" 's/ -Wl,--build-id=sha1//'
 expect_cmake_error "CMakeLists.txt with the build id only in a comment" 's/^target_link_options(brotlienc_jni PRIVATE -Wl,--build-id=sha1)/# &/'
+
+# Channel allow-list (#1944, Decision 2026-12-08): build and rebuild hold only the actions, inputs, expressions and runner variables that
+# check_rebuild lists. One case per channel through which a cache, an artifact or another run's output could reach the rebuild. Each
+# changes build and rebuild alike, so only the allow-list can reject it. The needs and outputs channels are the cases "rebuild that
+# needs build" and "rebuild reporting the hash of build" above.
+both() { mutate release.yml "(.jobs.build.steps, .jobs.rebuild.steps) |= (($before_gradle) as \$i | .[:\$i] + [$1] + .[\$i:])"; }
+pin=55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+both '{"uses": "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", "with": {"distribution": "temurin", "java-version": "17"}}'
+expect_pass "build and rebuild with a second listed action and its listed inputs" guard_with
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.uses // "" | test("^actions/setup-java@")) |= (.with.cache = "gradle"))'
+expect_environment_error "channel, cache input of a setup action: setup-java with cache: gradle" 'rebuild uses actions/setup-java@[0-9a-f]* with the inputs'
+both "{\"uses\": \"gradle/gradle-build-action@$pin\", \"with\": {\"arguments\": \"help\"}}"
+expect_environment_error "channel, cache action without cache in its name: gradle/gradle-build-action" 'rebuild uses gradle/gradle-build-action@'
+both "{\"uses\": \"actions/cache/restore@$pin\", \"with\": {\"path\": \"~/.gradle/caches\", \"key\": \"gradle-k\", \"restore-keys\": \"gradle-\"}}"
+expect_environment_error "channel, restore keys: actions/cache/restore with restore-keys" 'rebuild uses actions/cache/restore@'
+both "{\"uses\": \"dawidd6/action-download-artifact@$pin\", \"with\": {\"workflow\": \"release.yml\", \"name\": \"unsigned-apk\"}}"
+expect_environment_error "channel, artifact of another run: dawidd6/action-download-artifact" 'rebuild uses dawidd6/action-download-artifact@'
+both '{"name": "Fetch", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "gh run download --name unsigned-apk"}'
+expect_environment_error "channel, artifact through the token in a run step" 'rebuild reads .*github.token'
+mutate release.yml '.jobs.rebuild.needs = "build" | (.jobs.rebuild.steps[] | select(.id == "stage") | .env.BUILT) = "${{ needs.build.outputs.sha256 }}"'
+expect_environment_error "channel, env from build: rebuild that needs build and reads its hash" 'rebuild reads .*needs.build.outputs.sha256'
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.id == "stage") |= (.env.LAST = "${{ vars.LAST_UNSIGNED_SHA256 }}"))'
+expect_environment_error "channel, env from outside the commit: a repository variable in build and rebuild" 'rebuild reads .*vars.LAST_UNSIGNED_SHA256'
+both '{"uses": "docker://ghcr.io/example/android-builder:latest", "with": {"args": "assembleRelease"}}'
+expect_environment_error "channel, container image: a docker:// step" 'rebuild uses docker://ghcr.io/example/android-builder:latest, which is not one of'
+mutate release.yml '.jobs.build.container = "ghcr.io/example/android-builder:latest" | .jobs.rebuild.container = "ghcr.io/example/android-builder:latest"'
+expect_environment_error "channel, container image: a job container" 'rebuild has the job keys container outside'
+both '{"name": "Gradle options", "run": "echo \"GRADLE_OPTS=-Dorg.gradle.caching=true\" >> \"$GITHUB_ENV\""}'
+expect_environment_error "channel, GITHUB_ENV: a run step that changes the environment of later steps" 'rebuild names GITHUB_ENV'
 
 # --- A job that reads a signing secret has exactly the allowlisted steps (#1531): checkout, refusal, download-artifact, the sign script,
 # the keystore cleanup, upload-artifact. Each extra or changed step is rejected, wherever it sits.

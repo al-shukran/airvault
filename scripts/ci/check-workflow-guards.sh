@@ -10,8 +10,8 @@
 # also has environment: release (whose tag rules keep a branch workflow from reading the secrets), contents: read as its only
 # permission, no Gradle, the secrets of one app only (#1493, GitHub advisory on repository-level signing secrets) and no step
 # other than the six of SIGN_STEPS (#1531, #1532). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
-# verify_rebuild; rebuild repeats build's steps on its own runner with no cache, artifact or secret; verify_rebuild fails unless both
-# reported the same unsigned SHA-256 (#1944). CMakeLists.txt keeps the prefix-map and build-id flags the rebuild match needs (check (d)).
+# verify_rebuild; rebuild repeats build's steps on its own runner, and both hold only what the allow-list in check_rebuild names (no
+# cache, artifact, container, token or other run's output); verify_rebuild fails unless both reported the same unsigned SHA-256 (#1944). CMakeLists.txt keeps the prefix-map and build-id flags the rebuild match needs (check (d)).
 #
 # ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
 # GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
@@ -165,14 +165,28 @@ SIGN_ENV = {"APP", "EXPECTED_SHA256", "KEYSTORE_B64", "KEYSTORE_PASS"}
 # self-hosted runner would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.
 SIGN_RUNS_ON = "ubuntu-24.04"
 SIGN_NEEDS = ["build", "rebuild", "verify_rebuild"]
-# release-needs-rebuild (#1944): rebuild repeats the steps of build, without its upload, on a fresh hosted runner (no needs, no cache, no
-# artifact, no secret), and verify_rebuild passes only when both jobs reported the same unsigned SHA-256. verify_rebuild's step is run
-# here with each pair of hashes in HASH_CASES.
+# release-needs-rebuild (#1944): rebuild repeats the steps of build, without its upload, on a fresh hosted runner, and verify_rebuild
+# passes only when both jobs reported the same unsigned SHA-256. verify_rebuild's step is run here with each pair of hashes in HASH_CASES.
 BUILD_HASH = "$" + "{{ needs.build.outputs.sha256 }}"
 REBUILD_HASH = "$" + "{{ needs.rebuild.outputs.sha256 }}"
-# An action that moves files between runs: actions/cache, actions/upload-artifact and actions/download-artifact with any sub-path
-# (actions/cache/restore, actions/cache/save), and any action whose name holds "cache" (Swatinem/rust-cache), in any letter case.
-ARTIFACT_OR_CACHE = re.compile(r"(?:actions/(?:upload-artifact|download-artifact|cache)(?:[/@]|$)|[^@]*cache)", re.I)
+# What may pass between build and rebuild is an allow-list (Decision 2026-12-08 in #1944), checked on rebuild and on build without its
+# upload. rebuild has only the job keys REBUILD_KEYS. A step is a run step (keys REBUILD_RUN_KEYS) or one of REBUILD_ACTIONS pinned by a
+# 40-character SHA (keys REBUILD_USES_KEYS) with exactly the inputs listed there; str stands for any literal string. Its
+# expressions are only github.ref_name and its own steps' outputs, and the only runner variables its text names are RUNNER_NAMES (no
+# GITHUB_ENV or GITHUB_PATH, which change what later steps and actions run with outside their with:). Anything else (a cache input,
+# another action, a container, needs, a token, vars) fails, so a new channel cannot pass unnoticed: adding one means editing this list.
+REBUILD_KEYS = {"name", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
+REBUILD_RUN_KEYS = {"name", "id", "env", "run"}
+REBUILD_USES_KEYS = {"name", "uses", "with"}
+REBUILD_ACTIONS = {
+    "actions/checkout": {"persist-credentials": False, "fetch-depth": 0},
+    "actions/setup-java": {"distribution": "temurin", "java-version": str},
+    "gradle/actions/setup-gradle": {"cache-disabled": True},
+}
+PINNED = re.compile(r"([^@]+)@[0-9a-f]{40}")
+REBUILD_EXPRESSION = re.compile(r"github\.ref_name|steps\.[A-Za-z_][\w-]*\.outputs\.[A-Za-z_][\w-]*")
+RUNNER_NAME = re.compile(r"(?:GITHUB|ACTIONS|RUNNER)_\w+")
+RUNNER_NAMES = {"GITHUB_OUTPUT", "GITHUB_SHA", "GITHUB_REF_NAME"}
 # Two 64-character hashes that share their first 60 or 63 characters, or differ only in the first, must fail too, so a step that
 # compares a prefix or a suffix of the hashes is refused.
 HASH_CASES = [
@@ -369,6 +383,40 @@ def check_release(doc):
     check_rebuild(doc.get("jobs", {}))
 
 
+def text_problems(obj):
+    # The expressions and runner variables in obj that the rebuild allow-list does not name.
+    problems = []
+    for text in strings(obj):
+        problems += ["reads $" + "{{ %s }}" % e.strip() for e in EXPRESSION.findall(text) if not REBUILD_EXPRESSION.fullmatch(e.strip())]
+        problems += ["names %s" % n for n in RUNNER_NAME.findall(text) if n not in RUNNER_NAMES]
+    return problems
+
+
+def literal(value, allowed):
+    return isinstance(value, str) and "$" + "{{" not in value if allowed is str else type(value) is type(allowed) and value == allowed
+
+
+def step_problems(step):
+    # Why a step of build or rebuild is outside the allow-list; empty when it is inside.
+    if not isinstance(step, dict):
+        return ["has a step that is not a mapping"]
+    problems = text_problems(step)
+    if "uses" not in step:
+        if set(step) - REBUILD_RUN_KEYS or not isinstance(step.get("run"), str):
+            problems.append("has a run step with keys outside %s: %s" % (", ".join(sorted(REBUILD_RUN_KEYS)), ", ".join(sorted(map(str, step)))))
+        return problems
+    uses, inputs = str(step["uses"]), step.get("with") or {}
+    pinned = PINNED.fullmatch(uses)
+    spec = REBUILD_ACTIONS.get(pinned.group(1)) if pinned else None
+    if spec is None:
+        problems.append("uses %s, which is not one of %s pinned by a 40-character SHA" % (uses, ", ".join(sorted(REBUILD_ACTIONS))))
+    elif not isinstance(inputs, dict) or set(inputs) != set(spec) or not all(literal(inputs[key], spec[key]) for key in spec):
+        problems.append("uses %s with the inputs %r, not exactly %r" % (uses, inputs, {key: "any literal" if value is str else value for key, value in spec.items()}))
+    if set(step) - REBUILD_USES_KEYS:
+        problems.append("uses %s in a step with keys outside %s: %s" % (uses, ", ".join(sorted(REBUILD_USES_KEYS)), ", ".join(sorted(map(str, step)))))
+    return problems
+
+
 def check_rebuild(jobs):
     def bad(message):
         errors.append("release-needs-rebuild: release.yml " + message)
@@ -377,8 +425,10 @@ def check_rebuild(jobs):
     if not all(isinstance(job, dict) for job in (build, rebuild, verify)):
         bad("must have the jobs build, rebuild and verify_rebuild, so no APK is signed before a second runner built the same bytes")
         return
-    if "needs" in rebuild:
-        bad("rebuild has needs %r: it must start from nothing another job made" % (rebuild["needs"],))
+    if set(rebuild) - REBUILD_KEYS:
+        bad("rebuild has the job keys %s outside %s: it starts from nothing another job, run, container or environment made" % (", ".join(sorted(set(rebuild) - REBUILD_KEYS)), ", ".join(sorted(REBUILD_KEYS))))
+    for problem in text_problems({key: value for key, value in rebuild.items() if key != "steps"}):
+        bad("rebuild " + problem)
     if rebuild.get("runs-on") != SIGN_RUNS_ON:
         bad("rebuild must run on the GitHub-hosted image %s, a fresh runner of its own (it has %r)" % (SIGN_RUNS_ON, rebuild.get("runs-on")))
     if rebuild.get("permissions") != {"contents": "read"}:
@@ -391,12 +441,9 @@ def check_rebuild(jobs):
     if rebuild.get("steps") != build_steps:
         bad("rebuild's steps must be exactly build's steps without its upload-artifact step")
     for name, steps in (("build", build_steps), ("rebuild", rebuild.get("steps") or [])):
-        for step in steps:
-            uses = str(step.get("uses", "")) if isinstance(step, dict) else ""
-            if ARTIFACT_OR_CACHE.match(uses):
-                bad("%s uses %s: no artifact or cache may pass between the builds" % (name, uses))
-        if uses.startswith("gradle/actions/setup-gradle@") and (step.get("with") or {}).get("cache-disabled") is not True:
-            bad("rebuild sets up Gradle without cache-disabled: true, so it could restore a cache another run wrote")
+        for step in steps if isinstance(steps, list) else [steps]:
+            for problem in step_problems(step):
+                bad("%s %s: only the allow-list in check_rebuild may run in build and rebuild, so no cache, artifact or other run's output reaches them" % (name, problem))
     needs = verify.get("needs")
     needs = [needs] if isinstance(needs, str) else needs
     if not isinstance(needs, list) or sorted(needs) != ["build", "rebuild"]:
