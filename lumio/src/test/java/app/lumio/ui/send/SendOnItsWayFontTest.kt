@@ -43,6 +43,7 @@ class SendOnItsWayFontTest {
                         explorerLabel = null,
                         onExplorer = {},
                         onDone = {},
+                        onCancel = {},
                         backLabel = "Back",
                         onBack = {},
                         onLock = {},

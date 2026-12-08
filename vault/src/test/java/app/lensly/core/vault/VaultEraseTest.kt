@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
@@ -27,10 +28,98 @@ class VaultEraseTest {
     private lateinit var layout: VaultLayout
     private lateinit var vault: Vault
 
+    /** Files and folders a test takes write access from. They get it back after the test, so the temporary folder can be removed. */
+    private val denied = mutableListOf<File>()
+
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
         vault = Vault(layout, keys, clock, KDF)
+    }
+
+    @After
+    fun giveBackWriteAccess() {
+        denied.forEach { it.setWritable(true) }
+    }
+
+    @Test
+    fun anEraseWithNoDurableRecordIsNotReportedAsDone() {
+        val probe = EraseProbe()
+        probe.createVault()
+
+        assertRejected(probe.lastWrongTryWithStorageFailing())
+
+        assertEquals(0, probe.erased)
+        // Neither record of an erase is there: no marker, and the key file is where it was.
+        assertFalse(layout.wipeMarker.exists())
+        assertTrue(layout.vaultKey.exists())
+    }
+
+    @Test
+    fun afterAnEraseThatLeftNoRecordNoPasswordOpensTheVault() {
+        val probe = EraseProbe()
+        probe.createVault()
+        val real = unlocked(attempt(APP))
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } })
+        val vaultKey = real.copyOfVaultKey()
+        val side = real.side
+        real.close()
+        assertRejected(probe.lastWrongTryWithStorageFailing())
+        val keyFile = layout.vaultKey.readBytes()
+
+        for (password in listOf(APP, DURESS, WRONG)) {
+            val stretches = probe.stretches
+            val erases = probe.keys.deleteAlls
+
+            assertRejected(attempt(password))
+
+            // The erase ran again before any password was tried, and nothing was promoted: the key file is the one the erase left.
+            assertEquals(erases + 1, probe.keys.deleteAlls, password)
+            assertEquals(stretches, probe.stretches, password)
+            assertTrue(keyFile.contentEquals(layout.vaultKey.readBytes()), password)
+        }
+        // The Vault Key that a biometric unlock holds opens nothing either, and the erase runs again there too.
+        val erases = probe.keys.deleteAlls
+        assertNull(runBlocking { vault.unlockWithVaultKey(vaultKey, side) })
+        assertEquals(erases + 1, probe.keys.deleteAlls)
+        assertEquals(0, probe.erased)
+    }
+
+    @Test
+    fun anEraseOwedWhoseCauseIsGoneStillRunsBeforeTheRightPassword() {
+        val probe = EraseProbe()
+        probe.createVault()
+        // The hardware key is gone for good, so the right password's try erases the vault, and the storage fails right after its count.
+        keys.hardwareKeyInvalidated = true
+        probe.failStorageAfterTheNextCount()
+        assertRejected(attempt(APP))
+        assertEquals(0, probe.erased)
+
+        // The cause is gone, and the saved count is far from the erase count: only the owed erase keeps the vault shut.
+        keys.hardwareKeyInvalidated = false
+        val stretches = probe.stretches
+        assertRejected(attempt(APP))
+        assertEquals(stretches, probe.stretches)
+
+        giveBackStorage()
+        assertEquals(UnlockResult.Erased, attempt(APP))
+        assertEquals(1, probe.erased)
+        assertFalse(layout.root.exists())
+    }
+
+    @Test
+    fun anOwedEraseIsFinishedByTheNextUnlock() {
+        val probe = EraseProbe()
+        probe.createVault()
+        assertRejected(probe.lastWrongTryWithStorageFailing())
+
+        giveBackStorage()
+
+        assertEquals(UnlockResult.Erased, attempt(APP))
+        assertEquals(1, probe.erased)
+        assertFalse(layout.root.exists())
+        assertRejected(attempt(APP))
+        assertEquals(1, probe.erased)
     }
 
     @Test
@@ -253,6 +342,72 @@ class VaultEraseTest {
 
     private fun createVault() {
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+    }
+
+    /** Keys that count the erases that reach the Keystore. */
+    private class CountingKeys(val inner: MemoryKeystore) : VaultKeys by inner {
+        var deleteAlls = 0
+
+        override fun deleteAll() {
+            deleteAlls++
+            inner.deleteAll()
+        }
+    }
+
+    /**
+     * Makes [vault] a vault that counts its password stretches, its erases and the runs of its erase hook, and that can make the storage
+     * fail between the count of a try and the erase that try calls for.
+     */
+    private inner class EraseProbe {
+        val keys = CountingKeys(this@VaultEraseTest.keys)
+        var stretches = 0
+        var erased = 0
+        private var failStorageAtNextStretch = false
+
+        init {
+            vault = Vault(layout, keys, clock, KDF, onErased = { erased++ }, argon2 = { password, salt, params ->
+                stretches++
+                if (failStorageAtNextStretch) {
+                    failStorageAtNextStretch = false
+                    failStorage()
+                }
+                Argon2Kdf.derive(password, salt, params)
+            })
+        }
+
+        fun createVault() = this@VaultEraseTest.createVault()
+
+        /** The next password stretch, which comes after its try is counted, first makes the storage fail (see [failStorage]). */
+        fun failStorageAfterTheNextCount() {
+            failStorageAtNextStretch = true
+        }
+
+        /**
+         * Sets the erase count to 3 and makes the third wrong try. Its count is saved, and then the storage fails: the erase it calls for
+         * can write no marker, and can neither change nor remove any file of the vault folder, nor any Keystore key.
+         */
+        fun lastWrongTryWithStorageFailing(): UnlockResult {
+            setEraseAfter(3)
+            repeat(2) { assertRejected(attempt(WRONG)) }
+            failStorageAfterTheNextCount()
+            return attempt(WRONG)
+        }
+    }
+
+    /** Takes the write access of the vault folder and of every file in it, and makes the Keystore refuse its delete. */
+    private fun failStorage() {
+        keys.failDeleteAll = true
+        (layout.root.listFiles().orEmpty().filter { it.isFile } + layout.root).forEach {
+            denied += it
+            it.setWritable(false)
+            assumeFalse(it.canWrite())
+        }
+    }
+
+    /** Undoes [failStorage]. */
+    private fun giveBackStorage() {
+        keys.failDeleteAll = false
+        denied.forEach { it.setWritable(true) }
     }
 
     /** Saves [eraseAfter] with the App Password, keeping the default cap. */

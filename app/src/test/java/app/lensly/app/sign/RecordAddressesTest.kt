@@ -60,12 +60,12 @@ class RecordAddressesTest {
             scriptType = "Native SegWit",
             accountAddress = "tb1qaccount",
             outputs = listOf(
-                BitcoinRecordOutput(address = bitcoinPaid, amountSats = 30_000, isOwnChange = false),
-                BitcoinRecordOutput(address = null, amountSats = 0, isOwnChange = false),
-                BitcoinRecordOutput(address = bitcoinChange, amountSats = 60_000, isOwnChange = true),
+                BitcoinRecordOutput(address = bitcoinPaid, script = null, amountSats = 30_000, isOwnChange = false),
+                BitcoinRecordOutput(address = null, script = "OP_RETURN 68656c6c6f (hello)", amountSats = 0, isOwnChange = false),
+                BitcoinRecordOutput(address = bitcoinChange, script = null, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
-            feeRateSatPerVb = 2.0,
+            feeRateTenths = 20L,
             notices = emptyList(),
         )
         val rec = record(kind = ReviewKind.BITCOIN_TRANSACTION, networkName = "Bitcoin Testnet4", bitcoin = facts)
