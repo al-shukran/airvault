@@ -111,6 +111,72 @@ class GuardedDecodeSitesTest {
     }
 
     /**
+     * Every shipped call of a signer's sign is reached only after appSign accepted the approval for the same request bytes (#1949). The approval
+     * covers the wallet, the account and the exact request bytes (#656), so a signer need not check it again. signDecodedRequest is the one caller of
+     * SignerApp.sign, appSign is its one caller, and appSign calls it only after the approves check, which throws for any other request. Every other
+     * sign call in a shipped source set, of any module, is one of [otherSignCalls], which sign no request of a SignerApp.
+     */
+    @Test
+    fun aSignerSignsOnlyAfterTheApprovalCheckOfAppSign() {
+        val shipped = shippedSources()
+        val ports = shipped.getValue(PORTS)
+        val appSign = bodyOf(ports, "override suspend fun appSign(")
+        val check = ports.indexOf("if (!approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))", appSign.first)
+        assertTrue(check in appSign, "$PORTS: appSign has no approves check of the request bytes")
+        val refusal = ports.indexOf('{', check).let { it..closeOf(ports, it) }
+        assertTrue(ports.substring(refusal.first, refusal.last).trim().removePrefix("{").trim().startsWith("throw "), "$PORTS: the approves check does not throw")
+
+        val decodedCalls = shipped.flatMap { (path, code) ->
+            val definitions = Regex("""fun\s+(<[^>]*>\s*)?signDecodedRequest\(""").findAll(code).map { it.range.last - "signDecodedRequest(".length + 1 }.toSet()
+            callsOf(code, "signDecodedRequest(").filterNot { it in definitions }.map { path to it }
+        }
+        assertEquals(1, decodedCalls.size, "signDecodedRequest is called from more than appSign, as path to index: $decodedCalls")
+        val (callPath, callAt) = decodedCalls.single()
+        assertEquals(PORTS, callPath)
+        assertTrue(callAt in appSign && callAt > refusal.last, "$PORTS: signDecodedRequest is called before the approves check or outside appSign")
+
+        val signCalls = shipped.flatMap { (path, code) -> signCallsOf(code).map { (receiver, at) -> Triple(path, receiver, at) } }
+        assertEquals(otherSignCalls.sorted(), signCalls.map { (path, receiver) -> "$path - $receiver" }.sorted(), "the shipped sign calls changed")
+        val decodedRequest = bodyOf(ports, "signDecodedRequest(\n")
+        val signerCall = signCalls.single { (path, receiver) -> path == PORTS && receiver == "signer" }
+        assertTrue(signerCall.third in decodedRequest, "$PORTS: SignerApp.sign is called outside signDecodedRequest")
+    }
+
+    /** The sign calls of the shipped sources, as path from the repository root and receiver. The one of [PORTS] is the call of SignerApp.sign. */
+    private val otherSignCalls = listOf(
+        "$PORTS - signer",
+        // Primitives that sign a digest or a message with a key the signer passes in, under its own sign.
+        "shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt - Ed25519Signer",
+        "shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt - Ed25519Signer",
+        "shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt - Crypto",
+        // BitcoinSigner.sign hands the PSBT to its BtcSigner.
+        "chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt - signer",
+    )
+
+    /** Each sign call or reference in [code], as its receiver (empty when it has none) and its index. Package and import lines name no call. */
+    private fun signCallsOf(code: String): List<Pair<String, Int>> {
+        val names = code.lines().joinToString("\n") { line ->
+            if (line.trimStart().startsWith("import ") || line.trimStart().startsWith("package ")) " ".repeat(line.length) else line
+        }
+        return Regex("""([A-Za-z_][A-Za-z0-9_]*)?\s*(\?\.|\.|::)\s*sign\b""").findAll(names).map { it.groupValues[1] to it.range.first }.toList()
+    }
+
+    /**
+     * The code of every Kotlin and Java file of a shipped source set, by path from the repository root. A source set is shipped unless its name
+     * names a test (test, androidTest, testFixtures).
+     */
+    private fun shippedSources(): Map<String, String> {
+        val root = File("..").canonicalFile
+        assertTrue(File(root, "settings.gradle.kts").isFile, "$root is not the repository root")
+        return root.walkTopDown()
+            .onEnter { it == root || !(it.name.startsWith(".") || it.name == "build" || it.name == "target" || it.name == "node_modules") }
+            .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
+            .map { it.relativeTo(root).invariantSeparatorsPath to it }
+            .filter { (path, _) -> path.split('/').let { parts -> parts.indexOf("src").let { it >= 0 && it + 1 < parts.size && !parts[it + 1].contains("test", ignoreCase = true) } } }
+            .associate { (path, file) -> path to codeOf(file.readText()) }
+    }
+
+    /**
      * Each call from app code of a signer entry that decodes a request body, refusalBeforeRouting, isForSingleKey or decode, sits inside a
      * guardedDecode call, so a decoder that throws an Error refuses the request (#1910). A decode call whose receiver is not listed in
      * notSignerDecoders is taken to be a signer's, so a new receiver fails here until it is guarded or listed.
@@ -405,5 +471,6 @@ class GuardedDecodeSitesTest {
 
     private companion object {
         const val GUARD = "guardedDecode"
+        const val PORTS = "app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt"
     }
 }
