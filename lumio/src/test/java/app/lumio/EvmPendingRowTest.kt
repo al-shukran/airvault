@@ -146,10 +146,28 @@ class EvmPendingRowTest {
     }
 
     @Test
+    fun aDroppedSendLosesItsPendingRow() = runBlocking {
+        store.recordEvmPending(send(), hash)
+
+        store.recordEvmDropped(send(), hash)
+        assertNull(stored())
+    }
+
+    @Test
+    fun aDroppedReportLeavesARowThatIsNoLongerPending() = runBlocking {
+        store.recordEvmPending(send(), hash)
+        store.recordEvmReceipt(send(), hash, EvmReceipt(success = true))
+
+        store.recordEvmDropped(send(), hash)
+        assertEquals(TxStatus.CONFIRMED, stored()?.status)
+    }
+
+    @Test
     fun noOpenVaultStoresNothing() = runBlocking {
         val none: TxStore? = null
         none.recordEvmPending(send(), hash)
         none.recordEvmReceipt(send(), hash, EvmReceipt(success = true))
+        none.recordEvmDropped(send(), hash)
         assertNull(stored())
     }
 }

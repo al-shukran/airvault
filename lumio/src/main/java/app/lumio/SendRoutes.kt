@@ -666,6 +666,7 @@ internal fun SendRoute(
                         reads = app.evmReadsFor(session),
                         send = now.send,
                         onReceipt = { hash, receipt -> app.lumioVault()?.takeIf { it.session === session }?.txs.recordEvmReceipt(now.send, hash, receipt) },
+                        onDropped = { hash -> app.lumioVault()?.takeIf { it.session === session }?.txs.recordEvmDropped(now.send, hash) },
                     )::landing,
                 )
             },
@@ -883,7 +884,7 @@ private fun evmAssetOf(send: PreparedSend): TxAsset =
  * Stores an EVM send that the network accepted (it returned the hash) as a pending row of the sending account's history, so the send is pending from its
  * broadcast until a receipt is seen (owner, 2026-12-09), as a Bitcoin send is while the server lists it unconfirmed. The row's id is the one the explorer's
  * row of the same transaction has, so that row replaces it once the explorer lists the mined transaction; [recordEvmReceipt] ends it when the send's watch
- * reads the receipt first. Like the attempt, the row is history only: the network holds the transaction, so a failure to store it is dropped.
+ * reads the receipt first, and [recordEvmDropped] removes it when the watch finds the transaction dropped. Like the attempt, the row is history only: the network holds the transaction, so a failure to store it is dropped.
  */
 internal suspend fun TxStore?.recordEvmPending(send: PreparedSend, txid: String, nowMs: Long = System.currentTimeMillis()) {
     val store = this ?: return
@@ -919,6 +920,15 @@ internal suspend fun TxStore?.recordEvmReceipt(send: PreparedSend, txid: String,
     afterBroadcast {
         store.endPending(send.from, txIdOf(evmNetwork(send.chain), txid), if (receipt.success) TxStatus.CONFIRMED else TxStatus.FAILED)
     }
+}
+
+/**
+ * Removes the pending row of the EVM send [txid] once its watch finds it dropped: no receipt, and the account's confirmed nonce has passed its nonce, so no
+ * block can include it. A Bitcoin row goes the same way once the server no longer lists it. History only, so a failure to remove it is dropped.
+ */
+internal suspend fun TxStore?.recordEvmDropped(send: PreparedSend, txid: String) {
+    val store = this ?: return
+    afterBroadcast { store.removePending(send.from, txIdOf(evmNetwork(send.chain), txid)) }
 }
 
 /**

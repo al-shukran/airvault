@@ -426,7 +426,8 @@ class EvmSendRpcTest {
     fun eachReceiptAPollReadsIsHandedOnSoItEndsThePendingRow() {
         val send = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready()
         val seen = CopyOnWriteArrayList<Pair<String, EvmReceipt>>()
-        val watch = EvmSendLanding(reads(), send, onReceipt = { hash, receipt -> seen += hash to receipt })
+        val dropped = CopyOnWriteArrayList<String>()
+        val watch = EvmSendLanding(reads(), send, onReceipt = { hash, receipt -> seen += hash to receipt }, onDropped = { dropped += it })
         answers["eth_getTransactionReceipt"] = "null"
 
         assertEquals(Landing.PENDING, runBlocking { watch.landing(HASH) })
@@ -435,6 +436,22 @@ class EvmSendRpcTest {
         answers["eth_getTransactionReceipt"] = "{\"status\":\"0x0\"}"
         assertEquals(Landing.REFUSED, runBlocking { watch.landing(HASH) })
         assertEquals(listOf(HASH to EvmReceipt(success = false)), seen.toList())
+        // A reverted receipt is a refusal, not a dropped transaction.
+        assertEquals(emptyList<String>(), dropped.toList())
+    }
+
+    @Test
+    fun aDroppedTransactionIsHandedOnOnlyWhenItIsRefusedAsDropped() {
+        val send = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready()
+        val dropped = CopyOnWriteArrayList<String>()
+        val watch = EvmSendLanding(reads(), send, onDropped = { dropped += it })
+        answers["eth_getTransactionReceipt"] = "null"
+        answers["eth_getTransactionCount"] = "\"0x8\""
+
+        assertEquals(Landing.PENDING, runBlocking { watch.landing(HASH) })
+        assertEquals(emptyList<String>(), dropped.toList())
+        assertEquals(Landing.REFUSED, runBlocking { watch.landing(HASH) })
+        assertEquals(listOf(HASH), dropped.toList())
     }
 
     @Test

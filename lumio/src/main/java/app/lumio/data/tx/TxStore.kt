@@ -70,6 +70,17 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     }
 
     /**
+     * Removes the pending transaction [txId] of [account], which the network dropped, as [dropPending] removes a pending row that the network no longer
+     * lists. A row that is no longer pending, such as the explorer's row of a mined transaction, stays.
+     */
+    suspend fun removePending(account: String, txId: String) {
+        val name = keys.name(TX_LABEL, txId)
+        val accountKey = keys.accountKey(account)
+        val row = dao.row(name, accountKey) ?: return
+        if (open(row)?.status == TxStatus.PENDING) dao.removeRow(name, accountKey)
+    }
+
+    /**
      * Removes every transaction of [accounts], with its terms, and the comment on each transaction that no other account still lists. Remove Wallet calls
      * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired.
      */
