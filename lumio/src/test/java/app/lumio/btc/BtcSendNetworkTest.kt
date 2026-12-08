@@ -450,7 +450,7 @@ class BtcSendNetworkTest {
         """[{"txid":"${"b".repeat(64)}","vin":[{"txid":"$txid","vout":$vout,"prevout":{"scriptpubkey_address":"${watch.receiveAddress(0)}","value":$valueSats}}],""" +
             """"vout":[{"scriptpubkey_address":"${watch.receiveAddress(1)}","value":${valueSats - 1_000}}],"status":{"confirmed":false}}]"""
 
-    private val pendingRefusal = "A send that hasn't confirmed yet is using these coins. Wait for it, or speed it up."
+    private val pendingRefusal = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
 
     @Test
     fun aCoinThatAnUnconfirmedSendSpendsIsNotSpentAgainAndTheSendIsRefused() = runBlocking<Unit> {
@@ -461,6 +461,8 @@ class BtcSendNetworkTest {
         val spendable = BtcSend.spendable(watch, scheduler())
 
         assertTrue(spendable.coins.isEmpty(), "the only coin is spent by the pending send")
+        assertEquals(mapOf("b".repeat(64) to listOf("${spend.funding.txid}:0")), spendable.pendingCoins.mapValues { (_, coins) -> coins.map(::outpointOf) })
+        assertEquals(100_000L, spendable.pendingCoins.values.single().single().valueSats)
         val error = assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0) }
         assertEquals(pendingRefusal, error.message)
     }
@@ -471,9 +473,11 @@ class BtcSendNetworkTest {
         fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(large.txid.toString(), 0, 100_000L)
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
 
-        val plan = BtcSend.plan(watch, BtcSend.spendable(watch, scheduler()), recipient, 30_000L, 2.0)
+        val spendable = BtcSend.spendable(watch, scheduler())
+        val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
 
         assertEquals(listOf(50_000L), plan.coins.map { it.valueSats })
+        assertEquals(listOf("${large.txid}:0"), spendable.pendingCoins.getValue("b".repeat(64)).map(::outpointOf), "the held coin is kept by its pending send")
         assertEquals(listOf(small.txid.toString()), plan.tx.txIn.map { it.outPoint.txid.toString() })
     }
 
