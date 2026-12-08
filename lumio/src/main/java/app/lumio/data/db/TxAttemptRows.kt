@@ -20,7 +20,10 @@ class TxAttemptRow(
     val payload: ByteArray,
 )
 
-/** The table of the broadcast attempts. A send's attempts are read in index order, and counted per send. An account's attempts are deleted together. */
+/**
+ * The table of the broadcast attempts. A send's attempts are read in index order, and counted per send. An account's attempts are read and deleted
+ * together.
+ */
 @Dao
 abstract class TxAttemptDao {
     @Insert
@@ -38,6 +41,9 @@ abstract class TxAttemptDao {
 
     @Query("SELECT * FROM tx_attempt WHERE sendKey = :sendKey ORDER BY attemptIndex")
     abstract suspend fun rowsOf(sendKey: ByteArray): List<TxAttemptRow>
+
+    @Query("SELECT * FROM tx_attempt WHERE accountKey = :accountKey ORDER BY sendKey, attemptIndex")
+    abstract suspend fun rowsOfAccount(accountKey: ByteArray): List<TxAttemptRow>
 
     @Query("SELECT COUNT(*) FROM tx_attempt WHERE sendKey = :sendKey")
     abstract suspend fun countOf(sendKey: ByteArray): Int

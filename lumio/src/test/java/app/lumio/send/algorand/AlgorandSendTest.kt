@@ -272,7 +272,7 @@ class AlgorandSendTest {
     fun assetUseMaxOnAHoldingAboveTheSignedRangeFillsAnAmountTheFormAccepts() {
         // An asset's total is a uint64, so a holding of 2^63 base units or more exists on chain. Use Max fills at most 2^63 - 1 of it, an amount
         // the form and the plan accept, not the whole holding that the form refuses.
-        for (decimals in listOf(1, 6)) {
+        for (decimals in listOf(0, 1, 6)) {
             for (held in listOf(SIGNED_LIMIT + BigInteger.ONE, BigInteger.ONE.shiftLeft(64) - BigInteger.ONE)) {
                 val asset = AlgorandAsset(assetId = 31_566_704uL, symbol = "TOK", decimals = decimals, held = held)
                 val max = checkNotNull(algorandAmountValues(funds, signer, recipient, "", asset).max)
