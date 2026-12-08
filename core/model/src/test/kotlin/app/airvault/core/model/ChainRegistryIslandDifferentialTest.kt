@@ -43,11 +43,18 @@ class ChainRegistryIslandDifferentialTest {
         }
     }
 
-    /** The first rule the island refuses for [manifests], in the order ChainRegistry checks them, or 0 when none. */
+    /**
+     * The first rule the island refuses for [manifests], in the order ChainRegistry checks them, or 0 when none. For rule 9 the island's
+     * place is the first network whose coin type its namespace does not allow ([coinTypeRefusal]).
+     */
     private fun islandRule(manifests: List<ChainManifest>): Int {
         val at = LongArray(4)
         for (manifest in manifests) {
             val rule = Islands.registryManifestRule(encodeManifest(manifest), at)
+            if (rule == 9) {
+                val first = manifest.networks.indexOfFirst { coinTypeRefusal(manifest, it) != null }
+                assertEquals(first.toLong(), at[1], "${manifest.id}: the island refuses rule 9 at network ${at[1]}, not at the first one")
+            }
             if (rule != 0) return rule
         }
         return Islands.registrySharedRule(encodeSet(manifests), at)
