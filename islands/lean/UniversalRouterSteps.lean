@@ -909,7 +909,7 @@ def v2SwapClassText : String :=
   "                    shown(token, Display.Symbol(c))\n" ++
   "                }\n" ++
   "            }\n" ++
-  "            if (alreadyPaid) payerIsUser.exempt(ALREADY_PAID_PAYER)\n" ++
+  "            if (alreadyPaid) payerIsUser.exempt(alreadyPaidPayerExemption())\n" ++
   "            tail(c, recipient, payerIsUser.takeUnless { alreadyPaid })\n" ++
   "        }\n    }\n"
 
@@ -947,8 +947,8 @@ def permitBatchText : String :=
   "        val values = input.arguments(PERMIT2_BATCH) ?: return null\n" ++
   "        // The batch is (details, spender, sigDeadline), and each detail is (token, amount, expiration, nonce).\n" ++
   "        val batch = values[0].items()\n" ++
-  s!"        batch[{batchPermit.sigDeadline}].exempt(SIG_DEADLINE_EXEMPTION)\n" ++
-  s!"        values[{batchPermit.signature}].exempt(PERMIT_SIGNATURE_EXEMPTION)\n" ++
+  s!"        batch[{batchPermit.sigDeadline}].exempt(sigDeadlineExemption())\n" ++
+  s!"        values[{batchPermit.signature}].exempt(permitSignatureExemption())\n" ++
   s!"        val details = batch[{batchPermit.details}].items()\n" ++
   "        if (details.isEmpty()) {\n" ++
   "            // A permit of no details approves nothing, so its spender changes nothing.\n" ++
@@ -1011,7 +1011,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, some describeHead,
      "        val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null\n" ++
      "        if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null\n" ++
-     "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)\n" ++
+     "        call.exempt(2, deadlineExemption())\n        val commands = call.arg(0)\n        val inputs = call.items(1)\n" ++
      "        val count = commands.peekBytes().size\n"),
    -- #2537: the count check, the sent ETH (#2310) and the batch, whose item `index` is the step of command `index` on its input.
    (kt, some describeHead,
