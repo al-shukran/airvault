@@ -612,7 +612,8 @@ class EvmReviewBuilder(
                 }.map { row ->
                     // An address argument is shown as an address, so it gets the grouping, its names and the lookalike check.
                     val shown = if (row.isAddress) DisplayValue.Address(chain, row.text) else DisplayValue.Text(row.text)
-                    ParamRow(row.label, shown, "arg[$index]")
+                    // A string argument is signed text: outside basic Latin it carries the note (#2396).
+                    ParamRow(row.label, shown, "arg[$index]", if (row.isText && outsideBasicLatin(row.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList())
                 }
             } + steps.addresses.map { ParamRow("Recipient", DisplayValue.Address(chain, checksum(it)), null) }
             return Gap.Approved(
@@ -896,7 +897,7 @@ class EvmReviewBuilder(
 
         /** The rows of [params], each shown under [prefix] at [depth]. A row with no field shows no decoded field. */
         private fun rowsOf(params: List<ParamRow>, prefix: String, depth: Int): List<ReviewRow> = params.map { param ->
-            ReviewRow(param.label, param.value, param.field?.let { FieldPath("$prefix.$it") }, depth)
+            ReviewRow(param.label, param.value, param.field?.let { FieldPath("$prefix.$it") }, depth, notes = param.notes)
         }
 
         /** The native value of a transaction. A call that sends none shows no amount, and its coverage says why. */
@@ -1019,7 +1020,7 @@ class EvmReviewBuilder(
 }
 
 /** A row of a call's details: a label, its value, and the name of the field it shows relative to the call. A row with no field shows none. */
-private class ParamRow(val label: String, val value: DisplayValue?, val field: String?)
+private class ParamRow(val label: String, val value: DisplayValue?, val field: String?, val notes: List<String> = emptyList())
 
 /** A warning on a call, with its field named relative to the call, so the batch can place it under the call's own prefix. */
 private class CallWarning(val level: Danger, val code: String, val message: String, val acknowledge: String, val field: String) {

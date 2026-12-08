@@ -143,7 +143,7 @@ private fun ReviewRowView(
     when {
         step != null -> ReviewStep(number = step, text = row.label, modifier = indent)
         value == null -> ReviewHeading(label = row.label, modifier = indent, spokenLabel = row.spokenLabel)
-        value is DisplayValue.Message -> MessageBlock(label = row.label, text = value.text, modifier = indent)
+        value is DisplayValue.Message -> MessageBlock(label = row.label, text = value.text, modifier = indent, lines = row.notes)
         else -> {
             val text = value.text()
             ReviewField(
