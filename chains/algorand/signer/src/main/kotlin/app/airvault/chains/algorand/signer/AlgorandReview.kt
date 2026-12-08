@@ -8,12 +8,14 @@ import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
+import app.airvault.core.model.OUTSIDE_BASIC_LATIN_NOTE
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.outsideBasicLatin
 import app.airvault.core.model.printableText
 import app.airvault.core.model.text
 import app.airvault.core.model.trimmedAmount
@@ -244,7 +246,11 @@ private fun AlgorandRequestReview.accounted(field: AlgoSignedField, chain: Chain
     )
     is AlgoSignedField.Note -> Accounted(
         Fields.note,
-        listOfNotNull(noteValue(field.note)?.let { ReviewRow(if (it is DisplayValue.Text) "Note (Text)" else "Note (Hex)", it, Fields.note) }),
+        listOfNotNull(
+            noteValue(field.note)?.let {
+                ReviewRow(if (it is DisplayValue.Text) "Note (Text)" else "Note (Hex)", it, Fields.note, notes = basicLatinNotes(it))
+            },
+        ),
     )
     // An opt-in sends to the sender's own address, so the review shows no receiver.
     is AlgoSignedField.Receiver -> if (optIn) {
@@ -286,6 +292,10 @@ private fun noteValue(note: ByteArray): DisplayValue? = when {
     note.isEmpty() -> null
     else -> printableText(note)?.let { DisplayValue.Text(it) } ?: DisplayValue.Bytes(note)
 }
+
+/** The note of the note row: a note shown as text with a character outside basic Latin can look the same as other text. */
+private fun basicLatinNotes(value: DisplayValue): List<String> =
+    if (value is DisplayValue.Text && outsideBasicLatin(value.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
 
 private fun algoAmount(microAlgos: ULong): DisplayValue.Amount = DisplayValue.Amount(microAlgos.toBig(), MICRO_ALGO_DECIMALS, "ALGO")
 

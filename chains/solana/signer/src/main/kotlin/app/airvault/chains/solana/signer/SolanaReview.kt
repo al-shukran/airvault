@@ -10,12 +10,14 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.NetworkLabel
+import app.airvault.core.model.OUTSIDE_BASIC_LATIN_NOTE
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.outsideBasicLatin
 import app.airvault.core.model.printableEscaped
 import app.airvault.core.model.trimmedText
 import app.airvault.core.model.unsignedBig
@@ -408,11 +410,15 @@ private fun textRow(label: String, value: String, field: FieldPath) = ReviewRow(
 
 /**
  * The nonce seed as the review shows it: its text with a backslash, line break, tab and Unicode line or paragraph separator escaped, so a
- * seed cannot wrap the row or look like other text. Otherwise its UTF-8 bytes in hex, with the note that says so.
+ * seed cannot wrap the row. A seed with a character outside basic Latin carries the note that other text can look the same. Otherwise its
+ * UTF-8 bytes in hex, with the note that says so.
  */
 private fun seedRow(seed: String): ReviewRow =
-    printableEscaped(seed)?.let { textRow("Seed", it, Fields.seedText) }
+    printableEscaped(seed)?.let { ReviewRow("Seed", DisplayValue.Text(it), Fields.seedText, notes = basicLatinNotes(seed)) }
         ?: ReviewRow("Seed", DisplayValue.Text(utf8Hex(seed)), Fields.seedText, notes = listOf(NOT_PRINTABLE_NOTE))
+
+/** The note of a row that shows the signed [text] as text: when it holds a character outside basic Latin, other text can look the same. */
+private fun basicLatinNotes(text: String): List<String> = if (outsideBasicLatin(text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
 
 private fun accountRow(label: String, chain: ChainId, account: SolanaMessageAccount, field: FieldPath) =
     ReviewRow(label, accountValue(chain, account), field)
@@ -570,7 +576,7 @@ private fun SolanaRequestReview.offchainRows(field: SolanaOffchainField, chain: 
     is SolanaOffchainField.Signers -> offchainOtherSigners(field.keys).map {
         ReviewRow("Other Signer", DisplayValue.Address(chain, Base58.encode(it)), Fields.otherSigner)
     }
-    is SolanaOffchainField.Text -> listOf(ReviewRow("Message", DisplayValue.Text(field.text), Fields.text))
+    is SolanaOffchainField.Text -> listOf(ReviewRow("Message", DisplayValue.Text(field.text), Fields.text, notes = basicLatinNotes(field.text)))
 }
 
 /** The exclusions of an instruction: each of its decoded paths that the review does not show, under its reason. */

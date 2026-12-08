@@ -119,6 +119,27 @@ class PrintableTest {
     }
 
     @Test
+    fun latinOnlyTextIsNotOutsideBasicLatin() {
+        assertFalse(outsideBasicLatin("Hello, world 1.0"))
+        assertFalse(outsideBasicLatin("line one\nline two\r\n\tindented"))
+        assertFalse(outsideBasicLatin(" ~")) // U+0020 and U+007E, the two ends of the range
+    }
+
+    @Test
+    fun aCombiningMarkOrANonLatinLetterIsOutsideBasicLatin() {
+        assertTrue(outsideBasicLatin("e\u0301")) // e and a combining acute accent
+        assertTrue(outsideBasicLatin("p\u0430y")) // "pay" with the Cyrillic a, U+0430
+        assertTrue(outsideBasicLatin("\u00e9")) // e with an acute accent, precomposed
+        // U+007F is outside the range too, but it is not printable, so a row shows its bytes and never reaches this note.
+        assertFalse(isPrintableText("\u007F"))
+    }
+
+    @Test
+    fun theOutsideBasicLatinNoteHasItsWording() {
+        assertEquals("Has letters or marks outside basic Latin. Other text can look the same.", OUTSIDE_BASIC_LATIN_NOTE)
+    }
+
+    @Test
     fun realWritingWithAccentsAndStackedMarksIsStillPrintable() {
         val texts = listOf(
             "caf\u00e9 na\u00efve",

@@ -42,6 +42,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** The note of a row whose signed text holds a character outside basic Latin. */
+private const val BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
 /** The rows, the sentence and the Review Record of a Solana review, built from messages this file writes. */
 class SolanaReviewRowsTest {
 
@@ -301,6 +304,19 @@ class SolanaReviewRowsTest {
         assertEquals(text, solanaRows(review).toMap()["Message"])
     }
 
+    /** A limited UTF-8 message with the Cyrillic e, U+0435, has the note; the same message in Latin letters has none. */
+    @Test
+    fun anOffchainMessageOutsideBasicLatinHasTheNote() {
+        fun messageRow(text: String) = review(request(offchain(text, format = 1), signType = SolSignType.MESSAGE))
+            .toReview().sections.flatMap { it.rows }.single { it.label == "Message" }
+        val cyrillic = messageRow("h\u0435llo")
+        val latin = messageRow("hello")
+
+        assertEquals("h\u0435llo", cyrillic.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), cyrillic.notes)
+        assertEquals(emptyList(), latin.notes)
+    }
+
     @Test
     fun theRecordOfASignedMessageHoldsItsTextAndTheHashOfTheEnvelope() {
         val signData = offchain("hello")
@@ -483,6 +499,16 @@ class SolanaReviewRowsTest {
         val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
         assertEquals("nonce1", row.value.text())
         assertEquals(emptyList(), row.notes)
+    }
+
+    /** A seed with a combining mark shows its text and the note that other text can look the same. */
+    @Test
+    fun aSeedOutsideBasicLatinHasTheNote() {
+        val seed = "nonce\u03011"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals(seed, row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
     }
 
     /** A printable seed with a tab shows the tab escaped, so the seed cannot look like spaces. It is printable, so it has no note. */

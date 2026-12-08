@@ -10,6 +10,7 @@ import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
+import app.airvault.core.model.OUTSIDE_BASIC_LATIN_NOTE
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.ReviewSection
@@ -20,6 +21,7 @@ import app.airvault.core.model.boolText
 import app.airvault.core.model.checked
 import app.airvault.core.model.isPrintableText
 import app.airvault.core.model.isSingleLinePrintable
+import app.airvault.core.model.outsideBasicLatin
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.AbiRows
@@ -183,9 +185,11 @@ class EvmReviewBuilder(
             }
             val value = messageValue(bytes)
             val label = if (value is DisplayValue.Message) "Message (Text)" else "Message (Hex)"
+            // A message shown as text that holds a character outside basic Latin can look the same as other text, so its row says so.
+            val notes = if (value is DisplayValue.Message && outsideBasicLatin(value.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
             sections += ReviewSection(
                 "Message",
-                listOf(ReviewRow(label, value, message.path)) + hashRows +
+                listOf(ReviewRow(label, value, message.path, notes = notes)) + hashRows +
                     ReviewRow("Size", DisplayValue.Text(sizeText(bytes)), message.path),
             )
             printableMessage(bytes)?.let(::lighterReview)?.let { lighter ->
