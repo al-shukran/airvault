@@ -7,7 +7,10 @@ import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.chains.solana.signer.SolanaInstruction
 import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
+import app.airvault.chains.solana.signer.SolanaDecoded
 import app.airvault.chains.solana.signer.SolanaRequestCheck
+import app.airvault.chains.solana.signer.SolanaRequestParser
+import app.airvault.chains.solana.signer.SolanaSigner
 import app.airvault.chains.solana.signer.SolanaSigned
 import app.airvault.chains.solana.signer.SolanaSignedField
 import app.airvault.chains.solana.signer.signedFields
@@ -16,6 +19,9 @@ import app.airvault.core.model.Coverage
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
+import app.airvault.core.signer.ParseOutcome
+import app.lensly.core.parse.ParserLimits
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
 import fr.acinq.bitcoin.Base58
 import java.io.File
@@ -130,6 +136,32 @@ class SolanaReviewSnapshotTest {
             checkedCount++
         }
         assertTrue(checkedCount > 0, "no transaction case was reviewed")
+    }
+
+    /** Every case the check reviews decodes as Ok: the request-only rules that the signer's decode runs refuse none of them (#2250). */
+    @Test
+    fun decodeAcceptsEveryReviewedFixture() {
+        val reviewed = cases().filter { (_, request) -> SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER))) is SolanaRequestCheck.Result.Ok }
+        assertTrue(reviewed.size > 30, "reviewed cases: ${reviewed.size}")
+        for ((name, request) in reviewed) {
+            val parsed = assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor(request), ParserLimits()), name)
+            assertIs<SolanaDecoded.Ok>(SolanaSigner.decode(parsed.request), name)
+        }
+    }
+
+    /** The sol-sign-request bytes of [request], with its keys in ascending order as every producer writes them. */
+    private fun cbor(request: SolSignRequest): ByteArray {
+        val components = request.derivationPath.flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
+        val fields = buildList {
+            request.requestId?.let { add(Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(it))) }
+            add(Cbor.Uint(2L) to Cbor.Bytes(request.signData))
+            add(Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components)))))
+            request.address?.let { add(Cbor.Uint(4L) to Cbor.Bytes(it)) }
+            request.origin?.let { add(Cbor.Uint(5L) to Cbor.Text(it)) }
+            add(Cbor.Uint(6L) to Cbor.Uint(request.signType.wire.toLong()))
+            request.cluster?.let { add(Cbor.Uint(7L) to Cbor.Text(it.wire)) }
+        }
+        return Cbor.encode(Cbor.Dict(fields))
     }
 
     /** The text of one case: its refusal, or its review with the coverage sets sorted. */
