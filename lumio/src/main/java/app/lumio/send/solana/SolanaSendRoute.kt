@@ -580,6 +580,8 @@ internal fun SolanaSendRoute(
                 networkFee = "${SolanaSendInput.format(BigInteger.valueOf(SOLANA_FEE_LAMPORTS))} SOL",
                 timing = "About 1 second on $networkLabel",
                 priority = priorityFee,
+                // A token send's fee counts the recipient's token account as new: whether it exists is read at review, and the line never names less.
+                priorityFee = "${SolanaSendInput.format(BigInteger.valueOf(if (token == null) SolanaSend.sendPriorityFee(true) else SolanaSplSend.sendPriorityFee(true, recipientAccountExists = false)))} SOL",
                 onApply = { priorityFee = it },
                 onClose = { feeSheet = false },
                 pending = pending,

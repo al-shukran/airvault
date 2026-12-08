@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +38,7 @@ data class PendingNonceRow(val line: String)
 /**
  * The fee sheet of a Solana send: the network fee, and one Priority Fee switch, off by default. Solana has no fee stops, so the switch takes the place of
  * the Bitcoin and EVM slider. Nothing is saved: when the sheet closes, the switch's state is passed to [onApply], and the send is planned again with it.
- * While a send of the account is pending with the nonce value this send names, [pending] is that send, and a Nonce section under the switch says this
+ * [priorityFee] is the fee the switch adds, as text, which the line under the switch names. While a send of the account is pending with the nonce value this send names, [pending] is that send, and a Nonce section under the switch says this
  * send takes its place. The account has one nonce account, so the row is not a choice: it is drawn selected and takes no tap.
  */
 @Composable
@@ -48,6 +47,7 @@ fun SolanaFeeSheet(
     networkFee: String,
     timing: String,
     priority: Boolean,
+    priorityFee: String,
     onApply: (Boolean) -> Unit,
     onClose: () -> Unit,
     pending: PendingNonceRow? = null,
@@ -61,17 +61,23 @@ fun SolanaFeeSheet(
             onClose()
         },
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(ClearAirSpacing.lg)) {
-            LabelAmount(modifier = Modifier.fillMaxWidth(), baseline = false) {
+        // The rows sit on the page gutter, as the approved frame us-sheet-sol draws them: the switch row is full-bleed and carries the gutter itself.
+        val gutter = Modifier.padding(horizontal = ClearAirSpacing.gutter)
+        Column(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.lg, bottom = ClearAirSpacing.lg)) {
+            LabelAmount(modifier = gutter.fillMaxWidth(), baseline = false) {
                 Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(text = networkFee, style = ClearAirType.rowValue, color = palette.ink)
             }
-            Text(text = timing, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
-            Spacer(Modifier.height(ClearAirSpacing.lg))
-            ClearAirSwitchRow(title = "Priority Fee", checked = on, onCheckedChange = { on = it })
+            Text(text = timing, style = ClearAirType.body, color = palette.ink2, modifier = gutter.padding(top = ClearAirSpacing.xxs))
+            ClearAirSwitchRow(title = "Priority Fee", checked = on, onCheckedChange = { on = it }, compact = true)
+            Text(text = priorityLine(priorityFee), style = ClearAirType.small, color = palette.ink2, modifier = gutter)
             pending?.let { NonceReusedSection(it) }
-            Spacer(Modifier.height(ClearAirSpacing.md))
-            Text(text = "Changes apply when you close this sheet.", style = ClearAirType.body, color = palette.ink2)
+            Text(
+                text = "Changes apply when you close this sheet.",
+                style = ClearAirType.body,
+                color = palette.ink2,
+                modifier = gutter.padding(top = ClearAirSpacing.md),
+            )
         }
     }
 }
@@ -80,10 +86,10 @@ fun SolanaFeeSheet(
 @Composable
 private fun NonceReusedSection(pending: PendingNonceRow) {
     val palette = LocalClearAirPalette.current
-    ClearAirEyebrow(text = "Nonce", top = 22.dp, bottom = 0.dp)
+    ClearAirEyebrow(text = "Nonce", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = 22.dp, bottom = 0.dp)
     Row(
         modifier = Modifier
-            .padding(top = ClearAirSpacing.xs)
+            .padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter)
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .border(2.dp, palette.ink, RoundedCornerShape(18.dp))
@@ -100,12 +106,15 @@ private fun NonceReusedSection(pending: PendingNonceRow) {
         }
     }
     // The mark hangs: a second line of the sentence starts under its first word, not under the mark.
-    Row(modifier = Modifier.padding(top = ClearAirSpacing.xs).fillMaxWidth().semantics(mergeDescendants = true) {}) {
+    Row(modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter).fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Text(text = "!", style = ClearAirType.label, color = palette.sparkText)
         Spacer(Modifier.width(ClearAirSpacing.xxs))
         Text(text = NONCE_REUSED_WARNING, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
     }
 }
+
+/** The line under the Priority Fee switch, as the approved frame us-sheet-sol words it, with [fee] the fee the switch adds, such as "0.0000206 SOL". */
+internal fun priorityLine(fee: String): String = "A priority fee of $fee can get it processed sooner."
 
 /** The title of the pending send's row in the Nonce section. */
 internal const val NONCE_REUSED_TITLE = "Nonce Reused · Your Pending Send"

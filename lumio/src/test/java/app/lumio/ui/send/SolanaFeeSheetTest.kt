@@ -32,6 +32,7 @@ class SolanaFeeSheetTest {
                         networkFee = "0.000005 SOL",
                         timing = "About 1 second on Solana",
                         priority = false,
+                        priorityFee = "0.0000206 SOL",
                         onApply = {},
                         onClose = {},
                         pending = pending,
@@ -59,6 +60,7 @@ class SolanaFeeSheetTest {
         compose.onAllNodesWithText("Nonce Reused", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Only one of the two can go through", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Priority Fee").assertExists()
+        compose.onNodeWithText("A priority fee of 0.0000206 SOL can get it processed sooner.").assertExists()
         compose.onNodeWithText("Changes apply when you close this sheet.").assertExists()
     }
 }

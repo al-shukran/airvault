@@ -18,9 +18,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The Solana Network Fee sheet over the Amount page, as goldens. [solanaFeeSheet] is the sheet with no pending send, as it was before #2810. The
+ * The Solana Network Fee sheet over the Amount page, as goldens. [solanaFeeSheet] is the sheet with no pending send. The
  * nonce_reused goldens add the Nonce section of the approved frame us-sheet-sol (design/approved/2764-2762-pending-send-and-approvals) at 411 dp at 100 %
- * and 360 dp at 130 %, in the dark theme and the light one. The sheet's head stays as it is today (the #2810 plan). Recorded with `record-goldens.yml`.
+ * and 360 dp at 130 %, in the dark theme and the light one. The sheet's head keeps today's title, fee and timing (the #2810 plan); the switch row, the line
+ * under it and the spacing follow the frame. Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -66,6 +67,7 @@ class SolanaFeeSheetScreenshotTest {
                 networkFee = "0.000005 SOL",
                 timing = "About 1 second on Solana",
                 priority = true,
+                priorityFee = "0.0000206 SOL",
                 onApply = {},
                 onClose = {},
                 pending = pending,
