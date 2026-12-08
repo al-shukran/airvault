@@ -83,6 +83,15 @@ class BtcSigner(
     fun review(psbt: Psbt, scripts: BtcParsedScripts): BtcReview = withKeys(draftOf(psbt, scripts))
 
     /**
+     * Runs every refusal that [psbt] gives alone, the ones [review] runs before its first key read, and reads no key (#2961). Throws
+     * [BtcRefusedException] when one refuses the request. A caller that has not opened the seed yet calls this first, so such a request is
+     * refused with no seed open (#2977).
+     */
+    fun refuseWithoutKeys(psbt: Psbt, scripts: BtcParsedScripts) {
+        draftOf(psbt, scripts)
+    }
+
+    /**
      * The review of [psbt] that reads no key, so every refusal the request gives alone runs here (#2961). Its [BtcReviewInput.ownerPath] is the
      * path an input claims, not yet checked against the key at that path; no output is marked as the own Change Output, and it has no fee
      * warnings. [withKeys] completes it.
