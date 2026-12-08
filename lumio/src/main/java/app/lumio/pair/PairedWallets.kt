@@ -125,7 +125,7 @@ internal object BtcAddressKeys {
     /** How many times [clear] ran. A call to [of] that began before a clear does not keep what it derived. */
     private val generation = AtomicLong()
 
-    /** How many derived keys are kept. A test reads it to show that a wipe keeps none. */
+    /** How many derived keys are kept. A test reads it to check how many a wipe keeps. */
     internal val size: Int get() = keys.size
 
     /** Internal for tests only: runs in [of] after it notes the generation and before it derives, so a test can hold a call there. */
