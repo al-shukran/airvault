@@ -47,6 +47,21 @@ internal object CustomTokenLookup {
     }
 
     /**
+     * The decimals that the token at [contract] on [chain] reports now, read by the rule of [lookup]. Null when it gives no answer Lumio accepts: a revert,
+     * an empty reply, a reply that is not one number, or more than [MAX_DECIMALS]. An endpoint failure throws [RpcFailure].
+     */
+    suspend fun decimals(reads: ContractReads, chain: EvmChain, contract: String): Int? {
+        val reply = read(reads, chain, contract, Erc20.DECIMALS) ?: return null
+        if (reply.length <= EMPTY_REPLY) return null
+        val decimals = try {
+            Abi.uint(Abi.bytes(reply))
+        } catch (e: AbiException) {
+            return null
+        }
+        return if (decimals > BigInteger.valueOf(MAX_DECIMALS.toLong())) null else decimals.toInt()
+    }
+
+    /**
      * The contract at [raw], trimmed and lowercased. Throws IllegalArgumentException for text that is not an address, for a mixed-case address whose
      * capitals do not match its checksum, or for the zero address.
      */

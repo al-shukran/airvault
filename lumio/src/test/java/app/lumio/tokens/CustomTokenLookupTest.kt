@@ -144,4 +144,22 @@ class CustomTokenLookupTest {
 
         assertEquals("The token reports $huge decimals. Lumio accepts up to 36.", assertFailsWith<IllegalArgumentException> { lookup(reads) }.message)
     }
+
+    @Test
+    fun decimalsAreReadAgainByTheRuleOfTheLookup() {
+        fun decimals(reads: ScriptedReads): Int? = runBlocking { CustomTokenLookup.decimals(reads, ETHEREUM, token) }
+
+        assertEquals(18, decimals(erc20(decimals = 18)))
+        assertEquals(36, decimals(erc20(decimals = 36)))
+        assertEquals(null, decimals(erc20(decimals = 37)))
+        assertEquals(null, decimals(ScriptedReads { _, _ -> "0x8" + "0".repeat(63) }))
+        assertEquals(null, decimals(ScriptedReads { _, _ -> "0x" }))
+        assertEquals(null, decimals(ScriptedReads { _, _ -> "0x12" }))
+        assertEquals(null, decimals(ScriptedReads { _, _ -> revert() }))
+        val failure = assertFailsWith<RpcFailure> { decimals(ScriptedReads { _, _ -> throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.") }) }
+        assertEquals(RpcFailure.Reason.UNREACHABLE, failure.reason)
+        val reads = erc20()
+        decimals(reads)
+        assertEquals(listOf(token to Erc20.DECIMALS), reads.calls)
+    }
 }
