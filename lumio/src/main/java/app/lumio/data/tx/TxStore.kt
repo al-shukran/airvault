@@ -69,6 +69,12 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         put(listOf(tx.copy(status = status)))
     }
 
+    /** The pending transactions of [account] on [network]. A row that does not open is left out. */
+    suspend fun pendingOf(account: String, network: NetworkId): List<LumioTx> {
+        val net = networkKey(network)
+        return dao.rowsOf(keys.accountKey(account)).mapNotNull { open(it) }.filter { networkKey(it.network) == net && it.status == TxStatus.PENDING }
+    }
+
     /**
      * Removes the pending transaction [txId] of [account], which the network dropped, as [dropPending] removes a pending row that the network no longer
      * lists. A row that is no longer pending, such as the explorer's row of a mined transaction, stays.

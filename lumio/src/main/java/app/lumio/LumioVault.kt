@@ -172,6 +172,9 @@ class LumioVault(
      */
     internal val arrivals = SendArrivals(scans, arrivalNotice, foreground)
 
+    /** The pending EVM rows that a history refresh found dropped once ([app.lumio.data.tx.TxHistory]); a second refresh that finds one so removes it. */
+    internal val evmDropNoticed: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
     /** Cancels [scans] and drops what this vault keeps. [app.lensly.app.VaultHolder] calls it while [session] is still open, then closes the session. */
     override fun wipe() {
         scans.cancel()
