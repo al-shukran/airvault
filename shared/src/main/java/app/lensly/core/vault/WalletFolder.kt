@@ -205,7 +205,8 @@ object WalletFolder {
      * not in the layout is removed. Returns false when the old key could not be deleted: the Keystore failed, and the next unlock deletes
      * that key, since no folder names it any more.
      *
-     * @throws IOException if a file cannot be read or written. Every stray is still removed and the layout's files are still written first.
+     * @throws IOException if a file cannot be read or written. A stray that fails stops neither the other strays nor the writes of the
+     * layout's files, which all run before it is rethrown.
      */
     fun makeUnused(dir: File, keys: KeystoreBackend): Boolean {
         dir.mkdirs()

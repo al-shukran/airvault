@@ -42,11 +42,16 @@ class VaultWipeTest {
     }
 
     @Test
-    fun anErrorInEveryOverwriteStillLetsEveryFileGoAndIsThrownAfter() {
+    fun anErrorInEveryOverwriteStillTriesAndDeletesEveryFileAndKeepsTheMarker() {
         // #2956: the first shred whose overwrite threw an Error ended the erase, so the key file and every file after it stayed.
         val layout = populated()
+        val files = (layout.root.walkTopDown() + layout.photos.walkTopDown()).filter { it.isFile }.toList()
+        val tried = mutableSetOf<File>()
         val error = InternalError("vm")
-        shredOverwriteForTesting = { throw error }
+        shredOverwriteForTesting = {
+            tried += it
+            throw error
+        }
 
         val thrown = try {
             assertFailsWith<InternalError> { wipeVault(layout) {} }
@@ -55,9 +60,12 @@ class VaultWipeTest {
         }
 
         assertSame(error, thrown)
+        assertEquals(emptyList(), files.filterNot { it in tried }, "every file is handed to the overwrite")
         assertFalse(layout.exists())
-        assertFalse(layout.root.exists())
+        assertEquals(listOf(layout.wipeMarker), layout.root.listFiles().orEmpty().toList(), "only the marker is left")
         assertFalse(layout.photos.exists())
+        // The erase did not end as it should, so the marker stays and the next gate runs it again.
+        assertTrue(layout.isPartial())
     }
 
     @Test

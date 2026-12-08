@@ -1034,20 +1034,26 @@ class Vault constructor(
         // A folder is checked and released under one hold of the lock, so a wallet that the session makes meanwhile is owned when it is checked.
         // The promoted vault's own unused slots are left alone, since releasing one again would only churn its Keystore key. This relies on the
         // lend-back in [installDecoy]: no slot is free in both the real and the decoy list, so a free slot here never holds an old wallet.
-        layout.wallets.list().orEmpty().forEach { id ->
-            session.withKeyLocked { key ->
-                if (layout.walletKeyFile(id).isFile && !ownsWallet(keys, layout, key, id)) withPadOf(key, side) { if (id !in it.freeSlots()) it.release(listOf(id)) }
+        // A folder or a file that fails stops neither the others nor the steps after them: the first failure is rethrown at the end (#2956).
+        val wallets: () -> Unit = {
+            layout.wallets.list().orEmpty().toList().forEachThenRethrow { id ->
+                session.withKeyLocked { key ->
+                    if (layout.walletKeyFile(id).isFile && !ownsWallet(keys, layout, key, id)) withPadOf(key, side) { if (id !in it.freeSlots()) it.release(listOf(id)) }
+                }
             }
         }
-        val records = session.withKeyLocked { key -> spareRecordFiles(listOf(key)) }
-        records.forEach { file -> session.withKeyLocked { retireRecordFiles(listOf(file).filter { it.isFile }) } }
-        val pool = session.withKeyLocked { key ->
-            val owned = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }
-            layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
+        val records: () -> Unit = {
+            val files = session.withKeyLocked { key -> spareRecordFiles(listOf(key)) }
+            files.forEachThenRethrow { file -> session.withKeyLocked { retireRecordFiles(listOf(file).filter { it.isFile }) } }
         }
-        pool.forEachThenRethrow { file ->
-            session.withKeyLocked { shredFile(file, ::shredOverwrite) }
+        val pool: () -> Unit = {
+            val files = session.withKeyLocked { key ->
+                val owned = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }
+                layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
+            }
+            files.forEachThenRethrow { file -> session.withKeyLocked { shredFile(file, ::shredOverwrite) } }
         }
+        listOf(wallets, records, pool).forEachThenRethrow { it() }
     }
 
     /** [finishPromotionLocked] before a change that rewrites `unlock.bin`, so a marker is never left naming a file that is gone. */
@@ -1992,9 +1998,12 @@ class Vault constructor(
         // The slots that were lent and not used go back too, or the real vault's next wallet would grow the store.
         withPadOf(key, decoySide) { it.lend(pad, Int.MAX_VALUE) }
         val owned = layout.wallets.list()?.filter { ownsWallet(keys, layout, key, it) }.orEmpty()
-        ReviewPool(layout.reviewPool, key).use { pool -> pool.ownedNames().forEach { overwriteInPlace(File(layout.reviewPool, it)) } }
-        pad.release(owned)
-        retireRecordFiles(VaultRecordNames.KNOWN.map { File(layout.vaultRecords, VaultRecordNames.fileName(key, it)) }.filter { it.isFile })
+        // A file or a step that fails stops none of the others: the first failure is rethrown at the end (#2956).
+        listOf<() -> Unit>(
+            { ReviewPool(layout.reviewPool, key).use { pool -> pool.ownedNames().toList().forEachThenRethrow { overwriteInPlace(File(layout.reviewPool, it)) } } },
+            { pad.release(owned) },
+            { retireRecordFiles(VaultRecordNames.KNOWN.map { File(layout.vaultRecords, VaultRecordNames.fileName(key, it)) }.filter { it.isFile }) },
+        ).forEachThenRethrow { it() }
     }
 
     /**
@@ -2112,17 +2121,24 @@ class Vault constructor(
      * the pool keeps its size. The record files that no kept key names become spares again.
      */
     private fun purgeUnowned(keep: List<ByteArray>, side: Int) {
-        withPadOf(keep.first(), side) { pad ->
-            val listed = pad.freeSlots()
-            val dropped = layout.wallets.list()?.filter { id ->
-                id !in listed && layout.walletKeyFile(id).isFile && keep.none { ownsWallet(keys, layout, it, id) }
-            }.orEmpty()
-            pad.release(dropped)
-        }
-        // The files that no kept key names, a gone decoy's or a failed one's, become spares again, so the file count stays the same.
-        retireRecordFiles(spareRecordFiles(keep))
-        val owned = keep.flatMap { key -> ReviewPool(layout.reviewPool, key).use { it.ownedNames() } }.toSet()
-        ReviewPool.shredExcept(layout.reviewPool, owned)
+        // A step that fails stops none of the others: the first failure is rethrown at the end (#2956).
+        listOf<() -> Unit>(
+            {
+                withPadOf(keep.first(), side) { pad ->
+                    val listed = pad.freeSlots()
+                    val dropped = layout.wallets.list()?.filter { id ->
+                        id !in listed && layout.walletKeyFile(id).isFile && keep.none { ownsWallet(keys, layout, it, id) }
+                    }.orEmpty()
+                    pad.release(dropped)
+                }
+            },
+            // The files that no kept key names, a gone decoy's or a failed one's, become spares again, so the file count stays the same.
+            { retireRecordFiles(spareRecordFiles(keep)) },
+            {
+                val owned = keep.flatMap { key -> ReviewPool(layout.reviewPool, key).use { it.ownedNames() } }.toSet()
+                ReviewPool.shredExcept(layout.reviewPool, owned)
+            },
+        ).forEachThenRethrow { it() }
     }
 
     /** The pad of the vault whose key is [vaultKey], on side [side], for the duration of [block]. Its key is zeroed afterwards. */
@@ -2260,7 +2276,7 @@ private fun bootCountOf(context: Context): Int? = try {
  * erases it.
  *
  * @throws VaultException if the marker cannot be written, if some file could not be removed, or if [deleteKeys] threw. An [Error] that
- * an overwrite throws is rethrown as it is, once every file was tried.
+ * an overwrite throws is rethrown as it is, once every file was tried and deleted; the marker then stays, so the next gate finishes the erase.
  */
 fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // Every run of photo copies still queued stops at its next task, which ends it and zeroes its keys.
@@ -2315,14 +2331,15 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     val photosGone = layout.photos.deleteRecursively()
     // A plain video that an interrupted recording left in the cache goes with the vault.
     val recordingGone = layout.shredRecording()
-    val filesGone = rootGone && photosGone && recordingGone && (layout.wipeMarker.delete() || !layout.wipeMarker.exists())
+    val failure = listOfNotNull(shredFailure, overwriteFailure).reduceOrNull { first, later -> first.apply { if (later !== first) addSuppressed(later) } }
+    // A shred that threw keeps the marker: the erase did not end, so the next gate runs it again and its caller's erase after it (#2956).
+    val filesGone = rootGone && photosGone && recordingGone && failure == null && (layout.wipeMarker.delete() || !layout.wipeMarker.exists())
     if (filesGone) {
         // No file is left, so the count this process holds goes too. Until here it stays: an erase that stopped keeps the count that called for it.
         FailureStore.forget(layout.root)
         layout.root.delete()
     }
-    listOfNotNull(shredFailure, overwriteFailure).reduceOrNull { first, later -> first.apply { if (later !== first) addSuppressed(later) } }
-        ?.let { throw it }
+    failure?.let { throw it }
     if (!filesGone) throw VaultException("Some vault files could not be deleted.", keyFailure ?: markerFailure)
     // Nothing is left that the keys protect. A key that could not be deleted is inert, and the next create replaces it.
     if (keyFailure != null) throw keyFailure

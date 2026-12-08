@@ -1032,13 +1032,19 @@ class VaultPromotionTest {
         savePhotos(layout, "after")
         real.close()
 
-        // The process dies as the second wallet folder of the old vault is released. Unused slots are released too, in any order.
+        // The process dies as the second wallet folder of the old vault is released. Unused slots are released too, in any order. A dead
+        // process deletes no key after that, though the cleanup goes on to its other folders (#2956).
         var armed = false
+        var dead = false
         val dying = object : VaultKeys by keys {
             override fun deleteFolderKey(keyId: String) {
+                if (dead) throw IllegalStateException("The process is dead.")
                 val before = wallets.count { ownsWallet(keys, layout, realKey, it) }
                 keys.deleteFolderKey(keyId)
-                if (armed && before == 2 && wallets.count { ownsWallet(keys, layout, realKey, it) } == 1) throw IllegalStateException("The process died.")
+                if (armed && before == 2 && wallets.count { ownsWallet(keys, layout, realKey, it) } == 1) {
+                    dead = true
+                    throw IllegalStateException("The process died.")
+                }
             }
         }
         vault = Vault(layout, dying, clock, KDF)

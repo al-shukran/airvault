@@ -195,10 +195,17 @@ class PendingPhotoKeyTest {
         val photos = layout.photoDir(side = 0).listFiles().orEmpty().filter { it.isFile }
         assertEquals(2, photos.size)
         val error = InternalError("vm")
+        val tried = mutableSetOf<File>()
 
-        val thrown = assertFailsWith<InternalError> { PendingPhotoKey.erase(layout, keys) { throw error } }
+        val thrown = assertFailsWith<InternalError> {
+            PendingPhotoKey.erase(layout, keys) {
+                tried += it
+                throw error
+            }
+        }
 
         assertSame(error, thrown)
+        assertTrue(tried.containsAll(photos), "every photo is handed to the overwrite")
         assertTrue(photos.none { it.exists() }, "a photo survived")
         assertFalse(layout.photoKeyFile(side = 0).exists(), "the public half survived")
         assertFalse(layout.pendingKeyFile.exists(), "the pending key survived")
