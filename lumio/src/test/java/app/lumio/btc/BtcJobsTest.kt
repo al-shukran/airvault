@@ -1,5 +1,7 @@
 package app.lumio.btc
 
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
@@ -10,19 +12,28 @@ import app.lumio.data.MonotonicClock
 import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CacheKeys
 import app.lumio.data.cache.CachePolicy
+import app.lumio.data.esplora.MempoolProvider
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.Ops
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.scan.QueuedJob
+import app.lumio.data.scan.ScanJob
+import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import app.lumio.pair.PairFixtures
 
 /** A block is cached for good, and a transaction only once it has six confirmations. An unconfirmed one is read again. */
 class BtcJobsTest {
@@ -176,5 +187,80 @@ class BtcJobsTest {
 
         assertEquals(first, second)
         assertEquals(1, provider.calls)
+    }
+
+    /** A paired testnet4 account and a local Esplora that serves it, for the scans of a stored scan that fails the checks (issue #2277). */
+    private val account = PairFixtures.account(PairFixtures.seed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT)
+    private val ref = BtcAccountRef("wallet-1", account)
+
+    /**
+     * Stores, for [ref], a scan that a fresh scan would refuse: more than the coin supply confirmed, on receive addresses 0 and 2, with one coin and
+     * one transaction. Then runs a background scan of [ref] against a local Esplora that [serve] sets up, and returns the stored scan after it.
+     */
+    private suspend fun scanAfterAStoredScanThatFailsTheChecks(serve: (FakeEsplora) -> Unit, scanFails: Boolean): BtcSnapshot? {
+        val store = storeOf()
+        store.save(
+            BtcSnapshot(
+                key = ref.key,
+                identity = account.receiveAddress(0),
+                scannedAtMs = 1L,
+                tipHeight = 850_000L,
+                confirmedSats = 2_100_000_000_000_001L,
+                unconfirmedSats = 0L,
+                nextReceiveIndex = 3,
+                utxos = listOf(BtcUtxo("c".repeat(64), 0, 2_100_000_000_000_001L, 849_000L)),
+                transactions = listOf(BtcTx("c".repeat(64), 2_100_000_000_000_001L, 849_000L, 1L)),
+                addresses = listOf(account.receiveAddress(0), account.receiveAddress(2)),
+            ),
+        )
+        val esplora = FakeEsplora().also(serve)
+        val server = MockWebServer().apply { dispatcher = esplora; start() }
+        try {
+            coroutineScope {
+                val scheduler = Scheduler(
+                    providers = listOf(MempoolProvider(bases = mapOf("testnet4" to server.url("/api").toString()))),
+                    configs = { emptyMap() },
+                    http = Http(OkHttpClient()),
+                    clock = MonotonicClock,
+                    random = Random(11),
+                    scope = this,
+                )
+                val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.VISIBLE))
+                val scan = suspend { scanJob(job, listOf(ref), scheduler, store, AddressStatsCache(), nowMs = { 2_000L }, step = {}) }
+                if (scanFails) assertFailsWith<ProviderError.Transient> { scan() } else scan()
+            }
+        } finally {
+            server.close()
+        }
+        return store.snapshot(ref.key)
+    }
+
+    @Test
+    fun aFailedScanDoesNotKeepAStoredScanThatFailsTheChecks() = runBlocking {
+        // Address 0 holds 120,000 sats; address 2 fails, so the scan stops having read less than the stored scan holds.
+        val kept = scanAfterAStoredScanThatFailsTheChecks(scanFails = true, serve = { esplora ->
+            esplora.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = 120_000L, fundedCount = 1, txCount = 1))
+            esplora.failing += account.receiveAddress(2)
+        })
+
+        assertEquals(120_000L, kept?.confirmedSats, "the partial scan is saved; the stored scan that fails the checks is not put back")
+        assertEquals(listOf(account.receiveAddress(0)), kept?.addresses)
+        assertEquals(emptyList(), kept?.utxos, "no coin of the failed record is kept")
+        assertEquals(emptyList(), kept?.transactions, "no transaction of the failed record is kept")
+        assertEquals(false, kept?.complete, "the refresh is marked incomplete")
+    }
+
+    @Test
+    fun aGoodScanReplacesAStoredScanThatFailsTheChecks() = runBlocking {
+        val address = account.receiveAddress(0)
+        val replaced = scanAfterAStoredScanThatFailsTheChecks(scanFails = false, serve = { esplora ->
+            esplora.stats[address] = addressJson(chain = side(fundedSum = 120_000L, fundedCount = 1, txCount = 1))
+            esplora.utxos[address] = """[{"txid":"${"a".repeat(64)}","vout":0,"value":120000,"status":{"confirmed":true,"block_height":850000}}]"""
+        })
+
+        assertEquals(120_000L, replaced?.confirmedSats, "the new scan replaces the stored one")
+        assertEquals(listOf(BtcUtxo("a".repeat(64), 0, 120_000L, 850_000L)), replaced?.utxos)
+        assertEquals(emptyList(), replaced?.transactions, "a background scan carries no transaction over from a record that fails the checks")
+        assertEquals(true, replaced?.complete)
     }
 }

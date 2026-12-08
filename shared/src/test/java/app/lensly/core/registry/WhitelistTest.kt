@@ -75,11 +75,11 @@ class WhitelistEntryTest {
 
     @Test
     fun aDynamicArrayOrTupleParamTypeIsAcceptedInItsCanonicalSpellingOnly() {
-        for (type in listOf("bytes", "string", "address[]", "uint256[]", "(address,uint256)", "(address,uint256)[]", "bytes32[2]")) {
+        for (type in listOf("bytes", "string", "address[]", "uint256[]", "(address,uint256)", "(address,uint256)[]", "bytes32[2]", "(address,uint256)[2]")) {
             assertEquals(type, WhitelistParam("route", type).type)
         }
-        // A fixed array of tuples or of a dynamic type is refused: web3j, which encodes the calldata Lensly checks, lays it out wrongly.
-        for (type in listOf("uint", "address ", "(address, uint256)", "uint256[01]", "()", "(address,uint256)[2]", "string[2]")) {
+        // A fixed array of a dynamic type is refused: web3j, which encodes the calldata Lensly checks, lays it out wrongly.
+        for (type in listOf("uint", "address ", "(address, uint256)", "uint256[01]", "()", "(address,bytes)[2]", "string[2]")) {
             assertFailsWith<IllegalArgumentException>(type) { WhitelistParam("route", type) }
         }
     }

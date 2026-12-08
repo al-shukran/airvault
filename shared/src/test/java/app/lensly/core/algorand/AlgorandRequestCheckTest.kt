@@ -20,6 +20,12 @@ import app.airvault.chains.algorand.signer.AlgorandRequestCheck.PATH_REFUSED
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck.REKEY_REFUSED
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck.UNKNOWN_ACCOUNT
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck.UNKNOWN_NETWORK
+import app.airvault.chains.algorand.signer.AlgorandRequestCheck.ZERO_ADDRESS_PAYMENT
+import app.airvault.chains.algorand.signer.AlgorandRequestCheck.ZERO_ADDRESS_TRANSFER
+import app.airvault.chains.algorand.signer.AlgoSigned
+import app.airvault.chains.algorand.signer.signedFields
+import app.airvault.chains.algorand.signer.toReview
+import app.airvault.core.model.DisplayValue
 import app.lensly.core.ur.PathStep
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -236,8 +242,63 @@ class AlgorandRequestCheckTest {
         val mainnet = paymentWith("gen" to str("mainnet-v1.0"), "gh" to bin(MAINNET_GENESIS_HASH))
         assertEquals(AlgorandNetwork.MAINNET, reviewOf(mainnet).network)
         assertEquals(UNKNOWN_NETWORK, refusalOf(paymentWith("gen" to str("betanet-v1.0"))))
-        assertEquals(UNKNOWN_NETWORK, refusalOf(paymentWith("gen" to null)))
     }
+
+    @Test
+    fun aTransactionWithoutAGenesisIdIsOnTheNetworkOfItsHash() {
+        assertEquals(AlgorandNetwork.TESTNET, reviewOf(fixture("pay_no_genesis_id")).network)
+        assertEquals(AlgorandNetwork.MAINNET, reviewOf(fixture("pay_no_genesis_id_mainnet")).network)
+        assertEquals(AlgorandNetwork.TESTNET, reviewOf(assetWith("gen" to null)).network)
+        assertEquals(AlgorandNetwork.MAINNET, reviewOf(assetWith("gen" to null, "gh" to bin(MAINNET_GENESIS_HASH))).network)
+        val raw = fixture("pay_no_genesis_id")
+        assertContentEquals(raw, AlgoSigned(reviewOf(raw).signedFields()).bytes)
+    }
+
+    @Test
+    fun aTransactionWithoutAGenesisIdAndWithAnUnknownHashIsRefused() {
+        val unknown = TESTNET_GENESIS_HASH.copyOf().also { it[31] = (it[31].toInt() xor 1).toByte() }
+        assertEquals(UNKNOWN_NETWORK, refusalOf(paymentWith("gen" to null, "gh" to bin(unknown))))
+        assertEquals(UNKNOWN_NETWORK, refusalOf(assetWith("gen" to null, "gh" to bin(unknown))))
+    }
+
+    @Test
+    fun aCloseOutWithoutAReceiverIsReviewedAndSigned() {
+        val raw = fixture("pay_closeout_no_receiver")
+        val review = reviewOf(raw)
+        val payment = assertIs<Payment>(review.txn)
+        assertContentEquals(ByteArray(32), payment.receiver)
+        assertEquals(0UL, payment.amount)
+        assertContentEquals(KEY_C, payment.closeTo)
+        assertEquals(listOf(AlgorandWarning.CLOSE_TO), review.warnings)
+        assertEquals(ZERO_ADDRESS, receiverShown(review))
+        assertContentEquals(raw, AlgoSigned(review.signedFields()).bytes)
+
+        val noCloseTo = fixture("pay_no_receiver")
+        assertEquals(ZERO_ADDRESS, receiverShown(reviewOf(noCloseTo)))
+        assertEquals(emptyList(), reviewOf(noCloseTo).warnings)
+        assertContentEquals(noCloseTo, AlgoSigned(reviewOf(noCloseTo).signedFields()).bytes)
+    }
+
+    @Test
+    fun aPaymentOfAnAmountToTheZeroAddressIsRefused() {
+        assertEquals(ZERO_ADDRESS_PAYMENT, refusalOf(paymentWith("rcv" to null)))
+        assertEquals(ZERO_ADDRESS_PAYMENT, refusalOf(paymentWith("rcv" to null, "close" to bin(KEY_C))))
+    }
+
+    @Test
+    fun anAssetTransferWithoutAReceiverFollowsThePaymentRule() {
+        val raw = fixture("axfer_no_receiver")
+        val review = reviewOf(raw)
+        assertContentEquals(ByteArray(32), assertIs<AssetTransfer>(review.txn).receiver)
+        assertEquals(ZERO_ADDRESS, receiverShown(review))
+        assertContentEquals(raw, AlgoSigned(review.signedFields()).bytes)
+        assertEquals(ZERO_ADDRESS_TRANSFER, refusalOf(assetWith("arcv" to null)))
+        assertEquals(ZERO_ADDRESS_TRANSFER, refusalOf(assetWith("arcv" to null, "aclose" to bin(KEY_C))))
+    }
+
+    /** The address the Receiver row of [review] shows. */
+    private fun receiverShown(review: AlgorandRequestReview): String =
+        assertIs<DisplayValue.Address>(review.toReview().sections.flatMap { it.rows }.single { it.label == "Receiver" }.value).address
 
     @Test
     fun theGenesisHashPinsAreThePublishedHashesOfTestnetAndMainnet() {
@@ -411,6 +472,9 @@ class AlgorandRequestCheckTest {
 /** The genesis hashes of testnet-v1.0 and mainnet-v1.0, as the node APIs publish them. */
 private val TESTNET_GENESIS_HASH = java.util.Base64.getDecoder().decode("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=")
 private val MAINNET_GENESIS_HASH = java.util.Base64.getDecoder().decode("wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=")
+
+/** The Algorand zero address: 32 zero bytes, in base32 with its checksum. */
+private const val ZERO_ADDRESS = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
 
 /** A catalog that names USDC on mainnet and on testnet, as the bundled catalog does. */
 private val CATALOG: AsaCatalog = AsaCatalog.parse(

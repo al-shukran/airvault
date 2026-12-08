@@ -179,6 +179,20 @@ private const val HOP_PRICE_UNREAD =
     "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
 
 class V4SwapStepsTest {
+    /** #2306: the payer flag of each settle of the native coin is a value of its own, so two such settles give two lines. */
+    @Test
+    fun thePayerFlagOfEachNativeSettleHasALineOfItsOwn() {
+        val eth = BigInteger.TEN.pow(18)
+        val settles = listOf(settleParam(NATIVE_COIN, eth, payerIsUser = true), settleParam(NATIVE_COIN, eth, payerIsUser = false))
+        val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x0b, 0x0b), settles), value = BigInteger.TWO.multiply(eth)))
+
+        assertEquals(
+            listOf("First", "Second").map { "$it payer flag not shown. A native coin always comes from the router." },
+            steps.unshown.filter { it.contains("payer flag", ignoreCase = true) },
+            steps.lines.toString(),
+        )
+    }
+
     @Test
     fun anExactInputSwapFromEthReadsItsSwapSettleAndTakeAll() {
         // Transaction 0xcd9bb2ab02b0ae29c5c2db0b512faf598341a30eafee971ab7f3c6afbd733667, on Universal Router V2: a swap of 0.2985 ETH with no

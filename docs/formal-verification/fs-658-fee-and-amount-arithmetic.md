@@ -6,7 +6,7 @@
 
 - P1 No calculation overflows or wraps around to a wrong amount. — PART: proved for the Bitcoin warning mask and tenths and for the three Solana fees; the Bitcoin signer's own sums and the EVM Max Fee product are tested. Algorand: Lensly shows the fee field as read and computes nothing. [accepted 2026-12-05]
 - P2 Rounding never favours the fee over the user. — PART: restated as "a rate, share or fee Lensly shows is never below the exact value". Proved for Bitcoin tenths and the Solana priority fee; EVM and Algorand amounts are shown exactly (#656 P2.3). [accepted 2026-12-05]
-- P3 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. No other chain has a fee warning. [accepted 2026-12-05]
+- P3 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. Algorand warns above 0.1 ALGO. Ethereum and Solana have no fee warning. [accepted 2026-12-07]
 - P4 Fee limits and warnings appear at the correct thresholds. — PART: proved for the Bitcoin mask; the mapping of bits to the warning the user sees and the threshold ranges are tested. No other chain has fee limits. [accepted 2026-12-05]
 
 ### Our Code

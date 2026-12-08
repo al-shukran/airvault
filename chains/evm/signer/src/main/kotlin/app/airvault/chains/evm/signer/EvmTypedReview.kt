@@ -3,6 +3,7 @@ package app.airvault.chains.evm.signer
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.EMPTY_ARRAY_LABEL
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.ReviewRow
@@ -90,7 +91,7 @@ private class TypedRows(private val leafRow: (path: String, type: String, value:
 
     override fun array(path: String, type: String, items: List<List<ReviewRow>>): List<ReviewRow> {
         val none = if (items.isEmpty()) {
-            listOf(ReviewRow("(none)", null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
+            listOf(ReviewRow(EMPTY_ARRAY_LABEL, null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
         } else {
             emptyList()
         }
@@ -160,15 +161,21 @@ private fun notesOf(value: TypedValue): List<String> {
 private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"" + it.replace("\"", "\\\"") + "\"" } ?: utf8Hex(text)
 
 private const val NOT_PRINTABLE_SUFFIX = " (not printable)"
+private const val SHOWN_AS_BYTES_SUFFIX = " (shown as bytes)"
 
 /**
  * [text] as a review shows it: the text itself when every character is printable, otherwise its UTF-8 bytes in hex. A backslash, a line
  * break, a tab and the Unicode line and paragraph separators are escaped, so the text stays on one line. Two different strings with no
- * unpaired surrogate never show the same text here; `unsignedShown` may still cut a long text. Every shipped caller gets its text from
+ * unpaired surrogate never show the same text here, and no caller cuts the text. Every shipped caller gets its text from
  * the typed-data parser, which decodes the input with a strict UTF-8 decoder and refuses a lone surrogate, raw or escaped.
+ * " (not printable)" follows only text that fails the printable check. Printable text that ends in either note is shown as its bytes
+ * with " (shown as bytes)", so it cannot look like another value and carries a note that is true for it.
  */
-internal fun printableOrHex(text: String): String =
-    printableEscaped(text)?.takeUnless { it.endsWith(NOT_PRINTABLE_SUFFIX) } ?: (utf8Hex(text) + NOT_PRINTABLE_SUFFIX)
+internal fun printableOrHex(text: String): String {
+    val escaped = printableEscaped(text) ?: return utf8Hex(text) + NOT_PRINTABLE_SUFFIX
+    val endsInNote = escaped.endsWith(NOT_PRINTABLE_SUFFIX) || escaped.endsWith(SHOWN_AS_BYTES_SUFFIX)
+    return if (endsInNote) utf8Hex(text) + SHOWN_AS_BYTES_SUFFIX else escaped
+}
 
 private fun checksumOf(bytes: ByteArray): String = Keys.toChecksumAddress("0x" + bytes.toHex())
 

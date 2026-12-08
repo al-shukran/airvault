@@ -3,6 +3,7 @@ package app.lensly.app
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.wallet.AccountXpub
+import java.io.UTFDataFormatException
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,6 +11,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
+
+private const val SAMPLE_ADDRESS = "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23"
 
 class WalletRecordsTest {
     private val id = "11111111-2222-3333-4444-555555555555"
@@ -61,6 +64,7 @@ class WalletRecordsTest {
             masterFingerprintHex = null,
             accountKeys = emptyList(),
             kind = WalletKind.SINGLE_KEY,
+            singleKeyAddress = SAMPLE_ADDRESS,
         )
 
         val decoded = WalletRecords.decodeMeta(id, WalletRecords.encodeMeta(meta))
@@ -84,6 +88,7 @@ class WalletRecordsTest {
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
+                singleKeyAddress = SAMPLE_ADDRESS,
             ),
         )
         // The account count is the int after the name, the creation time and the device flag: its last byte is at offset 24.
@@ -105,6 +110,7 @@ class WalletRecordsTest {
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
+                singleKeyAddress = SAMPLE_ADDRESS,
             ),
         )
         bytes[1] = 7
@@ -130,6 +136,42 @@ class WalletRecordsTest {
         val encoded = WalletRecords.encodeSecret(words, passphrase)
         val decoded = assertIs<WalletSecret.Mnemonic>(WalletRecords.decodeSecret(encoded))
         assertEquals(passphrase, decoded.passphrase?.let { String(it) })
+    }
+
+    @Test
+    fun aSecretWithABadContinuationByteIsRefused() {
+        // é (C3 A9) and ㎍ (E3 8E 8D), each with one continuation byte swapped for a byte that is not 10xxxxxx.
+        listOf(
+            intArrayOf(0xc3, 0x29),
+            intArrayOf(0xc3, 0xe9),
+            intArrayOf(0xe3, 0x0e, 0x8d),
+            intArrayOf(0xe3, 0x8e, 0x4d),
+            intArrayOf(0xe3, 0x8e, 0xcd),
+        ).forEach { bytes -> assertMalformedPassphraseIsRefused(bytes) }
+    }
+
+    @Test
+    fun aSecretWithAnOverlongTwoByteFormIsRefused() {
+        // U+0041 and U+007F as two bytes. writeUTF writes them as one.
+        listOf(intArrayOf(0xc1, 0x81), intArrayOf(0xc1, 0xbf), intArrayOf(0xc0, 0x81)).forEach { bytes ->
+            assertMalformedPassphraseIsRefused(bytes)
+        }
+    }
+
+    @Test
+    fun aSecretWithAnOverlongThreeByteFormIsRefused() {
+        // U+0000, U+0041 and U+07FF as three bytes. writeUTF writes them as two, or as one.
+        listOf(intArrayOf(0xe0, 0x80, 0x80), intArrayOf(0xe0, 0x81, 0x81), intArrayOf(0xe0, 0x9f, 0xbf)).forEach { bytes ->
+            assertMalformedPassphraseIsRefused(bytes)
+        }
+    }
+
+    /** Builds a mnemonic record by hand whose passphrase holds [utf] (after "ok"), and checks that decoding it is refused. */
+    private fun assertMalformedPassphraseIsRefused(utf: IntArray) {
+        val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag
+        val payload = listOf('o'.code, 'k'.code) + utf.toList()
+        val record = (head + 1.toByte() + payload.size.shr(8).toByte() + payload.size.toByte() + payload.map { it.toByte() }).toByteArray()
+        assertFailsWith<UTFDataFormatException>(utf.joinToString(" ") { "%02X".format(it) }) { WalletRecords.decodeSecret(record) }
     }
 
     @Test

@@ -587,6 +587,62 @@ class UniversalRouterStepsTest {
         )
     }
 
+    /** #2306: each permit of a call has its own nonce, signature deadline and signature, so each value has its own line, numbered by permit. */
+    @Test
+    fun twoPermitsInOneCallHaveALineForEachUnshownValueOfEach() {
+        fun detail(nonce: Long) =
+            abiAddressWord(USDC) + abiWord(BigInteger.TEN.pow(6)) + abiWord(BigInteger.valueOf(1_800_000_000L)) + abiWord(BigInteger.valueOf(nonce))
+        // PERMIT2_PERMIT (0x0a): ((token, amount, expiration, nonce), spender, sigDeadline), signature, with an empty signature.
+        fun single(nonce: Long) =
+            detail(nonce) + abiAddressWord(UR_V2) + abiWord(BigInteger.ZERO) + abiWord(BigInteger.valueOf(7L * ABI_WORD)) + abiWord(BigInteger.ZERO)
+        // PERMIT2_PERMIT_BATCH (0x03): ((details[], spender, sigDeadline), signature) with one detail.
+        val batch = abiWord(BigInteger.valueOf(2L * ABI_WORD)) + abiWord(BigInteger.valueOf(10L * ABI_WORD)) +
+            abiWord(BigInteger.valueOf(3L * ABI_WORD)) + abiAddressWord(UR_V2) + abiWord(BigInteger.ZERO) + abiWord(BigInteger.ONE) + detail(1) +
+            abiWord(BigInteger.ZERO)
+        val expected = listOf("First", "Second").flatMap { n ->
+            listOf(
+                "$n permit nonce not shown. Permit2 checks it against its stored nonce.",
+                "$n permit signature deadline not shown. Permit2 checks it when the permit is used.",
+                "$n permit signature not shown. Permit2 checks it against the permit.",
+            )
+        } + "Router deadline not shown. The router checks it before it runs the commands."
+
+        listOf(byteArrayOf(0x0a, 0x0a) to listOf(single(0), single(1)), byteArrayOf(0x0a, 0x03) to listOf(single(0), batch)).forEach { (commands, inputs) ->
+            val steps = assertNotNull(stepsOfParts(UR_V2, commands, inputs))
+
+            assertEquals(2, steps.lines.size, steps.lines.toString())
+            assertEquals(expected, steps.unshown, commands.toHex())
+        }
+    }
+
+    /** #2306: the flags of each command are a value of their own, so two flagged commands give two lines. */
+    @Test
+    fun theFlagsOfEachFlaggedCommandHaveALineOfTheirOwn() {
+        val steps = assertNotNull(
+            stepsOfParts(UR_V2, byteArrayOf(0x44, 0x44), listOf(tokenInput(SIGNER, BigInteger.ZERO), tokenInput(SIGNER, BigInteger.ZERO))),
+        )
+
+        assertEquals(
+            listOf("First", "Second").map {
+                "$it command flags not shown. The router reads only the allow-revert flag from them, and a line notes it where it lets the rest " +
+                    "of the batch run after a failure."
+            },
+            steps.unshown.filter { it.contains("command flags", ignoreCase = true) },
+        )
+    }
+
+    /** #2306: the payer flag of each v2 swap of what was already sent is a value of its own, so two such swaps give two lines. */
+    @Test
+    fun thePayerFlagOfEachAlreadyPaidV2SwapHasALineOfItsOwn() {
+        val swap = v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ZERO)
+        val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x08, 0x08), listOf(swap, swap)))
+
+        assertEquals(
+            listOf("First", "Second").map { "$it payer flag of the Uniswap v2 swap not shown. No payment is made when the amount is already paid." },
+            steps.unshown.filter { it.contains("payer flag", ignoreCase = true) },
+        )
+    }
+
     @Test
     fun aBatchedPermit2TransferOfNoDetailsMovesNothing() {
         val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(PERMIT2_TRANSFER_FROM_BATCH), listOf(abiWord(BigInteger.valueOf(ABI_WORD.toLong())) + abiWord(BigInteger.ZERO))))

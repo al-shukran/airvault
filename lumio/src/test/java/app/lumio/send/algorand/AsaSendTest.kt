@@ -2,10 +2,13 @@ package app.lumio.send.algorand
 
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
+import app.lensly.core.wallet.toHex
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.AsaHolding
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
+import app.lumio.data.tx.AttemptSlot
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -50,6 +53,16 @@ class AsaSendTest {
     )
 
     @Test
+    fun theAssetTemplateRefusesAnAmountAboveTheSignedRange() {
+        val limit = BigInteger.valueOf(Long.MAX_VALUE)
+        assertEquals(Long.MAX_VALUE.toULong(), AsaSend.template(params, signer, recipient, usdc, limit, fee = 0UL, lease = ByteArray(32)).amount)
+        val outside = listOf(BigInteger.valueOf(-1), limit + BigInteger.ONE, BigInteger.ONE.shiftLeft(64), BigInteger.ONE.shiftLeft(64) + BigInteger.valueOf(1_000L))
+        for (amount in outside) {
+            assertFailsWith<IllegalArgumentException>("$amount") { AsaSend.template(params, signer, recipient, usdc, amount, fee = 0UL, lease = ByteArray(32)) }
+        }
+    }
+
+    @Test
     fun aTransferToAnOptedInRecipientIsTheAssetTransferOfThePlanWithTheMinimumFee() {
         val plan = transfer()
 
@@ -61,7 +74,7 @@ class AsaSendTest {
             genesisId = "testnet-v1.0",
             genesisHash = ByteArray(32) { 1 },
             note = ByteArray(0),
-            lease = null,
+            lease = plan.lease,
             group = null,
             rekeyTo = null,
             assetId = usdc,
@@ -74,6 +87,34 @@ class AsaSendTest {
         assertEquals(BigInteger.valueOf(1_000L), plan.fee)
         assertEquals(usdc, plan.assetId)
         assertIs<AssetTransfer>(AlgoTxnDecoder.decode(plan.txnBytes))
+    }
+
+    /** #2796: an asset send and an opt-in each carry their own 32-byte lease, which the transaction that Lensly signs holds. */
+    @Test
+    fun anAssetSendAndAnOptInEachCarryA32ByteLeaseThatTheSignedTransactionHolds() {
+        val plans = listOf(transfer(), AsaSend.optIn(ALGORAND_TESTNET, optInFunds, fingerprint = 1L, accountIndex = 0, signer = signer, assetId = usdc))
+        for (plan in plans) {
+            val lease = checkNotNull(plan.lease) { "the asset send carries a lease" }
+            assertEquals(32, lease.size)
+            assertContentEquals(lease, (AlgoTxnDecoder.decode(plan.txnBytes) as AssetTransfer).lease, "the encoded lx is the plan's lease")
+            assertEquals(AttemptSlot.Algorand(lease.toHex(), 50_000_000L, 50_001_000L), AlgorandSend.attemptSlot(plan))
+        }
+    }
+
+    @Test
+    fun twoAssetSendsPreparedInARowHaveDifferentLeases() {
+        assertTrue(!checkNotNull(transfer().lease).contentEquals(checkNotNull(transfer().lease)), "each asset send gets a new lease")
+    }
+
+    @Test
+    fun theAssetFeeCoversTheSignedSizeWithTheLease() {
+        val costly = AlgorandFunds(BigInteger.valueOf(10_000_000L), params.copy(feePerByte = 10L))
+
+        val plan = transfer(funds = costly)
+
+        assertEquals(32, (AlgoTxnDecoder.decode(plan.txnBytes) as AssetTransfer).lease?.size, "the measured transaction holds the lease")
+        val size = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(AlgoSignedTxn.SIGNATURE_BYTES)).size
+        assertEquals(BigInteger.valueOf(10L * size), plan.fee, "the fee is the signed size with the lease at 10 per byte")
     }
 
     @Test
