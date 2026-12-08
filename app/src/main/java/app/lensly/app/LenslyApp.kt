@@ -28,7 +28,7 @@ class LenslyApp : Application(), VaultApplication {
     }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
-    /** The Parser Sandbox: every parser of scanned input runs in its isolated process, which holds no keys and no files. */
+    /** The Parser Sandbox: raw scanned parts are parsed only in its isolated process, which holds no keys and no files. */
     val requestParser: RequestParser by lazy { SandboxedParser(BinderTransport(this)) }
 
     override fun onCreate() {

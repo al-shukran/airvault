@@ -1,0 +1,1 @@
+Setting a Duress Password now fails when Lensly cannot read the photo key of the real vault, instead of reporting success while the new Duress Password cannot open the photos copied to it. A Duress Password set on a vault without a photo key also clears the photo copy mark of the one before it.
