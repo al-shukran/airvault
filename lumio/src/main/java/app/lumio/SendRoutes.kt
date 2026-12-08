@@ -57,6 +57,7 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCatalog
@@ -833,18 +834,20 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * fee fields.
  */
 internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String) {
-    val chain = send.chain
-    val asset = send.token?.let { TxAsset(contract = it.contract.lowercase(), symbol = it.symbol, name = it.name, decimals = it.decimals) }
-        ?: TxAsset(contract = null, symbol = chain.symbol, name = chain.name, decimals = chain.decimals)
-    val gasPrice = send.tx.gasPrice
-    val fee = AttemptFeeDetail.Evm(
-        maxPriorityFeePerGas = gasPrice ?: send.maxPriorityFeePerGas,
-        gasLimit = send.gasLimit,
-        legacy = gasPrice != null,
-    )
-    val network = NetworkId(Networks.evm(chain.chainId), chain.testnet)
-    recordBroadcast(
-        send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce),
-        amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
-    )
+    afterBroadcast {
+        val chain = send.chain
+        val asset = send.token?.let { TxAsset(contract = it.contract.lowercase(), symbol = it.symbol, name = it.name, decimals = it.decimals) }
+            ?: TxAsset(contract = null, symbol = chain.symbol, name = chain.name, decimals = chain.decimals)
+        val gasPrice = send.tx.gasPrice
+        val fee = AttemptFeeDetail.Evm(
+            maxPriorityFeePerGas = gasPrice ?: send.maxPriorityFeePerGas,
+            gasLimit = send.gasLimit,
+            legacy = gasPrice != null,
+        )
+        val network = NetworkId(Networks.evm(chain.chainId), chain.testnet)
+        recordBroadcast(
+            send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce),
+            amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
+        )
+    }
 }

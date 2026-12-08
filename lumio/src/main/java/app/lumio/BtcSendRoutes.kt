@@ -55,6 +55,7 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.BTC_ASSET
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -707,9 +708,11 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 
 /** Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. */
 internal suspend fun TxAttemptStore?.recordBtcBroadcast(plan: BtcSendPlan, txid: String) {
-    val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
-    recordBroadcast(
-        plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
-        amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
-    )
+    afterBroadcast {
+        val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
+        recordBroadcast(
+            plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
+            amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
+        )
+    }
 }

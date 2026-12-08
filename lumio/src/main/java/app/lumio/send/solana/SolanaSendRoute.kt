@@ -50,6 +50,7 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -800,16 +801,18 @@ private fun assetDetail(asset: SolanaSendAsset): String {
  */
 internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset) {
     if (setup) return
-    val token = plan.token
-    val asset = if (token == null) {
-        TxAsset(contract = null, symbol = SolanaAssets.native.symbol, name = "Solana", decimals = SolanaAssets.native.decimals)
-    } else {
-        val symbol = shown.symbol.takeIf { shown.token?.mint == token.mint } ?: ChainHoldings.mintName(token.mint)
-        TxAsset(contract = token.mint, symbol = symbol, name = symbol, decimals = token.decimals)
+    afterBroadcast {
+        val token = plan.token
+        val asset = if (token == null) {
+            TxAsset(contract = null, symbol = SolanaAssets.native.symbol, name = "Solana", decimals = SolanaAssets.native.decimals)
+        } else {
+            val symbol = shown.symbol.takeIf { shown.token?.mint == token.mint } ?: ChainHoldings.mintName(token.mint)
+            TxAsset(contract = token.mint, symbol = symbol, name = symbol, decimals = token.decimals)
+        }
+        val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
+        recordBroadcast(
+            plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
+            amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
+        )
     }
-    val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
-    recordBroadcast(
-        plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
-        amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
-    )
 }

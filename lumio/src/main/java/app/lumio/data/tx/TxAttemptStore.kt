@@ -234,6 +234,21 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 }
 
 /**
+ * Runs [record], which stores the attempt of a send that the network accepted. The network holds the transaction by then, so anything [record] throws is
+ * dropped, as [recordBroadcast] drops a failed store: the send still reads as sent and only its history lacks the attempt. The chain record helpers run
+ * their whole body in it, so that building the attempt cannot turn a sent transaction into a failure on screen.
+ */
+internal inline fun afterBroadcast(record: () -> Unit) {
+    try {
+        record()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The attempt is history only: the network has the transaction already.
+    }
+}
+
+/**
  * Stores the broadcast of a send that the network accepted. The network holds the transaction by then, so a failure to store its attempt is not raised:
  * the send still reads as sent and only its history lacks the attempt. A null store, which is no open vault, stores nothing.
  */

@@ -49,6 +49,7 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -758,14 +759,16 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
  * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves.
  */
 internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String) {
-    val slot = AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
-    val asset = when (plan) {
-        is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
-            ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
-        else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
+    afterBroadcast {
+        val slot = AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
+        val asset = when (plan) {
+            is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
+                ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
+            else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
+        }
+        recordBroadcast(
+            plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot,
+            amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+        )
     }
-    recordBroadcast(
-        plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot,
-        amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
-    )
 }
