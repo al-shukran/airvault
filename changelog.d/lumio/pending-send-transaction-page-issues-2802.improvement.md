@@ -1,0 +1,1 @@
+The transaction page of a pending Ethereum send shows its Pending Send card under the hero, with its attempt, its max fee and its value in dollars, and the Max Fee and Hash rows name the attempt they show.

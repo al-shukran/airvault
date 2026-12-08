@@ -85,7 +85,11 @@ private const val UNSIGNED_INT_MASK = 0xFFFF_FFFFL
 /** The account a request names: the master fingerprint of its signer, and the purpose, network and index of its account path. */
 private class NamedAccount(val fingerprint: Long, val network: BtcNetwork, val scriptType: ScriptType, val accountIndex: Int)
 
-/** The one account [signers] names. A request names none when no input claims a key, and several when its inputs claim several accounts. */
+/**
+ * The one account [signers] names. A request names none when no input claims a key, and several when its inputs claim several accounts. The app
+ * narrows [signers] to the routed wallet's fingerprint first (`VaultSignPorts.bitcoinPrepare`), so another party's input that carries its own
+ * derivation is not a second account here (#1954).
+ */
 private fun accountOf(signers: List<SignerRef>): NamedAccount {
     val signer = when (signers.size) {
         0 -> throw BtcRefusedException(BtcRefusal.NothingToSign)
