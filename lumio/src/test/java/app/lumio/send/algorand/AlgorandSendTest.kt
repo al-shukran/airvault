@@ -169,6 +169,33 @@ class AlgorandSendTest {
     }
 
     @Test
+    fun theFeeRowPricesAThirteenDigitAmountAsTheReviewDoes() {
+        // A whole part of 13 to 18 digits is an amount the review signs (#2285): the fee row prices that amount, not the fee of 1 microAlgo.
+        val rich = AlgorandFunds(balance = BigInteger.TEN.pow(19), params = params.copy(feePerByte = 10L))
+        for (text in listOf("1234567890123", "1234567890123.5", "9000000000000")) {
+            val units = AlgorandAssets.units(text, AlgorandAssets.native.decimals, AlgorandAssets.native.symbol)
+            val signed = plan(units, rich)
+
+            val shown = algorandAmountFee(rich, signer, recipient, text)
+
+            assertEquals(AlgorandSend.estimateFee(rich, signer, recipient, units), shown, text)
+            assertEquals(signed.fee, shown, text)
+            assertTrue(shown > AlgorandSend.estimateFee(rich, signer, recipient, BigInteger.ONE), text)
+        }
+    }
+
+    @Test
+    fun theFeeRowOfAnUnreadableAmountIsUnchanged() {
+        // Text that does not parse keeps the released fallback, the fee of 1 microAlgo. An amount of 2^63 microAlgos or more is such text.
+        val costly = AlgorandFunds(balance = BigInteger.TEN.pow(19), params = params.copy(feePerByte = 10L))
+        val smallest = AlgorandSend.estimateFee(costly, signer, recipient, BigInteger.ONE)
+        val tooLarge = AlgorandSend.algoText(BigInteger.ONE.shiftLeft(63))
+        for (text in listOf("", "  ", "abc", "1.2345678", "0", tooLarge, "999999999999999999")) {
+            assertEquals(smallest, algorandAmountFee(costly, signer, recipient, text), text)
+        }
+    }
+
+    @Test
     fun useMaxIsTheLargestAmountThatFitsAndTheBuilderAcceptsIt() {
         // The amount and the fee are msgpack integers, and each one's width changes at 2^7, 2^8, 2^16 and 2^32 microAlgos. Each balance puts
         // the largest amount on either side of one of those sizes, so its fee changes there. A fee per byte of 260 with a minimum fee of
