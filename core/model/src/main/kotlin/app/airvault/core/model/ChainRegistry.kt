@@ -75,7 +75,6 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
             require(network.chainId.namespace in m.namespaces) {
                 "${m.id}: network ${network.chainId} uses a namespace the app does not declare"
             }
-            coinTypeRefusal(m, network)?.let { throw it }
             val asset = network.nativeAsset
             require(asset.chain == network.chainId) {
                 "${m.id}: network ${network.chainId} has its native asset on ${asset.chain}"
@@ -92,8 +91,8 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
     }
 
     /**
-     * Spec 2.2 rules 1 to 4, 7 and 8 for one manifest. The island `Islands.registryManifestRule` decides the first rule that the
-     * manifest breaks and where it breaks (islands/src/registry.rs). This builds the refusal text from that place.
+     * Spec 2.2 rule 9, then rules 1 to 4, 7 and 8, for one manifest. The island `Islands.registryManifestRule` decides the first rule that
+     * the manifest breaks and where it breaks (islands/src/registry.rs). This builds the refusal text from that place.
      */
     private fun checkKeyScopes(m: ChainManifest) {
         val at = LongArray(4)
@@ -137,8 +136,11 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
 /** The island's verdict for a manifest or a set that breaks no rule. */
 internal const val ACCEPTED = 0
 
-/** The island's verdict for an encoding that does not parse. The encoder never produces one, so it is a defect of the encoder. */
-internal const val MALFORMED = 9
+/**
+ * The island's verdict for an encoding that does not parse. The encoder never produces one, so it is a defect of the encoder. It is not 9,
+ * which is spec 2.2 rule 9.
+ */
+internal const val MALFORMED = 15
 
 /**
  * The island's verdicts for input beyond the limits it decides (CAPACITY_* in islands/src/registry.rs), and those limits. The limits are
@@ -182,6 +184,8 @@ internal fun manifestRefusal(m: ChainManifest, rule: Int, at: LongArray): Illega
     ACCEPTED -> null
     MALFORMED -> IllegalArgumentException("${m.id}: the registry encoding of this chain app is malformed (islands/src/registry.rs)")
     CAPACITY_NETWORKS, CAPACITY_SCOPES, CAPACITY_PREFIXES, CAPACITY_LEVELS -> IllegalArgumentException(capacityMessage(rule, m.id.value))
+    9 -> coinTypeRefusal(m, m.networks[at[1].toInt()])
+        ?: throw IllegalStateException("the island returned rule 9 for network ${at[1]} of ${m.id}, whose coin type is allowed")
     8 -> curveRefusal(m, scope = at[0], network = at[1].toInt())
     1, 2, 3, 4, 7 -> IllegalArgumentException(keyPathMessage(rule, m, keyPrefixes(m)[at[0].toInt()].second))
     else -> throw IllegalStateException("the island returned rule $rule for a chain app")
@@ -202,18 +206,23 @@ internal fun sharedRefusal(manifests: List<ChainManifest>, rule: Int, at: LongAr
     else -> throw IllegalStateException("the island returned rule $rule for the installed apps")
 }
 
+/** Spec 2.2 rule 9 for [network]: whether COIN_TYPES_BY_NAMESPACE lists its coin type for its namespace. */
+private fun coinTypeAllowed(network: NetworkSpec): Boolean =
+    COIN_TYPES_BY_NAMESPACE[network.chainId.namespace]?.contains(network.slip44) == true
+
 /**
- * Spec 2.2 rule 9 for [network] of [m]: the refusal when its namespace has no entry in COIN_TYPES_BY_NAMESPACE or the entry does not list
- * its coin type, or null when it lists it. ChainRegistry checks it before rules 1 to 8.
+ * The refusal of spec 2.2 rule 9 for [network] of [m]: the refusal when its namespace has no entry in COIN_TYPES_BY_NAMESPACE or the entry
+ * does not list its coin type, or null when it lists it. The island decides rule 9, before rules 1 to 8, from the `ok` word that
+ * [encodeManifest] writes.
  */
 internal fun coinTypeRefusal(m: ChainManifest, network: NetworkSpec): IllegalArgumentException? {
+    if (coinTypeAllowed(network)) return null
     val chain = network.chainId
     val namespace = chain.namespace
     val allowed = COIN_TYPES_BY_NAMESPACE[namespace]
         ?: return IllegalArgumentException(
             "${m.id}: network $chain uses namespace $namespace, which has no coin type in COIN_TYPES_BY_NAMESPACE (spec 2.2 rule 9)",
         )
-    if (network.slip44 in allowed) return null
     return IllegalArgumentException(
         "${m.id}: network $chain has coin type ${network.slip44}, which namespace $namespace does not allow; it allows $allowed (spec 2.2 rule 9)",
     )
@@ -270,13 +279,15 @@ private fun levelWord(part: PathPart): Long = when (part) {
 
 /**
  * One manifest in the island's encoding (islands/src/registry.rs): the number of networks, their coin types, the curves their
- * namespaces allow, the number of key scopes, their curves, their prefix counts, and then each prefix as its level count and levels.
+ * namespaces allow, their `ok` words (1 when COIN_TYPES_BY_NAMESPACE lists the coin type for the namespace, otherwise 0: spec 2.2
+ * rule 9), the number of key scopes, their curves, their prefix counts, and then each prefix as its level count and levels.
  */
 internal fun encodeManifest(m: ChainManifest): LongArray {
     val words = mutableListOf<Long>()
     words += m.networks.size.toLong()
     m.networks.forEach { words += it.slip44.toLong() and 0xFFFF_FFFFL }
     m.networks.forEach { words += allowedCurves(it.chainId.namespace) }
+    m.networks.forEach { words += if (coinTypeAllowed(it)) 1L else 0L }
     words += m.keys.size.toLong()
     m.keys.forEach { words += it.curve.islandCode() }
     m.keys.forEach { words += it.pathPrefixes.size.toLong() }
