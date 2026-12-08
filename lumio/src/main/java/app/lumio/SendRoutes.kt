@@ -85,6 +85,7 @@ import app.lumio.send.EvmPaymentCode
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.tokens.TokenBalanceCache
+import app.lumio.tokens.TokenCatalog
 import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
 import app.lumio.ui.kit.spokenMintName
@@ -274,7 +275,9 @@ internal fun SendRoute(
             runCatching {
                 val to = SendInput.recipient(recipient)
                 val value = SendInput.amountWei(amount, selected.decimals, selected.symbol)
-                EvmSend.prepare(app.evmReadsFor(checkNotNull(session)), selected.chain, ready.from, ready.index, to, value, selected.token)
+                val token = selected.token
+                val listed = token != null && TokenCatalog.isBundled(app.defaultTokens, token)
+                EvmSend.prepare(app.evmReadsFor(checkNotNull(session)), selected.chain, ready.from, ready.index, to, value, token, listed)
             }
         }
         preparing = false

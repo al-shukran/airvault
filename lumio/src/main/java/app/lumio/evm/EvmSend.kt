@@ -14,6 +14,7 @@ import app.lensly.core.wallet.toHex
 import app.lumio.DebugEvmFunds
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Priority
+import app.lumio.tokens.CustomTokenLookup
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalances
@@ -135,6 +136,7 @@ class EvmSignedSend(val send: PreparedSend, val signature: ByteArray, val raw: B
 object EvmSend {
     private const val MISMATCH = "The endpoint reported a different transaction hash. Check the explorer before you send again."
     private const val NOT_EIP1559 = "This signature is not one for an EIP-1559 transaction."
+    private const val NO_DECIMALS = "This token no longer reports its decimals. Lumio did not build the send."
 
     /** The gas of a plain transfer: the least gas limit a send can have. */
     const val TRANSFER_GAS = 21_000L
@@ -157,8 +159,9 @@ object EvmSend {
      * twice the next base fee plus the priority fee, and the gas limit: the estimate times 1.5. A [token] send moves that token's [valueWei] in its
      * base units, and its balance is checked first, so a short token is named before the gas is read. The native balance must then cover the gas.
      * When the endpoint refuses to estimate the gas, no send is prepared: the result is [SendPreparation.NeedsGasLimit], and the owner sets the
-     * gas limit. Throws IllegalArgumentException, or [RpcFailure], with the owner's words. It reads through the RPC scheduler, so the caller runs it
-     * off the main thread.
+     * gas limit. A [token] that is not [listed] (in the bundled list) is first asked for its decimals() again: when the answer is not its stored
+     * decimals, or is no answer Lumio accepts, no send is built (#1896). Throws IllegalArgumentException, or [RpcFailure], with the owner's words. It
+     * reads through the RPC scheduler, so the caller runs it off the main thread.
      */
     suspend fun prepare(
         reads: EvmReads,
@@ -168,7 +171,9 @@ object EvmSend {
         to: String,
         valueWei: BigInteger,
         token: Token? = null,
+        listed: Boolean = false,
     ): SendPreparation {
+        if (token != null && !listed) checkDecimals(reads, chain, token)
         // Debug builds only: a funded balance for the check, so the send reaches its signature and its broadcast. Release builds read the network.
         val balance = DebugEvmFunds.balance() ?: reads.balance(chain, from, Priority.FOREGROUND)
         val tokenBalance = token?.let { TokenBalances.balance(reads, chain, from, it.contract) }
@@ -202,6 +207,17 @@ object EvmSend {
     fun withGasLimit(needs: SendPreparation.NeedsGasLimit, gasLimit: BigInteger): PreparedSend {
         val start = needs.start
         return start.withFees(start.nonce, gasLimit, start.maxFeePerGas, start.maxPriorityFeePerGas)
+    }
+
+    /**
+     * Reads the decimals of [token] again and throws IllegalArgumentException, with the owner's words, when the answer is not its stored decimals or is
+     * no answer Lumio accepts. A transfer carries only base units, so a send built from wrong decimals moves another amount than the one typed.
+     */
+    private suspend fun checkDecimals(reads: ContractReads, chain: EvmChain, token: Token) {
+        val now = CustomTokenLookup.decimals(reads, chain, token.contract) ?: throw IllegalArgumentException(NO_DECIMALS)
+        require(now == token.decimals) {
+            "This token now reports $now decimals, not ${token.decimals}. Lumio did not build the send. Remove the token and add it again if this is right."
+        }
     }
 
     /** The gas limit the fee sheet starts from when the gas could not be estimated: higher for a token, whose transfer runs contract code. */

@@ -33,6 +33,10 @@ object TokenCatalog {
     /** The tokens read on [chainId]: the defaults, then the owner's. A contract listed twice is read once, from its first entry. */
     fun onChain(defaults: List<Token>, custom: List<Token>, chainId: Long): List<Token> =
         (defaults + custom).filter { it.chainId == chainId }.distinctBy { it.contract }
+
+    /** True when the bundled list [defaults] holds [token]'s contract on its chain. The contract is compared without case. */
+    fun isBundled(defaults: List<Token>, token: Token): Boolean =
+        defaults.any { it.chainId == token.chainId && it.contract.equals(token.contract, ignoreCase = true) }
 }
 
 /** The tokens the owner added, kept as one vault record, so they are encrypted under the vault key like the other settings. */

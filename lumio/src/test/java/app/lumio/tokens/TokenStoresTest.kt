@@ -16,6 +16,7 @@ import java.io.File
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -167,5 +168,16 @@ class DefaultTokenListTest {
         val weth = tokens.single { it.chainId == 8453L && it.symbol == "WETH" }
         assertEquals("0x4200000000000000000000000000000000000006", weth.contract)
         assertEquals(18, weth.decimals)
+    }
+
+    /** Only a contract the bundled list holds on the token's own chain is bundled. Every other token has its decimals read again before a send (#1896). */
+    @Test
+    fun onlyAContractOfTheBundledListOnItsOwnChainIsBundled() {
+        val usdc = tokens.single { it.chainId == 1L && it.symbol == "USDC" }
+
+        assertTrue(TokenCatalog.isBundled(tokens, usdc))
+        assertTrue(TokenCatalog.isBundled(tokens, usdc.copy(contract = "0x" + usdc.contract.drop(2).uppercase())))
+        assertFalse(TokenCatalog.isBundled(tokens, usdc.copy(chainId = 999_999L)))
+        assertFalse(TokenCatalog.isBundled(tokens, usdc.copy(contract = "0x" + "33".repeat(20))))
     }
 }
