@@ -1,12 +1,16 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import javax.crypto.SecretKey
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -190,8 +194,9 @@ class BiometricUnlockTest {
 
         val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
         val promotedKey = promoted.copyOfVaultKey()
-        promoted.close()
+        // The cleanup needs the session, so it stays open until the cleanup ends and the promotion is complete (see Vault.awaitCleanup).
         runBlocking { vault.awaitCleanup() }
+        promoted.close()
 
         assertTrue(unlock.isOn(), "biometric unlock stays on for the promoted vault")
         assertContentEquals(promotedKey + 1.toByte(), FakeBiometricSeal.open(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes()))
@@ -338,10 +343,175 @@ class BiometricUnlockTest {
         assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(CHANGED.toCharArray()) }).session.close()
     }
 
+    /**
+     * A promotion that stops at any step after its commit, with biometric unlock on: the next biometric unlock opens the promoted vault, or
+     * turns biometric unlock off with the sealed key deleted. It never opens the key sealed before the promotion, and counts no wrong try.
+     */
+    @Test
+    fun aKillAtAnyStepAfterThePromotionCommitLeavesNoSealedKeyOfTheOldVault() {
+        STOPS_AFTER_COMMIT.forEach { point ->
+            val run = stopPromotionAt(point)
+            val failures = run.vault.failureCountForTesting()
+
+            when (val outcome = runBlocking { run.unlock.unlock(run.vault) }) {
+                is BiometricOutcome.Unlocked -> {
+                    assertEquals(1, outcome.session.side, "[${point.name}] the promoted vault opens")
+                    assertContentEquals(run.promotedKey, outcome.session.copyOfVaultKey(), "[${point.name}] the promoted vault opens")
+                    outcome.session.close()
+                }
+                BiometricOutcome.TurnedOff -> {
+                    assertFalse(run.file.exists(), "[${point.name}] the sealed key is deleted")
+                    assertFalse(run.unlock.isOn(), "[${point.name}] biometric unlock is off")
+                }
+                BiometricOutcome.Declined -> fail("[${point.name}] the prompt passes, so the outcome is not Declined")
+            }
+            assertTrue(run.biometric.opened.none { it.contentEquals(run.oldSealed) }, "[${point.name}] the key sealed before the promotion is never opened")
+            assertEquals(failures, run.vault.failureCountForTesting(), "[${point.name}] no wrong try is counted")
+        }
+    }
+
+    /**
+     * After the same stops, a password unlock opens the promoted vault, and its sealed key then opens the promoted vault or is deleted. The
+     * marker is cleared only after that: at every write that clears it, no sealed key of the old vault is on disk.
+     */
+    @Test
+    fun aPasswordUnlockAfterAnInterruptedPromotionRepairsOrDropsTheSealedKey() {
+        STOPS_AFTER_COMMIT.forEach { point ->
+            val run = stopPromotionAt(point)
+            val staleWhenCleared = mutableListOf<Boolean>()
+            run.vault.syncMarkerFolder = { dir ->
+                syncDirectory(dir)
+                if (!run.promotionMarked()) staleWhenCleared += run.sealedKeyIsOld()
+            }
+
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+            val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { run.vault.unlock(DURESS.toCharArray()) }, point.name).session
+            runBlocking { run.vault.awaitCleanup() }
+            assertEquals(1, promoted.side, "[${point.name}] the promoted vault opens")
+            assertContentEquals(run.promotedKey, promoted.copyOfVaultKey(), "[${point.name}] the promoted vault opens")
+            promoted.close()
+
+            assertFalse(run.promotionMarked(), "[${point.name}] the cleanup cleared the marker")
+            assertTrue(staleWhenCleared.isNotEmpty() && staleWhenCleared.none { it }, "[${point.name}] the marker is cleared only once no old sealed key is left")
+            if (run.file.exists()) {
+                assertContentEquals(run.promotedKey + 1.toByte(), FakeBiometricSeal.open(run.file.readBytes()), "[${point.name}] sealed for the promoted vault")
+                val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { run.unlock.unlock(run.vault) }, point.name).session
+                assertContentEquals(run.promotedKey, opened.copyOfVaultKey(), "[${point.name}] biometric unlock opens the promoted vault")
+                opened.close()
+            }
+            assertTrue(run.biometric.opened.none { it.contentEquals(run.oldSealed) }, "[${point.name}] the key sealed before the promotion is never opened")
+        }
+    }
+
+    /** A promotion that stops before its commit did not happen: biometric unlock stays on and opens the vault from before, as without one. */
+    @Test
+    fun aPromotionThatNeverCommittedKeepsBiometricUnlock() {
+        STOPS_BEFORE_COMMIT.forEach { point ->
+            val run = stopPromotionAt(point)
+
+            val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { run.unlock.unlock(run.vault) }, point.name).session
+
+            assertEquals(0, opened.side, "[${point.name}] the vault from before opens")
+            assertContentEquals(run.oldSealed.copyOf(run.oldSealed.size - 1), opened.copyOfVaultKey(), "[${point.name}] the vault from before opens")
+            opened.close()
+            assertTrue(run.unlock.isOn(), "[${point.name}] biometric unlock stays on")
+            assertFalse(run.promotionMarked(), "[${point.name}] the recovery dropped the marker")
+        }
+    }
+
     private fun openApp(): VaultSession = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session
 
     private fun ByteArray.holds(part: ByteArray): Boolean = (0..size - part.size).any { start ->
         part.indices.all { this[start + it] == part[it] }
+    }
+
+    /** A point at which a promotion stops: its [name], which names its folder too, and how it is armed before the Duress Password unlock. */
+    private class StopPoint(val name: String, val arm: (Vault, DyingKeys) -> Unit)
+
+    /** A process that dies, thrown from a test hook. */
+    private class Killed : Error()
+
+    /** The test Keystore, with a kill at the commit's save of the failure state once [armed]. */
+    private class DyingKeys(private val keys: MemoryKeystore) : VaultKeys by keys {
+        var armed = false
+        private var saves = 0
+
+        override fun createFailureMacKey(seq: Long): SecretKey {
+            // The first save is the counted try. The second is the commit's, which the process does not survive.
+            if (armed && ++saves >= 2) throw Killed()
+            return keys.createFailureMacKey(seq)
+        }
+    }
+
+    /**
+     * What a stopped promotion left, in its own folder: the vault as a new process opens it, its biometric unlock and sealed key file, the
+     * value sealed before the promotion (the old Vault Key and side 0), and the promoted Vault Key.
+     */
+    private class Stopped(
+        val vault: Vault,
+        val keys: MemoryKeystore,
+        val layout: VaultLayout,
+        val biometric: FakeBiometric,
+        val unlock: BiometricUnlock,
+        val file: File,
+        val oldSealed: ByteArray,
+        val promotedKey: ByteArray,
+    ) {
+        /** True while the marker is pending or claimed for the `unlock.bin` in place or a temp file beside it. */
+        fun promotionMarked(): Boolean {
+            val temps = layout.root.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("unlock.bin.") && it.name.endsWith(".tmp") }
+            val digests = (listOf(layout.vaultKey) + temps).filter { it.isFile }.map { VaultKeyFile.digestOf(it.readBytes()) }
+            val marker = layout.promotionMarker.takeIf { it.isFile }?.readBytes() ?: return false
+            return digests.any { digest ->
+                listOf("pending", "claimed").any { label ->
+                    MessageDigest.isEqual(marker, keys.slotMac("lensly-promote-v1|$label|$digest".toByteArray(Charsets.US_ASCII)))
+                }
+            }
+        }
+
+        /** True when the sealed key file holds the value sealed before the promotion. */
+        fun sealedKeyIsOld(): Boolean = file.exists() && FakeBiometricSeal.open(file.readBytes()).contentEquals(oldSealed)
+    }
+
+    /**
+     * A vault in its own folder with biometric unlock on and a Duress Password, whose Duress Password unlock stops at [point]. The vault is
+     * then opened again, as a new process would after a kill.
+     */
+    private fun stopPromotionAt(point: StopPoint): Stopped {
+        val runLayout = VaultLayout(File(tmp.root, "vault-${point.name}"), File(tmp.root, "photos-${point.name}"))
+        val runKeys = MemoryKeystore()
+        val dying = DyingKeys(runKeys)
+        val first = Vault(runLayout, dying, clock, KDF)
+        val runBiometric = FakeBiometric()
+        val file = File(runLayout.root, BiometricUnlock.BLOB_FILE_NAME)
+        assertEquals(CreateResult.Created, runBlocking { first.create(APP.toCharArray()) })
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val real = assertIs<UnlockResult.Unlocked>(runBlocking { first.unlock(APP.toCharArray()) }).session
+        val oldSealed = real.copyOfVaultKey() + 0.toByte()
+        assertTrue(runBlocking { BiometricUnlock(file, runBiometric).enable(real) })
+        var promotedKey = ByteArray(0)
+        val duress = runBlocking {
+            first.setDuress(real, DURESS.toCharArray()) { decoy ->
+                decoy.createWallet()
+                promotedKey = decoy.copyOfVaultKey()
+            }
+        }
+        assertEquals(DuressResult.Enabled, duress)
+        real.close()
+        runBlocking { first.awaitPhotoCopies() }
+
+        point.arm(first, dying)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        try {
+            (runBlocking { first.unlock(DURESS.toCharArray()) } as? UnlockResult.Unlocked)?.session?.close()
+        } catch (e: Killed) {
+            // The process died at the point.
+        }
+
+        FailureStore.forget(runLayout.root)
+        val reopened = Vault(runLayout, runKeys, clock, KDF)
+        runBiometric.opened.clear()
+        return Stopped(reopened, runKeys, runLayout, runBiometric, BiometricUnlock(file, runBiometric), file, oldSealed, promotedKey)
     }
 
     /** Stands in for the biometric key: [FakeBiometricSeal] in place of the RSA seal, and a prompt that passes or fails as the test says. */
@@ -355,6 +525,9 @@ class BiometricUnlockTest {
         var substitute: ByteArray? = null
         var wrappedPlain: ByteArray? = null
         var plainArray = ByteArray(0)
+
+        /** A copy of every value a prompt opened. */
+        val opened = mutableListOf<ByteArray>()
 
         override fun available(): Boolean = canUse
 
@@ -374,7 +547,7 @@ class BiometricUnlockTest {
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
             onPrompt?.invoke()
             failure?.let { throw it }
-            return if (passes) substitute ?: FakeBiometricSeal.open(wrapped.ciphertext) else null
+            return if (passes) (substitute ?: FakeBiometricSeal.open(wrapped.ciphertext)).also { opened += it.copyOf() } else null
         }
 
         override fun deleteKey() {
@@ -388,5 +561,25 @@ class BiometricUnlockTest {
         const val WRONG = "not-the-app-password-2"
         const val CHANGED = "Vk8#Rw2!Lq6Zn4Tp9Xb"
         const val DURESS ="Hj3\$kP9wQz!Lm6Tn2Ysd"
+
+        /** The steps after the commit at which a promotion can stop: four kills, a folder sync that fails, and a cleanup that never runs. */
+        val STOPS_AFTER_COMMIT = listOf(
+            StopPoint("state-names-new-file") { vault, _ -> vault.syncPromotionFolder = { throw Killed() } },
+            StopPoint("folder-sync-fails") { vault, _ -> vault.syncPromotionFolder = { throw IOException("the folder cannot be synced") } },
+            StopPoint("old-file-overwritten") { vault, _ ->
+                vault.overwriteKeyFile = { file ->
+                    overwriteInPlace(file)
+                    throw Killed()
+                }
+            },
+            StopPoint("new-file-in-place") { vault, _ -> vault.promotionCommitted = { throw Killed() } },
+            StopPoint("cleanup-never-ran") { vault, _ -> vault.skipCleanupForTesting = true },
+        )
+
+        /** The steps before the commit: the marker is written, and the failure state is about to name the new file. */
+        val STOPS_BEFORE_COMMIT = listOf(
+            StopPoint("marker-written") { vault, _ -> vault.syncMarkerFolder = { throw Killed() } },
+            StopPoint("state-save") { _, keys -> keys.armed = true },
+        )
     }
 }

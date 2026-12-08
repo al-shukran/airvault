@@ -29,6 +29,8 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
 
     /**
      * Reads the request before any key is opened: its sign request, its sign data as the review reads it, and the instructions of that sign data.
+     * A request that a rule of the check refuses from the request alone ([SolanaRequestCheck.requestOnlyRefusal]) is [SolanaDecoded.Rejected] with
+     * that rule's reason, so no key is opened for it (#2250).
      */
     override fun decode(request: AppRequest): SolanaDecoded {
         val sol = when (val decoded = SolSignRequest.decode(request.body)) {
@@ -36,13 +38,16 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
             is SolSignRequest.Result.Rejected -> return SolanaDecoded.Rejected(SolanaRefusals.shown(decoded.reason))
         }
         val signData = SolanaRequestCheck.readSignData(sol)
-        return SolanaDecoded.Ok(request, sol, signData, SolanaRequestCheck.instructionsOf(signData))
+        val instructions = SolanaRequestCheck.instructionsOf(signData)
+        SolanaRequestCheck.requestOnlyRefusal(sol, signData, instructions)?.let { return SolanaDecoded.Rejected(it) }
+        return SolanaDecoded.Ok(request, sol, signData, instructions)
     }
 
     /**
      * Signs the sign data that [decoded] holds with the Ed25519 key of the path its header names, and answers with the `sol-signature`. The key must
      * be the account the request names, checked under the same rules as the review. A transaction is signed as the fields of its review encode it, and
-     * those must equal the sign data. An off-chain message is signed the same way, from the fields of its review.
+     * those must equal the sign data. An off-chain message is signed the same way, from the fields of its review. Every refusal that does not need the
+     * account's public key runs before that key is read.
      */
     override fun sign(decoded: SolanaDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
@@ -56,6 +61,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
         val path = Path(request.header.signers.singleOrNull()?.path ?: throw IllegalArgumentException(SolanaRequestCheck.PATH_REFUSED))
         require(sol.derivationPath == path.steps) { SolanaRequestCheck.PATH_REFUSED }
         val index = SolanaRequestCheck.accountIndexOf(path.steps) ?: throw IllegalArgumentException(SolanaRequestCheck.PATH_REFUSED)
+        SolanaRequestCheck.requestOnlyRefusal(sol, ok.signData, ok.instructions)?.let { throw IllegalArgumentException(it) }
         val key = keys.publicKey(Curve.ED25519_SLIP10, path).bytes
         val checked = SolanaRequestCheck.checkSigner(sol, ok.signData, ok.instructions, index, key)
         val review = when (checked) {
