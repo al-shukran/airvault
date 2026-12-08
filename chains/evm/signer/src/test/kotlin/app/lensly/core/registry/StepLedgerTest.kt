@@ -7,6 +7,7 @@ import app.airvault.core.islands.Islands
 import app.airvault.core.islands.StepsVerdict
 import java.io.File
 import java.math.BigInteger
+import java.util.jar.JarFile
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,21 +44,40 @@ class StepLedgerTest {
 
     /**
      * #2306: an [Exemption] held in a property is the same instance at every value it is attached to, so the values of two permits, two
-     * commands or two settles in one call would share one line. Every Exemption is made at the value it exempts, so no property holds one:
-     * this scans every source file of the registry that makes one.
+     * commands or two settles in one call would share one line. Every Exemption is made at the value it exempts, so nothing holds one.
+     * The compiled classes of this module, in any package, have no field whose type names Exemption, however the property is written
+     * (wrapped in a list, built by a factory, its initialiser on the next line), apart from each value's own slot in [StepLedger]. And no
+     * `val` or `var` in the sources, local ones included, is typed as one or made from a call that makes one.
      */
     @Test
     fun noExemptionIsSharedByTwoSignedValues() {
-        val sources = File("src/main/kotlin/app/lensly/core/registry").listFiles { f -> f.extension == "kt" && f.name != "StepLedger.kt" }.orEmpty()
-        val makers = sources.filter { "Exemption(" in it.readText() }
-        assertTrue(makers.size >= 5, "the files that make an Exemption: ${makers.map { it.name }}")
-        val held = Regex("""\b(val|var)\s+\w+\s*(:\s*Exemption\b|=\s*\w*Exemption\()""")
+        val exemption = Exemption::class.java
+        val root = File(exemption.protectionDomain.codeSource.location.toURI())
+        val files = if (root.isDirectory) {
+            root.walkTopDown().map { it.relativeTo(root).invariantSeparatorsPath }.toList()
+        } else {
+            JarFile(root).use { jar -> jar.entries().asSequence().map { it.name }.toList() }
+        }
+        val classes = files.filter { it.endsWith(".class") }
+            .map { Class.forName(it.removeSuffix(".class").replace('/', '.'), false, exemption.classLoader) }
+        assertTrue(UniversalRouterSteps::class.java in classes, "the classes scanned, from $root: ${classes.size}")
 
-        val properties = makers.flatMap { f ->
-            f.readLines().mapIndexedNotNull { i, line -> "${f.name}:${i + 1}: ${line.trim()}".takeIf { held.containsMatchIn(line) } }
+        val fields = classes.flatMap { it.declaredFields.asList() }
+            .filter { exemption.name in it.genericType.typeName }
+            .map { "${it.declaringClass.name}.${it.name}: ${it.genericType.typeName}" }
+
+        assertEquals(listOf("app.lensly.core.registry.StepLedger\$Value.exemption: ${exemption.name}"), fields)
+
+        val sources = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" && it.name != "StepLedger.kt" }.toList()
+        assertTrue(sources.count { "Exemption(" in it.readText() } >= 5, "the sources scanned: ${sources.size}")
+        val held = Regex("""\b(val|var)\s+\w+\s*(:[^=\n]*\bExemption\b|(=|\bby\b)\s*[^\n]*Exemption\()""")
+
+        val locals = sources.flatMap { f ->
+            val text = f.readText()
+            held.findAll(text).map { "${f.name}:${text.take(it.range.first).count { c -> c == '\n' } + 1}: ${it.value.trim()}" }.toList()
         }
 
-        assertEquals(emptyList(), properties)
+        assertEquals(emptyList(), locals)
     }
 
     @Test
