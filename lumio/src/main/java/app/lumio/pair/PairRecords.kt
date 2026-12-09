@@ -25,6 +25,12 @@ internal object PairRecords {
     /** The layout of the META record: the account names, the base of the Auto-Names, and the number of Ethereum accounts. */
     private const val META_VERSION: Byte = 6
 
+    /**
+     * The layout of [META_VERSION] for a wallet whose Lensly announced in its pairing that it signs a cancel with every send ([Meta.signsCancel]).
+     * The version byte carries the flag, so the record keeps the size that the island's `record_bytes` counts (FS-661 P1.2).
+     */
+    private const val META_VERSION_SIGNS_CANCEL: Byte = 7
+
     /** The META layout of Lumio 1.1.0, which holds the address of each Ethereum account and no account names and no base. It is read, never written. */
     private const val META_VERSION_1_1: Byte = 4
 
@@ -85,7 +91,8 @@ internal object PairRecords {
      * its Ethereum accounts, each of which has an account record with its address. The name of each Bitcoin, Solana and Algorand account follows, in
      * account order: null for an account that shows its Auto-Name, empty for one whose name is its Auto-Name cut as the pairing cuts it ([cutAutoName]),
      * which the reader builds from the account's index and is not stored, and otherwise the name as Lensly sent it. A record that Lumio 1.1.0 wrote holds
-     * the Ethereum addresses in [addresses1_1] instead, and no names.
+     * the Ethereum addresses in [addresses1_1] instead, and no names. [signsCancel] is true when the wallet's pairing announced that its Lensly signs a
+     * cancel with every send; a record of version 6 or 4 reads as false.
      */
     class Meta(
         val fingerprint: Long,
@@ -97,6 +104,7 @@ internal object PairRecords {
         val solanaNames: List<String?>,
         val algorandNames: List<String?>,
         val addresses1_1: List<String> = emptyList(),
+        val signsCancel: Boolean = false,
     ) {
         val otherNames: List<List<String?>> get() = listOf(bitcoinNames, solanaNames, algorandNames)
     }
@@ -122,7 +130,7 @@ internal object PairRecords {
         val size = META_HEADER_BYTES + name.size + 1 + baseBytes + META_COUNT_BYTES + namesBytes
         require(size <= WalletRecordNames.META_CAPACITY) { "The account names take more room than the wallet record holds." }
         val buffer = ByteBuffer.allocate(size)
-            .put(META_VERSION)
+            .put(if (meta.signsCancel) META_VERSION_SIGNS_CANCEL else META_VERSION)
             .putInt(meta.fingerprint.toInt())
             .putLong(meta.createdAtMs)
             .put(name.size.toByte())
@@ -140,7 +148,7 @@ internal object PairRecords {
     }
 
     fun decodeMeta(bytes: ByteArray): Meta {
-        require(bytes.size > META_HEADER_BYTES && (bytes[0] == META_VERSION || bytes[0] == META_VERSION_1_1)) { "Not a pairing record." }
+        require(bytes.size > META_HEADER_BYTES && bytes[0] in listOf(META_VERSION, META_VERSION_SIGNS_CANCEL, META_VERSION_1_1)) { "Not a pairing record." }
         val released = bytes[0] == META_VERSION_1_1
         val buffer = ByteBuffer.wrap(bytes)
         buffer.get()
@@ -168,7 +176,7 @@ internal object PairRecords {
         require(addresses.all { evmAddressOf(it) == it }) { "Not a pairing record." }
         val (bitcoin, solana, algorand) = List(3) { if (released) emptyList() else namesIn(buffer) }
         require(!buffer.hasRemaining()) { "Not a pairing record." }
-        return Meta(fingerprint, createdAtMs, name, autoNameBase, accountCount, bitcoin, solana, algorand, addresses)
+        return Meta(fingerprint, createdAtMs, name, autoNameBase, accountCount, bitcoin, solana, algorand, addresses, bytes[0] == META_VERSION_SIGNS_CANCEL)
     }
 
     /**

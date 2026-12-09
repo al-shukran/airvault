@@ -1066,8 +1066,8 @@ class VaultSignPortsTest {
     }
 
     /**
-     * A Single Key wallet whose stored address is not its key's address is reviewed with the stored address, and its signature is refused as a
-     * sender mismatch: nothing is signed for an address the review did not show (#2661).
+     * A Single Key wallet whose stored public key is not its key's is reviewed with the address of the stored public key, and its signature is
+     * refused as a sender mismatch: nothing is signed for an address the review did not show (#2661, #3142).
      */
     @Test
     fun aStoredAddressThatIsNotTheKeysSignsNothing() {
@@ -1077,7 +1077,7 @@ class VaultSignPortsTest {
         try {
             val store = WalletStore(session)
             val id = store.createSingleKey("KEY", key.copyOf(), nowMs = 1L)
-            val damaged = assertNotNull(store.meta(id)).copy(singleKeyAddress = stored)
+            val damaged = assertNotNull(store.meta(id)).copy(singleKeyPublicKey = AccountAddresses.publicKeyOfPrivateKey(walletKey(4)))
             session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(damaged))
             val ports = VaultSignPorts(context, holderOf(session))
 

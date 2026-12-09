@@ -162,11 +162,18 @@ data class WalletMeta(
      */
     val complete: Boolean = true,
     /**
-     * The address of a Single Key wallet's key, stored when the wallet is added, so the address is read without the key. Null for a Mnemonic
-     * wallet, whose addresses come from [accountKeys].
+     * The compressed public key (33 bytes) of a Single Key wallet's key, stored when the wallet is added, so its address is read without the
+     * key (#2661). Null for a Mnemonic wallet, whose addresses come from [accountKeys].
      */
-    val singleKeyAddress: String? = null,
-)
+    val singleKeyPublicKey: ByteArray? = null,
+) {
+    /**
+     * The address of [singleKeyPublicKey], derived from it, so no stored text is shown as the address (#3142). Null for a Mnemonic wallet.
+     *
+     * @throws IllegalArgumentException on construction when [singleKeyPublicKey] is not a compressed public key on the curve.
+     */
+    val singleKeyAddress: String? = singleKeyPublicKey?.let(AccountAddresses::addressOfPublicKey)
+}
 
 /**
  * Test seam: called with the wallet id each time [WalletStore.secret] reads a secret record, so a test can count the reads. Null in the app, and
@@ -206,7 +213,8 @@ sealed interface WalletSecret {
  *
  * - `meta`, version 6: kind (byte), name (UTF), created-at ms (long), device-generated (boolean), account count (int), seed backed up
  *   (boolean), complete (boolean). A Mnemonic wallet then has master fingerprint hex (UTF), account public key and chain code (each an int
- *   length, then bytes), and parent fingerprint (int). A Single Key wallet then has the address of its key (UTF), written when it is added.
+ *   length, then bytes), and parent fingerprint (int). A Single Key wallet then has the compressed public key of its key (33 bytes), written when it is added; its address is derived from that
+ *   key on every read (#3142).
  * - `secret`, version 1 for a Mnemonic wallet: word count (byte), each word (UTF), has-passphrase (boolean), then the
  *   passphrase (UTF) when present. Version 2 for a Single Key wallet: the 32-byte private key.
  * - `account-<index>`, version 2: a flags byte, then each field the flags name, in order: the Display Name (UTF), the colour
@@ -382,7 +390,7 @@ class WalletStore(
 
     /**
      * Saves a new Single Key wallet with its one account, and returns its id. [privateKey] is read here and not zeroed, so
-     * the caller keeps its copy. The secret is written first and the metadata last, as in [create]. The metadata holds the address of the key,
+     * the caller keeps its copy. The secret is written first and the metadata last, as in [create]. The metadata holds the public key of the key,
      * so the key is read again only to sign with it or to reveal it (#2661).
      *
      * @throws IllegalArgumentException if [name] is not a valid Display Name, or [privateKey] is not a valid key (see
@@ -408,7 +416,7 @@ class WalletStore(
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
-                singleKeyAddress = AccountAddresses.addressOfPrivateKey(privateKey),
+                singleKeyPublicKey = AccountAddresses.publicKeyOfPrivateKey(privateKey),
             )
             session.putRecord(id, WalletRecords.BASE_NAME, WalletRecords.encodeName(clean))
             session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(meta))
@@ -1040,13 +1048,13 @@ class WalletStore(
         }
     }
 
-    /** The address Single Key wallet [meta] stores for its key. */
+    /** The address of the public key Single Key wallet [meta] stores. */
     private fun singleKeyAddressOf(meta: WalletMeta): String =
-        requireNotNull(meta.singleKeyAddress) { "Single Key wallet ${meta.id} stores no address." }
+        requireNotNull(meta.singleKeyAddress) { "Single Key wallet ${meta.id} stores no public key." }
 
     /**
      * The address of account [index] of wallet [id]. A Mnemonic wallet derives it from the public account key, so the
-     * secret is not read. A Single Key wallet has one account, and its address is the one its metadata stores.
+     * secret is not read. A Single Key wallet has one account, and its address is the address of the public key its metadata stores.
      *
      * @throws IllegalArgumentException if the wallet does not exist or has no account [index].
      */
@@ -1062,8 +1070,8 @@ class WalletStore(
     /**
      * The Ethereum view of wallet [id]: its metadata, its account profiles and the address of every account, read in two batches. The
      * metadata and base name come in the first, and the profiles in the second, so the Keystore unwraps the wallet's key twice in all,
-     * not once per account. A Mnemonic wallet's addresses come from its public account key, and a Single Key wallet's is the address its
-     * metadata stores, so no key is read. Null if the wallet does not exist or its metadata cannot be read.
+     * not once per account. A Mnemonic wallet's addresses come from its public account key, and a Single Key wallet's is the address of the
+     * public key its metadata stores, so no private key is read. Null if the wallet does not exist or its metadata cannot be read.
      */
     fun ethereumAccounts(id: String): EthereumAccounts? {
         val head = session.getRecords(id, listOf(WalletRecords.META, WalletRecords.BASE_NAME))
@@ -1083,7 +1091,7 @@ class WalletStore(
         }.toMap()
         val addresses = when (wallet.kind) {
             WalletKind.MNEMONIC -> wallet.accountKeys.map { key -> AccountAddresses.addressAt(key, 0) }
-            // A Single Key wallet has exactly one account, and its address is the one its metadata stores.
+            // A Single Key wallet has exactly one account, and its address is the address of the public key its metadata stores.
             WalletKind.SINGLE_KEY -> if (count == 1) listOf(singleKeyAddressOf(wallet)) else emptyList()
         }
         return EthereumAccounts(wallet, profiles, addresses)
@@ -1700,7 +1708,8 @@ internal object WalletRecords {
                 require(
                     meta.accountCount == 1 && meta.accountKeys.isEmpty() && meta.masterFingerprintHex == null,
                 ) { "A Single Key wallet has one account and no account public key." }
-                out.writeUTF(singleKeyAddress(meta.singleKeyAddress))
+                val publicKey = requireNotNull(meta.singleKeyPublicKey) { "A Single Key wallet stores the public key of its key." }
+                out.write(publicKey)
             }
         }
     }
@@ -1740,7 +1749,7 @@ internal object WalletRecords {
             }
             WalletKind.SINGLE_KEY -> {
                 require(accountCount == 1) { "A Single Key wallet has one account." }
-                val address = singleKeyAddress(input.readUTF())
+                val publicKey = ByteArray(SINGLE_KEY_PUBLIC_KEY_BYTES).also { input.readFully(it) }
                 WalletMeta(
                     id = id,
                     name = name,
@@ -1752,19 +1761,15 @@ internal object WalletRecords {
                     kind = kind,
                     seedBackedUp = seedBackedUp,
                     complete = complete,
-                    singleKeyAddress = address,
+                    // Deriving the address refuses a key that is not a compressed public key on the curve, so the wallet is unreadable.
+                    singleKeyPublicKey = publicKey,
                 )
             }
         }
     }
 
-    /** [address] when it is an Ethereum address, "0x" and 40 hexadecimal digits, as a Single Key wallet stores it. Anything else is refused. */
-    private fun singleKeyAddress(address: String?): String {
-        require(address != null && SINGLE_KEY_ADDRESS.matches(address)) { "A Single Key wallet stores the address of its key." }
-        return address
-    }
-
-    private val SINGLE_KEY_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
+    /** The bytes of the compressed public key a Single Key wallet stores. */
+    private const val SINGLE_KEY_PUBLIC_KEY_BYTES = 33
 
     /** A master fingerprint as [HdWallet.masterFingerprintHex] writes it. */
     private val MASTER_FINGERPRINT = Regex("[0-9a-f]{8}")

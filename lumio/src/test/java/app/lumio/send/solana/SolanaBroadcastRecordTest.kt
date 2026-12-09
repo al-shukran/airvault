@@ -34,7 +34,7 @@ class SolanaBroadcastRecordTest {
         val machine = SubmitMachine<Unit, String>(
             signed = Unit,
             broadcast = { _ -> "sig".also { txid -> (null as TxAttemptStore?).recordSolanaBroadcast(plan, setup = false, txid = txid, shown = shown) } },
-            describe = { solanaFailure(it, setup = false) },
+            describe = { e, unknown -> solanaFailure(e, setup = false, unknown = unknown) },
         )
         machine.submit()
         machine.state.value

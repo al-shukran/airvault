@@ -1,0 +1,98 @@
+package app.lumio.pair
+
+import app.lensly.app.export.LabelledPairingGolden
+import app.lensly.core.ur.UrScanner
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The pre-signed cancel gate of a paired wallet (#2806 T1): the META record keeps whether the pairing announced that its Lensly signs a cancel
+ * with every send. A record that does not announce it keeps version 6 byte for byte, and records of version 6 and 4 read as false.
+ */
+class PairRecordsTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val session by lazy {
+        VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() })
+    }
+
+    private fun meta(signsCancel: Boolean) = PairRecords.Meta(
+        fingerprint = 0x12345678L,
+        createdAtMs = 1L,
+        name = "Demo",
+        autoNameBase = "Demo",
+        ethereumCount = 2,
+        bitcoinNames = listOf(null),
+        solanaNames = emptyList(),
+        algorandNames = emptyList(),
+        signsCancel = signsCancel,
+    )
+
+    @Test
+    fun aRecordWithoutTheFeatureIsVersion6ByteForByteAndReadsAsFalse() {
+        val bytes = PairRecords.encodeMeta(meta(signsCancel = false))
+        assertArrayEquals(hex(META_6), bytes)
+        assertFalse(PairRecords.decodeMeta(bytes).signsCancel)
+    }
+
+    @Test
+    fun aRecordWithTheFeatureIsVersion7OfTheSameSizeAndReadsAsTrue() {
+        val bytes = PairRecords.encodeMeta(meta(signsCancel = true))
+        assertArrayEquals(hex("07" + META_6.drop(2)), bytes)
+        val read = PairRecords.decodeMeta(bytes)
+        assertTrue(read.signsCancel)
+        assertEquals("Demo", read.name)
+        assertEquals(listOf<String?>(null), read.bitcoinNames)
+    }
+
+    @Test
+    fun aRecordThatLumio1_1WroteReadsAsFalse() {
+        val read = PairRecords.decodeMeta(hex(META_1_1))
+        assertFalse(read.signsCancel)
+        assertEquals(2, read.ethereumCount)
+    }
+
+    @Test
+    fun aRecordOfAnotherVersionIsRefused() {
+        for (version in listOf("05", "08")) {
+            val refused = runCatching { PairRecords.decodeMeta(hex(version + META_6.drop(2))) }.exceptionOrNull()
+            assertTrue("version $version is refused", refused is IllegalArgumentException)
+        }
+    }
+
+    @Test
+    fun aPairingThatAnnouncesTheFeatureIsStoredAndAReleasedCodeClearsIt() {
+        val released = PairImport.of(scanned(LabelledPairingGolden.FRAMES))
+        assertFalse("a code from Lensly 1.3.0 announces no feature", released.signsCancel)
+
+        PairedWallets.save(session, released.copy(signsCancel = true), nowMs = 1L)
+        assertTrue(PairedWallets.list(session).single().signsCancel)
+
+        // A pairing again from a Lensly that does not announce it replaces the flag, as it replaces every other field.
+        PairedWallets.save(session, released, nowMs = 2L)
+        assertFalse(PairedWallets.list(session).single().signsCancel)
+    }
+
+    private fun scanned(frames: List<String>) = requireNotNull(UrScanner().also { scanner -> frames.forEach { scanner.receive(it) } }.result())
+
+    private fun hex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    private companion object {
+        /** The META record that the writer of origin/master 372dcf211 produced for [meta] without the feature: version 6. */
+        const val META_6 = "06" + "12345678" + "0000000000000001" + "04" + "44656d6f" + "ff" + "02" + "0100" + "00" + "00"
+
+        /** The META record of Lumio 1.1.0 (PairedWalletsV1_1RecordsTest). */
+        const val META_1_1 = "04123456780000018bcfe568000444656d6f02307846323738634635394638326544636638373164363330463238456343383035366632354331" +
+            "636462307839343134324234663636353331364433333034433361353935656338336143394338303436353938"
+    }
+}

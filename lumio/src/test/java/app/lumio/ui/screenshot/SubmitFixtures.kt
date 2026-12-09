@@ -15,13 +15,13 @@ internal val GOLDEN_CLOCK_MS = Instant.parse("2026-11-22T14:02:00Z").toEpochMill
 internal fun sentSubmit(id: String): SubmitMachine<Unit, String> = SubmitMachine<Unit, String>(
     Unit,
     { id },
-    { SubmitFailure(it.message.orEmpty()) },
+    { e, _ -> SubmitFailure(e.message.orEmpty()) },
     clock = { GOLDEN_CLOCK_MS },
 ).also { runBlocking { it.submit() } }
 
 /** A submission that the network refused with [message], so the screen shows the Failed state. */
 internal fun refusedSubmit(message: String): SubmitMachine<Unit, String> =
-    SubmitMachine<Unit, String>(Unit, { error(message) }, { SubmitFailure(message) }).also { runBlocking { it.submit() } }
+    SubmitMachine<Unit, String>(Unit, { error(message) }, { _, _ -> SubmitFailure(message) }).also { runBlocking { it.submit() } }
 
 /**
  * The signed-transaction pages of a chain, with no-op actions, for the goldens. Use it for a submission that is already sent or refused: an idle one

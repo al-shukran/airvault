@@ -72,9 +72,11 @@ import app.lumio.pair.ownAccountsOf
 import app.lumio.rememberTransactions
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.notSentWords
 import app.lumio.send.solanaOwnChoices
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
@@ -434,7 +436,7 @@ internal fun SolanaSendRoute(
                                 }
                             }
                         },
-                        describe = { error -> solanaFailure(error, setup = current.setup) },
+                        describe = { error, unknown -> solanaFailure(error, setup = current.setup, unknown = unknown) },
                     )
                     notice = null
                     step = SolanaSendStep.Submit(current.plan, current.parts, machine, current.setup)
@@ -808,15 +810,17 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 /**
  * The words of a failed Solana submission. The network refuses a transaction whose blockhash it does not know, and the words say which of the two
  * that was: a setup whose blockhash aged out is started again, and a send whose nonce moved is made again. Neither can be sent as it is, so the
- * screen offers no retry.
+ * screen offers no retry. After an [unknown] outcome an earlier broadcast of the setup may have made the nonce account, so its expiry gets
+ * [NO_LONGER_SENDABLE] in place of [SETUP_EXPIRED], which says that no account was made (#3141).
  */
-internal fun solanaFailure(error: Throwable, setup: Boolean): SubmitFailure {
-    if (error is BlockhashExpired) return SubmitFailure(SETUP_EXPIRED, retryable = false)
+internal fun solanaFailure(error: Throwable, setup: Boolean, unknown: Boolean): SubmitFailure {
+    val setupExpired = if (unknown) NO_LONGER_SENDABLE else SETUP_EXPIRED
+    if (error is BlockhashExpired) return SubmitFailure(setupExpired, retryable = false)
     val refused = error is ProviderError.Fatal && error.message == JsonRpc.BLOCKHASH_REFUSED_MESSAGE
     return if (refused) {
-        SubmitFailure(if (setup) SETUP_EXPIRED else NONCE_MOVED, retryable = false)
+        SubmitFailure(if (setup) setupExpired else NONCE_MOVED, retryable = false)
     } else {
-        SubmitFailure(ownerWords(error, BROADCAST_FAILED))
+        SubmitFailure(ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
     }
 }
 

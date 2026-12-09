@@ -1,8 +1,13 @@
 package app.lumio.send
 
+import app.lumio.btcFailure
+import app.lumio.cancelFailure
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.evm.RpcFailure
+import app.lumio.evmFailure
+import app.lumio.send.algorand.algorandFailure
+import app.lumio.send.solana.solanaFailure
 import java.io.IOException
 import java.net.ConnectException // CI_ALLOW_NETWORK_REFERENCE: exception type only, used as a fixture; no network access
 import java.net.SocketTimeoutException // CI_ALLOW_NETWORK_REFERENCE: exception type only, used as a fixture; no network access
@@ -27,7 +32,7 @@ class SubmitMachineTest {
         lateinit var machine: SubmitMachine<ByteArray, String>
         private var next = 0
 
-        fun build(signed: ByteArray, describe: (Throwable) -> SubmitFailure = { SubmitFailure(it.message.orEmpty()) }): SubmitMachine<ByteArray, String> {
+        fun build(signed: ByteArray, describe: (Throwable, Boolean) -> SubmitFailure = { e, _ -> SubmitFailure(e.message.orEmpty()) }): SubmitMachine<ByteArray, String> {
             machine = SubmitMachine(
                 signed = signed,
                 broadcast = { bytes ->
@@ -163,10 +168,33 @@ class SubmitMachineTest {
         assertSame(signed, harness.sent[1])
     }
 
+    /**
+     * #3145: after an unknown outcome a failed try's fallback words never say that the network did not take the transaction, on every chain. Without
+     * one, each chain keeps its own refusal words.
+     */
+    @Test
+    fun aFailedTryAfterAnUnknownOutcomeNeverSaysTheNetworkDidNotTakeItOnAnyChain() {
+        val refusal = Refused("refused")
+        val words = mapOf(
+            "EVM" to { unknown: Boolean -> evmFailure(refusal, unknown) },
+            "EVM cancel" to { unknown: Boolean -> cancelFailure(refusal, unknown) },
+            "Bitcoin" to { unknown: Boolean -> btcFailure(refusal, unknown) },
+            "Solana" to { unknown: Boolean -> solanaFailure(refusal, setup = false, unknown = unknown) },
+            "Algorand" to { unknown: Boolean -> algorandFailure(ProviderError.Fatal("The provider answered HTTP 400."), unknown) },
+        )
+        for ((chain, describe) in words) {
+            val after = describe(true)
+            assertEquals(FAILED_AFTER_UNKNOWN, after.message, chain)
+            assertTrue(after.retryable, chain)
+            val known = describe(false).message
+            assertTrue(known.startsWith("The transaction could not be sent.") || known.startsWith("The network did not accept the transaction."), "$chain: $known")
+        }
+    }
+
     @Test
     fun aRefusalThatCanNeverSucceedOffersNoRetry() = runTest {
         val harness = Harness(listOf({ throw Refused("too old") }, { "never" }))
-        val machine = harness.build(byteArrayOf(4), describe = { SubmitFailure("too old", retryable = false) })
+        val machine = harness.build(byteArrayOf(4), describe = { _, _ -> SubmitFailure("too old", retryable = false) })
         machine.submit()
         val failed = machine.state.value
         assertIs<SubmitState.Failed>(failed)
@@ -201,7 +229,7 @@ class SubmitMachineTest {
         val machine = SubmitMachine<ByteArray, String>(
             signed = byteArrayOf(7),
             broadcast = { "txid" },
-            describe = { SubmitFailure(it.message.orEmpty()) },
+            describe = { e, _ -> SubmitFailure(e.message.orEmpty()) },
             clock = { moments.removeFirst() },
         )
         assertEquals(1_000L, machine.signedAtMs)

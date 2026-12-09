@@ -22,7 +22,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** The version-8 pairing: the accounts of every chain round-trip, a code of another version is refused by its version, and an encoder never writes a code a reader refuses. */
+/**
+ * The version-8 and version-9 pairing: the accounts of every chain round-trip, a code of another version is refused by its version, and an encoder never
+ * writes a code a reader refuses. Version 9 adds the features of the envelope (#2806); a code without one stays version 8, byte for byte.
+ */
 class PairingCodecTest {
 
     @Test
@@ -93,13 +96,64 @@ class PairingCodecTest {
     @Test
     fun anOlderVersionIsRefusedByItsVersion() {
         val message = refusalOf { PairingCodec.decode(envelope(7L, byteArrayOf()), null) }
-        assertEquals("This pairing uses format 7, and this app reads format 8. Update the app, then pair again.", message)
+        assertEquals("This pairing uses format 7, and this app reads format 9. Update the app, then pair again.", message)
     }
 
     @Test
     fun aNewerVersionIsRefusedByItsVersionEvenWithFieldsItDoesNotKnow() {
-        val message = refusalOf { PairingCodec.decode(envelope(9L, byteArrayOf()), null) }
-        assertEquals("This pairing uses format 9, and this app reads format 8. Update the app, then pair again.", message)
+        val message = refusalOf { PairingCodec.decode(envelope(10L, byteArrayOf()), null) }
+        assertEquals("This pairing uses format 10, and this app reads format 9. Update the app, then pair again.", message)
+    }
+
+    @Test
+    fun theReleasedLenslyCodeReadsAsBeforeWithNoFeatureAndIsWrittenAgainByteForByte() {
+        val read = PairingCodec.fromUr(scanned(LabelledPairingGolden.FRAMES), null)
+        assertEquals(VERSION, versionOf(PairingCodec.encode(read, null)))
+        assertFalse(read.signsCancel)
+        assertEquals(LabelledPairingGolden.FRAMES, PairingCodec.urParts(read, null))
+    }
+
+    @Test
+    fun aPairingThatSignsCancelsRoundTripsAsVersion9WithFeature1() {
+        val payload = RealisticPairing.payload().copy(signsCancel = true)
+        val bytes = PairingCodec.encode(payload, null)
+        assertEquals(PairingCodec.VERSION, versionOf(bytes))
+        assertEquals(listOf(1L), featuresOf(bytes))
+        val read = PairingCodec.decode(bytes, null)
+        assertTrue(read.signsCancel)
+        assertSamePayload(payload, read)
+        assertFalse(roundTrip(payload.copy(signsCancel = false)).signsCancel)
+    }
+
+    @Test
+    fun aVersion9CodeReadsItsFeaturesAndIgnoresANumberItDoesNotKnow() {
+        assertTrue(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(1, 7)), null).signsCancel)
+        assertTrue(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(0, 1, 1000)), null).signsCancel)
+        assertFalse(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(2)), null).signsCancel)
+        assertFalse(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr()), null).signsCancel)
+        assertFalse(PairingCodec.decode(envelope(9L, MINIMAL_BODY), null).signsCancel)
+    }
+
+    @Test
+    fun aMalformedFeatureListRefusesTheCode() {
+        val refused = listOf(
+            "not a list" to Cbor.Uint(1),
+            "a text item" to Cbor.Arr(listOf(Cbor.Text("1"))),
+            "a byte item" to Cbor.Arr(listOf(Cbor.Bytes(byteArrayOf(1)))),
+            "a nested list" to Cbor.Arr(listOf(arr(1))),
+            "out of order" to arr(2, 1),
+            "a repeated feature" to arr(1, 1),
+            "too many features" to arr(*LongArray(PairingCodec.MAX_FEATURES + 1) { it.toLong() }),
+        )
+        for ((case, features) in refused) {
+            assertEquals(case, "This is not a pairing code from Lensly.", refusalOf { PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = features), null) })
+        }
+        assertEquals(
+            "a version-8 code carries no features",
+            "This is not a pairing code from Lensly.",
+            refusalOf { PairingCodec.decode(envelope(VERSION, MINIMAL_BODY, features = arr(1)), null) },
+        )
+        assertTrue(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(*LongArray(PairingCodec.MAX_FEATURES) { it.toLong() })), null).signsCancel)
     }
 
     @Test
@@ -318,8 +372,27 @@ class PairingCodecTest {
     /**
      * The envelope of [version] that holds [body] with [encoding] (0 as it is, 2 compressed), which the reader checks before it reads the body.
      */
-    private fun envelope(version: Long, body: ByteArray, encoding: Long = 0L): ByteArray =
-        Cbor.encode(Cbor.Dict(listOf(uint(1) to uint(version), uint(6) to uint(encoding), uint(7) to Cbor.Bytes(body))))
+    private fun envelope(version: Long, body: ByteArray, encoding: Long = 0L, features: Cbor? = null): ByteArray =
+        Cbor.encode(
+            Cbor.Dict(listOf(uint(1) to uint(version), uint(6) to uint(encoding), uint(7) to Cbor.Bytes(body)) + listOfNotNull(features?.let { uint(8) to it })),
+        )
+
+    private fun arr(vararg values: Long): Cbor = Cbor.Arr(values.map { uint(it) })
+
+    private fun envelopeField(envelope: ByteArray, key: Long): Cbor? {
+        val root = Cbor.decode(envelope, DecodeBudget("CBOR", ParserLimits.MAX_PAIRING_ITEMS)) as Cbor.Dict
+        return root.entries.firstOrNull { (k, _) -> (k as Cbor.Uint).value == key }?.second
+    }
+
+    private fun versionOf(envelope: ByteArray): Long = (envelopeField(envelope, 1L) as Cbor.Uint).value
+
+    private fun featuresOf(envelope: ByteArray): List<Long>? = (envelopeField(envelope, 8L) as Cbor.Arr?)?.items?.map { (it as Cbor.Uint).value }
+
+    private fun scanned(frames: List<String>): UR {
+        val scanner = UrScanner()
+        frames.forEach { scanner.receive(it) }
+        return requireNotNull(scanner.result())
+    }
 
     private fun encodingOf(envelope: ByteArray): Long {
         val root = Cbor.decode(envelope, DecodeBudget("CBOR", ParserLimits.MAX_PAIRING_ITEMS)) as Cbor.Dict
@@ -346,5 +419,10 @@ class PairingCodecTest {
     private companion object {
         const val VERSION = 8L
         const val FINGERPRINT = 0x1234
+
+        /** A body with a name and no accounts, which every version reads. */
+        val MINIMAL_BODY: ByteArray = Cbor.encode(
+            Cbor.Dict(listOf(Cbor.Uint(2) to Cbor.Uint(7), Cbor.Uint(3) to Cbor.Text("Vault"), Cbor.Uint(4) to Cbor.Text(""), Cbor.Uint(5) to Cbor.Arr(emptyList()))),
+        )
     }
 }

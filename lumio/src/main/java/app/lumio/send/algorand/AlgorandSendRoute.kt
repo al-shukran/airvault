@@ -70,10 +70,12 @@ import app.lumio.pair.ownAccountsOf
 import app.lumio.rememberTransactions
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.FeeCheck
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.algorandOwnChoices
+import app.lumio.send.notSentWords
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
@@ -142,12 +144,14 @@ private const val EXPIRED = "The transaction expired before the network received
 /**
  * The words of a failed Algorand submission. A refusal by the node keeps [BROADCAST_FAILED]. An answer that cannot be read is a [ProviderError.Fatal]
  * too, but the node may have taken the transaction, so it gets its own words, which agree with the page's "couldn't confirm" heading. A transaction
- * past its last valid round ([AlgorandSendExpired]) can never be accepted: it gets [EXPIRED], and the screen offers no retry of the same bytes.
+ * past its last valid round ([AlgorandSendExpired]) can never be accepted: it gets [EXPIRED], and the screen offers no retry of the same bytes. After an
+ * [unknown] outcome an earlier broadcast may have reached the network, so that expiry gets [NO_LONGER_SENDABLE], which does not say the network never
+ * received it (#3141), and a refusal gets [notSentWords] (#3145).
  */
-internal fun algorandFailure(error: Throwable): SubmitFailure = when {
-    error is AlgorandSendExpired -> SubmitFailure(EXPIRED, retryable = false)
-    error is ProviderError.Fatal && error !is ProviderError.Unreadable -> SubmitFailure(BROADCAST_FAILED)
-    else -> SubmitFailure(AlgorandSend.ownerWords(error, BROADCAST_FAILED))
+internal fun algorandFailure(error: Throwable, unknown: Boolean): SubmitFailure = when {
+    error is AlgorandSendExpired -> SubmitFailure(if (unknown) NO_LONGER_SENDABLE else EXPIRED, retryable = false)
+    error is ProviderError.Fatal && error !is ProviderError.Unreadable -> SubmitFailure(notSentWords(BROADCAST_FAILED, unknown))
+    else -> SubmitFailure(AlgorandSend.ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
 }
 
 /**

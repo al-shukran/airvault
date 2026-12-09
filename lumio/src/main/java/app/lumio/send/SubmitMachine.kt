@@ -32,13 +32,14 @@ class SubmitFailure(val message: String, val retryable: Boolean = true)
 
 /**
  * One signed transaction, held until the owner submits it. [submit] is the only way to broadcast, and it sends [signed] as it is: a retry re-broadcasts
- * the same bytes and never signs again. [describe] turns a failure into the words the owner reads. The machine is made when the signature is checked, so
+ * the same bytes and never signs again. [describe] turns a failure into the words the owner reads; its second argument is true when this attempt or an
+ * earlier one had an unknown outcome, so the words never say that the network did not get the transaction ([notSentWords]). The machine is made when the signature is checked, so
  * [signedAtMs] is the moment the transaction was signed; [clock] gives the epoch milliseconds of each moment.
  */
 class SubmitMachine<S, Id>(
     val signed: S,
     private val broadcast: suspend (S) -> Id,
-    private val describe: (Throwable) -> SubmitFailure,
+    private val describe: (error: Throwable, unknown: Boolean) -> SubmitFailure,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val current = MutableStateFlow<SubmitState<Id>>(SubmitState.Idle)
@@ -61,8 +62,8 @@ class SubmitMachine<S, Id>(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val failure = describe(e)
             everUnknown = everUnknown || outcomeUnknown(e)
+            val failure = describe(e, everUnknown)
             SubmitState.Failed(failure.message, failure.retryable, technicalDetail(e), everUnknown)
         }
     }
@@ -90,3 +91,18 @@ internal fun technicalDetail(error: Throwable): String =
     }
 
 private const val MAX_CAUSES = 4
+
+/**
+ * The words of a signed transaction the network can no longer accept. They hold whether or not an earlier attempt reached the network, so they are the
+ * words of such a failure after an unknown outcome.
+ */
+internal const val NO_LONGER_SENDABLE = "This signed transaction can no longer be sent."
+
+/** The words of a failed try after an unknown outcome: this try failed, but an earlier one may have reached the network (#3145). */
+internal const val FAILED_AFTER_UNKNOWN = "This try failed, and the network may already have the transaction."
+
+/**
+ * [words] that say the network did not take or accept the transaction, or [FAILED_AFTER_UNKNOWN] when this attempt or an earlier one had an [unknown]
+ * outcome: a refusal of this try does not show that an earlier broadcast of the same bytes was not taken.
+ */
+internal fun notSentWords(words: String, unknown: Boolean): String = if (unknown) FAILED_AFTER_UNKNOWN else words

@@ -2,6 +2,8 @@ package app.lensly.app
 
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.WalletFolder
+import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.AccountXpub
 import fr.acinq.bitcoin.ByteVector
 import java.io.UTFDataFormatException
@@ -12,7 +14,12 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
+import org.web3j.utils.Numeric
 
+/** The public key of the test key 0x4c08...2318 and the address it controls. */
+private val SAMPLE_PUBLIC_KEY = AccountAddresses.publicKeyOfPrivateKey(
+    Numeric.hexStringToByteArray("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"),
+)
 private const val SAMPLE_ADDRESS = "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23"
 
 class WalletRecordsTest {
@@ -65,7 +72,7 @@ class WalletRecordsTest {
             masterFingerprintHex = null,
             accountKeys = emptyList(),
             kind = WalletKind.SINGLE_KEY,
-            singleKeyAddress = SAMPLE_ADDRESS,
+            singleKeyPublicKey = SAMPLE_PUBLIC_KEY,
         )
 
         val decoded = WalletRecords.decodeMeta(id, WalletRecords.encodeMeta(meta))
@@ -75,7 +82,54 @@ class WalletRecordsTest {
         assertEquals(1, decoded.accountCount)
         assertNull(decoded.masterFingerprintHex)
         assertTrue(decoded.accountKeys.isEmpty())
+        assertContentEquals(SAMPLE_PUBLIC_KEY, decoded.singleKeyPublicKey)
+        assertEquals(SAMPLE_ADDRESS, decoded.singleKeyAddress)
     }
+
+    /** A Single Key META record stores the 33-byte public key last; one that is not a compressed key on the curve is refused (#3142). */
+    @Test
+    fun aStoredSingleKeyThatIsNotACompressedPublicKeyIsRefused() {
+        val bytes = WalletRecords.encodeMeta(singleKeyMeta("Imported"))
+        val keyAt = bytes.size - 33
+        assertContentEquals(SAMPLE_PUBLIC_KEY, bytes.copyOfRange(keyAt, bytes.size))
+        val notKeys = listOf(
+            byteArrayOf(0x04) + SAMPLE_PUBLIC_KEY.copyOfRange(1, 33),
+            byteArrayOf(0x00) + SAMPLE_PUBLIC_KEY.copyOfRange(1, 33),
+            // x = 2^256 - 1, past the field size.
+            byteArrayOf(0x02) + ByteArray(32) { 0xFF.toByte() },
+            // x = 5: x^3 + 7 = 132 is not a square modulo p, so no point has it.
+            byteArrayOf(0x02) + ByteArray(31) + byteArrayOf(5),
+        )
+        for (notKey in notKeys) {
+            val damaged = bytes.copyOf()
+            notKey.copyInto(damaged, keyAt)
+            assertFailsWith<IllegalArgumentException>(Numeric.toHexString(notKey)) { WalletRecords.decodeMeta(id, damaged) }
+        }
+    }
+
+    /** The largest Single Key META record, with a 32-character name of 3-byte characters, takes 148 bytes of its 8,192-byte record. */
+    @Test
+    fun theLargestSingleKeyMetaFitsItsRecord() {
+        val name = "\u4E2D".repeat(DISPLAY_NAME_MAX_LENGTH)
+        val bytes = WalletRecords.encodeMeta(singleKeyMeta(name))
+
+        // Version, kind, name (2 + 96), time, device flag, count, two flags, public key.
+        assertEquals(1 + 1 + 2 + 96 + 8 + 1 + 4 + 1 + 1 + 33, bytes.size)
+        assertTrue(bytes.size <= WalletFolder.META_CAPACITY)
+        assertEquals(name, WalletRecords.decodeMeta(id, bytes).name)
+    }
+
+    private fun singleKeyMeta(name: String) = WalletMeta(
+        id = id,
+        name = name,
+        createdAtMs = 7L,
+        deviceGenerated = false,
+        accountCount = 1,
+        masterFingerprintHex = null,
+        accountKeys = emptyList(),
+        kind = WalletKind.SINGLE_KEY,
+        singleKeyPublicKey = SAMPLE_PUBLIC_KEY,
+    )
 
     @Test
     fun aSingleKeyMetaWithOtherThanOneAccountIsRefused() {
@@ -89,7 +143,7 @@ class WalletRecordsTest {
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
-                singleKeyAddress = SAMPLE_ADDRESS,
+                singleKeyPublicKey = SAMPLE_PUBLIC_KEY,
             ),
         )
         // The account count is the int after the name, the creation time and the device flag: its last byte is at offset 24.
@@ -160,7 +214,7 @@ class WalletRecordsTest {
                 masterFingerprintHex = null,
                 accountKeys = emptyList(),
                 kind = WalletKind.SINGLE_KEY,
-                singleKeyAddress = SAMPLE_ADDRESS,
+                singleKeyPublicKey = SAMPLE_PUBLIC_KEY,
             ),
         )
         bytes[1] = 7

@@ -35,7 +35,8 @@ data class PairingAccount(
  * The pairing of one wallet: its master fingerprint, its name, the base of the Auto-Name of its accounts, the accounts of every chain it holds,
  * and the Address Book that Lensly sends with it. [autoNameBase] is the base of the Auto-Name that [autoAccountName] builds for an account, so an
  * account named by its Auto-Name is sent with no name, and the reader builds the name from the base and the index. [addressBook] is empty when
- * the owner saved no entries, and a code without entries carries no book.
+ * the owner saved no entries, and a code without entries carries no book. [signsCancel] is true when the Lensly that wrote the code announced
+ * that it signs a cancel with every send (feature 1 of version 9, #2806), and false for every code of version 8.
  */
 data class PairingPayload(
     val fingerprint: Long,
@@ -43,6 +44,7 @@ data class PairingPayload(
     val autoNameBase: String,
     val accounts: List<PairingAccount>,
     val addressBook: List<AddressBookEntry> = emptyList(),
+    val signsCancel: Boolean = false,
 )
 
 /** Compresses the body of a pairing. Lensly passes Google's Brotli encoder. */
@@ -61,11 +63,14 @@ fun interface BrotliDecompressor {
 /**
  * The AirVault pairing: the code Lensly shows for a wallet, one for all of its accounts on every chain, so the online companion imports every
  * account and its names at once. The code is a `ur:x-airvault-pairing`, animated when it is long. Its CBOR is versioned: a reader refuses a
- * version it does not know, so it never reads a newer layout as its own, and it does not read an older one. The payload holds public data
+ * version it does not know, so it never reads a newer layout as its own. It reads versions 8 and 9, and no older one. The payload holds public data
  * only: keys, chain codes, paths, chains and names. The codec does not know the chains: each account is its [AccountExport].
  *
  * The layout, with integer keys. The code's CBOR is an envelope:
- *  - envelope: { 1: version (8), 6: encoding, 7: body (bytes) }. Encoding 0 keeps the body as it is, and encoding 2 holds it Brotli-compressed.
+ *  - envelope: { 1: version (8 or 9), 6: encoding, 7: body (bytes), 8: [feature] (version 9 only, optional) }. Encoding 0 keeps the body as it
+ *    is, and encoding 2 holds it Brotli-compressed. A feature is an unsigned integer, the list is in strictly increasing order, and a reader
+ *    ignores a feature number it does not know. Feature 1: Lensly signs a cancel with every send ([PairingPayload.signsCancel]).
+ *    A code with no feature is written as version 8, byte for byte as before, so every reader of version 8 reads it.
  *  - body, once it is decompressed: { 2: fingerprint (uint32), 3: name, 4: auto-name base (may be empty), 5: [run],
  *    6: [label or group] (optional: absent when no account has a label or group), 7: [address] (optional: absent when the Address Book is empty) }
  *  - run: a block of consecutive accounts of one chain, whose keys have one curve, one kind, one path shape and one key length, and whose
@@ -85,10 +90,19 @@ object PairingCodec {
     const val UR_TYPE = "x-airvault-pairing"
 
     /**
-     * The layout version of this build, which it writes and reads. A code of any other version is refused with a message that says why. There is
-     * no reader for an older version: an older code must be paired again.
+     * The newest layout version, which this build writes for a code that announces a feature, and reads. A code of a version other than this and
+     * [VERSION_WITHOUT_FEATURES] is refused with a message that says why. There is no reader for an older version: an older code must be paired again.
      */
-    const val VERSION = 8L
+    const val VERSION = 9L
+
+    /** The layout of Lensly 1.3.0, which carries no features. This build writes it for a code with no feature, and reads it. */
+    const val VERSION_WITHOUT_FEATURES = 8L
+
+    /** The feature number that announces a Lensly that signs a cancel with every send. */
+    const val FEATURE_SIGNS_CANCEL = 1L
+
+    /** The most feature numbers one code carries. */
+    const val MAX_FEATURES = 32
 
     /**
      * The largest CBOR fragment of one animated frame, in bytes. It is the only frame size of the pairing, so a change of it is one edit here.
@@ -171,9 +185,12 @@ object PairingCodec {
         require(body.size <= MAX_BODY_BYTES) { "The pairing is larger than $MAX_BODY_BYTES bytes." }
         val packed = brotli?.compress(body)
         val (encoding, stored) = if (packed != null && packed.size < body.size) ENCODING_BROTLI to packed else ENCODING_RAW to body
-        return Cbor.encode(
-            Cbor.Dict(listOf(uint(1) to uint(VERSION), uint(6) to uint(encoding), uint(7) to Cbor.Bytes(stored))),
-        )
+        val features = if (payload.signsCancel) listOf(FEATURE_SIGNS_CANCEL) else emptyList()
+        // A code with no feature stays version 8, byte for byte, so a reader of version 8 (Lumio 1.1.0) still reads it.
+        val version = if (features.isEmpty()) VERSION_WITHOUT_FEATURES else VERSION
+        val envelope = mutableListOf(uint(1) to uint(version), uint(6) to uint(encoding), uint(7) to Cbor.Bytes(stored))
+        if (features.isNotEmpty()) envelope += uint(8) to Cbor.Arr(features.map { uint(it) })
+        return Cbor.encode(Cbor.Dict(envelope))
     }
 
     /**
@@ -192,22 +209,34 @@ object PairingCodec {
             ?.firstOrNull { (key, _) -> (key as? Cbor.Uint)?.value == 1L }
             ?.let { (_, value) -> (value as? Cbor.Uint)?.value }
             ?: refuse()
-        if (version != VERSION) {
+        if (version != VERSION && version != VERSION_WITHOUT_FEATURES) {
             throw IllegalArgumentException(
                 "This pairing uses format $version, and this app reads format $VERSION. Update the app, then pair again.",
             )
         }
         return try {
-            payloadOf(bodyFieldsOf(root, brotli))
+            // Only version 9 may carry key 8, the features.
+            val envelope = fieldsOf(root, if (version == VERSION) 1L..8L else 1L..7L)
+            if (envelope.keys - 8L != setOf(1L, 6L, 7L)) refuse()
+            val features = envelope[8L]?.let { featuresOf(it) } ?: emptyList()
+            payloadOf(bodyFieldsOf(envelope, brotli), signsCancel = FEATURE_SIGNS_CANCEL in features)
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException(NOT_A_PAIRING, e)
         }
     }
 
-    /** The fields 2 to 7 of the body, read from its envelope [root] and decompressed with [brotli] when it is compressed. */
-    private fun bodyFieldsOf(root: Cbor.Dict, brotli: BrotliDecompressor?): Map<Long, Cbor> {
-        val envelope = fieldsOf(root, 1L..7L)
-        if (envelope.keys != setOf(1L, 6L, 7L)) refuse()
+    /**
+     * The feature numbers of key 8: unsigned integers in strictly increasing order, at most [MAX_FEATURES] of them. Anything else refuses the code,
+     * so a malformed list never reads as a feature. A number this build does not know is kept here and ignored by the caller.
+     */
+    private fun featuresOf(item: Cbor): List<Long> {
+        val features = items(item, MAX_FEATURES).map { uintValue(it, Long.MAX_VALUE) }
+        if (features.zipWithNext().any { (before, after) -> after <= before }) refuse()
+        return features
+    }
+
+    /** The fields 2 to 7 of the body, read from the fields of its [envelope] and decompressed with [brotli] when it is compressed. */
+    private fun bodyFieldsOf(envelope: Map<Long, Cbor>, brotli: BrotliDecompressor?): Map<Long, Cbor> {
         val stored = byteString(required(envelope, 7L), MAX_BODY_BYTES)
         val body = when (uintValue(required(envelope, 6L), ENCODING_BROTLI)) {
             ENCODING_RAW -> stored
@@ -227,8 +256,8 @@ object PairingCodec {
         return fieldsOf(decoded as? Cbor.Dict ?: refuse(), 2L..7L)
     }
 
-    /** The pairing of the fields 2 to 7 of a body. */
-    private fun payloadOf(fields: Map<Long, Cbor>): PairingPayload {
+    /** The pairing of the fields 2 to 7 of a body, and the feature its envelope announced. */
+    private fun payloadOf(fields: Map<Long, Cbor>, signsCancel: Boolean): PairingPayload {
         val fingerprint = uintValue(required(fields, 2L), UINT32_MAX)
         val autoNameBase = textOf(required(fields, 4L), 0, MAX_NAME_BYTES)
         val dictionary = fields[6L]?.let { items(it, MAX_DICTIONARY).map { item -> textOf(item, 1, MAX_LABEL_BYTES) } } ?: emptyList()
@@ -238,6 +267,7 @@ object PairingCodec {
             autoNameBase = autoNameBase,
             accounts = items(required(fields, 5L), MAX_ACCOUNTS).flatMap { decodeRun(it, fingerprint, autoNameBase, dictionary) },
             addressBook = fields[7L]?.let { book -> items(book, MAX_ADDRESS_BOOK).map { decodeAddress(it) } } ?: emptyList(),
+            signsCancel = signsCancel,
         )
         validate(payload)
         return payload
