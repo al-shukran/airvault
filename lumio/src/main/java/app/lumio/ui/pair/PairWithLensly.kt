@@ -1,12 +1,17 @@
 package app.lumio.ui.pair
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,7 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -26,6 +36,7 @@ import app.lumio.ui.firstrun.NumberedStep
 import app.lumio.ui.firstrun.PageSmall
 import app.lumio.ui.firstrun.PageSpacing
 import app.lumio.ui.kit.ClearAirGlyph
+import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPageTopBar
 import app.lensly.ui.theme.ClearAirType
 import app.lumio.ui.kit.ClearAirPrimaryButton
@@ -54,6 +65,12 @@ internal val PAIR_CAMERA_DENIED_WIDTH = 220.dp
 /** The height of the frame's camera: the page's scan frame is the same size when the camera is refused. */
 private val CAMERA_FRAME_HEIGHT = 300.dp
 
+/** The refusal card of the approved Option A (design/approved/pair-scan-refusal): radius 16, padding 14, a 20 dp alert glyph 12 dp from the text. */
+private val REFUSAL_CORNER = 16.dp
+private val REFUSAL_PADDING = 14.dp
+private val REFUSAL_GLYPH = 20.dp
+private val REFUSAL_GAP = 12.dp
+
 /**
  * What surrounds the Pair with Lensly page. [Onboarding] is step 10 of the first run, which the mock draws with the chapter bar, the eyebrow and the
  * title and no top bar. A [Page] is the same page pushed from Wallets, Settings or Re-Pair: the Lumio plain-push top bar carries the [Page.title]
@@ -68,8 +85,9 @@ sealed interface PairChrome {
 /**
  * The Pair with Lensly page (mock step 10, and K6 when the camera is refused): the two steps, the camera, what the scan says, and what Lumio reads,
  * with Where Is Pair on Lensly? at the foot. The first run and the manual pairing both show this page, so they cannot drift apart: only the [chrome]
- * around it differs. [progress] is how much of an animated code is in, and [status] says what the scan is doing; [alert] speaks it when it appears.
- * The camera is [viewport], or the Camera Denied note when it is [denied], and then Open Settings joins the foot.
+ * around it differs. [progress] is how much of an animated code is in, and [status] says what the scan is doing. When [status] is a refusal ([alert]),
+ * the camera's caption is empty and the refusal shows in full in a card under the camera, spoken when it appears (issue #2985). The camera is
+ * [viewport], or the Camera Denied note when it is [denied], and then Open Settings joins the foot.
  */
 @Composable
 fun PairWithLensly(
@@ -94,7 +112,11 @@ fun PairWithLensly(
                 textWidth = PAIR_CAMERA_DENIED_WIDTH,
             )
         } else {
-            SegmentedViewfinder(progress = progress, complete = complete, caption = status, alert = alert, viewport = viewport)
+            SegmentedViewfinder(progress = progress, complete = complete, caption = if (alert) "" else status, viewport = viewport)
+            if (alert) {
+                Spacer(Modifier.height(12.dp))
+                RefusalCard(text = status)
+            }
             Spacer(Modifier.height(12.dp))
             Text(text = PAIR_PUBLIC_ONLY, style = PageSmall, color = LocalClearAirPalette.current.ink2)
         }
@@ -125,5 +147,28 @@ fun PairWithLensly(
             Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ClearAirSpacing.gutter)) { body() }
             FirstRunFooter(footer)
         }
+    }
+}
+
+/**
+ * Why the scanned code was refused, in full, under the camera: the text on the sheet with a hairline edge and the alert glyph in rose, as the approved
+ * Option A draws it. The camera's one-line caption cuts a long refusal short, so a refusal never goes there.
+ */
+@Composable
+private fun RefusalCard(text: String) {
+    val palette = LocalClearAirPalette.current
+    val shape = RoundedCornerShape(REFUSAL_CORNER)
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(shape).background(palette.sheet).border(1.dp, palette.hairline, shape).padding(REFUSAL_PADDING),
+        verticalAlignment = Alignment.Top,
+    ) {
+        ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.rose, size = REFUSAL_GLYPH)
+        Spacer(Modifier.width(REFUSAL_GAP))
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = ClearAirType.small,
+            color = palette.ink,
+        )
     }
 }
