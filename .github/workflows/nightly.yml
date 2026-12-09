@@ -8,8 +8,9 @@ name: nightly
 # `screenshots` run side by side. `fuzz` and `emulator` need `build`, so a master that does not lint or compile stops there. On a
 # master push only `build` and `screenshots` run. `screenshots` re-records the Roborazzi goldens on the Linux runner (the image they
 # must come from), and a changed golden goes to the goldens-refresh pull request for review rather than failing the run. `full` (the
-# R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks) and `kani` (every Kani proof) are
-# schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
+# R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks), `kani` (every Kani proof) and
+# `reproducible` (two release builds compared byte for byte) are schedule-only. A scheduled run on an unchanged master runs `full`
+# only (`changes`).
 #
 # Nightly saves no build cache: its setup-gradle steps run with cache-disabled or cache-read-only. `build` saves the dependency
 # cache only on a miss, under the key ci.yml uses. On a push, `build` and `screenshots` restore master's build cache read-only, as
@@ -553,12 +554,41 @@ jobs:
         timeout-minutes: 270
         run: scripts/ci/run-step.sh kani-nightly
 
+  # Builds both unsigned release APKs twice from this commit, in two folders with separate Gradle homes and no cache, and fails
+  # unless the bytes match (#1944). release.yml signs only when its rebuild job matched build, so a build that depends on its folder
+  # would block the next release: this finds it on the night it lands. Schedule only (two cold release builds), and skipped when
+  # master has not changed, as kani is.
+  reproducible:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.skip != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      # fetch-depth 0: versionCode is the commit count of HEAD (app/build.gradle.kts), as in release.yml.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+
+      # The islands (islands/) are packaged into both APKs, so the Android targets are added before Gradle (see build above).
+      - name: Rust targets for the islands
+        run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
+
+      # The script gives each build its own empty Gradle home and turns the build cache off, so no setup-gradle cache is needed.
+      - name: Build both release APKs twice and compare them
+        run: scripts/ci/check-reproducible-build.sh
+
   report:
     # Guideline 2.5: one issue per failing check, named for the check. A run that fails a check with an open issue comments on
     # that issue instead. This one job reads the needs results, so parallel failures cannot open several issues.
     # Only master reports: a manual run on a branch cannot restore master's dependency cache once the branch changes a Gradle file
     # (fuzz fails on that miss by design), and it checks code that is not on master, so its failures are not master's.
-    needs: [build, full, screenshots, fuzz, emulator, kani]
+    needs: [build, full, screenshots, fuzz, emulator, kani, reproducible]
     if: failure() && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

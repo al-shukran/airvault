@@ -1,8 +1,14 @@
 package app.lumio
 
+import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Text
@@ -13,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -39,6 +46,7 @@ import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairScan
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ScanStep
+import app.lumio.ui.pair.PAIR_CAMERA_DENIED_TEXT
 import app.lumio.ui.pair.PairChrome
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.UREncoder
@@ -46,11 +54,13 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * A refusal on the pair scan stays on screen: the stall hint, which comes when no new part is read for 6 s, never replaces it (issue #2939). One case
@@ -146,6 +156,37 @@ class PairScanRefusalHoldTest {
         }
     }
 
+    /**
+     * The Camera Denied note takes the camera's place and shows no refusal, so a refusal on screen when the camera is denied is cleared, not held
+     * out of sight: once the camera is allowed again, the caption is the scan hint and the refusal is gone (issue #3012).
+     */
+    @Test
+    fun aRefusalHiddenByTheCameraDeniedNoteIsCleared() {
+        val code = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(code)).reason
+        val camera = CameraAnswers()
+
+        showScan(testVaultGate(newVault()), listOf(code), camera)
+        waitFor(refusal)
+
+        compose.runOnUiThread { camera.answer(false) }
+        waitFor(PAIR_CAMERA_DENIED_TEXT)
+        assertEquals(0, compose.onAllNodesWithText(refusal).fetchSemanticsNodes().size)
+
+        // The owner allows the camera in Settings and comes back: the scan reads the permission again on resume.
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.CAMERA)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        // Taken back before the next frame, so the scanner asks again instead of opening a camera that Robolectric does not have.
+        shadowOf(compose.activity.application).denyPermissions(Manifest.permission.CAMERA)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(PAIR_CAMERA_DENIED_TEXT).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(0, compose.onAllNodesWithText(refusal).fetchSemanticsNodes().size, "the refusal hidden by the Camera Denied note came back")
+        compose.onNodeWithText(SCAN_HINT).assertExists()
+    }
+
     /** Waits for [refusal] to show, then runs the clock past the stall time in small steps and checks that the refusal is still the status. */
     private fun assertRefusalHolds(refusal: String) {
         waitFor(refusal)
@@ -160,13 +201,17 @@ class PairScanRefusalHoldTest {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
-    /** The scan route of the first run, reading [parts] in place of the camera, with [gate] as the vault the route reads, and a stand-in review. */
-    private fun showScan(gate: VaultGate, parts: List<String>) {
+    /**
+     * The scan route of the first run, reading [parts] in place of the camera, with [gate] as the vault the route reads, and a stand-in review. With
+     * [camera], the camera prompt is answered by the test.
+     */
+    private fun showScan(gate: VaultGate, parts: List<String>, camera: CameraAnswers? = null) {
         compose.mainClock.autoAdvance = false
         // The extra goes on the activity's own intent: ActivityScenario finds its activity by that intent, and a new one hangs the teardown.
         compose.activity.intent.putExtra("debugPairParts", parts.joinToString(" "))
         compose.setContent {
-            CompositionLocalProvider(LocalContext provides GateContext(LocalContext.current, gate)) {
+            val owner = camera ?: LocalActivityResultRegistryOwner.current!!
+            CompositionLocalProvider(LocalContext provides GateContext(LocalContext.current, gate), LocalActivityResultRegistryOwner provides owner) {
                 ClearAirTheme {
                     val navController = rememberNavController()
                     NavHost(navController, startDestination = ROUTE) {
@@ -190,6 +235,20 @@ class PairScanRefusalHoldTest {
         null,
         null,
     )
+
+    /** The camera prompt, answered by the test: [answer] gives the prompt the owner's yes or no. */
+    private class CameraAnswers : ActivityResultRegistryOwner {
+        private val asked = mutableListOf<Int>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                asked += requestCode
+            }
+        }
+
+        fun answer(allowed: Boolean) {
+            assertTrue(activityResultRegistry.dispatchResult(asked.single(), allowed), "the camera was not asked for")
+        }
+    }
 
     /** The context the route reads its vault gate from. */
     private class GateContext(base: Context, override val vaultGate: VaultGate) : ContextWrapper(base), VaultApplication {

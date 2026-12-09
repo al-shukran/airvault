@@ -1,0 +1,1 @@
+The send review of a token added by hand now shows three more rows after the amount: the token marked as a custom token that is not verified, its full contract address, and the amount in base units with the decimals the network reports. Tokens in the bundled list are unchanged.

@@ -18,7 +18,8 @@
 # any pull request or push with its head commit (#1604). The checks job keeps its Kani scope step and its Kani step (#2596). check_ci pins
 # the shape of pr-ok and of both gate jobs, and runs the step of pr-ok on each pair of results.
 #
-# nightly.yml: the screenshots job needs changes, not build, so it runs beside build (check_screenshots). ci.yml: a push to master
+# nightly.yml: the screenshots job needs changes, not build, so it runs beside build (check_screenshots). The reproducible job runs
+# scripts/ci/check-reproducible-build.sh on the schedule only, and report reads its result (check_reproducible, #1944). ci.yml: a push to master
 # has its own concurrency group (its run id), so master runs never queue behind each other (check (c)).
 #
 # scripts/ci/sign-release.sh, the one script a sign job runs with the keystore and its password, must hash to SIGN_SCRIPT_SHA256 (#1581).
@@ -612,6 +613,29 @@ def check_screenshots(doc):
         errors.append("nightly.yml screenshots needs build, so it waits for build's lint and compile: it must need changes and run beside build")
 
 
+# nightly.yml: a job runs scripts/ci/check-reproducible-build.sh (#1944), so a build that depends on its folder fails the night it
+# lands and not the next release, whose verify_rebuild would refuse it. It never runs on a push (two cold release builds), and report
+# needs it, so its failure opens an issue. A comment line in the run text does not count.
+REPRODUCIBLE = "scripts/ci/check-reproducible-build.sh"
+def check_reproducible(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    jobs = jobs if isinstance(jobs, dict) else {}
+    runners = [name for name, job in jobs.items() if isinstance(job, dict) and any(
+        isinstance(step, dict) and isinstance(step.get("run"), str)
+        and any(line.strip().startswith(REPRODUCIBLE) for line in step["run"].split("\n"))
+        for step in job.get("steps") or [])]
+    if not runners:
+        errors.append("nightly.yml has no job that runs %s, so a release build that depends on its folder is found only by the next release's verify_rebuild (#1944)" % REPRODUCIBLE)
+    report = jobs.get("report") if isinstance(jobs.get("report"), dict) else {}
+    report_needs = report.get("needs") or []
+    report_needs = [report_needs] if isinstance(report_needs, str) else report_needs
+    for name in runners:
+        if "github.event_name != 'push'" not in str(jobs[name].get("if") or ""):
+            errors.append("nightly.yml %s runs %s without if: github.event_name != 'push': two cold release builds run on the schedule only" % (name, REPRODUCIBLE))
+        if name not in report_needs:
+            errors.append("nightly.yml report does not need %s, so a failed %s opens no issue" % (name, REPRODUCIBLE))
+
+
 for path in files:
     allowed = ALLOW.get(path.name, set())
     try:
@@ -635,6 +659,7 @@ for path in files:
     if path.name == "nightly.yml" and len(docs) == 1:
         check_prune(docs[0])
         check_screenshots(docs[0])
+        check_reproducible(docs[0])
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
         check_wrapper(docs[0] if len(docs) == 1 else None)
@@ -653,4 +678,4 @@ PY
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs and the reproducible native build flags"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job and the reproducible native build flags"

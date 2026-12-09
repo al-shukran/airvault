@@ -94,6 +94,7 @@ import app.lumio.send.EvmPaymentCode
 import app.lumio.send.FeeCheck
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
+import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalanceCache
 import app.lumio.tokens.TokenCatalog
 import app.lumio.tokens.TokenHolding
@@ -612,7 +613,12 @@ internal fun SendRoute(
                 toAddress = now.send.to,
                 validLine = "Address is valid on ${now.send.chain.name}",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
-                rows = reviewRows(now.send, fromName, fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name)),
+                rows = reviewRows(
+                    now.send,
+                    fromName,
+                    fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name),
+                    bundled = app.defaultTokens,
+                ),
                 warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
                 notice = notice,
                 onShow = { if (canShow) confirm(now.send) },
@@ -861,14 +867,25 @@ internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, St
 /**
  * The rows under the recipient on the Review page, in the order Lensly shows them: the amount, the most the fee can be, the nonce the send uses (#1894),
  * the network and the sender, named with its full address.
+ * A token that is not in the [bundled] list adds three rows after the amount (#1896): its symbol, as plain text so it cannot reorder the mark, marked as
+ * a custom token that is not verified, its full
+ * contract address, and the amount in base units with the decimals the network reports. The list is empty by default, so a caller that names none marks
+ * every token.
  * A send ends with the hash of its calldata only when Lensly cannot read that calldata, the same condition under which Lensly shows the hash row.
  */
 internal fun reviewRows(
     send: PreparedSend,
     fromName: String,
     from: SummaryRow = SummaryRow("From", "${isolated(fromName)} (${groupAddress(send.from)})"),
+    bundled: List<Token> = emptyList(),
 ): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", amountText(send)))
+    val token = send.token
+    if (token != null && !TokenCatalog.isBundled(bundled, token)) {
+        add(SummaryRow("Token", "${isolated(plainNameOf(token.symbol))} · custom token, not verified"))
+        add(SummaryRow("Contract", groupAddress(token.contract), mono = true))
+        add(SummaryRow("Base Units", "${send.valueWei} (${token.decimals} decimals, as the network reports)"))
+    }
     add(SummaryRow("Max Fee", EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)))
     if (send.token == null) add(SummaryRow("Total at Most", EvmFormat.amount(send.maxCostWei, send.chain.decimals, send.chain.symbol)))
     add(SummaryRow("Nonce", send.nonce.toString()))
