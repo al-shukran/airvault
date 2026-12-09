@@ -149,11 +149,14 @@ class SolanaReviewSnapshotTest {
         }
     }
 
-    /** The sol-sign-request bytes of [request], with its keys in ascending order as every producer writes them. */
+    /**
+     * The sol-sign-request bytes of [request], with its keys in ascending order as every producer writes them. A case without a requestId gets
+     * one, as every wallet sends one and the signer refuses a request without it.
+     */
     private fun cbor(request: SolSignRequest): ByteArray {
         val components = request.derivationPath.flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
         val fields = buildList {
-            request.requestId?.let { add(Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(it))) }
+            add(Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(request.requestId ?: ByteArray(16) { 0x11 })))
             add(Cbor.Uint(2L) to Cbor.Bytes(request.signData))
             add(Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components)))))
             request.address?.let { add(Cbor.Uint(4L) to Cbor.Bytes(it)) }
