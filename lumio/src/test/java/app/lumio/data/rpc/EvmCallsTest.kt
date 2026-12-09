@@ -417,6 +417,7 @@ class EvmCallsTest {
             "a block after the range" to "[" + logJson(block = "\"0x12d688\"") + "]",
             "a block before the range" to "[" + logJson(block = "\"0xf\"") + "]",
             "no block" to "[" + logJson(block = null) + "]",
+            "a block number over 63 bits that wraps into the range" to "[" + logJson(block = "\"0x10000000000000010\"") + "]",
             "a removed mark that does not read" to "[" + logJson(removed = "\"yes\"") + "]",
             "one good event and one Transfer" to "[" + logJson() + "," + logJson(topics = listOf(transferTopic, word(owner), word(permit2))) + "]",
         )
