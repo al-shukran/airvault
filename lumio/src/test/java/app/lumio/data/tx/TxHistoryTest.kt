@@ -17,11 +17,18 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.Kind
 import app.lumio.data.provider.MAX_TX_PAGE
+import app.lumio.data.provider.OpKey
 import app.lumio.data.provider.Ops
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Trait
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.provider.explorer.explorerAnswer
+import app.lumio.data.provider.explorer.explorerNormalTxs
+import app.lumio.data.provider.explorer.explorerTokenTxs
+import app.lumio.data.provider.explorer.normalRow
+import app.lumio.data.provider.explorer.tokenRow
 import app.lumio.data.sched.Scheduler
 import java.io.File
 import java.math.BigInteger
@@ -231,6 +238,41 @@ class TxHistoryTest {
 
         assertEquals(150, history.refresh(ETH, me))
         assertEquals(150, store.count(TxQuery(accounts = setOf(me), includeSpam = true)))
+    }
+
+    /**
+     * #3062: an explorer row is confirmed and settled only once the network's RPC endpoint reports the block the row names at its number. Until then it
+     * is pending with no confirmations, so it is not stored as settled. Each block is read once per refresh, and a settled row is not read again.
+     */
+    @Test
+    fun anEvmExplorerRowIsConfirmedOnlyOnceItsBlockIsReportedAtItsNumber() = runBlocking {
+        val explorer = explorer()
+        // The op key by its text, so this test also compiles where the EVM block op is not named yet.
+        val rpc = FakeProvider("rpc", kind = Kind.RPC, networks = setOf(ETH), ops = setOf(OpKey("evm.block")))
+        val rows = explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash1, friend, me) + "]")) +
+            explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "]"))
+        val history = history(scheduler(this, explorer, rpc))
+        fun stored(): List<LumioTx> = runBlocking { store.page(TxQuery(accounts = setOf(me), includeSpam = true), 0, 10) }
+
+        // 1,000 confirmations by the explorer's count, but the endpoint reports another block at that number.
+        explorer.outcomes.add(rows)
+        rpc.outcomes.add("0x" + "22".repeat(32))
+        history.refresh(ETH, me)
+        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), stored().map { it.status })
+        assertEquals(listOf(0L, 0L), stored().map { it.confirmations })
+        assertEquals(1, rpc.calls, "both rows name one block, which is read once")
+
+        // The endpoint reports the listed block at its number: confirmed, with the explorer's confirmations.
+        explorer.outcomes.add(rows)
+        rpc.outcomes.add("0x" + "11".repeat(32))
+        history.refresh(ETH, me)
+        assertEquals(listOf(TxStatus.CONFIRMED, TxStatus.CONFIRMED), stored().map { it.status })
+        assertEquals(setOf(1_000L, 900L), stored().map { it.confirmations }.toSet())
+
+        // Both rows are now settled, so the block is not read again.
+        explorer.outcomes.add(rows)
+        history.refresh(ETH, me)
+        assertEquals(2, rpc.calls)
     }
 
     /** One normal transaction of [me] to [friend] for each index in [range], with a hash that is distinct for each index. */
