@@ -1,0 +1,1 @@
+Other apps' floating windows (overlays) are no longer drawn over Lensly, so none can cover a review that is being signed, whether Hold to Sign is held with a finger or used through TalkBack or switch access. Hold to Sign's long-press action also signs nothing while another app's screen is open over Lensly, and stops its fill if one opens.

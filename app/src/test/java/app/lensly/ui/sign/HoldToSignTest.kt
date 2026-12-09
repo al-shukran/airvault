@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
@@ -187,6 +188,37 @@ class HoldToSignTest {
 
         compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
         assertEquals(1, signed, "one long press signs once")
+    }
+
+    @Test
+    fun theLongPressActionSignsNothingWhileAnotherActivityCoversLensly() {
+        showControl(enabled = true)
+        // The test finds no node in a paused activity, so the action is read first and then run as TalkBack runs it.
+        val longPress = checkNotNull(actions()[SemanticsActions.OnLongClick].action)
+        // Another app's activity over Lensly pauses it, and the action carries no touch to read covering-window flags from.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+
+        assertFalse(compose.runOnUiThread { longPress() }, "a paused Lensly refuses the long-press action")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "a refused long press starts no fill")
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the refused long press does not start once Lensly resumes")
+    }
+
+    @Test
+    fun anActivityThatCoversLenslyDuringTheLongPressHoldCancelsIt() {
+        showControl(enabled = true)
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        // Another app's activity opens over Lensly and closes again before the fill would be full.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+
+        assertEquals(0, signed, "a pause during the fill ends the long-press hold, as a covering window ends a touch hold")
     }
 
     @Test

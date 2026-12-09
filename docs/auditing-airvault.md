@@ -370,7 +370,7 @@ Goal: test the platform controls the attacker meets before any app code runs.
 
 - [ ] Release merged manifest (not the debug merge): `exported` on every component; `isolatedProcess` and `process` on both sandboxes; no providers or receivers unless intended; no `android:debuggable="true"`; `allowBackup="false"` in both apps.
 - [ ] `data_extraction_rules.xml` excludes everything. Lumio declares no extraction rules: record what that means at each target API level.
-- [ ] Expected release permissions: Lensly holds CAMERA and USE_BIOMETRIC, and no INTERNET or ACCESS_NETWORK_STATE. Lumio's merged permissions match the allow-list in `check-manifest.sh`.
+- [ ] Expected release permissions: Lensly holds CAMERA, USE_BIOMETRIC and HIDE_OVERLAY_WINDOWS, and no INTERNET or ACCESS_NETWORK_STATE. Lumio's merged permissions match the allow-list in `check-manifest.sh`.
 - [ ] Every exported activity and every extra it reads. `run-as` on the release build must fail. Assess what a `profileable` benchmark build exposes when it is installed. That build is signed with the debug key, so it cannot replace a release install, and `<profileable android:shell="true">` lets `adb shell am dumpheap` read the app's heap. Its merged manifest has an exported `androidx.benchmark.IsolationActivity` and permissions that `androidx.benchmark:benchmark-common` adds (`INTERNET`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`). Record whether any CI job publishes that APK.
 - [ ] `adb backup`, `bmgr`, and device-to-device transfer carry no vault data. Vault files live only in private directories, and no external storage holds secrets.
 - [ ] Keystore: `KeyInfo.securityLevel` per device, StrongBox use, aliases, key deletion on reset, and behavior after an OS update.
