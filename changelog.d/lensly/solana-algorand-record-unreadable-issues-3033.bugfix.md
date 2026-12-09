@@ -1,0 +1,1 @@
+A wallet whose Solana or Algorand record cannot be read now reads as unreadable instead of as a wallet without those accounts, and no Bulk Run, install or uninstall replaces that record, so its other accounts are kept (#3033).

@@ -6,12 +6,15 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
 import app.lensly.core.wallet.BulkCap
 import app.lensly.core.wallet.Mnemonic
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -137,6 +140,42 @@ class WalletStoreSolanaTest {
     fun theSolanaAppIsListedAfterEthereum() {
         assertEquals(listOf(WalletApp.BITCOIN, WalletApp.ETHEREUM, WalletApp.SOLANA, WalletApp.ALGORAND), WalletApp.entries)
         assertEquals(WalletApp.SOLANA, WalletApp.fromRouteId("solana"))
+    }
+
+    @Test
+    fun aSolanaRecordThatCannotBeReadMakesTheWalletUnreadableAndNoWriteReplacesIt() {
+        val id = newWallet()
+        store.addSolanaAccounts(id, 2, cap)
+        assertEquals(3, store.solanaKeys(id).size)
+        // The record cut short inside its account count: it does not decode.
+        val damaged = requireNotNull(session.getRecord(id, WalletRecordNames.SOLANA)).copyOf(3)
+        session.putRecord(id, WalletRecordNames.SOLANA, damaged)
+
+        // No writer replaces the record it cannot read, so the wallet's 3 Solana accounts are never lost.
+        assertFailsWith<UnreadableWallet> { store.addSolanaAccounts(id, 1, cap) }
+        assertFailsWith<UnreadableWallet> { store.installApp(id, WalletApp.SOLANA) }
+        assertFailsWith<UnreadableWallet> { store.uninstallApp(id, WalletApp.SOLANA) }
+        assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.SOLANA))
+
+        // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Solana account. Opening
+        // the vault keeps it.
+        assertNull(store.meta(id))
+        assertTrue(store.list().none { it.id == id })
+        store.dropIncomplete()
+        assertTrue(id in session.listWallets())
+    }
+
+    /** The record is damaged while the run derives, after its first read: the read again under the session's lock refuses it, so no write replaces it. */
+    @Test
+    fun aSolanaRecordDamagedDuringABulkRunIsNotReplaced() {
+        val id = newWallet()
+        store.addSolanaAccounts(id, 2, cap)
+        val damaged = requireNotNull(session.getRecord(id, WalletRecordNames.SOLANA)).copyOf(3)
+
+        assertFailsWith<UnreadableWallet> {
+            store.addSolanaAccounts(id, 2, cap, onProgress = { session.putRecord(id, WalletRecordNames.SOLANA, damaged) })
+        }
+        assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.SOLANA))
     }
 
     private fun hardened(index: Long): Long = 0x80000000L + index
