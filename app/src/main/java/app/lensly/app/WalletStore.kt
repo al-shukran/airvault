@@ -1643,6 +1643,7 @@ internal object WalletRecords {
         when (kind) {
             WalletKind.MNEMONIC -> {
                 val fingerprintHex = input.readUTF()
+                require(MASTER_FINGERPRINT.matches(fingerprintHex)) { "A Mnemonic wallet stores its fingerprint as 8 lower-case hexadecimal digits." }
                 val keys = List(input.readInt()) {
                     val publicKey = readField(input)
                     val chainCode = readField(input)
@@ -1689,6 +1690,9 @@ internal object WalletRecords {
     }
 
     private val SINGLE_KEY_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
+
+    /** A master fingerprint as [HdWallet.masterFingerprintHex] writes it. */
+    private val MASTER_FINGERPRINT = Regex("[0-9a-f]{8}")
 
     fun encodeSecret(words: List<String>, passphrase: String?): ByteArray {
         require(words.size in 1..MAX_WORDS) { "A wallet holds 1 to $MAX_WORDS words." }

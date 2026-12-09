@@ -124,6 +124,30 @@ class WalletRecordsTest {
     }
 
     @Test
+    fun aStoredMasterFingerprintThatIsNotEightLowerCaseHexDigitsIsRefused() {
+        val meta = WalletMeta(
+            id = id,
+            name = "Savings",
+            createdAtMs = 7L,
+            deviceGenerated = false,
+            accountCount = 1,
+            masterFingerprintHex = "3442193e",
+            accountKeys = listOf(xpub),
+        )
+        // The fingerprint's UTF length is at offset 26, after the name ("Savings" ends at 11), the time, the device flag, the count and the
+        // two flags, so its second digit is at offset 29. A raw 00 byte reads as U+0000, and 07 as U+0007.
+        for (byte in listOf(0x00, 0x07)) {
+            val bytes = WalletRecords.encodeMeta(meta)
+            bytes[29] = byte.toByte()
+            assertFailsWith<IllegalArgumentException>("%02X".format(byte)) { WalletRecords.decodeMeta(id, bytes) }
+        }
+        for (fingerprint in listOf("3442193E", "3442193", "3442193e0", "")) {
+            val bytes = WalletRecords.encodeMeta(meta.copy(masterFingerprintHex = fingerprint))
+            assertFailsWith<IllegalArgumentException>(fingerprint) { WalletRecords.decodeMeta(id, bytes) }
+        }
+    }
+
+    @Test
     fun anUnknownWalletKindIsRejected() {
         val bytes = WalletRecords.encodeMeta(
             WalletMeta(

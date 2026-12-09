@@ -1,0 +1,1 @@
+A stored wallet name that is not a valid name, a stored master fingerprint that is not 8 hexadecimal digits, and a stored Bitcoin first receive address that is not an address of its account (for example one holding a control character) are now refused when read, as the other stored names are.
