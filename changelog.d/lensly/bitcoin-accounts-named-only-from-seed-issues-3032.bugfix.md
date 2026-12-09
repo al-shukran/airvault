@@ -1,0 +1,1 @@
+A Bitcoin address names an account of the vault only when the open seed derives it. A stored first receive address no longer names an account in a review, the Activity detail or the Address Book, since without the seed nothing shows it is the account's own.

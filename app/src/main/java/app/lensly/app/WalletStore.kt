@@ -892,8 +892,8 @@ class WalletStore(
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
-            // The review names the signing account, and every other account of this wallet, by its stored first receive address. It is used
-            // only when the seed gives the same one, so another key's address of the same network and Script Type is refused (#3032).
+            // A stored first receive address that is not the one the seed gives its account is another key's address of the same network
+            // and Script Type, so the review is refused (#3032). The review names accounts only by the addresses the seed derives.
             if (stored.zip(accounts).any { (record, account) -> record.firstReceiveAddress != account.receiveAddress(0) }) {
                 throw UnreadableWallet("The Bitcoin record of wallet $id does not match its seed.")
             }
@@ -927,7 +927,7 @@ class WalletStore(
             val signer = SigningAccount(
                 name = record.profile.name ?: autoAccountName(owner?.autoNameBase.orEmpty(), record.index),
                 walletName = owner?.name.orEmpty(),
-                address = record.firstReceiveAddress,
+                address = account.receiveAddress(0),
             )
             val notes = addressNotesOf(listOf(signer.address) + review.inputAddresses() + review.outputs.mapNotNull { it.address }, BITCOIN_FAMILY, internal, book)
             return BitcoinReviewed(record, review, signer, acceptance, notes)
