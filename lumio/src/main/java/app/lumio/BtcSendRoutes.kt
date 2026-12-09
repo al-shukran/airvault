@@ -28,6 +28,7 @@ import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
@@ -222,8 +223,9 @@ internal fun BtcSendRoute(
     // The server's fee estimate for the network, and the coins the send may spend. The fee sheet plans again on these.
     var suggestedRate by remember { mutableStateOf<Double?>(null) }
     var spendable by remember { mutableStateOf<BtcSpendable?>(null) }
-    // The send as the amount is typed: its fee is the network's for these coins, so the Amount page can show it.
-    var preview by remember { mutableStateOf<BtcSendPlan?>(null) }
+    // The send as the amount is typed: its plan, whose fee is the network's for these coins, or why the coins cannot pay it; null while nothing is planned.
+    var planned by remember { mutableStateOf<Result<BtcSendPlan>?>(null) }
+    val preview = planned?.getOrNull()
     // The coins the owner ticked on the coin control page, by [coinKey]. Null while the send spends what the automatic choice picks.
     var coinTicks by remember { mutableStateOf<Set<String>?>(null) }
     // Why the owner's ticked coins cannot pay the send, in words. Null when they can, or while the choice is automatic.
@@ -238,8 +240,6 @@ internal fun BtcSendRoute(
     var replaceTxid by rememberSaveable { mutableStateOf<String?>(null) }
     // The least whole fee rate at which this send replaces the pending send, planned with the preview; null when none can be planned.
     var replaceMinRate by remember { mutableStateOf<Double?>(null) }
-    // Whether the typed send could not be planned with the coins it may spend, so the fee sheet still opens to change the rate or the coins (#3042).
-    var uncovered by remember { mutableStateOf(false) }
 
     val network = selected.account.network
     val fromName = PairLabels.scriptType(selected.account.scriptType)
@@ -295,22 +295,15 @@ internal fun BtcSendRoute(
     }
     LaunchedEffect(onSendPage, recipient, amount, feeRate, spendable, coinTicks, replaceable, replacing) {
         val pool = spendable
-        preview = null
+        planned = null
         coinRefusal = null
         replaceMinRate = null
-        uncovered = false
         if (!onSendPage || pool == null) return@LaunchedEffect
         val chosen = chosenCoins(pool)
-        val (outcome, typedOk) = withContext(Dispatchers.Default) {
-            val typed = runCatching {
-                Triple(BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), BtcSendInput.feeRate(feeRate))
-            }
-            typed.mapCatching { (to, sats, rate) -> BtcSend.plan(selected.account, pool, to, sats, rate, chosen, replacing) } to typed.isSuccess
-        }
-        preview = outcome.getOrNull()
-        uncovered = typedOk && outcome.isFailure
+        val outcome = withContext(Dispatchers.Default) { planTyped(selected.account, pool, recipient, amount, feeRate, chosen, replacing) }
+        planned = outcome
         // A coin choice that cannot pay is refused in words here, as is a send that spends a pending send's coins; a wrong amount or fee is shown by its own field.
-        coinRefusal = if ((chosen != null || replacing != null) && typedOk) outcome.exceptionOrNull()?.message else null
+        coinRefusal = if (chosen != null || replacing != null) outcome?.exceptionOrNull()?.message else null
         replaceMinRate = replaceable?.let { attempt ->
             withContext(Dispatchers.Default) {
                 runCatching {
@@ -549,7 +542,7 @@ internal fun BtcSendRoute(
             val sent = preview
             // The row names the coins the send spends: the owner's ticks, or else the automatic pick.
             val spent = coinTicks ?: sent?.coins?.map(::coinKey)?.toSet()
-            val feeRow = btcFeeRow(sent, uncovered, feeRate)
+            val feeRow = btcFeeRow(planned, feeRate)
             val sheetRate = feeRow.sheetRate
             SendAmountPage(
                 symbol = "BTC",
@@ -838,14 +831,36 @@ internal fun btcMayShow(plan: BtcSendPlan, tickedFor: BtcSendPlan?): Boolean = p
 internal class BtcFeeRow(val text: String, val sheetRate: Double?)
 
 /**
- * The Network Fee row of the Amount page for the planned [preview]. When the typed send could not be planned ([uncovered]), the row reads "Not covered"
- * and the sheet still opens at the rate in [field], so the rate can be lowered or the coins of a pending send picked or unpicked (#3042). While nothing
- * is planned yet, the sheet does not open.
+ * The send the Amount page plans from the typed [recipient], [amount] and [feeRate] on the coins of [pool]: its plan, or the failure when the coins cannot
+ * pay it. Null while a field is not valid, as that field shows.
  */
-internal fun btcFeeRow(preview: BtcSendPlan?, uncovered: Boolean, field: String): BtcFeeRow = when {
-    preview != null -> BtcFeeRow(btcText(preview.feeSats), preview.feeRateSatPerVb)
-    uncovered -> BtcFeeRow("Not covered", runCatching { BtcSendInput.feeRate(field) }.getOrNull())
-    else -> BtcFeeRow("Reading the network", null)
+internal fun planTyped(
+    account: BtcWatchOnlyAccount,
+    pool: BtcSpendable,
+    recipient: String,
+    amount: String,
+    feeRate: String,
+    chosen: List<BtcCoin>?,
+    replacing: SendAttempt?,
+): Result<BtcSendPlan>? {
+    val (to, sats, rate) = runCatching {
+        Triple(BtcSendInput.recipient(recipient, account.network), BtcSendInput.amountSats(amount), BtcSendInput.feeRate(feeRate))
+    }.getOrElse { return null }
+    return runCatching { BtcSend.plan(account, pool, to, sats, rate, chosen, replacing) }
+}
+
+/**
+ * The Network Fee row of the Amount page for the send [planned] by [planTyped]. When it could not be planned, the row reads "Not covered" and the sheet
+ * still opens at the rate in [field], so the rate can be lowered or the coins of a pending send picked or unpicked (#3042). While nothing is planned yet,
+ * the sheet does not open.
+ */
+internal fun btcFeeRow(planned: Result<BtcSendPlan>?, field: String): BtcFeeRow {
+    val plan = planned?.getOrNull()
+    return when {
+        plan != null -> BtcFeeRow(btcText(plan.feeSats), plan.feeRateSatPerVb)
+        planned != null -> BtcFeeRow("Not covered", runCatching { BtcSendInput.feeRate(field) }.getOrNull())
+        else -> BtcFeeRow("Reading the network", null)
+    }
 }
 
 /** The value of the row that names the coins of a send, such as "5 Inputs" or "1 Input". */

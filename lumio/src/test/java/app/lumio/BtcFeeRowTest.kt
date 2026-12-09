@@ -5,8 +5,6 @@ import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
-import app.lumio.btc.BtcSend
-import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.BtcSpendable
 import app.lumio.btc.btcText
 import app.lumio.btc.outpointOf
@@ -48,19 +46,19 @@ class BtcFeeRowTest {
     // Every coin of the account is held by one pending send: no confirmed coin is left.
     private val allHeld = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(held)))
 
-    /** The row as the Amount page plans it: the plan of the typed send, or that it could not be planned. */
-    private fun rowOf(outcome: Result<BtcSendPlan>, field: String) = btcFeeRow(outcome.getOrNull(), outcome.isFailure, field)
+    /** The send as the Amount page plans it from the typed fields, and the row it shows for it. */
+    private fun planOf(amount: String, rate: String, replacing: SendAttempt? = null) = planTyped(watch, allHeld, other, amount, rate, null, replacing)
 
     @Test
     fun theSheetOpensWhenOnlyThePendingSendsCoinsCoverTheSend() {
-        val newCoins = runCatching { BtcSend.plan(watch, allHeld, other, 20_000, 3.0) }
-        assertTrue(newCoins.isFailure, "no confirmed coin pays the send")
-        val row = rowOf(newCoins, "3")
+        val newCoins = planOf("0.0002", "3")
+        assertTrue(newCoins!!.isFailure, "no confirmed coin pays the send")
+        val row = btcFeeRow(newCoins, "3")
         assertEquals("Not covered", row.text)
         assertEquals(3.0, row.sheetRate)
         // Once the pending send's coins are picked in the sheet, the send is planned and the row shows its fee.
-        val replacing = BtcSend.plan(watch, allHeld, other, 20_000, 3.0, replacing = attempt)
-        val picked = btcFeeRow(replacing, uncovered = false, field = "3")
+        val replacing = planOf("0.0002", "3", attempt)!!.getOrThrow()
+        val picked = btcFeeRow(Result.success(replacing), "3")
         assertEquals(btcText(replacing.feeSats), picked.text)
         assertEquals(replacing.feeRateSatPerVb, picked.sheetRate)
     }
@@ -68,17 +66,22 @@ class BtcFeeRowTest {
     @Test
     fun theSheetOpensWhenTheReplacingSendCannotBePlannedAtItsRate() {
         // The held coin cannot pay 39,000 sat and a fee at 200 sat/vB, and no other coin is left: New Coins must stay reachable.
-        val failed = runCatching { BtcSend.plan(watch, allHeld, other, 39_000, 200.0, replacing = attempt) }
-        assertTrue(failed.isFailure, "the replacing send cannot be planned")
-        val row = rowOf(failed, "200")
+        val failed = planOf("0.00039", "200", attempt)
+        assertTrue(failed!!.isFailure, "the replacing send cannot be planned")
+        val row = btcFeeRow(failed, "200")
         assertEquals("Not covered", row.text)
         assertEquals(200.0, row.sheetRate)
     }
 
     @Test
     fun nothingPlannedYetKeepsTheSheetClosed() {
-        val row = btcFeeRow(null, uncovered = false, field = "3")
-        assertEquals("Reading the network", row.text)
-        assertNull(row.sheetRate)
+        // A blank or invalid amount is shown by its own field: nothing is planned, so the row is not "Not covered" and the sheet stays closed.
+        for (amount in listOf("", "abc")) {
+            val planned = planOf(amount, "3")
+            assertNull(planned, "nothing is planned for the amount '$amount'")
+            val row = btcFeeRow(planned, "3")
+            assertEquals("Reading the network", row.text)
+            assertNull(row.sheetRate)
+        }
     }
 }
