@@ -44,6 +44,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.notSentWords
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.CANCEL_SCAN_BODY
 import app.lumio.ui.send.CANCEL_STEPS
@@ -69,6 +70,15 @@ private const val PREPARE_FAILED = "The send could not be prepared. Try again."
 private const val REQUEST_FAILED = "The sign request could not be made. Try again."
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
 private const val BROADCAST_FAILED = "The transaction could not be sent. Check the balance, then try again."
+
+/**
+ * The words of a failed cancel submission: an invalid input or an endpoint's failure in its own words, else [BROADCAST_FAILED]; after an [unknown]
+ * outcome the fallback never says that the network did not take the transaction ([notSentWords]).
+ */
+internal fun cancelFailure(error: Throwable, unknown: Boolean): SubmitFailure {
+    val fallback = notSentWords(BROADCAST_FAILED, unknown)
+    return SubmitFailure(if (error is IllegalArgumentException || error is RpcFailure) error.message ?: fallback else fallback)
+}
 private const val NO_BROWSER = "No browser can open the explorer."
 private const val REQUEST_ID_BYTES = 16
 
@@ -262,7 +272,7 @@ internal fun EvmCancelFlow(
                         broadcast = { signed ->
                             broadcast(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, txid, AttemptKind.CANCEL) } }
                         },
-                        describe = { error -> SubmitFailure(if (error is IllegalArgumentException || error is RpcFailure) error.message ?: BROADCAST_FAILED else BROADCAST_FAILED) },
+                        describe = ::cancelFailure,
                     )
                     step = CancelStep.Sending(signing, machine)
                     machine.submit()

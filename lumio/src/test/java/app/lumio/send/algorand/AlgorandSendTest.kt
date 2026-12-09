@@ -103,11 +103,11 @@ class AlgorandSendTest {
     /** An unreadable answer to a broadcast may have been accepted: the page's words must not say the network refused it. */
     @Test
     fun anUnreadableBroadcastAnswerIsNotDescribedAsRefused() {
-        val unreadable = algorandFailure(ProviderError.Unreadable("The answer does not have the documented shape."))
+        val unreadable = algorandFailure(ProviderError.Unreadable("The answer does not have the documented shape."), unknown = true)
         assertEquals("The answer does not have the documented shape.", unreadable.message)
         assertTrue(app.lumio.send.outcomeUnknown(ProviderError.Unreadable("x")))
 
-        val refused = algorandFailure(ProviderError.Fatal("rejected"))
+        val refused = algorandFailure(ProviderError.Fatal("rejected"), unknown = false)
         assertTrue(refused.message.startsWith("The network did not accept the transaction."))
     }
 

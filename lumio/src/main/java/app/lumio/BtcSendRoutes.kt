@@ -78,6 +78,7 @@ import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.bitcoinOwnChoices
+import app.lumio.send.notSentWords
 import app.lumio.ui.pair.PairLabels
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
@@ -453,7 +454,7 @@ internal fun BtcSendRoute(
                                 }
                             }
                         },
-                        describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
+                        describe = ::btcFailure,
                     )
                     notice = null
                     step = BtcSendStep.Submit(current.plan, current.parts, machine)
@@ -911,6 +912,9 @@ internal fun btcRecipientError(text: String, network: BtcNetwork): String? = run
     ?.let { it.message ?: "Enter a valid recipient address." }
 
 /** The words a failure shows: the owner's words for a refusal, a server's refusal, or a failed network read, else [fallback]. */
+/** The words of a failed Bitcoin submission; after an [unknown] outcome they never say that the network did not take the transaction ([notSentWords]). */
+internal fun btcFailure(error: Throwable, unknown: Boolean): SubmitFailure = SubmitFailure(ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
+
 private fun ownerWords(error: Throwable, fallback: String): String = when (error) {
     is IllegalArgumentException -> error.message ?: fallback
     // A read names the step that failed, so the owner sees what Lumio was reading and why.
