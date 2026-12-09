@@ -149,6 +149,22 @@ class BtcSendRouteTest {
         assertFalse(compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty(), "The page says the network could not be read next to the coins it read.")
     }
 
+    @Test
+    fun theFeeSheetOpensWhenTheCoinsCannotPayTheSend() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        // The amount fits the one coin, but its fee does not: the send cannot be planned (#3042).
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.00099999")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Not covered") }
+
+        compose.onAllNodesWithText("Not covered")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+        assertTrue(shown(SHEET_LINE), "The fee sheet opens while the send cannot be planned, so the rate can be changed.")
+    }
+
     private fun continueToAmount() {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
@@ -228,6 +244,7 @@ class BtcSendRouteTest {
     private companion object {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val READ_FAILED = "The Bitcoin network could not be read. Try again."
+        const val SHEET_LINE = "Changes apply when you close this sheet."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
