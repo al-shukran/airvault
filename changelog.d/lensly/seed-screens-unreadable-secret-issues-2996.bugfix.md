@@ -1,0 +1,1 @@
+Lensly shows its unavailable notice, instead of closing or saying the change could not be saved, when Add Account, Install, Bulk Generate or a pairing code needs the recovery words of a wallet whose stored words cannot be read.

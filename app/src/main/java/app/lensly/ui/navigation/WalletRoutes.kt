@@ -38,6 +38,7 @@ import app.lensly.app.ReviewHistory
 import app.lensly.app.SaveState
 import app.lensly.app.SettingsStore
 import app.lensly.app.SolanaCapReached
+import app.lensly.app.UnreadableSecret
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletDraftViewModel
@@ -716,6 +717,9 @@ private fun refusalOf(write: () -> Unit): String? = try {
     null
 } catch (e: IllegalArgumentException) {
     "This wallet's Apps cannot be changed."
+} catch (e: UnreadableSecret) {
+    // Nothing was saved because the wallet itself cannot be read: whileUnlocked shows that, not a failed save.
+    throw e
 } catch (e: IOException) {
     "The change could not be saved. Try again."
 }
@@ -1132,6 +1136,9 @@ private fun BulkRoute(navController: NavHostController, gate: VaultGate, walletI
                         running = false
                         failure = e.message
                         return@whileUnlocked
+                    } catch (e: UnreadableSecret) {
+                        // The wallet cannot be read: whileUnlocked shows the unavailable notice, as the reveal path does.
+                        throw e
                     } catch (e: Exception) {
                         running = false
                         failure = "Run failed. Nothing was saved"
@@ -1174,7 +1181,10 @@ internal fun RequireDraft(navController: NavHostController, ready: Boolean) {
     }
 }
 
-/** Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. Cancellation passes through. */
+/**
+ * Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. A wallet whose stored secret cannot be read leads to
+ * the unavailable notice, as the reveal path does. Cancellation passes through.
+ */
 internal suspend fun whileUnlocked(
     navController: NavHostController,
     gate: VaultGate,
@@ -1187,6 +1197,9 @@ internal suspend fun whileUnlocked(
     } catch (e: IllegalStateException) {
         // A closed session throws IllegalStateException, and so does a damaged vault.
         leaveHidden(navController, gate)
+    } catch (e: UnreadableSecret) {
+        // A wallet whose stored secret cannot be read derives and saves nothing.
+        navController.openHidden(HiddenRoute.UNAVAILABLE)
     }
 }
 

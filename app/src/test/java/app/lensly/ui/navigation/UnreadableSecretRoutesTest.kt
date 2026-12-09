@@ -1,0 +1,179 @@
+package app.lensly.ui.navigation
+
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import app.lensly.app.SessionReads
+import app.lensly.app.VaultGate
+import app.lensly.app.WalletApp
+import app.lensly.app.WalletRecords
+import app.lensly.app.WalletStore
+import app.lensly.app.testVaultGate
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Every hidden screen that reads a wallet's seed, with a wallet whose stored secret cannot be read (a raw 00 byte in its passphrase, a form
+ * writeUTF never writes). Each one leads to the unavailable notice, as the reveal path does, derives nothing and saves nothing, and the app
+ * does not crash (#2996).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h640dp-port-mdpi")
+class UnreadableSecretRoutesTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val keys = MemoryKeystore()
+    private val key = ByteArray(32) { (it + 5).toByte() }
+    private val words = List(23) { "abandon" } + "art"
+    private lateinit var session: VaultSession
+    private lateinit var store: WalletStore
+    private lateinit var gate: VaultGate
+
+    @Before
+    fun openVault() {
+        session = VaultSession(VaultLayout(tmp.root), keys, key.copyOf())
+        store = WalletStore(session)
+        gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        assertTrue(gate.adopt(session, gate.unlockEpoch()))
+    }
+
+    @After
+    fun lockVault() {
+        gate.lock()
+    }
+
+    @Test
+    fun addingASolanaAccountLeadsToTheUnavailableNotice() {
+        val id = walletWith(WalletApp.SOLANA)
+        val nav = show(HiddenRoute.app(id, WalletApp.SOLANA))
+        waitForText("Solana Accounts")
+        makeSecretUnreadable(id)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        assertUnavailable(nav)
+        assertEquals(1, store.solanaKeys(id).size, "nothing is saved")
+    }
+
+    @Test
+    fun addingAnAlgorandAccountLeadsToTheUnavailableNotice() {
+        val id = walletWith(WalletApp.ALGORAND)
+        val nav = show(HiddenRoute.app(id, WalletApp.ALGORAND))
+        waitForText("Algorand Accounts")
+        makeSecretUnreadable(id)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        assertUnavailable(nav)
+        assertEquals(1, store.algorandKeys(id).size, "nothing is saved")
+    }
+
+    @Test
+    fun addingAnEthereumAccountLeadsToTheUnavailableNotice() {
+        val id = walletWith(WalletApp.ETHEREUM)
+        val nav = show(HiddenRoute.app(id, WalletApp.ETHEREUM))
+        waitForText("Ethereum Accounts")
+        makeSecretUnreadable(id)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        assertUnavailable(nav)
+        assertEquals(1, store.meta(id)?.accountCount, "nothing is saved")
+    }
+
+    /** The install reads the seed for the App's first account. A secret that cannot be read is not a failed save. */
+    @Test
+    fun installingAnAppLeadsToTheUnavailableNoticeAndNotToAFailedSave() {
+        val id = newWallet()
+        makeSecretUnreadable(id)
+        val nav = show(HiddenRoute.apps(id))
+        waitForText("Install")
+
+        compose.onAllNodesWithText("Install").onFirst().performClick()
+
+        assertUnavailable(nav)
+        compose.onNodeWithText("The change could not be saved. Try again.").assertDoesNotExist()
+        assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(id), "nothing is installed")
+    }
+
+    /** A bulk run reads the seed. A secret that cannot be read is not shown as a failed run. */
+    @Test
+    fun aBulkRunLeadsToTheUnavailableNotice() {
+        val id = walletWith(WalletApp.SOLANA)
+        makeSecretUnreadable(id)
+        val nav = show(HiddenRoute.bulk(id, WalletApp.SOLANA))
+        waitForText("Bulk Generate")
+
+        compose.onNode(hasSetTextAction()).performTextInput("2")
+        compose.onNodeWithText("Generate 2 Accounts").performClick()
+
+        assertUnavailable(nav)
+        compose.onNodeWithText("Run failed. Nothing was saved").assertDoesNotExist()
+        assertEquals(1, store.solanaKeys(id).size, "nothing is saved")
+    }
+
+    /** A wallet with its Bitcoin account and the first account of [app]. */
+    private fun walletWith(app: WalletApp): String = newWallet().also { store.installApp(it, app) }
+
+    /** A wallet with its Bitcoin account only, as [WalletStore.create] leaves it. */
+    private fun newWallet(): String = store.create(name = "FIRST", deviceGenerated = false, words = words, passphrase = null, nowMs = 1L)
+
+    /** Overwrites the stored secret of wallet [id] with one whose passphrase holds a raw 00 byte, a form writeUTF never writes. */
+    private fun makeSecretUnreadable(id: String) {
+        val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag
+        val passphrase = listOf(0x61.toByte(), 0x00.toByte())
+        session.putRecord(id, WalletRecords.SECRET, (head + 1.toByte() + 0.toByte() + passphrase.size.toByte() + passphrase).toByteArray())
+    }
+
+    /** Shows the hidden graph over the camera and opens [route] in it. Returns the controller, for the back stack. */
+    private fun show(route: String): NavHostController {
+        lateinit var nav: NavHostController
+        compose.setContent {
+            nav = rememberNavController()
+            val controller = remember { nav }
+            NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
+                composable(LenslyRoute.CAMERA) {}
+                hiddenGraph(controller, gate)
+            }
+        }
+        compose.runOnUiThread { nav.navigate(route) }
+        return nav
+    }
+
+    private fun waitForText(text: String) = compose.waitUntil(timeoutMillis = 5_000) {
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun assertUnavailable(nav: NavHostController) {
+        compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == HiddenRoute.UNAVAILABLE }
+        waitForText("Lensly cannot open on this device.")
+    }
+}

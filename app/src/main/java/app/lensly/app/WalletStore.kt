@@ -92,6 +92,13 @@ class AppNotInstalled(val app: WalletApp) : Exception("The ${app.label} app is n
 class NoAppsInstalled : Exception("No app is installed in this wallet.")
 
 /**
+ * The stored secret of a wallet that cannot be decoded, as writeUTF or the record format never writes it. The wallet is unreadable: every screen
+ * that reads its seed shows it as the reveal path does, and nothing is derived or saved. It is an [IOException], so a caller that treats any
+ * unreadable record as an unreadable wallet keeps doing so.
+ */
+class UnreadableSecret(cause: Exception) : IOException("The wallet's secret could not be read.", cause)
+
+/**
  * What a wallet's secret is. A Mnemonic wallet holds a 24-word Mnemonic and an optional Passphrase, and every account
  * derives from them. A Single Key wallet holds one imported private key. It has exactly one account, and no derivation
  * path.
@@ -273,12 +280,16 @@ class WalletStore(
         }
     }
 
-    /** The secret of wallet [id], or null if it does not exist. */
+    /** The secret of wallet [id], or null if it does not exist. Throws [UnreadableSecret] when the stored secret cannot be decoded. */
     fun secret(id: String): WalletSecret? {
         secretReadSeam?.invoke(id)
         val bytes = session.getRecord(id, WalletRecords.SECRET) ?: return null
         try {
             return WalletRecords.decodeSecret(bytes).also(secretSeam)
+        } catch (e: IOException) {
+            throw UnreadableSecret(e)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
         } finally {
             bytes.fill(0)
         }
