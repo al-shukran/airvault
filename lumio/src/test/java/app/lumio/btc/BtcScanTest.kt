@@ -597,7 +597,7 @@ class BtcScanTest {
         // Esplora lists a transaction in a block that is above the tip Electrum reports, as when Electrum lags by 77 blocks.
         val block = ELECTRUM_TIP + 77
         val tx = """[{"txid":"${"a".repeat(64)}","vin":[],"vout":[{"scriptpubkey_address":"${receive[0]}","value":120000}],""" +
-            """"status":{"confirmed":true,"block_height":$block,"block_time":1700000000}}]"""
+            """"status":{"confirmed":true,"block_height":$block,"block_hash":"${"b".repeat(64)}","block_time":1700000000}}]"""
         for (server in listOf(first, second)) server.txs[receive[0]] = tx
         electrumServer().use { fake ->
             val pool = ElectrumPool(servers = listOf(ElectrumServer("localhost", Trust.Pinned(TestIdentities.server.spkiSha256), port = fake.port)))
@@ -943,7 +943,7 @@ class BtcScanTest {
         // sum (EsploraParse.checkTotals), so this half held before issue #2276; netSats above is the sum that the scan itself takes.
         fund(sats = 120_000L)
         val json = """[{"txid":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","vin":[],"vout":[{"scriptpubkey_address":"$mine","value":$SUPPLY},""" +
-            """{"scriptpubkey_address":"$mine","value":$SUPPLY}],"status":{"confirmed":true,"block_height":850000,"block_time":1}}]"""
+            """{"scriptpubkey_address":"$mine","value":$SUPPLY}],"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}","block_time":1}}]"""
         for (server in listOf(first, second)) server.txs[mine] = json
         assertFailsWith<ProviderError.Unreadable> { scanAccount(ref, this.scheduler(), Priority.FOREGROUND, nowMs = 1L, detail = true) }
 

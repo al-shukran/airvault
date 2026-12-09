@@ -181,6 +181,9 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     /** The comment on [txId], or null when there is none. */
     suspend fun comment(txId: String): TxNote? = dao.comment(keys.name(TX_LABEL, txId))?.let { openComment(it) }
 
+    /** True when the store holds the transaction [txId] of [account] as settled, so [put] leaves it as it is. */
+    suspend fun isSettled(account: String, txId: String): Boolean = dao.row(keys.name(TX_LABEL, txId), keys.accountKey(account))?.settled == true
+
     /** The transaction [txId] of [account] as the store holds it, or null when it is not there or does not open. */
     suspend fun tx(account: String, txId: String): LumioTx? =
         dao.row(keys.name(TX_LABEL, txId), keys.accountKey(account))?.let { open(it) }

@@ -4,6 +4,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.btc.EsploraInput
+import app.lumio.btc.EsploraParse
 import app.lumio.btc.EsploraOutput
 import app.lumio.btc.EsploraPrevout
 import app.lumio.btc.EsploraTx
@@ -258,6 +259,49 @@ class TxHistoryTest {
         assertEquals(1, history.refresh(btc, btcAccount))
 
         assertEquals(listOf("cc".repeat(32)), store.page(TxQuery(accounts = setOf(btcAccount)), 0, 10).map { it.hash })
+    }
+
+    /**
+     * #2931: a transaction the address list shows in a block is confirmed only once the provider reports that block at its height. Until then it is
+     * pending, so it is not stored as settled, and a later list that shows it unconfirmed is kept.
+     */
+    @Test
+    fun aBitcoinRowIsConfirmedOnlyOnceItsBlockIsReportedAtItsHeight() = runBlocking {
+        val esplora = FakeProvider("esplora", traits = setOf(Trait.KEYLESS), networks = setOf(btc), ops = setOf(Ops.BTC_ADDRESS_TXS, Ops.BTC_TIP_HEIGHT, Ops.BTC_BLOCK))
+        val listedBlock = "1b".repeat(32)
+        val id = txIdOf(btc, "ff".repeat(32))
+        fun stored(): LumioTx? = runBlocking { store.tx(btcAccount, id) }
+        val history = history(scheduler(this, esplora))
+
+        // Six confirmations by the listed height, but the provider reports another block at that height.
+        esplora.outcomes.addAll(listOf(800_005L, listedTx("ff", height = 800_000L, hash = listedBlock), "2c".repeat(32)))
+        history.refresh(btc, btcAccount)
+        assertEquals(TxStatus.PENDING, stored()?.status)
+        assertEquals(0L, stored()?.confirmations)
+
+        // The server now lists it unconfirmed: the stored row follows.
+        esplora.outcomes.addAll(listOf(800_005L, listedTx("ff", height = null, hash = null)))
+        history.refresh(btc, btcAccount)
+        assertEquals(TxStatus.PENDING, stored()?.status)
+
+        // The provider reports the listed block at its height: confirmed, with six confirmations.
+        esplora.outcomes.addAll(listOf(800_005L, listedTx("ff", height = 800_000L, hash = listedBlock), listedBlock.uppercase()))
+        history.refresh(btc, btcAccount)
+        assertEquals(TxStatus.CONFIRMED, stored()?.status)
+        assertEquals(6L, stored()?.confirmations)
+
+        // The row is now settled, so its block is not read again: the refresh asks only the tip and the list.
+        val calls = esplora.calls
+        esplora.outcomes.addAll(listOf(800_006L, listedTx("ff", height = 800_000L, hash = listedBlock)))
+        history.refresh(btc, btcAccount)
+        assertEquals(calls + 2, esplora.calls)
+        assertEquals(TxStatus.CONFIRMED, stored()?.status)
+    }
+
+    /** The address list as an Esplora server answers it: one transaction to the account, in block [hash] at [height], or unconfirmed. */
+    private fun listedTx(name: String, height: Long?, hash: String?): List<EsploraTx> {
+        val status = if (height == null) """{"confirmed":false}""" else """{"confirmed":true,"block_height":$height,"block_hash":"$hash","block_time":1699999000}"""
+        return EsploraParse.txs("""[{"txid":"${name.repeat(32)}","vin":[],"vout":[{"scriptpubkey_address":"$btcAccount","value":40000}],"status":$status}]""")
     }
 
     @Test

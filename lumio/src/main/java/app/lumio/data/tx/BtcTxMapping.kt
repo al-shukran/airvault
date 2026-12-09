@@ -11,12 +11,15 @@ val BTC_ASSET = TxAsset(contract = null, symbol = "BTC", name = "Bitcoin", decim
  * One Bitcoin transaction as the account [account] sees it, read from the transaction that an Esplora server lists for the address. [tipHeight] is the
  * chain tip, which gives the confirmations. [observedAtMs] is the time to use for a transaction that is not in a block yet.
  *
+ * [inItsBlock] says that the provider reported the block the listing names as the block at its height. Only then is the transaction confirmed: a height
+ * that was not checked so leaves it pending, with no block and no confirmations, as an unconfirmed one (#2931).
+ *
  * The direction follows the account's inputs and outputs:
  * - when no input spends from the account, the transaction is IN, and the amount is what the account's outputs receive;
  * - when every input and every output belongs to the account, it is SELF, and the fee is the inputs less the outputs;
  * - otherwise it is OUT, and the amount is the value of the outputs that go to other addresses. The fee is known only when every input is the account's.
  */
-fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observedAtMs: Long): LumioTx {
+fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observedAtMs: Long, inItsBlock: Boolean): LumioTx {
     val fromAccount = inputs.sumExact { input -> input.prevout?.takeIf { it.address == account }?.valueSats ?: 0L }
     val toAccount = outputs.sumExact { output -> output.takeIf { it.address == account }?.valueSats ?: 0L }
     val toOthers = outputs.filter { it.address != account }
@@ -44,21 +47,21 @@ fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observ
         TxDirection.IN, TxDirection.SELF -> toAccount
         TxDirection.OUT -> toOthers.sumExact { it.valueSats }
     }
-    val confirmed = blockHeight != null
+    val height = blockHeight?.takeIf { inItsBlock }
     return LumioTx(
         id = "${net.idPrefix}:${net.name}:$txid",
         network = net,
         account = account,
         hash = txid,
-        timestampMs = blockTimeSec?.let { it * MILLIS } ?: observedAtMs,
+        timestampMs = blockTimeSec?.takeIf { height != null }?.let { it * MILLIS } ?: observedAtMs,
         asset = BTC_ASSET,
         amount = BigInteger.valueOf(amount),
         direction = direction,
         fee = fee,
         counterparty = counterparty,
-        status = if (confirmed) TxStatus.CONFIRMED else TxStatus.PENDING,
-        confirmations = blockHeight?.let { maxOf(0L, tipHeight - it + 1) } ?: 0L,
-        blockNumber = blockHeight,
+        status = if (height != null) TxStatus.CONFIRMED else TxStatus.PENDING,
+        confirmations = height?.let { maxOf(0L, tipHeight - it + 1) } ?: 0L,
+        blockNumber = height,
         inputData = null,
         memo = null,
     )
