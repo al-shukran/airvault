@@ -66,6 +66,7 @@ import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.ParseOutcome
+import app.lensly.app.UnreadableSecret
 import app.lensly.app.VaultGate
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressBookStore
@@ -518,10 +519,13 @@ class VaultSignPortsTest {
         assertEquals(reason, thrown.message)
     }
 
-    /** Removes the secret of wallet [id], so any key opened for it fails. The review reads only public keys, so it still runs. */
+    /**
+     * Erases the secret of wallet [id], so any key opened for it fails. The erased file is still there, so it reads as an unreadable secret, not as
+     * a wallet without one (#3023). The review reads only public keys, so it still runs.
+     */
     private fun withoutSecret(session: VaultSession, id: String) {
         session.deleteRecord(id, WalletRecords.SECRET)
-        assertEquals(null, WalletStore(session).secret(id))
+        assertFailsWith<UnreadableSecret> { WalletStore(session).secret(id) }
     }
 
     /** The sign prompt takes the App Password of the real vault, and refuses its Duress Password, which opens only the decoy. */
