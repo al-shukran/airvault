@@ -1,5 +1,6 @@
 package app.lumio.send.cancel
 
+import app.lumio.btc.MAX_FEE_RATE
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
@@ -96,12 +97,13 @@ object ReplacementFee {
 
     /**
      * The fee rate, in sat/vB, a Bitcoin cancel of [cancelVsize] vbytes starts with: [fastRate], the Fast stop of the fee sheet, raised when it is lower to
-     * the least whole rate at which the cancel pays [bitcoinMinimumFee] of the pending [attempts].
+     * the least whole rate at which the cancel pays [bitcoinMinimumFee] of the pending [attempts], and lowered when it is higher to [MAX_FEE_RATE], the
+     * highest rate the fee field accepts. Null when that least rate is above [MAX_FEE_RATE]: no rate the field accepts replaces the pending send.
      */
-    fun bitcoinCancelRate(fastRate: Double, attempts: List<SendAttempt>, cancelVsize: Long): Double {
+    fun bitcoinCancelRate(fastRate: Double, attempts: List<SendAttempt>, cancelVsize: Long): Double? {
         val least = bitcoinMinimumFee(attempts, cancelVsize)
-        val leastRate = (least + cancelVsize - 1) / cancelVsize
-        return fastRate.coerceAtLeast(leastRate.toDouble())
+        val leastRate = ((least + cancelVsize - 1) / cancelVsize).toDouble()
+        return if (leastRate > MAX_FEE_RATE) null else fastRate.coerceIn(leastRate, MAX_FEE_RATE)
     }
 
     /** The priority fee, in lamports, a Solana cancel starts with: the Priority Fee switch on, as a SOL send pays it. Solana has no replacement minimum. */

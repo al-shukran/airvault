@@ -1,5 +1,6 @@
 package app.lumio.send.cancel
 
+import app.lumio.btc.BtcSendInput
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -15,6 +16,7 @@ import app.lumio.ui.send.stopRate
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -120,7 +122,7 @@ class ReplacementFeeTest {
     @Test
     fun aBitcoinFastRateAboveTheMinimumIsKept() {
         // Send 627 sat at 209 vB (3 sat/vB); cancel 178 vB at the Fast 22 sat/vB pays 3,916 sat.
-        val rate = ReplacementFee.bitcoinCancelRate(22.0, listOf(btc(627, 209)), 178)
+        val rate = checkNotNull(ReplacementFee.bitcoinCancelRate(22.0, listOf(btc(627, 209)), 178))
         assertEquals(22.0, rate)
         assertEquals(3_916L, (rate * 178).toLong())
     }
@@ -175,6 +177,17 @@ class ReplacementFeeTest {
         // The caller passes the sheet's Fast stop, twice the suggestion; the cancel keeps it when it already pays the minimum.
         val fast = stopRate(11.0, FeeStop.Fast)
         assertEquals(22.0, ReplacementFee.bitcoinCancelRate(fast, listOf(btc(627, 209)), 178))
+    }
+
+    @Test
+    fun aBitcoinCancelRateIsOneTheFeeFieldAccepts() {
+        // Send 99,900 sat at 100 vB (999 sat/vB); a cancel of 100 vB needs 100,000 sat, exactly the field's 1,000 sat/vB.
+        assertEquals(1_000.0, ReplacementFee.bitcoinCancelRate(3.0, listOf(btc(99_900, 100)), 100))
+        // Send 100,000 sat at 100 vB (1,000 sat/vB): the cancel needs 1,001 sat/vB, which the field refuses, so there is no cancel rate.
+        assertNull(ReplacementFee.bitcoinCancelRate(1_000.0, listOf(btc(100_000, 100)), 100))
+        assertFailsWith<IllegalArgumentException> { BtcSendInput.feeRate("1001") }
+        // A Fast stop above the field's limit (twice a 600 sat/vB suggestion) is lowered to 1,000.
+        assertEquals(1_000.0, ReplacementFee.bitcoinCancelRate(stopRate(600.0, FeeStop.Fast), listOf(btc(627, 209)), 178))
     }
 
     @Test
