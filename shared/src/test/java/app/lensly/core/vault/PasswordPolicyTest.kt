@@ -3,7 +3,11 @@ package app.lensly.core.vault
 import kotlin.math.log10
 import kotlin.test.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+/** Robolectric: a non-ASCII password reaches android.icu in [PasswordForm], which a plain JVM test does not have (#2913). */
+@RunWith(RobolectricTestRunner::class)
 class PasswordPolicyTest {
     @Test
     fun refusesFewerThanTwelveCodePointsFirst() {
