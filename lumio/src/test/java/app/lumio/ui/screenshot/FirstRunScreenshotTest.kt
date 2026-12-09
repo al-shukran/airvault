@@ -41,7 +41,7 @@ class FirstRunScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun welcomeLight() = compose.lumioSnapshot("first_run_welcome_light") { WelcomeScreen(onNext = {}) }
+    fun welcomeLight() = compose.lumioSnapshot("first_run_welcome_light", frame = frame) { WelcomeScreen(onNext = {}) }
 
     @Test
     fun keys() = compose.lumioSnapshot("first_run_keys") { KeysScreen(onNext = {}) }
