@@ -21,6 +21,7 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
+import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
@@ -274,6 +275,35 @@ class AlgorandExpiredSendTest {
         assertEquals(NO_LONGER_SENDABLE, failed.message)
         compose.onAllNodesWithText("We Couldn't Confirm It Was Sent").assertCountEquals(1)
         compose.onAllNodesWithText("received it", substring = true).assertCountEquals(0)
+    }
+
+    /**
+     * #3145: the first broadcast gets an answer that cannot be read, so the network may hold the transaction, and the node refuses Try Again inside the
+     * valid window. The refusal of the second try does not show that the first was not taken, so the What Happened line never says the network did
+     * not accept the transaction.
+     */
+    @Test
+    fun aRefusalAfterAnUnreadableAnswerNeverSaysTheNetworkDidNotAcceptIt() {
+        round = plan.lastValid.toLong() - 10
+        roundAfterRefusal = round
+        unreadableAnswer = true
+        val machine = submit()
+        show(machine, onReview = {})
+
+        compose.onNodeWithText("Send Now").performClick()
+        awaitText("We Couldn't Confirm It Was Sent")
+        unreadableAnswer = false
+        refusal = "fee too small"
+        compose.onNodeWithText("Try Again").performClick()
+        awaitText(FAILED_AFTER_UNKNOWN)
+
+        val failed = assertIs<SubmitState.Failed>(machine.state.value)
+        assertEquals(2, broadcasts.get())
+        assertTrue(failed.unknown)
+        assertTrue(failed.retryable)
+        assertEquals(FAILED_AFTER_UNKNOWN, failed.message)
+        compose.onAllNodesWithText("We Couldn't Confirm It Was Sent").assertCountEquals(1)
+        compose.onAllNodesWithText("did not accept", substring = true).assertCountEquals(0)
     }
 
     /** A round that could not be read is no reason to give up the send: nothing was sent, and the same bytes can be sent again. */

@@ -94,6 +94,7 @@ import app.lumio.send.EvmPaymentCode
 import app.lumio.send.FeeCheck
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
+import app.lumio.send.notSentWords
 import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalanceCache
 import app.lumio.tokens.TokenCatalog
@@ -383,7 +384,7 @@ internal fun SendRoute(
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
                             }
                         },
-                        describe = { error, _ -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
+                        describe = ::evmFailure,
                     )
                     notice = null
                     step = SendStep.Signed(scanning.send, machine)
@@ -940,6 +941,9 @@ internal fun loadSend(app: LumioApp, session: VaultSession, walletId: String, ac
 }.getOrDefault(SendLoad.Missing)
 
 /** The words a failure shows: the owner's words for a refusal (an invalid input, a signature that is not this one, an endpoint's answer), else [fallback]. */
+/** The words of a failed EVM submission; after an [unknown] outcome they never say that the network did not take the transaction ([notSentWords]). */
+internal fun evmFailure(error: Throwable, unknown: Boolean): SubmitFailure = SubmitFailure(ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
+
 private fun ownerWords(error: Throwable, fallback: String): String = when (error) {
     is IllegalArgumentException -> error.message ?: fallback
     is RpcFailure -> error.message ?: fallback

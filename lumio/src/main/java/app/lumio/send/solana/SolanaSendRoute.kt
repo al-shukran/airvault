@@ -76,6 +76,7 @@ import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.notSentWords
 import app.lumio.send.solanaOwnChoices
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
@@ -819,7 +820,7 @@ internal fun solanaFailure(error: Throwable, setup: Boolean, unknown: Boolean): 
     return if (refused) {
         SubmitFailure(if (setup) setupExpired else NONCE_MOVED, retryable = false)
     } else {
-        SubmitFailure(ownerWords(error, BROADCAST_FAILED))
+        SubmitFailure(ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
     }
 }
 

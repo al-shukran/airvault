@@ -1,8 +1,13 @@
 package app.lumio.send
 
+import app.lumio.btcFailure
+import app.lumio.cancelFailure
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.evm.RpcFailure
+import app.lumio.evmFailure
+import app.lumio.send.algorand.algorandFailure
+import app.lumio.send.solana.solanaFailure
 import java.io.IOException
 import java.net.ConnectException // CI_ALLOW_NETWORK_REFERENCE: exception type only, used as a fixture; no network access
 import java.net.SocketTimeoutException // CI_ALLOW_NETWORK_REFERENCE: exception type only, used as a fixture; no network access
@@ -161,6 +166,29 @@ class SubmitMachineTest {
         assertEquals(2, harness.sent.size)
         assertSame(signed, harness.sent[0])
         assertSame(signed, harness.sent[1])
+    }
+
+    /**
+     * #3145: after an unknown outcome a failed try's fallback words never say that the network did not take the transaction, on every chain. Without
+     * one, each chain keeps its own refusal words.
+     */
+    @Test
+    fun aFailedTryAfterAnUnknownOutcomeNeverSaysTheNetworkDidNotTakeItOnAnyChain() {
+        val refusal = Refused("refused")
+        val words = mapOf(
+            "EVM" to { unknown: Boolean -> evmFailure(refusal, unknown) },
+            "EVM cancel" to { unknown: Boolean -> cancelFailure(refusal, unknown) },
+            "Bitcoin" to { unknown: Boolean -> btcFailure(refusal, unknown) },
+            "Solana" to { unknown: Boolean -> solanaFailure(refusal, setup = false, unknown = unknown) },
+            "Algorand" to { unknown: Boolean -> algorandFailure(ProviderError.Fatal("The provider answered HTTP 400."), unknown) },
+        )
+        for ((chain, describe) in words) {
+            val after = describe(true)
+            assertEquals(FAILED_AFTER_UNKNOWN, after.message, chain)
+            assertTrue(after.retryable, chain)
+            val known = describe(false).message
+            assertTrue(known.startsWith("The transaction could not be sent.") || known.startsWith("The network did not accept the transaction."), "$chain: $known")
+        }
     }
 
     @Test
