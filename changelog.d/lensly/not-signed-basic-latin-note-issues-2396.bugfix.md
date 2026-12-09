@@ -1,0 +1,1 @@
+In a typed-data review, a Not Signed row whose name or value is shown as text with a character outside basic Latin carries the note "Has letters or marks outside basic Latin. Other text can look the same."

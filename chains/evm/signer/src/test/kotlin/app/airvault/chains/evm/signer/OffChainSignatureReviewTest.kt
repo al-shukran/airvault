@@ -872,15 +872,42 @@ class OffChainSignatureReviewTest {
         assertEquals(emptyList(), latin.notes)
     }
 
-    /** A Not Signed member is not signed text, so it never carries the basic Latin note, whatever its letters. */
+    /** A Not Signed value shown as text with a character outside basic Latin carries the basic Latin note after the Not Signed note (#2396). */
     @Test
-    fun anUnsignedMemberNeverHasTheBasicLatinNote() {
-        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"P\u0430y caf\u00e9\"")
+    fun aNotSignedValueOutsideBasicLatinHasTheBasicLatinNote() {
+        // "0x01 (not printable)" with the Cyrillic small a (U+0430) in place of the Latin a: it reads like a one-byte value shown as hex.
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"0x01 (not print\u0430ble)\"")
 
         val memo = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.single { it.label == "Unsigned: memo" }
 
-        assertEquals("P\u0430y caf\u00e9", memo.value.text())
-        assertFalse(BASIC_LATIN_NOTE in memo.notes)
+        assertEquals("0x01 (not print\u0430ble)", memo.value.text())
+        assertEquals(2, memo.notes.size)
+        assertEquals(BASIC_LATIN_NOTE, memo.notes.last())
+    }
+
+    /** A Not Signed member whose name has a character outside basic Latin carries the note too: the name is shown in the row's label. */
+    @Test
+    fun aNotSignedNameOutsideBasicLatinHasTheBasicLatinNote() {
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"m\u0435mo\":\"hi\"")
+
+        val row = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.single { it.label == "Unsigned: m\u0435mo" }
+
+        assertTrue(BASIC_LATIN_NOTE in row.notes)
+    }
+
+    /** Basic Latin only, or text shown as hex: the Not Signed row has no basic Latin note. */
+    @Test
+    fun aNotSignedRowInBasicLatinOrHexHasNoBasicLatinNote() {
+        val json = USD_SEND.replace(
+            "\"hyperliquidChain\":\"Testnet\"",
+            "\"hyperliquidChain\":\"Testnet\",\"memo\":\"0x01 (not printable) \",\"hidden\":\"\u202eevil\"",
+        )
+
+        val rows = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows
+
+        assertTrue(rows.isNotEmpty())
+        rows.forEach { assertFalse(BASIC_LATIN_NOTE in it.notes, it.label) }
+        assertTrue(rows.single { it.label == "Unsigned: hidden" }.value.text().endsWith(" (not printable)"))
     }
 
     @Test
