@@ -159,7 +159,7 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
 
     private fun utxos(address: String, emptyMainnet: Boolean): List<Utxo> {
         val sats = if (emptyMainnet) 0L else DemoFixtures.bitcoinSats[address] ?: 0L
-        return if (sats > 0) listOf(Utxo("c1".repeat(32), 0, sats, 899_990L)) else emptyList()
+        return if (sats > 0) listOf(Utxo("c1".repeat(32), 0, sats, 899_990L, DEMO_BLOCK_HASH)) else emptyList()
     }
 
     /** The activity of the demo accounts: a deposit from the exchange, a send to a friend, and a token receipt. Other addresses have none. */

@@ -66,9 +66,12 @@ data class EsploraTx(
     val blockHash: String? = null,
 )
 
-/** An unspent output from `GET /address/{address}/utxo`. [blockHeight] is null while it is unconfirmed. */
+/**
+ * An unspent output from `GET /address/{address}/utxo`. [blockHeight] and [blockHash] are null while it is unconfirmed. The server's height alone does
+ * not confirm it: a send checks [blockHash] against the block at that height first (#3063).
+ */
 @Serializable
-data class EsploraUtxo(val txid: String, val vout: Int, val valueSats: Long, val blockHeight: Long?)
+data class EsploraUtxo(val txid: String, val vout: Int, val valueSats: Long, val blockHeight: Long?, val blockHash: String? = null)
 
 /** A block as `GET /block/{hash}` reports it: its hash, its height, and its time in seconds. */
 @Serializable
@@ -148,6 +151,7 @@ internal object EsploraParse {
             vout = utxo.long("vout").also { require(it in 0..Int.MAX_VALUE) { "vout out of range" } }.toInt(),
             valueSats = utxo.sats("value"),
             blockHeight = if (confirmed) status.blockLong("block_height") else null,
+            blockHash = if (confirmed) status.blockStr("block_hash") else null,
         )
     }
 

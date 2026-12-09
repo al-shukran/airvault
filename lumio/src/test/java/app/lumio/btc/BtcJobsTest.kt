@@ -255,7 +255,7 @@ class BtcJobsTest {
         val address = account.receiveAddress(0)
         val replaced = scanAfterAStoredScanThatFailsTheChecks(scanFails = false, serve = { esplora ->
             esplora.stats[address] = addressJson(chain = side(fundedSum = 120_000L, fundedCount = 1, txCount = 1))
-            esplora.utxos[address] = """[{"txid":"${"a".repeat(64)}","vout":0,"value":120000,"status":{"confirmed":true,"block_height":850000}}]"""
+            esplora.utxos[address] = """[{"txid":"${"a".repeat(64)}","vout":0,"value":120000,"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}"}}]"""
         })
 
         assertEquals(120_000L, replaced?.confirmedSats, "the new scan replaces the stored one")
