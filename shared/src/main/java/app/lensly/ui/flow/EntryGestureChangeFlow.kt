@@ -14,6 +14,9 @@ enum class EntryGestureOutcome {
 
     /** The gesture could not be saved, so nothing is claimed as changed. */
     UNAVAILABLE,
+
+    /** The App Password check was the last wrong try the Failure Limits allow, so the vault erased itself. The app leaves, as after every erase. */
+    ERASED,
 }
 
 /**
@@ -65,7 +68,8 @@ class EntryGestureChangeFlow(
                 current.value = EntryGestureStep.Password(busy = true)
                 current.value = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> EntryGestureStep.Practice(busy = false)
-                    PasswordCheck.Rejected, PasswordCheck.Erased -> EntryGestureStep.Password(busy = false)
+                    PasswordCheck.Rejected -> EntryGestureStep.Password(busy = false)
+                    PasswordCheck.Erased -> EntryGestureStep.Ended(EntryGestureOutcome.ERASED)
                     PasswordCheck.Unavailable -> EntryGestureStep.Ended(EntryGestureOutcome.UNAVAILABLE)
                 }
             }

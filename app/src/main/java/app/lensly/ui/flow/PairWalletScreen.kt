@@ -81,6 +81,7 @@ import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.home.WalletCard
 import app.lensly.ui.navigation.HiddenRoute
 import app.lensly.ui.navigation.LenslyRoute
+import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.navigation.rememberWalletListing
 import app.lensly.ui.qr.AnimatedQr
@@ -182,6 +183,7 @@ internal fun PairWalletRoute(navController: NavHostController, gate: VaultGate, 
         },
         checkPassword = { password -> checkAppPassword(gate, password) },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onUnreadable = { navController.openHidden(HiddenRoute.UNREADABLE_WALLET) },
         onOpenApps = { walletId -> navController.openHidden(HiddenRoute.apps(walletId)) },
         onDone = {
@@ -220,6 +222,8 @@ internal fun PairWizard(
     checkPassword: suspend (CharArray) -> PasswordCheck = { PasswordCheck.Rejected },
     /** The check could not read the vault, so the wizard leaves for the unavailable notice. */
     onUnavailable: () -> Unit = {},
+    /** The check was the last wrong try the Failure Limits allow and erased the vault, so the wizard leaves as after every erase. */
+    onErased: () -> Unit = {},
     /** The wallet's stored secret cannot be read, so the wizard leaves for the notice that the wallet could not be read. */
     onUnreadable: () -> Unit = {},
     /** Opens the Apps of the wallet with the id it is given, where the owner installs an App that a code needs. */
@@ -316,7 +320,8 @@ internal fun PairWizard(
                 // A check that ends after the app left the foreground does not unlock the code, as the lock on leaving has already run.
                 PasswordCheck.Accepted ->
                     if (stops == stopsAtSubmit && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
-                PasswordCheck.Rejected, PasswordCheck.Erased -> Unit
+                PasswordCheck.Rejected -> Unit
+                PasswordCheck.Erased -> onErased()
                 PasswordCheck.Unavailable -> onUnavailable()
             }
         }

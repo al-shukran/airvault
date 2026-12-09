@@ -12,6 +12,7 @@ import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.settings.EntryGestureChangeScreen
 import app.lensly.ui.settings.EntryGestureScreen
@@ -61,6 +62,7 @@ private fun EntryGestureChangeRoute(navController: NavHostController, gate: Vaul
         target = target,
         onSaved = { navController.popBackStack(LumioRoute.ENTRY_GESTURE, inclusive = false) },
         onUnavailable = { navController.openHidden(GateRoutes.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
     )
 }

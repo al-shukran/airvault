@@ -19,6 +19,9 @@ enum class ShredOutcome {
 
     /** The erase could not finish, so nothing is claimed as erased. */
     UNAVAILABLE,
+
+    /** The App Password check was the last wrong try the Failure Limits allow, so the whole vault erased itself. The app leaves, as after every erase. */
+    VAULT_ERASED,
 }
 
 /** Where a destructive flow is: the App Password, then the warning with its confirmation, then the outcome. */
@@ -69,6 +72,7 @@ class ShredFlow(private val ports: ShredPorts) {
                         ShredStep.Confirm(busy = false)
                     }
                     ShredCheck.Rejected -> ShredStep.Password(busy = false)
+                    ShredCheck.Erased -> ShredStep.Ended(ShredOutcome.VAULT_ERASED)
                     ShredCheck.Unavailable -> ShredStep.Ended(ShredOutcome.UNAVAILABLE)
                 }
             }

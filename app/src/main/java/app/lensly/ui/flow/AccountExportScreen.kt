@@ -132,7 +132,7 @@ internal fun AccountExportScreen(
 /**
  * The export of [count] accounts, behind the App Password, as the pairing code is. Nothing of it is loaded or composed until
  * [checkPassword] accepts the password: [load] runs then. The export locks again when the owner leaves it or the app leaves the
- * foreground. An unavailable vault leaves through [onUnavailable].
+ * foreground. An unavailable vault leaves through [onUnavailable], and a check that erased the vault through [onErased].
  */
 @Composable
 internal fun AccountExportGate(
@@ -140,6 +140,7 @@ internal fun AccountExportGate(
     checkPassword: suspend (CharArray) -> PasswordCheck,
     load: suspend () -> List<AccountExportView>,
     onUnavailable: () -> Unit,
+    onErased: () -> Unit,
     onDone: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -188,7 +189,8 @@ internal fun AccountExportGate(
                 // A check that ends after the app left the foreground does not unlock the export, as the lock on leaving has already run.
                 PasswordCheck.Accepted ->
                     if (stops == stopsAtSubmit && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
-                PasswordCheck.Rejected, PasswordCheck.Erased -> Unit
+                PasswordCheck.Rejected -> Unit
+                PasswordCheck.Erased -> onErased()
                 PasswordCheck.Unavailable -> onUnavailable()
             }
         }

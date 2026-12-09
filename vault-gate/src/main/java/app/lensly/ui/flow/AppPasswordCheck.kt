@@ -39,8 +39,11 @@ suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordChec
 
 /** How the App Password check of a [ShredPorts] ended: with a [PasswordAccepted], or with the reason there is none. */
 sealed interface ShredCheck {
-    /** As [PasswordCheck.Rejected], or [PasswordCheck.Erased]: no erase can follow either. */
+    /** As [PasswordCheck.Rejected]. */
     data object Rejected : ShredCheck
+
+    /** As [PasswordCheck.Erased]: the check itself erased the vault, so no erase of the target follows. */
+    data object Erased : ShredCheck
 
     /** As [PasswordCheck.Unavailable]. */
     data object Unavailable : ShredCheck
@@ -55,7 +58,8 @@ class PasswordAccepted private constructor() : ShredCheck {
         /** Checks [password] through [checkAppPassword]. Only an accepted password gives a [PasswordAccepted]. */
         suspend fun check(gate: VaultGate, password: CharArray): ShredCheck = when (checkAppPassword(gate, password)) {
             PasswordCheck.Accepted -> PasswordAccepted()
-            PasswordCheck.Rejected, PasswordCheck.Erased -> ShredCheck.Rejected
+            PasswordCheck.Rejected -> ShredCheck.Rejected
+            PasswordCheck.Erased -> ShredCheck.Erased
             PasswordCheck.Unavailable -> ShredCheck.Unavailable
         }
     }

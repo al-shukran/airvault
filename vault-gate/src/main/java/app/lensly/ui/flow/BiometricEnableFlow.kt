@@ -18,6 +18,9 @@ enum class BiometricEnableOutcome {
 
     /** The vault cannot be checked. Nothing changed. */
     UNAVAILABLE,
+
+    /** The App Password check was the last wrong try the Failure Limits allow, so the vault erased itself. The app leaves, as after every erase. */
+    ERASED,
 }
 
 /** Where turning Biometric Unlock on is: the App Password, then the biometric prompt, then the outcome. */
@@ -59,7 +62,8 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
                     PasswordCheck.Accepted -> BiometricEnableStep.Ended(
                         if (ports.enable()) BiometricEnableOutcome.ON else BiometricEnableOutcome.OFF,
                     )
-                    PasswordCheck.Rejected, PasswordCheck.Erased -> BiometricEnableStep.Password(busy = false)
+                    PasswordCheck.Rejected -> BiometricEnableStep.Password(busy = false)
+                    PasswordCheck.Erased -> BiometricEnableStep.Ended(BiometricEnableOutcome.ERASED)
                     PasswordCheck.Unavailable -> BiometricEnableStep.Ended(BiometricEnableOutcome.UNAVAILABLE)
                 }
             }

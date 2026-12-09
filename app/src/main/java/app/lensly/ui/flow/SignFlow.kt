@@ -51,6 +51,9 @@ sealed interface SignStep {
 
     /** The flow is over. The screen goes back to the wallet. */
     data object Closed : SignStep
+
+    /** The App Password check was the last wrong try the Failure Limits allow, so the vault erased itself. Nothing was signed, and the app leaves. */
+    data object Erased : SignStep
 }
 
 /** The wallet cannot be read right now: its vault is closed or damaged, or its record is missing. */
@@ -217,7 +220,7 @@ class SignFlow(
     suspend fun back() {
         when (current.value) {
             is SignStep.AppConfirming -> cancelAppApproval()
-            SignStep.Closed -> Unit
+            SignStep.Closed, SignStep.Erased -> Unit
             else -> leave()
         }
     }
@@ -288,7 +291,8 @@ class SignFlow(
         current.value = waiting.copy(busy = true)
         val next = when (ports.checkPassword(password)) {
             PasswordCheck.Accepted -> signApp(waiting, started)
-            PasswordCheck.Rejected, PasswordCheck.Erased -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false)
+            PasswordCheck.Rejected -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false)
+            PasswordCheck.Erased -> SignStep.Erased
             PasswordCheck.Unavailable ->
                 appRefusal(started, waiting.ready.walletId, waiting.ready.request, VAULT_UNCHECKED, waiting.ready)
         }

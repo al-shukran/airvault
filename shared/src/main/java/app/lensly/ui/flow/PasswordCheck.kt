@@ -13,7 +13,7 @@ enum class PasswordCheck {
 
     /**
      * The password was wrong and was the last try the Failure Limits allow, so the vault erased itself, and the open session went with it.
-     * Never an acceptance: a screen with its own erase exit takes it, and the others treat it as [Rejected].
+     * Never an acceptance: every screen that asks for the App Password leaves through its erase exit, as after every other erase.
      */
     Erased,
 }

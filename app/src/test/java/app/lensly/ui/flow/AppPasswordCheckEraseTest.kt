@@ -23,7 +23,7 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * A wrong App Password that is the last try the Failure Limits allow erases the vault. The shared check reports that erase as its own result,
- * never as a wrong password, and closes the open session; the shred check gives no [PasswordAccepted] for it (#3107).
+ * never as a wrong password, and closes the open session; the shred check gives no [PasswordAccepted] for it and reports the erase (#3107, #3113).
  */
 class AppPasswordCheckEraseTest {
 
@@ -67,9 +67,10 @@ class AppPasswordCheckEraseTest {
         }
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
 
-        assertEquals(ShredCheck.Rejected, PasswordAccepted.check(gate, WRONG.toCharArray()))
+        assertEquals(ShredCheck.Erased, PasswordAccepted.check(gate, WRONG.toCharArray()))
 
         assertFalse(vault.exists(), "The vault was erased.")
+        assertNull(gate.openSession(), "The open session went with the vault.")
     }
 
     private companion object {

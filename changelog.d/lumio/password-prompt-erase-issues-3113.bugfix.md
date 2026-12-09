@@ -1,0 +1,1 @@
+When the App Password typed to change Auto-Lock, the Hidden Entry Gesture or to turn on Biometric Unlock is the last wrong try the Failure Limits allow and so erases the vault, Lumio now leaves as it does after every other erase, instead of showing a wrong-password message or staying on the password step.

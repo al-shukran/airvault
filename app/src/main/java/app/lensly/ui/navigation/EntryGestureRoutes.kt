@@ -55,6 +55,7 @@ private fun EntryGestureChangeRoute(navController: NavHostController, gate: Vaul
         target = target,
         onSaved = { navController.popBackStack(HiddenRoute.ENTRY_GESTURE, inclusive = false) },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
     )
 }

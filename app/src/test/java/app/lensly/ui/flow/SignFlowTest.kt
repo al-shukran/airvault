@@ -619,6 +619,20 @@ class SignFlowTest {
     }
 
     @Test
+    fun aCheckThatErasedTheVaultEndsTheFlowWithoutLoadingAKey() {
+        val ports = FakePorts(passwordCheck = { PasswordCheck.Erased })
+        val flow = SignFlow(ports, WALLET_ID)
+        reviewOf(flow)
+        flow.approve()
+
+        runBlocking { flow.confirm("wrong".toCharArray()) }
+
+        // Not the password step again: the erase leaves, as every erase does (#3113).
+        assertEquals(SignStep.Erased, flow.state.value)
+        assertEquals(0, ports.keyRequests)
+    }
+
+    @Test
     fun anUnavailableVaultRefusesWithoutLoadingAKey() {
         val ports = FakePorts(passwordCheck = { PasswordCheck.Unavailable })
         val flow = SignFlow(ports, WALLET_ID)

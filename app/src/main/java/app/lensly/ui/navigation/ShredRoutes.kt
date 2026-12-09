@@ -107,7 +107,7 @@ internal fun ShredRoute(
     LaunchedEffect(step) {
         when (val outcome = (step as? ShredStep.Ended)?.outcome) {
             ShredOutcome.ERASED, ShredOutcome.ERASED_KEY_PENDING -> onErased(outcome)
-            ShredOutcome.LOCKED -> leaveHidden(navController, gate)
+            ShredOutcome.LOCKED, ShredOutcome.VAULT_ERASED -> leaveHidden(navController, gate)
             ShredOutcome.UNAVAILABLE -> navController.openHidden(HiddenRoute.UNAVAILABLE)
             null -> Unit
         }

@@ -149,6 +149,8 @@ fun SecuritySettingsPage(
                 pending = null
                 onAutoLock(choice)
             },
+            // The check erased the vault: the page leaves through its Lock exit, which leaves the hidden area as after every erase.
+            onErased = onLock,
         )
     }
     SettingsPageScreen(

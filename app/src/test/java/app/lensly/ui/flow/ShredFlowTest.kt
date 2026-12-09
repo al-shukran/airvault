@@ -88,6 +88,18 @@ class ShredFlowTest {
     }
 
     @Test
+    fun aPasswordCheckThatErasedTheVaultEndsWithoutErasingTheTarget() = runBlocking<Unit> {
+        val ports = FakeShredPorts(answer = { ShredCheck.Erased })
+        val flow = ShredFlow(ports)
+
+        flow.submitPassword(PASSWORD.toCharArray())
+
+        // Not the password step again: the erase leaves, as every erase does (#3113).
+        assertEquals(ShredStep.Ended(ShredOutcome.VAULT_ERASED), flow.state.value)
+        assertEquals(0, ports.erases)
+    }
+
+    @Test
     fun aPasswordCheckThatCannotRunEndsUnavailableWithoutErasing() = runBlocking<Unit> {
         val ports = FakeShredPorts(answer = { ShredCheck.Unavailable })
         val flow = ShredFlow(ports)

@@ -51,6 +51,7 @@ class AccountExportPasswordTest {
                         listOf(account)
                     },
                     onUnavailable = {},
+                    onErased = { error("A wrong password erases nothing here.") },
                     onDone = {},
                     onBack = {},
                 )
@@ -78,6 +79,35 @@ class AccountExportPasswordTest {
 
         compose.onNodeWithText(PASSWORD_PROMPT, substring = true).assertExists()
         compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
+    }
+
+    /** A check that erased the vault leaves through onErased and loads nothing (#3113). */
+    @Test
+    fun aCheckThatErasedTheVaultLeavesWithoutLoading() {
+        var loads = 0
+        var erased = 0
+        compose.setContent {
+            LumenTheme {
+                AccountExportGate(
+                    count = 1,
+                    checkPassword = { PasswordCheck.Erased },
+                    load = {
+                        loads++
+                        emptyList()
+                    },
+                    onUnavailable = { error("The erase is not an unavailable vault.") },
+                    onErased = { erased++ },
+                    onDone = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        type("wrong")
+        pressDone()
+
+        assertEquals(1, erased)
+        assertEquals(0, loads)
     }
 
     /** Taps each character of [text] on the in-app keyboard. */

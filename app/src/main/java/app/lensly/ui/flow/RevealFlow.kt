@@ -133,6 +133,9 @@ enum class ClearReason {
 
     /** The wallet's stored secret could not be read. */
     UNREADABLE,
+
+    /** The App Password check was the last wrong try the Failure Limits allow, so the vault erased itself. The app leaves, as after every erase. */
+    ERASED,
 }
 
 /** The result of reading the secret from the open vault. */
@@ -209,7 +212,8 @@ class RevealFlow(
                 current.value = RevealStep.Password(busy = true)
                 val next = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> RevealStep.Warning
-                    PasswordCheck.Rejected, PasswordCheck.Erased -> RevealStep.Password(busy = false)
+                    PasswordCheck.Rejected -> RevealStep.Password(busy = false)
+                    PasswordCheck.Erased -> RevealStep.Cleared(ClearReason.ERASED)
                     PasswordCheck.Unavailable -> RevealStep.Cleared(ClearReason.UNAVAILABLE)
                 }
                 publish(started, next)

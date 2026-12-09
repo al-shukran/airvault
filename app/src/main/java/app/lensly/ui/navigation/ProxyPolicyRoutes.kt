@@ -97,6 +97,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
                     PolicyOutcome.Saved -> navController.popBackStack()
                     PolicyOutcome.Rejected -> step = current.copy(busy = false)
                     PolicyOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
+                    PolicyOutcome.Erased -> leaveHidden(navController, gate)
                 }
             }
         },
@@ -110,7 +111,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
 }
 
 /** What a save of the policy found. */
-private enum class PolicyOutcome {
+internal enum class PolicyOutcome {
     /** The App Password was right, and the policy is saved. */
     Saved,
 
@@ -119,16 +120,20 @@ private enum class PolicyOutcome {
 
     /** The vault cannot be read or written. Nothing was saved. */
     Unavailable,
+
+    /** The App Password was the last wrong try the Failure Limits allow, so the vault erased itself. Nothing was saved, and the app leaves. */
+    Erased,
 }
 
 /**
  * Checks the App Password, then saves [policy] in the open vault's settings, as the Bulk Cap is saved. NonCancellable, so a check
  * that has started runs to its result. The vault zeroes [password] on every path.
  */
-private suspend fun savePolicy(gate: VaultGate, password: CharArray, policy: ProxyPolicy): PolicyOutcome =
+internal suspend fun savePolicy(gate: VaultGate, password: CharArray, policy: ProxyPolicy): PolicyOutcome =
     withContext(NonCancellable) {
         when (checkAppPassword(gate, password)) {
-            PasswordCheck.Rejected, PasswordCheck.Erased -> PolicyOutcome.Rejected
+            PasswordCheck.Rejected -> PolicyOutcome.Rejected
+            PasswordCheck.Erased -> PolicyOutcome.Erased
             PasswordCheck.Unavailable -> PolicyOutcome.Unavailable
             PasswordCheck.Accepted -> {
                 val session = gate.openSession() ?: return@withContext PolicyOutcome.Unavailable
