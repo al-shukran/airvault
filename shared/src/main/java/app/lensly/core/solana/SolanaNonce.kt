@@ -1,6 +1,7 @@
 package app.lensly.core.solana
 
-import app.airvault.chains.solana.createWithSeed
+import app.airvault.chains.solana.LUMIO_NONCE_SEED
+import app.airvault.chains.solana.lumioNonceAccountOf
 import fr.acinq.bitcoin.Base58
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -14,7 +15,7 @@ import java.nio.ByteOrder
  */
 object SolanaNonce {
     /** The seed of an account's nonce account. */
-    const val SEED = "lumio-nonce-0"
+    const val SEED = LUMIO_NONCE_SEED
 
     /** The size of a nonce account's data: the 80 bytes that an initialized nonce holds. */
     const val ACCOUNT_BYTES = 80L
@@ -36,10 +37,7 @@ object SolanaNonce {
     private const val INITIALIZED = 1
 
     /** The address of the nonce account of [account], a 32-byte key: createWithSeed of the key, [SEED] and the System Program. */
-    fun accountOf(account: ByteArray): ByteArray {
-        require(account.size == KEY_BYTES) { "A Solana address is 32 bytes." }
-        return createWithSeed(account, SEED.toByteArray(Charsets.UTF_8), Base58.decode(SYSTEM_PROGRAM))
-    }
+    fun accountOf(account: ByteArray): ByteArray = lumioNonceAccountOf(account)
 
     /**
      * The one-time setup of [account]'s nonce account, at [recentBlockhash]. CreateAccountWithSeed funds the nonce account with [rentLamports],

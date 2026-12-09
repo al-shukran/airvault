@@ -24,6 +24,7 @@ import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.SigningAccount
 import app.lensly.app.export.partsOf
 import app.lensly.core.solana.SolanaAccount
+import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.ur.PathStep
 import app.lensly.core.ur.SolSignRequestEncoder
 import app.lensly.core.ur.UrScanner
@@ -425,6 +426,79 @@ class SolanaReviewRowsTest {
         assertEquals("Send 1.5 SOL from ${address(1)} to ${address(9)}?", solanaSentence(review))
         assertEquals(listOf(SolanaWarning.DURABLE_NONCE), review.warnings)
         assertContains(solanaWarningText(SolanaWarning.DURABLE_NONCE), "no expiry")
+    }
+
+    /**
+     * A cancel (#2807): the advance of this account's own nonce account, a compute price, and 0 SOL from this account to itself. The review
+     * shows the banner of the approved frame lensly-sol, a CAUTION with no tick, beside the durable-nonce note it gives today, and the facts
+     * of the frame, with the nonce account in place of the fee payer.
+     */
+    @Test
+    fun aCancelWithThisAccountsOwnNonceShowsTheDrawnBannerAndFacts() {
+        val review = transaction(cancel()).toReview()
+        assertEquals("Send 0 SOL from ${address(1)} to ${address(1)}?", review.summary.text())
+        assertEquals(listOf("solana.durable-nonce", "solana.cancel"), review.warnings.map { it.code })
+        val cancel = review.warnings.last()
+        assertEquals(Danger.CAUTION, cancel.level)
+        assertEquals(
+            "This uses the durable nonce of your nonce account and sends 0 SOL to this same account. A pending send that uses the same nonce " +
+                "can no longer land if this one lands first.",
+            cancel.message,
+        )
+        assertNull(cancel.acknowledge)
+        assertEquals(listOf("Instructions", "Nonce Account", "Base Fee", "Priority Fee", "Max Fee"), review.facts.map { it.label })
+        assertEquals("3", review.facts.first().value?.text())
+        val nonce = SolanaAccount.addressOf(SolanaNonce.accountOf(key(1)))
+        val groups = nonce.chunked(4)
+        assertEquals("${groups[0]} ${groups[1]} … ${groups[groups.size - 2]} ${groups.last()}", review.facts[1].value?.text())
+        assertEquals(emptySet(), review.unaccounted())
+    }
+
+    /** Each shape near a cancel keeps today's review: no cancel banner, and the fee payer in the facts. */
+    @Test
+    fun aShapeNearACancelIsNotACancel() {
+        val near = mapOf(
+            "a transfer of 1 lamport" to cancel(lamports = 1L),
+            "a transfer to another account" to cancel(recipient = key(9)),
+            "another nonce account" to cancel(nonce = key(2)),
+            "a nonce authority other than the signer" to cancel(authority = key(9)),
+            "an extra instruction that is not a compute budget one" to cancel(extra = true),
+        )
+        near.forEach { (case, signData) ->
+            val review = transaction(signData).toReview()
+            assertTrue(review.warnings.none { it.code == "solana.cancel" || it.message.contains("pending") }, case)
+            assertEquals("Fee Payer", review.facts[1].label, case)
+        }
+    }
+
+    /**
+     * Key 0 (key 1, the signer) advances [nonce], its own nonce account unless another is given, as [authority], sets a compute price, then sends
+     * [lamports] to [recipient], itself unless another is given. [extra] adds a second transfer of 0 to itself before the last one.
+     */
+    private fun cancel(
+        lamports: Long = 0L,
+        recipient: ByteArray? = null,
+        nonce: ByteArray = SolanaNonce.accountOf(key(1)),
+        authority: ByteArray? = null,
+        extra: Boolean = false,
+    ): ByteArray {
+        val others = listOfNotNull(recipient, authority)
+        val keys = listOf(key(1), nonce) + others + listOf(SYSTEM, RECENT_BLOCKHASHES, COMPUTE_BUDGET)
+        val system = keys.size - 3
+        val to = recipient?.let { keys.indexOf(it) } ?: 0
+        val transfer = transfer(from = 0, to = to, lamports = lamports, program = system)
+        return legacy(
+            keys = keys,
+            instructions = listOfNotNull(
+                // AdvanceNonceAccount: accounts [nonce, RecentBlockhashes sysvar, authority]; data u32 LE 4.
+                Instruction(program = system, accounts = listOf(1, system + 1, authority?.let { keys.indexOf(it) } ?: 0), data = le32(4)),
+                // SetComputeUnitPrice: tag 3, then the price in micro-lamports as a u64 LE.
+                Instruction(program = system + 2, accounts = emptyList(), data = byteArrayOf(3) + le64(100_000L)),
+                if (extra) transfer(from = 0, to = 0, lamports = 0L, program = system) else null,
+                transfer,
+            ),
+            readonly = 3,
+        )
     }
 
     /**
