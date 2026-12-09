@@ -147,6 +147,26 @@ class EvmPendingRowTest {
         assertEquals(100L, stored()?.blockNumber)
     }
 
+    /**
+     * #3108: the send's watch ends only the send's own row. A pending explorer row of the hash that names another amount (the history's check of the
+     * endpoint's transaction left it pending) is not confirmed by the watch's receipt.
+     */
+    @Test
+    fun aReceiptLeavesAPendingExplorerRowThatNamesAnotherAmount() = runBlocking {
+        store.recordEvmPending(send(), hash)
+        val listed = ExplorerTx.Normal(
+            hash = hash, timestampSec = 9L, blockNumber = 100L, confirmations = 3L, from = from.lowercase(), to = to.lowercase(),
+            valueWei = BigInteger.valueOf(9_999_999L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
+            input = "0x", createdContract = null,
+        )
+        store.put(listOf(listed).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { null })
+        assertEquals(TxStatus.PENDING, stored()?.status)
+
+        store.recordEvmReceipt(send(), hash, EvmReceipt(success = true))
+        assertEquals(TxStatus.PENDING, stored()?.status)
+        assertEquals(BigInteger.valueOf(9_999_999L), stored()?.amount)
+    }
+
     @Test
     fun aDroppedSendLosesItsPendingRow() = runBlocking {
         store.recordEvmPending(send(), hash)

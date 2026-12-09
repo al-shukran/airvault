@@ -38,6 +38,7 @@ import app.lumio.data.provider.Http
 import app.lumio.data.provider.Provider
 import app.lumio.data.provider.ProviderCatalog
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.blockchair.BlockchairProvider
 import app.lumio.data.rpc.JsonRpc
@@ -269,6 +270,8 @@ class LumioApp : Application(), VaultApplication {
             reads.nonce(chainOf(net), address, pending = false, Priority.BACKGROUND)
 
         override suspend fun receipt(net: NetworkId, hash: String): EvmReceipt? = reads.receipt(chainOf(net), hash)
+
+        override suspend fun transaction(net: NetworkId, hash: String): EvmTx? = reads.transaction(chainOf(net), hash)
 
         override suspend fun nonceOf(hash: String): Long? = (vault.attempts.attemptOf(hash)?.attempt?.slot as? AttemptSlot.Evm)?.nonce
     }

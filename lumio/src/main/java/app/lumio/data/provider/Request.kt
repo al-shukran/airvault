@@ -54,7 +54,8 @@ class TxReceipt(net: NetworkId, val hash: String) : Request<EvmReceipt?>(net, Op
 /**
  * How an EVM transaction ended: [success] is false when the network included it and the transfer reverted. [feeWei] is the gas it paid (gas used times
  * the effective gas price), and [blockNumber] and [blockHash] (lower case) the block that holds it, each null when the receipt does not read it. [logs]
- * are the events it emitted, in order; a log that does not read is left out.
+ * are the events it emitted, in order; a log that does not read is left out. [contractAddress] (lower case) is the contract that a creation made, null
+ * for any other transaction or when the receipt does not read it.
  */
 data class EvmReceipt(
     val success: Boolean,
@@ -62,7 +63,14 @@ data class EvmReceipt(
     val blockNumber: Long? = null,
     val blockHash: String? = null,
     val logs: List<EvmLog> = emptyList(),
+    val contractAddress: String? = null,
 )
+
+/** The transaction [hash] on [net] as the endpoint holds it (`eth_getTransactionByHash`), or null when the endpoint does not know it. */
+class TxByHash(net: NetworkId, val hash: String) : Request<EvmTx?>(net, Ops.EVM_TX)
+
+/** Who sent an EVM transaction, to whom, and the native value it moved, in lower case. [to] is null for a contract creation. */
+data class EvmTx(val from: String, val to: String?, val valueWei: BigInteger)
 
 /** One event of a receipt: the contract [address] that emitted it, its [topics] and its [data], all in lower-case hex. */
 data class EvmLog(val address: String, val topics: List<String>, val data: String)

@@ -7,11 +7,13 @@ import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.TipHeight
+import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
 import java.math.BigInteger
 import mockwebserver3.Dispatcher
@@ -136,6 +138,51 @@ class EvmCallsTest {
         // A block hash that is not a hash is left out, not guessed.
         answers["eth_getTransactionReceipt"] = """{"status":"0x1","blockHash":"0x12"}"""
         assertEquals(EvmReceipt(success = true), run(TxReceipt(ETH, hash)))
+    }
+
+    /** #3108: the history compares a normal row's sender, recipient and value with the endpoint's transaction of its hash. */
+    @Test
+    fun aTransactionIsReadWithEthGetTransactionByHashInLowerCase() {
+        val from = "0x" + "AB".repeat(20)
+        val to = "0x" + "CD".repeat(20)
+        answers["eth_getTransactionByHash"] = """{"hash":"${hash.uppercase().replace("0X", "0x")}","from":"$from","to":"$to","value":"0xde0b6b3a7640000"}"""
+
+        assertEquals(EvmTx(from.lowercase(), to.lowercase(), BigInteger.TEN.pow(18)), run(TxByHash(ETH, hash)))
+        assertTrue(bodies.single().contains("\"method\":\"eth_getTransactionByHash\",\"params\":[\"$hash\"]"))
+
+        // A contract creation has no recipient; an unknown transaction is null.
+        answers["eth_getTransactionByHash"] = """{"hash":"$hash","from":"$from","to":null,"value":"0x0"}"""
+        assertEquals(EvmTx(from.lowercase(), null, BigInteger.ZERO), run(TxByHash(ETH, hash)))
+        answers["eth_getTransactionByHash"] = "null"
+        assertNull(run(TxByHash(ETH, hash)))
+    }
+
+    /** #3108: an answer for another hash, or one without a readable sender, recipient or value, is malformed: the row it would show stays pending. */
+    @Test
+    fun aTransactionThatDoesNotReadIsMalformed() {
+        val from = "0x" + "ab".repeat(20)
+        val malformed = listOf(
+            """{"hash":"0x${"ef".repeat(32)}","from":"$from","to":"$from","value":"0x1"}""",
+            """{"from":"$from","to":"$from","value":"0x1"}""",
+            """{"hash":"$hash","from":"0x12","to":"$from","value":"0x1"}""",
+            """{"hash":"$hash","from":"$from","to":"0x12","value":"0x1"}""",
+            """{"hash":"$hash","from":"$from","to":"$from"}""",
+            """{"hash":"$hash","from":"$from","to":"$from","value":"1"}""",
+        )
+        for (answer in malformed) {
+            answers["eth_getTransactionByHash"] = answer
+            assertThrows(answer, ProviderError.Fatal::class.java) { run(TxByHash(ETH, hash)) }
+        }
+    }
+
+    /** #3108: a creation's receipt names the contract it made, in lower case. */
+    @Test
+    fun aReceiptReadsTheContractACreationMade() {
+        val contract = "0x" + "C0".repeat(20)
+        answers["eth_getTransactionReceipt"] = """{"status":"0x1","contractAddress":"$contract"}"""
+        assertEquals(contract.lowercase(), run(TxReceipt(ETH, hash))?.contractAddress)
+        answers["eth_getTransactionReceipt"] = """{"status":"0x1","contractAddress":null}"""
+        assertNull(run(TxReceipt(ETH, hash))?.contractAddress)
     }
 
     @Test
