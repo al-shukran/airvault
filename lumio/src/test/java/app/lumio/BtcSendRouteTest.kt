@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
@@ -61,6 +62,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +90,9 @@ class BtcSendRouteTest {
     /** Whether the next read of the coins fails. */
     @Volatile
     private var readFails = false
+
+    /** The fee estimates the send reads, held until a test completes them, as a slow server would. */
+    private val estimates = CompletableDeferred<Map<Int, Double>?>()
 
     @Test
     fun theAmountPageReadsTheCoinsAgainWhenItOpens() {
@@ -165,6 +170,87 @@ class BtcSendRouteTest {
         assertTrue(shown(SHEET_LINE), "The fee sheet opens while the send cannot be planned, so the rate can be changed.")
     }
 
+    @Test
+    fun closingTheFeeSheetWithNoChangeLetsTheEstimateReplaceTheFallbackRate() {
+        openFeeSheetBeforeTheEstimate()
+        closeFeeSheet()
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+
+        openFeeSheet()
+        assertEquals("12", sheetRate(), "A close with no change counts as a typed rate, so the network's estimate never replaces the fallback (#3101).")
+    }
+
+    @Test
+    fun aRateTypedInTheFeeSheetIsKeptWhenTheEstimateArrives() {
+        openFeeSheetBeforeTheEstimate()
+        rateField().performTextClearance()
+        rateField().performTextInput("5")
+        closeFeeSheet()
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+
+        openFeeSheet()
+        assertEquals("5", sheetRate(), "The network's estimate replaced a rate typed in the fee sheet.")
+    }
+
+    @Test
+    fun aRateTypedInTheOpenFeeSheetIsKeptWhenTheEstimateArrives() {
+        openFeeSheetBeforeTheEstimate()
+        rateField().performTextClearance()
+        rateField().performTextInput("5")
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+        assertEquals("5", sheetRate(), "The estimate replaced a rate typed in the open fee sheet (#3112).")
+        closeFeeSheet()
+
+        openFeeSheet()
+        assertEquals("5", sheetRate(), "The estimate that arrived while the fee sheet was open replaced the rate typed there (#3112).")
+    }
+
+    @Test
+    fun anEstimateThatArrivesWhileTheFeeSheetIsOpenReplacesTheUnchangedRateOnClose() {
+        openFeeSheetBeforeTheEstimate()
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+        assertEquals("2", sheetRate(), "The open fee sheet keeps what it shows while the estimate arrives.")
+        closeFeeSheet()
+
+        openFeeSheet()
+        assertEquals("12", sheetRate(), "A close with no change kept the fallback rate over the estimate that arrived while the sheet was open.")
+    }
+
+    /** The Amount page planned at the fallback rate, with its fee sheet open, while the fee estimates are still being read. */
+    private fun openFeeSheetBeforeTheEstimate() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0001")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        openFeeSheet()
+        assertEquals("2", sheetRate(), "The sheet opens at the fallback rate while the estimate is read.")
+    }
+
+    private fun openFeeSheet() {
+        compose.onAllNodesWithText("Network Fee")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+    }
+
+    private fun closeFeeSheet() {
+        // The sheet applies what its last composition holds, so the typed text is composed before Back.
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        compose.waitUntil(timeoutMillis = 10_000) { !shown(SHEET_LINE) }
+    }
+
+    /** The rate field of the open fee sheet: the last text field, after the amount. */
+    private fun rateField() = compose.onAllNodes(hasSetTextAction()).let { it[it.fetchSemanticsNodes().size - 1] }
+
+    private fun sheetRate(): String = rateField().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
     private fun continueToAmount() {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
@@ -188,6 +274,7 @@ class BtcSendRouteTest {
                         mode = NetworkMode.TESTNET,
                         onLock = {},
                         readCoins = { if (readFails) throw IOException("unreachable") else coins },
+                        readFeeEstimates = { estimates.await() },
                     )
                 }
             }
