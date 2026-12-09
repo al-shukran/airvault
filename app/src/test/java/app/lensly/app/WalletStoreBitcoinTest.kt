@@ -805,25 +805,39 @@ class WalletStoreBitcoinTest {
         }
     }
 
+    /**
+     * #3032: only the signing wallet's seed is open for a review, so another wallet's stored first receive address is not shown to be its
+     * account's own and names no account. Here the other wallet's record holds a seed's address that no wallet of the vault holds, of the
+     * same network and Script Type: an output paying it is not named, and neither is one paying that wallet's real first receive address.
+     */
     @Test
-    fun anOutputPayingTheFirstReceiveAddressOfAnotherWalletIsNamedWithThatWallet() {
+    fun anOutputPayingAnotherWalletsStoredAddressIsNotNamed() {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap)
         val savings = store.create(name = "Savings", deviceGenerated = false, words = otherWords, passphrase = null, nowMs = 2L)
         store.addBitcoinAccounts(savings, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap)
         val other = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+        val outsider = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords, passphrase = "outside"), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+        val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(savings, WalletRecords.BITCOIN)))
+        val swapped = record.accounts.map { if (it.network == BtcNetwork.TESTNET4) it.copy(firstReceiveAddress = outsider.receiveAddress(0)) else it }
+        session.putRecord(savings, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(record.copy(accounts = swapped)))
+        assertEquals(outsider.receiveAddress(0), store.bitcoinAccounts(savings).last().firstReceiveAddress)
         val account = walletAccount(BtcNetwork.TESTNET4, 0)
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
         val psbt = BtcFixtures.psbt(
             listOf(spend),
-            listOf(payingAddress(other.receiveAddress(0), 30_000L), payingAddress(account.changeAddress(0), 60_000L)),
+            listOf(
+                payingAddress(outsider.receiveAddress(0), 30_000L),
+                payingAddress(other.receiveAddress(0), 5_000L),
+                payingAddress(account.changeAddress(0), 60_000L),
+            ),
         )
 
         val reviewed = store.bitcoinReview(id, psbt, STRICT, SigningSourcePolicy.ANY)
 
-        val named = assertNotNull(reviewed.addressNotes.notesOf(other.receiveAddress(0))?.internal)
-        assertEquals("Savings", named.walletName)
-        assertEquals(autoAccountName(assertNotNull(store.meta(savings)).autoNameBase, 0), named.autoName)
+        assertNull(reviewed.addressNotes.notesOf(outsider.receiveAddress(0))?.internal)
+        assertNull(reviewed.addressNotes.notesOf(other.receiveAddress(0))?.internal)
+        assertEquals(account.receiveAddress(0), reviewed.signer.address)
     }
 
     @Test
@@ -861,6 +875,38 @@ class WalletStoreBitcoinTest {
         val change = assertNotNull(reviewed.addressNotes.notesOf(account.changeAddress(0))?.internal)
         assertNull(change.walletName)
         assertEquals(autoAccountName("Test", 0), change.autoName)
+    }
+
+    /**
+     * #3032: with no Bitcoin account in [internalAccountsOf], a review names the signing wallet's accounts only through the addresses its
+     * open seed derives. Every stored account is named, not only the one that signs: another index and another Script Type of the same
+     * wallet, by a receive address and by a change address.
+     */
+    @Test
+    fun everyAccountOfTheSigningWalletIsNamedByTheAddressesItsSeedDerives() {
+        val id = newWallet()
+        store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 2, cap)
+        store.addBitcoinAccounts(id, ScriptType.NESTED_SEGWIT, BtcNetwork.TESTNET4, 1, cap)
+        val account = walletAccount(BtcNetwork.TESTNET4, 0)
+        val second = walletAccount(BtcNetwork.TESTNET4, 1)
+        val nested = BtcAccount.fromSeed(Mnemonic.toSeed(words), BtcNetwork.TESTNET4, ScriptType.NESTED_SEGWIT, 0)
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+        val psbt = BtcFixtures.psbt(
+            listOf(spend),
+            listOf(
+                payingAddress(second.receiveAddress(0), 20_000L),
+                payingAddress(nested.changeAddress(1), 20_000L),
+                payingAddress(account.changeAddress(0), 50_000L),
+            ),
+        )
+
+        val reviewed = store.bitcoinReview(id, psbt, STRICT, SigningSourcePolicy.ANY)
+
+        listOf(second.receiveAddress(0) to 1, nested.changeAddress(1) to 0, account.changeAddress(0) to 0).forEach { (address, index) ->
+            val named = assertNotNull(reviewed.addressNotes.notesOf(address)?.internal, address)
+            assertNull(named.walletName, address)
+            assertEquals(autoAccountName("Test", index), named.autoName, address)
+        }
     }
 
     @Test

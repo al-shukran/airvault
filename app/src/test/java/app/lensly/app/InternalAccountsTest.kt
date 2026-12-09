@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import app.lensly.core.algorand.AlgorandAccount
+import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.solana.SolanaAccount
@@ -8,6 +9,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.BulkCap
+import app.lensly.core.wallet.Mnemonic
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -19,7 +21,7 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * The accounts of the vault on every chain, the map that a review and the Activity detail name an address by: an Ethereum account by its
- * address, a Solana or Algorand account by the address of its key, and a Bitcoin account by its first receive address. A review of one
+ * address, a Solana or Algorand account by the address of its key, and no Bitcoin account (#3032). A review of one
  * wallet names that wallet's accounts without a wallet name, and every other wallet's accounts with theirs.
  */
 class InternalAccountsTest {
@@ -112,36 +114,31 @@ class InternalAccountsTest {
         assertEquals(InternalAccount(null, "Savings 1", null), accounts[addressKeyOf(AlgorandAccount.addressOf(algorand[0]))])
     }
 
+    /**
+     * #3032: with no seed open, nothing shows that a stored first receive address is the account's own, so no Bitcoin account is named by
+     * one. A record whose Native Segwit mainnet address is another seed's first receive address of the same network and Script Type still
+     * reads back (#2995 checks only its form), and neither that address nor the account's real one is named.
+     */
     @Test
-    fun everyBitcoinScriptTypeAndIndexHeldIsMatchedByItsFirstReceiveAddress() {
-        val id = wallet("Savings")
-        ScriptType.entries.forEach { scriptType ->
-            assertNotNull(store.addBitcoinAccounts(id, scriptType, BtcNetwork.TESTNET4, 2, cap))
-        }
-
-        val accounts = internalAccountsOf(store, signingWalletId = id)
-
-        val held = store.bitcoinAccounts(id)
-        // The wallet's own Native Segwit account 0 on mainnet comes first, with the two accounts of each Script Type on testnet.
-        assertEquals(ScriptType.entries.size * 2 + 1, held.size)
-        held.forEach { record ->
-            assertEquals(
-                InternalAccount(null, autoAccountName("Savings", record.index), null),
-                accounts[addressKeyOf(record.firstReceiveAddress)],
-                "${record.scriptType} ${record.index}",
-            )
-        }
-    }
-
-    @Test
-    fun aBitcoinAccountOfAnotherWalletNamesThatWallet() {
+    fun aStoredBitcoinAddressNamesNoAccount() {
         val id = wallet("Savings")
         val other = wallet("Trading", otherWords)
-        val record = assertNotNull(store.addBitcoinAccounts(other, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap)).single()
+        assertNotNull(store.addBitcoinAccounts(other, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap))
+        val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)))
+        val real = record.accounts.first()
+        assertEquals(Triple(ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 0), real.key)
+        val foreign = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords, passphrase = "outside"), real.network, real.scriptType, real.index).receiveAddress(0)
+        val swapped = listOf(real.copy(firstReceiveAddress = foreign)) + record.accounts.drop(1)
+        session.putRecord(id, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(record.copy(accounts = swapped)))
+        assertEquals(foreign, store.bitcoinAccounts(id).first().firstReceiveAddress)
 
-        val accounts = internalAccountsOf(store, signingWalletId = id)
+        listOf(null, id).forEach { signing ->
+            val accounts = internalAccountsOf(store, signingWalletId = signing)
 
-        assertEquals(InternalAccount(null, "Trading 0", null, walletName = "Trading"), accounts[addressKeyOf(record.firstReceiveAddress)])
+            assertNull(accounts[addressKeyOf(foreign)], "signing wallet $signing")
+            assertNull(accounts[addressKeyOf(real.firstReceiveAddress)], "signing wallet $signing")
+            store.bitcoinAccounts(other).forEach { assertNull(accounts[addressKeyOf(it.firstReceiveAddress)], "signing wallet $signing") }
+        }
     }
 
     @Test
