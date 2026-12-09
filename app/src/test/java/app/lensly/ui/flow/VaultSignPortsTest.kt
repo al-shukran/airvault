@@ -1876,6 +1876,84 @@ class VaultSignPortsTest {
         override suspend fun scan(parts: List<String>): ScanReply = ScanReply.App(request)
     }
 
+    /**
+     * A wallet whose stored secret cannot be read (a raw 00 byte in its passphrase, which writeUTF never writes) is refused as unreadable when
+     * its Ethereum request is signed: nothing is signed, and the decode failure does not escape the sign port (#2972 review).
+     */
+    @Test
+    fun anUnreadableSecretRefusesTheEthereumSignature() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+            makeSecretUnreadable(session, id)
+
+            assertFailsWith<WalletUnavailable> { runBlocking { ports.appSign(ready, approvalOf(ready)) } }
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The Bitcoin review reads the seed, so a wallet whose stored secret cannot be read is refused as unreadable there, and when signing. */
+    @Test
+    fun anUnreadableSecretRefusesTheBitcoinReviewAndSignature() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val request = bitcoinRequest(paidPsbt(account), account.masterFingerprint.toInt())
+            val ready = reviewed(ports, id, request)
+            makeSecretUnreadable(session, id)
+
+            assertFailsWith<WalletUnavailable> { runBlocking { ports.appPrepare(id, request) } }
+            assertFailsWith<WalletUnavailable> { runBlocking { ports.appSign(ready, approvalOf(ready)) } }
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * Through the one sign flow, a wallet whose stored secret cannot be read shows the unreadable-wallet refusal: for a Bitcoin request at its
+     * review, and for an Ethereum request when the approved request is signed. Nothing is signed.
+     */
+    @Test
+    fun anUnreadableSecretIsRefusedThroughTheFlow() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val evm = SignFlow(acceptingPassword(scanningAs(ports, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))), id)
+            runBlocking { evm.onScanned("eth-sign-request") }
+            assertIs<SignStep.AppReview>(evm.state.value).ready.review.checkLabels().forEach { evm.tick(it, true) }
+            evm.approve()
+            assertIs<SignStep.AppConfirming>(evm.state.value)
+            makeSecretUnreadable(session, id)
+
+            runBlocking { evm.confirm("the password".toCharArray()) }
+            val bitcoin = SignFlow(scanningAs(ports, bitcoinRequest(paidPsbt(account), account.masterFingerprint.toInt())), id)
+            runBlocking { bitcoin.onScanned("crypto-psbt") }
+
+            assertEquals(SignStep.Refused("The wallet could not be read. Nothing was signed."), evm.state.value)
+            assertEquals(SignStep.Refused("The wallet could not be read. Nothing was signed."), bitcoin.state.value)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** Overwrites the stored secret of wallet [id] with one whose passphrase holds a raw 00 byte, a form writeUTF never writes. */
+    private fun makeSecretUnreadable(session: VaultSession, id: String) {
+        val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag
+        val passphrase = listOf(0x61.toByte(), 0x00.toByte())
+        session.putRecord(id, WalletRecords.SECRET, (head + 1.toByte() + 0.toByte() + passphrase.size.toByte() + passphrase).toByteArray())
+    }
+
+    /** The ports of [ports], with every App Password accepted. */
+    private fun acceptingPassword(ports: SignFlowPorts): SignFlowPorts = object : SignFlowPorts by ports {
+        override suspend fun checkPassword(password: CharArray): PasswordCheck = PasswordCheck.Accepted
+    }
+
     /** A vault session holding one wallet of [words], and that wallet's id. The caller closes the session. */
     private fun sessionWithWallet(): Pair<VaultSession, String> {
         val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
