@@ -62,6 +62,21 @@ class CustomTokenStoreTest {
     }
 
     @Test
+    fun aStoredSymbolOrNameIsReadAsPlainText() {
+        CustomTokenStore.add(session, usdc.copy(symbol = "USDC\u202E", name = "USD\u2069 Coin"))
+
+        assertEquals(listOf(usdc), CustomTokenStore.read(session))
+    }
+
+    @Test
+    fun aNameAsLongAsTheLookupKeepsIsReadWhole() {
+        val long = usdc.copy(name = "N".repeat(64))
+        CustomTokenStore.add(session, long)
+
+        assertEquals(listOf(long), CustomTokenStore.read(session))
+    }
+
+    @Test
     fun aMissingOrDamagedRecordReadsAsNoTokens() {
         assertEquals(emptyList(), CustomTokenStore.read(session))
         session.putVaultRecord(CustomTokenStore.RECORD, "not json".encodeToByteArray())

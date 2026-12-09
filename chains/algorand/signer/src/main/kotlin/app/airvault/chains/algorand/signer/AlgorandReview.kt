@@ -204,7 +204,7 @@ private fun AlgorandRequestReview.accounting(chain: ChainId): List<Accounted> {
     val (sender, signed) = signedFields().map { accounted(it, chain) }.partition { it.path == Fields.sender }
     // The claimed origin from the request, not signed: shown after the sender. The review counts it as decoded.
     val claimedOrigin = origin?.let {
-        Accounted(Fields.origin, listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))))
+        Accounted(Fields.origin, listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE) + basicLatinNotes(DisplayValue.Text(it)))))
     }
     return sender + listOfNotNull(claimedOrigin) + signed
 }
@@ -300,7 +300,7 @@ private fun noteValue(note: ByteArray): DisplayValue? = when {
     else -> printableText(note)?.let { DisplayValue.Text(it) } ?: DisplayValue.Bytes(note)
 }
 
-/** The note of the note row: a note shown as text with a character outside basic Latin can look the same as other text. */
+/** The note of a row that shows [value] as text (the note or the claimed origin): with a character outside basic Latin, other text can look the same. */
 private fun basicLatinNotes(value: DisplayValue): List<String> =
     if (value is DisplayValue.Text && outsideBasicLatin(value.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
 

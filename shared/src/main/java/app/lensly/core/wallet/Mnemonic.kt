@@ -1,12 +1,12 @@
 package app.lensly.core.wallet
 
+import app.lensly.core.vault.PasswordForm
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.text.Normalizer
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.web3j.crypto.MnemonicUtils
@@ -205,19 +205,17 @@ class Mnemonic private constructor(
         }
 
         /**
-         * "mnemonic" followed by the NFKD form of [passphrase] as UTF-8, in a new array the caller zeroes. ASCII is
-         * unchanged by NFKD and never leaves the array. Any other passphrase is copied to a String by
-         * java.text.Normalizer, which copies its input both to check it and to normalize it; those Strings cannot be
-         * zeroed.
+         * "mnemonic" followed by the NFKD form of [passphrase] as UTF-8, in a new array the caller zeroes. No String of
+         * the passphrase is made (#3066): [PasswordForm.nfkdOrNull] checks and normalizes it in arrays and a buffer it
+         * wipes, and its result is zeroed here.
          */
         private fun saltOf(passphrase: CharArray): ByteArray {
-            val text = CharBuffer.wrap(passphrase)
-            val nfkd: CharSequence = when {
-                passphrase.all { it < '\u0080' } -> text
-                Normalizer.isNormalized(text, Normalizer.Form.NFKD) -> text
-                else -> Normalizer.normalize(text, Normalizer.Form.NFKD)
+            val nfkd = PasswordForm.nfkdOrNull(passphrase)
+            val encoded = try {
+                utf8Of(CharBuffer.wrap(nfkd ?: passphrase))
+            } finally {
+                nfkd?.fill('\u0000')
             }
-            val encoded = utf8Of(nfkd)
             try {
                 return "mnemonic".toByteArray(Charsets.UTF_8) + encoded
             } finally {

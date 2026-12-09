@@ -26,7 +26,7 @@ data class ClearAirPalette(
     val ink: Color,
     /** Secondary text. */
     val ink2: Color,
-    /** Glyphs and control edges. It is not text. */
+    /** Glyphs, control edges and text. Each surface it sits on reads at 4.5:1 or more, so it may carry text. */
     val ink3: Color,
     /** The fill of the primary capsule. */
     val primary: Color,
@@ -60,7 +60,7 @@ internal val ClearAirPaperPalette = ClearAirPalette(
     hairline = Color(0xFFE6DDCC),
     ink = Color(0xFF2B2530),
     ink2 = Color(0xFF665E6B),
-    ink3 = Color(0xFF8E8692),
+    ink3 = Color(0xFF706973),
     primary = Color(0xFF2B2530),
     onPrimary = Color(0xFFFBF6EC),
     spark = Color(0xFFF2A14A),
@@ -80,7 +80,7 @@ internal val ClearAirInkPalette = ClearAirPalette(
     hairline = Color(0xFF36313B),
     ink = Color(0xFFF5EFE4),
     ink2 = Color(0xFFABA3AE),
-    ink3 = Color(0xFF8A828D),
+    ink3 = Color(0xFF938B96),
     primary = Color(0xFFFBF6EC),
     onPrimary = Color(0xFF2B2530),
     spark = Color(0xFFF2A14A),

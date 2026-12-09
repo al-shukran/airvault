@@ -93,6 +93,7 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
             is AddressStats -> stats(req.address, emptyMainnet)
             is AddressTxs -> bitcoinTxs(req.address, now, emptyMainnet)
             is AddressUtxos -> utxos(req.address, emptyMainnet)
+            is BlockHashAt -> if (net.isEvm) "0x$DEMO_BLOCK_HASH" else DEMO_BLOCK_HASH
             else -> throw ProviderError.Unsupported()
         } as T
     }
@@ -151,13 +152,14 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
                 outputs = listOf(EsploraOutput(address, sats)),
                 blockHeight = 899_990L,
                 blockTimeSec = now / 1_000 - 3 * DAY_S,
+                blockHash = DEMO_BLOCK_HASH,
             ),
         )
     }
 
     private fun utxos(address: String, emptyMainnet: Boolean): List<Utxo> {
         val sats = if (emptyMainnet) 0L else DemoFixtures.bitcoinSats[address] ?: 0L
-        return if (sats > 0) listOf(Utxo("c1".repeat(32), 0, sats, 899_990L)) else emptyList()
+        return if (sats > 0) listOf(Utxo("c1".repeat(32), 0, sats, 899_990L, DEMO_BLOCK_HASH)) else emptyList()
     }
 
     /** The activity of the demo accounts: a deposit from the exchange, a send to a friend, and a token receipt. Other addresses have none. */
@@ -181,6 +183,7 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
             gasPrice = gasPrice,
             input = "0x",
             createdContract = null,
+            blockHash = "0x$DEMO_BLOCK_HASH",
         )
         return when {
             net.testnet && index == 0 -> listOf(
@@ -203,6 +206,7 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
                     symbol = "USDC",
                     decimals = 6,
                     amount = BigInteger.valueOf(5_000_000_000L),
+                    blockHash = "0x$DEMO_BLOCK_HASH",
                 ),
             )
             chain == DemoFixtures.ARBITRUM && index == 1 -> listOf(normal(0x34, 5 * HOUR_S, DemoFixtures.EXCHANGE_DEPOSIT, me, eth("0.4")))
@@ -217,6 +221,9 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
         const val BALANCE_OF = "0x70a08231"
         const val HOUR_S = 3_600L
         const val DAY_S = 86_400L
+
+        /** The block of every demo transaction (with 0x on EVM), which the demo also reports at its height, so the transactions show as confirmed. */
+        val DEMO_BLOCK_HASH = "b1".repeat(32)
         val TRENDING = listOf(
             TrendingCoin("Bitcoin", "BTC", 1, DemoFixtures.BTC_USD, 1.82),
             TrendingCoin("Ethereum", "ETH", 2, DemoFixtures.ETH_USD, -2.41),

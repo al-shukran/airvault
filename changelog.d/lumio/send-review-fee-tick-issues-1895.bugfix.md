@@ -1,0 +1,1 @@
+Lumio's EVM and Algorand send review needs the tick "I checked the fee." before Show to Lensly when the fee is above 10% of the account's balance or, on a native send, above the amount sent. An EVM gas estimate above 1,000,000 for a transfer is handled as a failed estimate.

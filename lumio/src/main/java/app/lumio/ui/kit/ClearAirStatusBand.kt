@@ -3,7 +3,7 @@ package app.lumio.ui.kit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,7 +15,7 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 
-/** The height of a status band, from the proposal. */
+/** The minimum height of a status band, from the proposal. The band grows by whole lines when its text wraps (#2978). */
 private val BAND_HEIGHT = 28.dp
 
 /**
@@ -26,14 +26,13 @@ private val BAND_HEIGHT = 28.dp
 fun ClearAirStatusBand(text: String, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
     Box(
-        modifier = modifier.fillMaxWidth().height(BAND_HEIGHT).background(palette.raised).padding(horizontal = ClearAirSpacing.gutter),
+        modifier = modifier.fillMaxWidth().heightIn(min = BAND_HEIGHT).background(palette.raised).padding(horizontal = ClearAirSpacing.gutter),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = text,
             style = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp),
             color = palette.ink2,
-            maxLines = 1,
         )
     }
 }

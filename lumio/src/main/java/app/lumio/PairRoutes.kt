@@ -144,7 +144,19 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
         if (!finished && !refused) status = SCAN_STALLED
     }
     BackHandler { navController.popBackStack() }
-    PairScanScreen(chrome = chrome, progress = progress, status = status, complete = complete, refused = refused, onText = ::onText)
+    PairScanScreen(
+        chrome = chrome,
+        progress = progress,
+        status = status,
+        complete = complete,
+        refused = refused,
+        // The Camera Denied note hides a refusal, so the refusal is cleared, and the scan hint waits for the camera to come back (issue #3012).
+        onRefusalHidden = {
+            refused = false
+            status = SCAN_HINT
+        },
+        onText = ::onText,
+    )
 }
 
 /** The scan as a page pushed from Wallets, Settings or Re-Pair: back returns one page, and the lock locks Lumio. */

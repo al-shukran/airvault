@@ -22,6 +22,7 @@ import androidx.navigation.NavHostController
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.lensly.app.ALGORAND_FAMILY
+import app.lensly.app.AddressNotes
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
@@ -66,6 +67,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.rememberTransactions
 import app.lumio.send.ArrivalWatch
+import app.lumio.send.FeeCheck
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
@@ -74,6 +76,7 @@ import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
@@ -327,7 +330,7 @@ internal fun AlgorandSendRoute(
             withContext(Dispatchers.IO) {
                 val read = AlgorandSend.funds(scheduler, network, address)
                 val info = ChainHoldings.info(scheduler, network, id)
-                val asset = AlgorandAsset(id, info.unitName.ifEmpty { "ASA $id" }, info.decimals, held = null)
+                val asset = AlgorandAssets.asset(id, info)
                 val plan = AlgorandAssets.plan(asset, network, read, wallet.fingerprint, accountIndex, signer, signer, BigInteger.ZERO, recipientOptedIn = false)
                 Triple(read, asset, plan)
             }
@@ -539,6 +542,7 @@ internal fun AlgorandSendRoute(
             status = recipientStatus,
             onText = ::onRecipientText,
             onCancel = { step = AlgorandSendStep.Recipient },
+            onStatusHidden = { recipientStatus = RECIPIENT_HINT },
         )
         AlgorandSendStep.Amount -> {
             val notes = remember(recipient, own, wallet.addressBook) { addressNotesOf(recipient, ALGORAND_FAMILY, own, wallet.addressBook) }
@@ -606,12 +610,13 @@ internal fun AlgorandSendRoute(
             }
             val toName = if (optIn) fromName else nameOrAddress(notes, current.plan.toAddress)
             val toAddress = if (optIn) current.plan.fromAddress else current.plan.toAddress
+            // The balance of the read the plan used. A review never opens before its read, but without one Show to Lensly stays off.
+            val balance = loaded?.balance
+            var feeTickedFor by remember { mutableStateOf<AlgorandSendPlan?>(null) }
+            val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
+            val canShow = balance != null && feeRow?.ticked != false
             SendReviewPage(
-                heading = if (optIn) {
-                    AnnotatedString("Opt In to ${selected.symbol} (ASA ${selected.assetId})?")
-                } else {
-                    headingWithRecipient("Send ${AlgorandAssets.amountText(current.plan, selected.symbol, selected.decimals)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.toAddress))
-                },
+                heading = algorandReviewHeading(current.plan, selected, fromName, notes),
                 toTitle = toName,
                 toIndex = if (optIn) null else notes?.internal?.placeMark(),
                 toDetail = if (optIn) "Your account" else notes?.let(::notesDetail).orEmpty(),
@@ -621,8 +626,10 @@ internal fun AlgorandSendRoute(
                 rows = algorandRows(current.plan, selected.symbol, selected.decimals, networkLabel),
                 warnings = lookalikeWarnings(notes),
                 notice = notice,
-                onShow = { confirm(current.plan) },
+                onShow = { if (canShow) confirm(current.plan) },
                 onEdit = { backToStart() },
+                confirms = listOfNotNull(feeRow),
+                canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,
                 onBack = { backToStart() },
@@ -745,6 +752,17 @@ internal suspend fun reviewPlan(
     return AlgorandReviewRead(funds, plan)
 }
 
+/**
+ * The fee confirm of [plan] on the Review page (#1895), or null when its Network Fee needs no tick against [balance], the ALGO balance in microAlgos
+ * ([FeeCheck]). Only an ALGO payment is checked against its amount; an asset transfer or opt-in moves another unit. The box is ticked only for the
+ * plan [tickedFor] names, so a new plan, with its own fee, clears it.
+ */
+internal fun algorandFeeConfirm(plan: AlgorandSendPlan, balance: BigInteger, tickedFor: AlgorandSendPlan?, onTick: (Boolean) -> Unit): SendConfirm? {
+    val finding = FeeCheck.check(plan.fee, balance, plan.amount.takeIf { plan is AlgorandPaymentPlan }) ?: return null
+    val text = FeeCheck.warning("The fee is ${AlgorandFormat.amount(plan.fee)}.", finding, AlgorandFormat.amount(plan.amount), "ALGO")
+    return SendConfirm(text, FeeCheck.TICK, FeeCheck.HINT, ticked = tickedFor === plan, onTick = onTick)
+}
+
 /** The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. */
 private fun algorandRows(plan: AlgorandSendPlan, symbol: String, decimals: Int, networkLabel: String): List<SummaryRow> = buildList {
     if (plan is AsaSendPlan && plan.isOptIn) {
@@ -836,3 +854,11 @@ internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendP
         )
     }
 }
+
+/** The heading of an Algorand review: the opt-in question for [asset], or the send of its amount from [fromName] to the recipient [notes] name. */
+internal fun algorandReviewHeading(plan: AlgorandSendPlan, asset: AlgorandAsset, fromName: String, notes: AddressNotes?): AnnotatedString =
+    if (plan is AsaSendPlan && plan.isOptIn) {
+        AnnotatedString("Opt In to ${asset.symbol} (ASA ${asset.assetId})?")
+    } else {
+        headingWithRecipient("Send ${AlgorandAssets.amountText(plan, asset.symbol, asset.decimals)} from ${isolated(fromName)} to ", nameWithEnds(notes, plan.toAddress))
+    }

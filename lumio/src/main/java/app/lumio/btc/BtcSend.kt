@@ -16,6 +16,7 @@ import app.lumio.data.cache.jsonCodec
 import app.lumio.data.provider.AddressStats
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.AddressUtxos
+import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.RawTx
@@ -268,7 +269,10 @@ object BtcSend {
     /**
      * The confirmed unspent outputs of [account], each with the derivation of its key, and the first change index that has never been used.
      * It reads the same chains as the scan, with the gap limit, and never a balance that the scan would not reach. Unconfirmed outputs are
-     * left out, so a send never spends an output that a node may not yet relay. Confirmed outputs that an unconfirmed transaction of the account
+     * left out, so a send never spends an output that a node may not yet relay. An output or a transaction is confirmed only when the provider reports
+     * the block the server lists for it as the block at its height (#3063), as the History checks (#2931); a server's height alone leaves it
+     * unconfirmed. A block read that fails fails the send's read, as any other read does: it is never taken as a coin that is not confirmed, which
+     * would show as no confirmed balance. Each block is read once per call. Confirmed outputs that an unconfirmed transaction of the account
      * already spends are left out of the coins too, and kept in [BtcSpendable.pendingCoins] by that transaction, so a send replaces one that is
      * still pending only when it is planned to ([BtcSend.plan] with a replaced attempt). With an [indexer], each coin gets the [OrdState] that
      * the indexer's answer gives its output, and a marked coin carries the risk mark (spec 5.5); an unchecked coin does not carry it, as the request
@@ -303,19 +307,35 @@ object BtcSend {
         }
         val funded = receive.used.map { RECEIVE_BRANCH to it } + change.used.map { CHANGE_BRANCH to it }
         val holders = funded.filter { it.second.reading.balance != 0L }
+        val checked = HashMap<Pair<Long, String>, Boolean>()
+        // An answer decides: the listed block at the height, another block, or none there. A read that fails is a failed read of [step].
+        suspend fun inItsBlock(height: Long?, hash: String?, step: BtcReadStep): Boolean {
+            if (height == null || hash == null) return false
+            return checked.getOrPut(height to hash.lowercase()) {
+                readStep(step) {
+                    try {
+                        scheduler.run(BlockHashAt(net, height), Priority.FOREGROUND).equals(hash, ignoreCase = true)
+                    } catch (e: ProviderError.NotFound) {
+                        false
+                    }
+                }
+            }
+        }
         val confirmed = holders.flatMap { (branch, hit) ->
             readStep(BtcReadStep.UNSPENT_OUTPUTS) { scheduler.run(AddressUtxos(net, hit.address), Priority.FOREGROUND) }
-                .filter { it.blockHeight != null }
+                .filter { inItsBlock(it.blockHeight, it.blockHash, BtcReadStep.UNSPENT_OUTPUTS) }
                 .map { Triple(branch, hit.index, it) }
         }
         // The server may still list an output that an unconfirmed send of the account spends, so the account's transactions are asked of the
         // server afresh, not from a reading that may be a minute old. Each holding address is asked once.
-        // Each outpoint that an unconfirmed transaction spends, with the txid of that transaction.
+        // Each listed coin that an unconfirmed transaction spends, with the txid of that transaction. Only a transaction that spends a listed coin has
+        // its block checked, so a send reads no block for the rest of the account's history.
+        val listedCoins = confirmed.mapTo(HashSet()) { (_, _, utxo) -> utxo.txid to utxo.vout }
         val spentPending = holders.flatMap { (_, hit) ->
             readStep(BtcReadStep.ACCOUNT_TRANSACTIONS) { scheduler.run(AddressTxs(net, hit.address), Priority.FOREGROUND) }
-        }.filter { it.blockHeight == null }
-            .flatMap { tx -> tx.inputs.mapNotNull { input -> input.txid?.let { txid -> input.vout?.let { (txid to it) to tx.txid } } } }
-            .toMap()
+        }.flatMap { tx -> tx.inputs.mapNotNull { input -> input.txid?.let { txid -> input.vout?.let { (txid to it) to tx } } } }
+            .filter { (coin, tx) -> coin in listedCoins && !inItsBlock(tx.blockHeight, tx.blockHash, BtcReadStep.ACCOUNT_TRANSACTIONS) }
+            .associate { (coin, tx) -> coin to tx.txid }
         val (held, listed) = confirmed.partition { (_, _, utxo) -> (utxo.txid to utxo.vout) in spentPending }
         val previous = (listed + held).map { it.third.txid }.distinct().associateWith { txid ->
             val raw = readStep(BtcReadStep.PREVIOUS_TRANSACTIONS) { scheduler.run(RawTx(net, txid), Priority.FOREGROUND) }

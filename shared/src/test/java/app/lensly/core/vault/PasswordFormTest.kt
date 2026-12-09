@@ -1,6 +1,7 @@
 package app.lensly.core.vault
 
-import java.nio.CharBuffer
+import android.icu.text.Normalizer
+import android.icu.text.Normalizer2
 import java.text.Normalizer as JavaNormalizer
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -13,7 +14,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * [PasswordForm] normalises in arrays: the result equals the old String-based one, and the buffer the normaliser wrote into is zeroed
- * and never grew, so no copy of the password is left in it (#1961).
+ * and never grew, so no copy of the password is left in it (#1961); no step makes a String of the password (#2913), nor of a BIP39
+ * passphrase normalised to NFKD (#3066).
  */
 @RunWith(RobolectricTestRunner::class)
 class PasswordFormTest {
@@ -35,6 +37,7 @@ class PasswordFormTest {
             val password = text.toCharArray()
             assertEquals(oldOrNull(text, JavaNormalizer.Form.NFC)?.toList(), PasswordForm.nfcOrNull(password)?.toList(), "NFC of ${codePoints(text)}")
             assertEquals(oldOrNull(text, JavaNormalizer.Form.NFD)?.toList(), PasswordForm.nfdOrNull(password)?.toList(), "NFD of ${codePoints(text)}")
+            assertEquals(oldOrNull(text, JavaNormalizer.Form.NFKD)?.toList(), PasswordForm.nfkdOrNull(password)?.toList(), "NFKD of ${codePoints(text)}")
             assertContentEquals(text.toCharArray(), password, "the input is left as it was")
         }
     }
@@ -74,25 +77,44 @@ class PasswordFormTest {
     }
 
     /**
-     * The known limit (#2913): the "already in this form" check, java.text.Normalizer.isNormalized, copies its argument into a String.
-     * The KDoc and changelog name this copy; when #2913 removes it, this test fails and that text must change with it.
+     * No check or normalisation makes a String of the password (#2913): java.text.Normalizer.isNormalized and every other path that calls
+     * toString() on the text fail this test.
      */
     @Test
-    fun theFormCheckStillCopiesThePasswordIntoAString() {
-        val spy = ToStringSpy("password".toCharArray())
-
-        JavaNormalizer.isNormalized(spy, JavaNormalizer.Form.NFC)
-
-        assertTrue(spy.toStringCalls > 0, "isNormalized no longer makes a String: update PasswordForm's KDoc, the changelog and #2913")
+    fun noFormCheckCallsToStringOnThePassword() {
+        val calls = IntArray(1)
+        for (text in FIXED_LIST + "q\u0301") {
+            for ((form, normalizer) in listOf(
+                JavaNormalizer.Form.NFC to Normalizer2.getNFCInstance(),
+                JavaNormalizer.Form.NFD to Normalizer2.getNFDInstance(),
+                JavaNormalizer.Form.NFKD to Normalizer2.getNFKDInstance(),
+            )) {
+                val result = PasswordForm.formOrNull(ToStringSpy(text.toCharArray(), calls), normalizer)
+                assertEquals(oldOrNull(text, form)?.toList(), result?.toList(), "$form of ${codePoints(text)}")
+            }
+        }
+        assertEquals(0, calls[0], "toString() was called on the password")
     }
 
-    private class ToStringSpy(private val chars: CharArray) : CharSequence {
-        var toStringCalls = 0
+    @Test
+    fun aTextAlreadyInTheFormThatQuickCheckCannotClearLeavesOnlyAZeroedBuffer() {
+        watchBuffers()
+        // U+0301 after q composes with nothing, so the text is NFC, but ICU's quick check answers MAYBE for it.
+        assertEquals(Normalizer.MAYBE, Normalizer2.getNFCInstance().quickCheck("q\u0301"))
+
+        assertNull(PasswordForm.nfcOrNull("q\u0301".toCharArray()))
+        assertTrue(PasswordForm.isNfc("q\u0301".toCharArray()))
+
+        assertEquals(2, seen.size)
+        for (buffer in seen) assertZeroedAndUngrown(buffer, passwordSize = 2, expectedLength = 2)
+    }
+
+    private class ToStringSpy(private val chars: CharArray, private val calls: IntArray) : CharSequence {
         override val length get() = chars.size
         override fun get(index: Int) = chars[index]
-        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = CharBuffer.wrap(chars, startIndex, endIndex - startIndex)
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = ToStringSpy(chars.copyOfRange(startIndex, endIndex), calls)
         override fun toString(): String {
-            toStringCalls++
+            calls[0]++
             return String(chars)
         }
     }
@@ -123,8 +145,23 @@ class PasswordFormTest {
         assertZeroedAndUngrown(seen[0], password.size, expectedLength = 3 * 1024)
     }
 
+    /** NFKD of U+FDFA is 18 characters, the largest growth of any form (UAX #15): a BIP39 passphrase of it fits too (#3066). */
+    @Test
+    fun theLongestNfkdExpansionFitsThePreSizedBuffer() {
+        watchBuffers()
+        val text = "\uFDFA".repeat(1024)
+        val passphrase = text.toCharArray()
+
+        val nfkd = PasswordForm.nfkdOrNull(passphrase)
+
+        assertEquals(oldOrNull(text, JavaNormalizer.Form.NFKD)?.toList(), nfkd?.toList())
+        assertEquals(18 * 1024, nfkd?.size)
+        assertEquals(1, seen.size)
+        assertZeroedAndUngrown(seen[0], passphrase.size, expectedLength = 18 * 1024)
+    }
+
     private fun assertZeroedAndUngrown(buffer: StringBuilder, passwordSize: Int, expectedLength: Int) {
-        assertEquals(4 * passwordSize + 16, buffer.capacity(), "the buffer kept the capacity it was created with")
+        assertEquals(18 * passwordSize + 16, buffer.capacity(), "the buffer kept the capacity it was created with")
         assertEquals(expectedLength, buffer.length, "the wipe keeps the length")
         for (i in 0 until buffer.length) assertEquals('\u0000', buffer[i], "character $i of the buffer is zeroed")
     }

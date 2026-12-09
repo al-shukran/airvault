@@ -41,6 +41,7 @@ import app.lensly.app.lookalikeWarningText
 import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
+import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.app.export.partsOf
 import app.lensly.app.reviewDetail
@@ -90,8 +91,10 @@ import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.EvmPaymentCode
+import app.lumio.send.FeeCheck
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
+import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalanceCache
 import app.lumio.tokens.TokenCatalog
 import app.lumio.tokens.TokenHolding
@@ -510,6 +513,7 @@ internal fun SendRoute(
             status = recipientScanStatus,
             onText = ::onRecipientText,
             onCancel = { step = SendStep.Recipient },
+            onStatusHidden = { recipientScanStatus = RECIPIENT_SCAN_HINT },
         )
         SendStep.Amount -> {
             val chain = selectedChain
@@ -599,7 +603,9 @@ internal fun SendRoute(
             } else {
                 null
             }
-            val canShow = ownPending == false || (ownPending == true && ownPendingTicked)
+            var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
+            val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
+            val canShow = (ownPending == false || (ownPending == true && ownPendingTicked)) && feeRow?.ticked != false
             SendReviewPage(
                 heading = reviewHeading(now.send, fromName, nameWithEnds(notes, now.send.to)),
                 toTitle = toName,
@@ -608,7 +614,12 @@ internal fun SendRoute(
                 toAddress = now.send.to,
                 validLine = "Address is valid on ${now.send.chain.name}",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
-                rows = reviewRows(now.send, fromName, fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name)),
+                rows = reviewRows(
+                    now.send,
+                    fromName,
+                    fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name),
+                    bundled = app.defaultTokens,
+                ),
                 warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
                 notice = notice,
                 onShow = { if (canShow) confirm(now.send) },
@@ -616,7 +627,7 @@ internal fun SendRoute(
                     notice = null
                     step = SendStep.Amount
                 },
-                confirm = confirmRow,
+                confirms = listOfNotNull(confirmRow, feeRow),
                 canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,
@@ -822,16 +833,27 @@ internal fun notesDetail(notes: AddressNotes): String {
 /** The line under the label of an EVM entry: the same account is on every EVM network. */
 internal const val SAVED_FOR_ALL_EVM = "Saved for all EVM networks"
 
+/**
+ * The fee confirm of [send] on the Review page (#1895), or null when its Max Fee needs no tick ([FeeCheck]). The box is ticked only for the send
+ * [tickedFor] names, so a fee changed in the fee sheet, which makes a new send, clears it.
+ */
+internal fun evmFeeConfirm(send: PreparedSend, tickedFor: PreparedSend?, onTick: (Boolean) -> Unit): SendConfirm? {
+    val finding = FeeCheck.check(send.maxFeeWei, send.balanceWei, send.valueWei.takeIf { send.token == null }) ?: return null
+    val fee = EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)
+    val text = FeeCheck.warning("The fee can be up to $fee.", finding, amountText(send), send.chain.symbol)
+    return SendConfirm(text, FeeCheck.TICK, FeeCheck.HINT, ticked = tickedFor === send, onTick = onTick)
+}
+
 private fun amountText(send: PreparedSend): String {
     val token = send.token
     return if (token == null) {
         EvmFormat.amount(send.valueWei, send.chain.decimals, send.chain.symbol)
     } else {
-        EvmFormat.amount(send.valueWei, token.decimals, token.symbol)
+        EvmFormat.amount(send.valueWei, token.decimals, plainNameOf(token.symbol))
     }
 }
 
-private fun reviewHeading(send: PreparedSend, fromName: String, toName: AnnotatedString): AnnotatedString =
+internal fun reviewHeading(send: PreparedSend, fromName: String, toName: AnnotatedString): AnnotatedString =
     headingWithRecipient("Send ${amountText(send)} from ${isolated(fromName)} to ", toName)
 
 /** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */
@@ -846,14 +868,25 @@ internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, St
 /**
  * The rows under the recipient on the Review page, in the order Lensly shows them: the amount, the most the fee can be, the nonce the send uses (#1894),
  * the network and the sender, named with its full address.
+ * A token that is not in the [bundled] list adds three rows after the amount (#1896): its symbol, as plain text so it cannot reorder the mark, marked as
+ * a custom token that is not verified, its full
+ * contract address, and the amount in base units with the decimals the network reports. The list is empty by default, so a caller that names none marks
+ * every token.
  * A send ends with the hash of its calldata only when Lensly cannot read that calldata, the same condition under which Lensly shows the hash row.
  */
 internal fun reviewRows(
     send: PreparedSend,
     fromName: String,
     from: SummaryRow = SummaryRow("From", "${isolated(fromName)} (${groupAddress(send.from)})"),
+    bundled: List<Token> = emptyList(),
 ): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", amountText(send)))
+    val token = send.token
+    if (token != null && !TokenCatalog.isBundled(bundled, token)) {
+        add(SummaryRow("Token", "${isolated(plainNameOf(token.symbol))} · custom token, not verified"))
+        add(SummaryRow("Contract", groupAddress(token.contract), mono = true))
+        add(SummaryRow("Base Units", "${send.valueWei} (${token.decimals} decimals, as the network reports)"))
+    }
     add(SummaryRow("Max Fee", EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)))
     if (send.token == null) add(SummaryRow("Total at Most", EvmFormat.amount(send.maxCostWei, send.chain.decimals, send.chain.symbol)))
     add(SummaryRow("Nonce", send.nonce.toString()))

@@ -166,6 +166,7 @@ private sealed interface BtcSendLoad {
  * A Bitcoin send from the paired [account] of the wallet [walletId], which is fixed. The send runs on the shared Clear Air pages: the recipient, the
  * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no key.
  * It builds the unsigned transaction from public reads, and it broadcasts only a signed answer that carries the same transaction, with every input signed.
+ * The coins are read through [readCoins] when it is given (tests give it), else from the network.
  */
 @Composable
 internal fun BtcSendRoute(
@@ -175,6 +176,7 @@ internal fun BtcSendRoute(
     account: AccountId,
     mode: NetworkMode,
     onLock: () -> Unit,
+    readCoins: (suspend () -> BtcSpendable)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -247,7 +249,7 @@ internal fun BtcSendRoute(
     val own = remember(wallets) { ownAccountsOf(wallets) }
 
     // The coins the send may spend, read from the network, or from the pairing fixture in a debug build. A read failure keeps the page, with the words why.
-    suspend fun readSpendable(): BtcSpendable = DebugSpendFixture.spendable(selected.account)
+    suspend fun readSpendable(): BtcSpendable = readCoins?.invoke() ?: DebugSpendFixture.spendable(selected.account)
         ?: BtcSend.spendable(
             selected.account,
             app.scheduler,
@@ -278,7 +280,8 @@ internal fun BtcSendRoute(
     // The coins the send spends when the owner has ticked them, in the pool's order; null while the choice is automatic.
     fun chosenCoins(pool: BtcSpendable): List<BtcCoin>? = coinTicks?.let { ticks -> pool.coins.filter { coinKey(it) in ticks } }
 
-    // The coins are read when the Amount page opens, and the send is planned again whenever the owner changes what it moves or which coins it spends.
+    // The coins are read when the Amount page opens from the recipient page (Continue clears them), so that the page and its Use Max never work from a
+    // read older than the page; a read that lands clears the words of an earlier failure. A review stores the coins it read. The send is planned again whenever the owner changes what it moves or which coins it spends.
     val onSendPage = step is BtcSendStep.Amount || step is BtcSendStep.Coins
     LaunchedEffect(onSendPage) {
         if (!onSendPage) return@LaunchedEffect
@@ -287,6 +290,7 @@ internal fun BtcSendRoute(
                 .onSuccess { (pool, stored) ->
                     attempts = stored
                     spendable = pool
+                    notice = null
                 }
                 .onFailure { notice = ownerWords(it, NETWORK_FAILED) }
         }
@@ -318,6 +322,7 @@ internal fun BtcSendRoute(
         }
     }
 
+    // The coins and attempts of the read the plan used replace the page's, whether the plan is made or refused, so the page's Use Max then comes from that read.
     fun review() {
         busy = true
         notice = null
@@ -330,25 +335,23 @@ internal fun BtcSendRoute(
                     // The coins are read again here, not reused from the Amount page, so a coin spent since then is not planned.
                     val pool = readSpendable()
                     val stored = readAttempts()
-                    // A send that replaces a pending send is never planned on new coins instead: when that send's coins are no longer pending (it
-                    // confirmed, or another transaction took its place), the send is refused and the owner sees the sheet without the choice.
-                    val replaced = replacedAtReview(replaceTxid, pool, stored)
-                    Triple(pool, stored, BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool), replaced))
+                    Triple(pool, stored, runCatching {
+                        // A send that replaces a pending send is never planned on new coins instead: when that send's coins are no longer pending (it
+                        // confirmed, or another transaction took its place), the send is refused and the owner sees the sheet without the choice.
+                        val replaced = replacedAtReview(replaceTxid, pool, stored)
+                        BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool), replaced)
+                    })
                 }
             }
             busy = false
-            outcome.fold(
-                onSuccess = { (pool, stored, plan) ->
-                    attempts = stored
-                    spendable = pool
-                    step = BtcSendStep.Review(plan)
-                },
+            outcome.onSuccess { (pool, stored) ->
+                attempts = stored
+                spendable = pool
+            }
+            outcome.mapCatching { (_, _, plan) -> plan.getOrThrow() }.fold(
+                onSuccess = { plan -> step = BtcSendStep.Review(plan) },
                 onFailure = { error ->
-                    if (error is PendingSendGone) {
-                        attempts = error.attempts
-                        spendable = error.pool
-                        replaceTxid = null
-                    }
+                    if (error is PendingSendGone) replaceTxid = null
                     notice = ownerWords(error, PREPARE_FAILED)
                 },
             )
@@ -523,7 +526,10 @@ internal fun BtcSendRoute(
                     recipientStatus = RECIPIENT_SCAN_HINT
                     step = BtcSendStep.ScanRecipient
                 },
-                onContinue = { step = BtcSendStep.Amount },
+                onContinue = {
+                    spendable = null
+                    step = BtcSendStep.Amount
+                },
                 backLabel = backLabel,
                 offline = offline,
                 onBack = { navController.popBackStack() },
@@ -534,6 +540,7 @@ internal fun BtcSendRoute(
             status = recipientStatus,
             onText = ::onRecipientText,
             onCancel = { step = BtcSendStep.Recipient },
+            onStatusHidden = { recipientStatus = RECIPIENT_SCAN_HINT },
         )
         BtcSendStep.Amount -> {
             val pool = spendable
@@ -654,7 +661,7 @@ internal fun BtcSendRoute(
                 rows = btcRows(current.plan, fromName, fromPath),
                 warnings = warnings,
                 notice = notice,
-                confirm = coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null },
+                confirms = listOfNotNull(coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }),
                 onShow = { if (btcMayShow(current.plan, coinsTickedFor)) confirm(current.plan) },
                 onEdit = {
                     notice = null

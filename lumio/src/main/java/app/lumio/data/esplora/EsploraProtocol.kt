@@ -56,7 +56,7 @@ object EsploraProtocol {
                 is AddressStats -> EsploraParse.addressStats(get(http, "$base/address/${req.address}", notFoundIsAnswer = false))
                 is AddressTxs -> EsploraParse.txs(get(http, "$base/address/${req.address}/txs", notFoundIsAnswer = false))
                 is AddressUtxos -> EsploraParse.utxos(get(http, "$base/address/${req.address}/utxo", notFoundIsAnswer = false))
-                    .map { Utxo(it.txid, it.vout, it.valueSats, it.blockHeight) }
+                    .map { Utxo(it.txid, it.vout, it.valueSats, it.blockHeight, it.blockHash) }
                 is FeeEstimates -> EsploraParse.feeEstimates(get(http, "$base/fee-estimates", notFoundIsAnswer = false))
                 is Block -> EsploraParse.block(get(http, "$base/block/${req.hash}", notFoundIsAnswer = true))
                 is BlockHashAt -> EsploraParse.blockHash(get(http, "$base/block-height/${req.height}", notFoundIsAnswer = true))

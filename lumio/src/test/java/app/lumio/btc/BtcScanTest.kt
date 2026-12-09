@@ -111,7 +111,7 @@ class BtcScanTest {
     /** Both servers answer the same history: the first receive address holds [sats] confirmed, in one unspent output. */
     private fun fund(sats: Long) {
         val address = account.receiveAddress(0)
-        val utxo = """[{"txid":"${"a".repeat(64)}","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000}}]"""
+        val utxo = """[{"txid":"${"a".repeat(64)}","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}"}}]"""
         for (server in listOf(first, second)) {
             server.stats[address] = addressJson(chain = side(fundedSum = sats, fundedCount = 1, txCount = 1))
             server.utxos[address] = utxo
@@ -597,7 +597,7 @@ class BtcScanTest {
         // Esplora lists a transaction in a block that is above the tip Electrum reports, as when Electrum lags by 77 blocks.
         val block = ELECTRUM_TIP + 77
         val tx = """[{"txid":"${"a".repeat(64)}","vin":[],"vout":[{"scriptpubkey_address":"${receive[0]}","value":120000}],""" +
-            """"status":{"confirmed":true,"block_height":$block,"block_time":1700000000}}]"""
+            """"status":{"confirmed":true,"block_height":$block,"block_hash":"${"b".repeat(64)}","block_time":1700000000}}]"""
         for (server in listOf(first, second)) server.txs[receive[0]] = tx
         electrumServer().use { fake ->
             val pool = ElectrumPool(servers = listOf(ElectrumServer("localhost", Trust.Pinned(TestIdentities.server.spkiSha256), port = fake.port)))
@@ -902,7 +902,7 @@ class BtcScanTest {
     @Test
     fun aScanWhoseUnspentTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
         fun outputs(vararg sats: Long) = sats.withIndex().joinToString(",", "[", "]") { (vout, value) ->
-            """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000}}"""
+            """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}"}}"""
         }
         // Address 0 lists two outputs of the whole supply each: each is an amount, and their sum is not.
         assertUnreadableAndStoredScanStays {
@@ -943,7 +943,7 @@ class BtcScanTest {
         // sum (EsploraParse.checkTotals), so this half held before issue #2276; netSats above is the sum that the scan itself takes.
         fund(sats = 120_000L)
         val json = """[{"txid":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","vin":[],"vout":[{"scriptpubkey_address":"$mine","value":$SUPPLY},""" +
-            """{"scriptpubkey_address":"$mine","value":$SUPPLY}],"status":{"confirmed":true,"block_height":850000,"block_time":1}}]"""
+            """{"scriptpubkey_address":"$mine","value":$SUPPLY}],"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}","block_time":1}}]"""
         for (server in listOf(first, second)) server.txs[mine] = json
         assertFailsWith<ProviderError.Unreadable> { scanAccount(ref, this.scheduler(), Priority.FOREGROUND, nowMs = 1L, detail = true) }
 

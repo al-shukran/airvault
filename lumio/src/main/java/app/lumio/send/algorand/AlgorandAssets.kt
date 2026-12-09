@@ -1,5 +1,6 @@
 package app.lumio.send.algorand
 
+import app.lensly.app.plainNameOf
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AsaHolding
 import app.lumio.data.provider.AsaInfo
@@ -24,6 +25,9 @@ object AlgorandAssets {
     /** ALGO's decimal places: a microAlgo is a millionth of an ALGO. */
     private const val ALGO_DECIMALS = 6
 
+    /** The longest unit name an asset may have: 8 bytes, so at most 8 characters. */
+    private const val UNIT_NAME_MAX = 8
+
     /** ALGO, which the account always holds. */
     val native = AlgorandAsset(assetId = null, symbol = "ALGO", decimals = ALGO_DECIMALS, held = null)
 
@@ -44,10 +48,16 @@ object AlgorandAssets {
     fun choices(holdings: List<AsaHolding>, infos: Map<ULong, AsaInfo>): List<AlgorandAsset> =
         listOf(native) + holdings.filter { it.amount.signum() > 0 }.map { asset(it.assetId, infos).copy(held = it.amount) }
 
-    private fun asset(assetId: ULong, infos: Map<ULong, AsaInfo>): AlgorandAsset {
-        val info = checkNotNull(infos[assetId]) { "No params for asset $assetId." }
-        return AlgorandAsset(assetId, info.unitName.ifEmpty { "ASA $assetId" }, info.decimals, held = null)
-    }
+    private fun asset(assetId: ULong, infos: Map<ULong, AsaInfo>): AlgorandAsset = asset(assetId, checkNotNull(infos[assetId]) { "No params for asset $assetId." })
+
+    /** The asset [assetId] with the unit name and decimals of its params [info], before the account holds it. */
+    fun asset(assetId: ULong, info: AsaInfo): AlgorandAsset = AlgorandAsset(assetId, symbolOf(assetId, info.unitName), info.decimals, held = null)
+
+    /**
+     * The name Lumio shows for the asset [assetId]: its [unitName], which the asset's creator chose, as plain text ([plainNameOf]), so a direction
+     * character cannot reorder the sentence around it. An asset with no visible unit name is named by its ID.
+     */
+    fun symbolOf(assetId: ULong, unitName: String): String = plainNameOf(unitName, UNIT_NAME_MAX).ifEmpty { "ASA $assetId" }
 
     /**
      * The plan of a send of [amount] of [asset] from the account of [signer] to [to] on [network], at [funds]: an ALGO payment, a transfer of an asset the

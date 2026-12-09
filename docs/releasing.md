@@ -77,7 +77,8 @@ The rebuild match protects the APK against one tampered build runner, and nothin
   it, and the hashes match. The sign job signs that APK.
 - The match needs a build whose bytes do not depend on the build folder. `app/src/main/cpp/CMakeLists.txt` maps the source and
   build folders to `.` and uses a content build id; `scripts/ci/check-workflow-guards.sh` fails a pull request that removes
-  those flags, and `scripts/ci/check-reproducible-build.sh` builds both APKs twice locally and compares them.
+  those flags, and `scripts/ci/check-reproducible-build.sh` builds both APKs twice and compares them, by hand or in the scheduled `reproducible`
+  job of `nightly.yml`, which opens an issue when they differ.
 - `aapt2`, `zipalign` and `apksigner` parse that APK. A malicious APK reaches those tools on the runner
   that holds the keys.
 - The `publish` job checks that the APK is signed with the v2 and v3 schemes by a single certificate. It does not compare the

@@ -98,8 +98,8 @@ class SignDecodedRequestTest {
     }
 
     /**
-     * A Solana request that a rule of the check refuses from the request alone is refused at decode, so no key is opened for it (#2250). One
-     * request for each such rule; the sign-data builders are in SolanaSignerTest, whose table this one follows.
+     * A Solana request that a rule of the check, or a header rule of the signer, refuses from the request alone is refused at decode, so no key is
+     * opened for it (#2250). One request for each such rule; the sign-data builders are in SolanaSignerTest, whose table this one follows.
      */
     @Test
     fun aSolanaRequestTheRulesRefuseOpensNoKey() {
@@ -120,6 +120,10 @@ class SignDecodedRequestTest {
             ),
             "a transaction sent as a message" to solana(SOL_TRANSACTION, signType = 2L),
             "a message that is not off-chain" to solana(byteArrayOf(1, 2, 3), signType = 2L),
+            "a request with no requestId" to solana(SOL_TRANSACTION, requestId = null),
+            "a header that names another path" to solana(SOL_TRANSACTION).let {
+                it.copy(header = it.header.copy(signers = listOf(SignerRef(0x12121212, SOL_PATH.dropLast(1) + PathStep(1, true)))))
+            },
         )
         for ((name, request) in cases) {
             val events = mutableListOf<String>()
@@ -136,12 +140,18 @@ class SignDecodedRequestTest {
     }
 
     /** A Solana request for account 0 of [path] with sign data [signData], its header as the parser writes it. */
-    private fun solana(signData: ByteArray, path: List<PathStep> = SOL_PATH, origin: String = "solflare", signType: Long = 1L): AppRequest {
+    private fun solana(
+        signData: ByteArray,
+        path: List<PathStep> = SOL_PATH,
+        origin: String = "solflare",
+        signType: Long = 1L,
+        requestId: ByteArray? = ByteArray(16) { 0x11 },
+    ): AppRequest {
         val components = path.flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
         val body = Cbor.encode(
             Cbor.Dict(
-                listOf(
-                    Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(ByteArray(16) { 0x11 })),
+                listOfNotNull(
+                    requestId?.let { Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(it)) },
                     Cbor.Uint(2L) to Cbor.Bytes(signData),
                     Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components), Cbor.Uint(2L) to Cbor.Uint(0x12121212L)))),
                     Cbor.Uint(5L) to Cbor.Text(origin),

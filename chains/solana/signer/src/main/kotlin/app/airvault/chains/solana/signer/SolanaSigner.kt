@@ -15,7 +15,7 @@ import app.airvault.core.signer.SignerApp
 import app.lensly.core.parse.READER_FALLBACK
 
 /** The reason for a request that names no requestId, which the response must echo. */
-private const val NO_REQUEST_ID = "The request has no requestId to echo."
+internal const val NO_REQUEST_ID = "The request has no requestId to echo."
 
 /**
  * The Lensly side of the Solana chain app: its manifest, its request parser, its address codec, and the signing of an approved request.
@@ -30,13 +30,16 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
     /**
      * Reads the request before any key is opened: its sign request, its sign data as the review reads it, and the instructions of that sign data.
      * A request that a rule of the check refuses from the request alone ([SolanaRequestCheck.requestOnlyRefusal]) is [SolanaDecoded.Rejected] with
-     * that rule's reason, so no key is opened for it (#2250).
+     * that rule's reason, so no key is opened for it (#2250). So is a request that [sign] refuses from the request and its header alone: one with
+     * no requestId, or whose header does not name exactly one signer on the request's own path.
      */
     override fun decode(request: AppRequest): SolanaDecoded {
         val sol = when (val decoded = SolSignRequest.decode(request.body)) {
             is SolSignRequest.Result.Ok -> decoded.request
             is SolSignRequest.Result.Rejected -> return SolanaDecoded.Rejected(SolanaRefusals.shown(decoded.reason))
         }
+        if (sol.requestId == null) return SolanaDecoded.Rejected(NO_REQUEST_ID)
+        if (request.header.signers.singleOrNull()?.path != sol.derivationPath) return SolanaDecoded.Rejected(SolanaRequestCheck.PATH_REFUSED)
         val signData = SolanaRequestCheck.readSignData(sol)
         val instructions = SolanaRequestCheck.instructionsOf(signData)
         SolanaRequestCheck.requestOnlyRefusal(sol, signData, instructions)?.let { return SolanaDecoded.Rejected(it) }

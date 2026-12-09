@@ -303,6 +303,19 @@ class EsploraProtocolTest {
 
         reply(200, """[{"txid":"$txid","vout":0,"value":1,"status":{"confirmed":true,"block_height":-1}}]""")
         assertEquals(SHAPE_MESSAGE, assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }.message)
+
+        // #3063: a confirmed unspent output names its block, which a send checks at its height; one that names none is refused.
+        for (hash in listOf("", ""","block_hash":""""", ""","block_hash":"zz"""")) {
+            reply(200, """[{"txid":"$txid","vout":0,"value":1,"status":{"confirmed":true,"block_height":850000$hash}}]""")
+            val failure = assertFailsWith<ProviderError.Unreadable>(hash) { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }
+            assertEquals(SHAPE_MESSAGE, failure.message)
+        }
+    }
+
+    @Test
+    fun anUnspentOutputKeepsTheBlockItIsListedIn(): Unit = runBlocking {
+        reply(200, utxosJson(1L))
+        assertEquals("b".repeat(64), EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http).single().blockHash)
     }
 
     @Test
@@ -420,7 +433,7 @@ class EsploraProtocolTest {
 
     /** `GET /address/{address}/utxo` with one confirmed output of [sats]. */
     private fun utxosJson(sats: Long): String =
-        """[{"txid":"$txid","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000}}]"""
+        """[{"txid":"$txid","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}"}}]"""
 
     @Test
     fun aConfirmedSpendOfMoreThanWasFundedIsRefused(): Unit = runBlocking {

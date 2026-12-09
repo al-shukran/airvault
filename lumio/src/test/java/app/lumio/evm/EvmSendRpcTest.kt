@@ -156,6 +156,27 @@ class EvmSendRpcTest {
         assertEquals(BigInteger.valueOf(78_002L), runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, BigInteger.valueOf(12_500_000L), usdc, listed = true) }.ready().gasLimit)
     }
 
+    /** An estimate of 1,000,000 gas is taken, times 1.5 (#1895). */
+    @Test
+    fun anEstimateOfAMillionIsUsed() {
+        answers["eth_estimateGas"] = "\"0x" + 1_000_000L.toString(16) + "\""
+
+        assertEquals(BigInteger.valueOf(1_500_000L), runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready().gasLimit)
+    }
+
+    /** An estimate above 1,000,000 gas for a transfer or a token transfer is handled as no estimate: the owner sets the gas limit (#1895, #1927). */
+    @Test
+    fun anEstimateAboveAMillionIsHandledAsNoEstimate() {
+        answers["eth_estimateGas"] = "\"0x" + 1_000_001L.toString(16) + "\""
+        val native = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }
+
+        answers["eth_call"] = balanceAnswer(BigInteger.valueOf(100_000_000L))
+        val token = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, BigInteger.valueOf(12_500_000L), usdc, listed = true) }
+
+        assertEquals(BigInteger.valueOf(100_000L), (native as SendPreparation.NeedsGasLimit).suggestedGas)
+        assertEquals(BigInteger.valueOf(300_000L), (token as SendPreparation.NeedsGasLimit).suggestedGas)
+    }
+
     /** A refused estimate (an error, or an answer that does not read) prepares no send: the owner sets the gas limit, starting from 100,000 (#1927). */
     @Test
     fun aRefusedEstimateOfANativeSendSuggests100000AndPreparesNothingSilently() {

@@ -1,0 +1,1 @@
+A cancel the balance cannot pay at its fee now says so on its review, with the balance and the most it can cost, and Cancel This Send stays off until Change Fee sets a fee the balance pays; Lensly is no longer asked to sign a cancel the balance cannot pay.

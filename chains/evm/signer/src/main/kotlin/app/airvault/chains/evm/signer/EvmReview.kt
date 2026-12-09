@@ -165,7 +165,9 @@ class EvmReviewBuilder(
             request.origin?.let { origin ->
                 val field = FieldPath("evm.origin")
                 decoded += field
-                header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field)
+                // A claimed origin with a character outside basic Latin can look the same as another origin, so its row says so.
+                val notes = if (outsideBasicLatin(origin)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
+                header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field, notes = notes)
             }
         }
 
@@ -1329,8 +1331,16 @@ internal const val UNREAD_PERMIT_WARNING = "Lensly cannot read this permit. It c
 /** The check ticked for [UNREAD_PERMIT_WARNING], by name. */
 internal const val ACK_UNREAD_PERMIT = "I understand Lensly cannot read this permit."
 
+/** The DANGER on an EIP-3009 authorization (TransferWithAuthorization, ReceiveWithAuthorization) (#2937). */
+internal const val TRANSFER_AUTHORIZATION_WARNING =
+    "This signature can move tokens with no transaction from you. Check who gets them and how many before you sign."
+
+/** The check ticked for [TRANSFER_AUTHORIZATION_WARNING], by name. */
+internal const val ACK_TRANSFER_AUTHORIZATION = "I understand this signature can move tokens."
+
 internal const val CODE_UNLIMITED = "evm.unlimited-approval"
 internal const val CODE_UNREAD_PERMIT = "evm.unread-permit"
+internal const val CODE_TRANSFER_AUTHORIZATION = "evm.transfer-authorization"
 internal const val CODE_ALL_NFTS = "evm.approval-for-all"
 internal const val CODE_FOREIGN_FROM = "evm.foreign-from"
 internal const val CODE_UNKNOWN_CALL = "evm.unknown-call"

@@ -200,10 +200,18 @@ object VaultRole {
 /**
  * The vault format version. `header.bin` and `unlock.bin` both hold it after their magic, and the slot key label names it (see [Vault]).
  * A vault with a file of any other version is unverifiable, so an unlock erases it, and nothing is migrated (see [VaultFormatChangedException]).
- * Used by :vault. Format 6 (#2661): a Single Key wallet's meta record holds its address, and no older meta record is read, so a vault of
+ * Lumio also reads [LUMIO_110_VAULT_FORMAT]. Used by :vault. Format 6 (#2661): a Single Key wallet's meta record holds its address, and no older meta record is read, so a vault of
  * Lensly 1.3.0 (format 5) is erased at its first unlock, not opened with its wallets unreadable.
  */
 const val VAULT_FORMAT_VERSION: Byte = 6
+
+/**
+ * The vault format of Lumio 1.1.0 (#3059). Its `header.bin` and `unlock.bin` differ from those of [VAULT_FORMAT_VERSION] only in the
+ * version byte and in the labels that name the version, so Lumio reads them and its released vault keeps working after an update. A vault
+ * of this format keeps it from then on: the decoy slot could be sealed again only with the Duress Password, so nothing is migrated. Lensly
+ * never reads it, and a Lensly vault of format 5 is erased. Used by :vault.
+ */
+const val LUMIO_110_VAULT_FORMAT: Byte = 5
 
 /**
  * Contents of `unlock.bin`, which holds one slot for the real vault and one for the decoy vault that a Duress Password
@@ -235,42 +243,51 @@ object VaultKeyFile {
 
     private val TAG_LABEL = "lensly.vault.slot-tag".toByteArray(Charsets.US_ASCII)
 
-    /** AAD of the two wrapping layers. It keeps the layers apart and ties each blob to this format. */
-    val SOFTWARE_AAD = "lensly.vault.key.sw.v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
-    val HARDWARE_AAD = "lensly.vault.key.hw.v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
+    /** AAD of the two wrapping layers of vault [format]. It keeps the layers apart and ties each blob to its format. */
+    fun softwareAad(format: Byte): ByteArray = "lensly.vault.key.sw.v$format".toByteArray(Charsets.US_ASCII)
+    fun hardwareAad(format: Byte): ByteArray = "lensly.vault.key.hw.v$format".toByteArray(Charsets.US_ASCII)
+
+    /** The AADs of [VAULT_FORMAT_VERSION]. */
+    val SOFTWARE_AAD = softwareAad(VERSION)
+    val HARDWARE_AAD = hardwareAad(VERSION)
+
+    /** Whether a file of vault [format] is read: the current one, and [LUMIO_110_VAULT_FORMAT] only with [readsLumio110] (Lumio). */
+    fun reads(format: Byte, readsLumio110: Boolean): Boolean = format == VERSION || (readsLumio110 && format == LUMIO_110_VAULT_FORMAT)
 
     /** SHA-256 of the file [bytes] in lower-case hex. The Failure Delay state holds it, so only the file last written opens (see [FailureState.keyFileDigest]). */
     fun digestOf(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     /** The two slots of a file, in file order. */
-    class Contents internal constructor(val slots: List<ByteArray>) {
+    class Contents internal constructor(val slots: List<ByteArray>, val format: Byte) {
         /** The sealed software blob of slot [index]. */
         fun sealedOf(index: Int): ByteArray = sealedPartOf(slots[index])
     }
 
     /**
-     * Parses `unlock.bin`. A file of another version throws [VaultFormatChangedException], and an unlock erases the vault. Any other size or
-     * magic is damaged.
+     * Parses `unlock.bin`. A file of a version that is not read (see [reads]) throws [VaultFormatChangedException], and an unlock erases
+     * the vault. Any other size or magic is damaged. The result carries the version as its format.
      */
-    fun decode(bytes: ByteArray): Contents {
+    fun decode(bytes: ByteArray, readsLumio110: Boolean = false): Contents {
         val damaged = VaultException("The vault key file is damaged or not in a format this application reads.")
         if (bytes.size < PREFIX_BYTES || !bytes.copyOf(4).contentEquals(MAGIC)) throw damaged
-        if (bytes[4] != VERSION) throw VaultFormatChangedException()
+        if (!reads(bytes[4], readsLumio110)) throw VaultFormatChangedException()
         if (bytes.size != FILE_BYTES) throw damaged
         return Contents(
             listOf(
                 bytes.copyOfRange(PREFIX_BYTES, PREFIX_BYTES + SLOT_BYTES),
                 bytes.copyOfRange(PREFIX_BYTES + SLOT_BYTES, FILE_BYTES),
             ),
+            bytes[4],
         )
     }
 
-    /** The file for two [slots], written in random order. Each slot must be [SLOT_BYTES] long. */
-    fun encode(slots: List<ByteArray>, random: SecureRandom): ByteArray {
+    /** The file of vault [format] for two [slots], written in random order. Each slot must be [SLOT_BYTES] long. */
+    fun encode(slots: List<ByteArray>, random: SecureRandom, format: Byte = VERSION): ByteArray {
         require(slots.size == 2 && slots.all { it.size == SLOT_BYTES }) { "A vault key file holds two slots." }
+        require(reads(format, readsLumio110 = true)) { "A vault key file is of format $VERSION or $LUMIO_110_VAULT_FORMAT." }
         val (first, second) = if (random.nextBoolean()) slots[0] to slots[1] else slots[1] to slots[0]
-        return MAGIC + byteArrayOf(VERSION) + first + second
+        return MAGIC + byteArrayOf(format) + first + second
     }
 
     /** A slot that holds [sealed], the sealed blob of [vaultKey], under a fresh nonce and the tag that names the vault. */

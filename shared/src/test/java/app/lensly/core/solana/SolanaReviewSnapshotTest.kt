@@ -138,6 +138,30 @@ class SolanaReviewSnapshotTest {
         assertTrue(checkedCount > 0, "no transaction case was reviewed")
     }
 
+    /**
+     * The Base Fee, Priority Fee and Max Fee rows show fees the review computes, so none of them is the row of a signed field (#2219). The
+     * compute unit price is shown only by its Compute Price row: a review without that row leaves the price unaccounted.
+     */
+    @Test
+    fun theFeeRowsAreNotTheRowsOfSignedFields() {
+        val price = FieldPath("solana.computeUnitPrice")
+        var priced = 0
+        for ((name, request) in cases()) {
+            if (request.signType != SolSignType.TRANSACTION) continue
+            val outcome = SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))
+            val review = (outcome as? SolanaRequestCheck.Result.Ok)?.review?.toReview() ?: continue
+            for (label in listOf("Base Fee", "Priority Fee", "Max Fee")) {
+                val row = review.facts.single { it.label == label }
+                assertTrue(row.field !in review.coverage.decoded, "$name: the $label row is the row of the signed field ${row.field}")
+            }
+            if (price !in review.coverage.decoded) continue
+            val withoutPriceRow = review.copy(sections = review.sections.map { s -> s.copy(rows = s.rows.filter { it.label != "Compute Price" }) })
+            assertTrue(price in withoutPriceRow.unaccounted(), "$name: the compute unit price counts as shown without its Compute Price row")
+            priced++
+        }
+        assertTrue(priced > 0, "no case sets a compute unit price")
+    }
+
     /** Every case the check reviews decodes as Ok: the request-only rules that the signer's decode runs refuse none of them (#2250). */
     @Test
     fun decodeAcceptsEveryReviewedFixture() {
@@ -149,11 +173,14 @@ class SolanaReviewSnapshotTest {
         }
     }
 
-    /** The sol-sign-request bytes of [request], with its keys in ascending order as every producer writes them. */
+    /**
+     * The sol-sign-request bytes of [request], with its keys in ascending order as every producer writes them. A case without a requestId gets
+     * one, as every wallet sends one and the signer refuses a request without it.
+     */
     private fun cbor(request: SolSignRequest): ByteArray {
         val components = request.derivationPath.flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
         val fields = buildList {
-            request.requestId?.let { add(Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(it))) }
+            add(Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(request.requestId ?: ByteArray(16) { 0x11 })))
             add(Cbor.Uint(2L) to Cbor.Bytes(request.signData))
             add(Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components)))))
             request.address?.let { add(Cbor.Uint(4L) to Cbor.Bytes(it)) }

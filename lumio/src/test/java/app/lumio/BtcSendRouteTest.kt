@@ -1,0 +1,233 @@
+package app.lumio
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import app.airvault.core.model.AccountId
+import app.lensly.app.VaultGate
+import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.PairingPayload
+import app.lensly.app.testVaultGate
+import app.lensly.core.btc.BtcCoin
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.BtcWatchOnly
+import app.lensly.core.btc.BtcWatchOnlyAccount
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.btc.BtcSendInput
+import app.lumio.btc.BtcSpendable
+import app.lumio.btc.OrdState
+import app.lumio.btc.btcText
+import app.lumio.btc.scriptOf
+import app.lumio.data.net.Networks
+import app.lumio.network.NetworkMode
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairImport
+import app.lumio.pair.PairedWallets
+import com.sparrowwallet.hummingbird.UR
+import fr.acinq.bitcoin.ByteVector
+import fr.acinq.bitcoin.ByteVector32
+import fr.acinq.bitcoin.OutPoint
+import fr.acinq.bitcoin.Satoshi
+import fr.acinq.bitcoin.Transaction
+import fr.acinq.bitcoin.TxHash
+import fr.acinq.bitcoin.TxIn
+import fr.acinq.bitcoin.TxOut
+import java.io.File
+import java.io.IOException
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+/** The Bitcoin Amount page and its Use Max work from the newest read of the coins: the one made when the page opened, or the one a review made. */
+@RunWith(RobolectricTestRunner::class)
+class BtcSendRouteTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val account: BtcWatchOnlyAccount = BtcWatchOnly.accounts(PairFixtures.seed, BtcNetwork.TESTNET4).first()
+
+    /** The coins the next read gives. */
+    @Volatile
+    private var coins: BtcSpendable = poolOf(100_000L)
+
+    /** Whether the next read of the coins fails. */
+    @Volatile
+    private var readFails = false
+
+    @Test
+    fun theAmountPageReadsTheCoinsAgainWhenItOpens() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        coins = poolOf(50_000L)
+        continueToAmount()
+        // The read runs off the main thread, so waitForIdle does not wait for it: wait until the page shows coins.
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(50_000L)} available") || shown("${btcText(100_000L)} available") }
+
+        assertTrue(shown("${btcText(50_000L)} available"), "The Amount page shows the coins read before it opened.")
+    }
+
+    @Test
+    fun aRefusedReviewLeavesUseMaxOnTheCoinsTheReviewRead() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue(amountSats() > 50_000L)
+
+        // The coins drop before the review, so the review refuses the amount Use Max filled from the read the page opened with.
+        coins = poolOf(50_000L)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("More than your available", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+        assertTrue(shown("${btcText(50_000L)} available"), "The page still shows the coins the review did not use.")
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitForIdle()
+        val max = amountSats()
+        assertTrue(max in 1..50_000L, "Use Max filled $max sat, more than the coins the review read.")
+    }
+
+    @Test
+    fun aReadThatWorksWhenThePageOpensAgainClearsTheWordsOfAFailedOne() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        readFails = true
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        readFails = false
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+
+        assertFalse(compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty(), "The page says the network could not be read next to the coins it read.")
+    }
+
+    private fun continueToAmount() {
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+    }
+
+    private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    private fun amountSats(): Long =
+        BtcSendInput.amountSats(compose.onAllNodes(hasSetTextAction())[0].fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+
+    private fun showSend(wallet: OpenWallet) {
+        goOnline()
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BtcSendRoute(
+                        navController = rememberNavController(),
+                        gate = wallet.gate,
+                        walletId = wallet.walletId,
+                        account = wallet.accountId,
+                        mode = NetworkMode.TESTNET,
+                        onLock = {},
+                        readCoins = { if (readFails) throw IOException("unreachable") else coins },
+                    )
+                }
+            }
+        }
+    }
+
+    /** One confirmed plain coin of [sats] at the account's receive address 0. */
+    private fun poolOf(sats: Long): BtcSpendable {
+        val funding = Transaction(
+            version = 2,
+            txIn = listOf(TxIn(OutPoint(TxHash(ByteVector32(ByteArray(32) { sats.toByte() })), 0L), ByteVector.empty, 0xFFFFFFFFL)),
+            txOut = listOf(TxOut(Satoshi(sats), ByteVector(scriptOf(BtcNetwork.TESTNET4, account.receiveAddress(0))))),
+            lockTime = 0L,
+        )
+        return BtcSpendable(listOf(BtcCoin(funding, 0, 0, 0)), nextChangeIndex = 0, states = mapOf((funding.txid.toString() to 0) to OrdState.PLAIN))
+    }
+
+    /** The send pages need a connection to review, so the test reports one: Robolectric starts with no network. */
+    private fun goOnline() {
+        val manager = ApplicationProvider.getApplicationContext<Context>().getSystemService(ConnectivityManager::class.java)
+        shadowOf(manager).setDefaultNetworkActive(true)
+        val network = checkNotNull(manager.activeNetwork)
+        val internet = NetworkCapabilities()
+        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType)
+            .invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(network, internet)
+    }
+
+    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
+
+    /** A vault with one paired wallet that has the testnet4 Bitcoin account [account]. */
+    private fun openVaultWithBitcoinWallet(): OpenWallet {
+        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
+        return runBlocking {
+            assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
+            val gate = testVaultGate(vault)
+            val session = unlocked(vault.unlock(OPENER.toCharArray()))
+            gate.adopt(session, gate.unlockEpoch())
+            val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.bitcoinAccount(account, "Bitcoin")))
+            PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            val wallet = PairedWallets.list(session).single()
+            OpenWallet(gate, wallet.id, AccountId.of(Networks.BTC_TESTNET4, account.receiveAddress(0)))
+        }
+    }
+
+    private fun roundTrip(payload: PairingPayload): PairingPayload =
+        PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null)))
+
+    private fun unlocked(result: UnlockResult): VaultSession {
+        assertIs<UnlockResult.Unlocked>(result)
+        return result.session
+    }
+
+    private companion object {
+        const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val READ_FAILED = "The Bitcoin network could not be read. Try again."
+        val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
+    }
+}

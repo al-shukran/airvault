@@ -177,6 +177,37 @@ class SolanaSignerTest {
         }
     }
 
+    /**
+     * A request that [SolanaSigner.sign] refuses from the request and its header alone, before any key, refuses at decode with the same reason, so
+     * decode reports no success for it (#2250).
+     */
+    @Test
+    fun decodeRefusesWhatSignRefusesFromTheRequestAndItsHeader() {
+        val valid = request()
+        val otherPath = listOf(SignerRef(FINGERPRINT.toInt(), listOf(PathStep(44, true), PathStep(501, true), PathStep(1, true))))
+        val cases = listOf(
+            Triple("a request with no requestId", NO_REQUEST_ID, request(requestId = null)),
+            Triple("a header that names another path", SolanaRequestCheck.PATH_REFUSED, valid.copy(header = valid.header.copy(signers = otherPath))),
+            Triple("a header that names no signer", SolanaRequestCheck.PATH_REFUSED, valid.copy(header = valid.header.copy(signers = emptyList()))),
+            Triple(
+                "a header that names two signers",
+                SolanaRequestCheck.PATH_REFUSED,
+                valid.copy(header = valid.header.copy(signers = valid.header.signers + valid.header.signers)),
+            ),
+        )
+        for ((name, reason, request) in cases) {
+            val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(request.body), name).request
+            val signData = SolanaRequestCheck.readSignData(sol)
+            val unchecked = SolanaDecoded.Ok(request, sol, signData, SolanaRequestCheck.instructionsOf(signData))
+            val keys = FakeKeys(derived = SIGNER)
+            val refused = assertFailsWith<IllegalArgumentException>(name) { SolanaSigner.sign(unchecked, approval(valid), keys) }
+            assertEquals(reason, refused.message, name)
+            assertEquals(0, keys.publicKeyReads, name)
+
+            assertEquals(reason, assertIs<SolanaDecoded.Rejected>(SolanaSigner.decode(request), name).reason, name)
+        }
+    }
+
     /** The valid requests of this class decode as Ok: the request-only rules refuse none of them. */
     @Test
     fun decodeAcceptsTheValidRequests() {

@@ -63,6 +63,7 @@ internal object Fields {
     val baseFee = FieldPath("solana.baseFee")
     val instructions = FieldPath("solana.instructions")
     val maxFee = FieldPath("solana.maxFee")
+    val priorityFee = FieldPath("solana.priorityFee")
     val program = FieldPath("solana.program")
     val from = FieldPath("solana.from")
     val to = FieldPath("solana.to")
@@ -250,7 +251,7 @@ private fun SolanaRequestReview.facts(): List<ReviewRow> {
             add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
         }
         add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.baseFee))
-        add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.microLamports))
+        add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.priorityFee))
         add(ReviewRow("Max Fee", DisplayValue.Text("$bound${unsignedText(maxFeeLamports)} lamports", mono = true), Fields.maxFee))
         mints.singleOrNull()?.let { add(ReviewRow("Mint", DisplayValue.Text(mintText(it), mono = true), Fields.mint)) }
     }
@@ -430,7 +431,7 @@ private fun seedRow(seed: String): ReviewRow =
     printableEscaped(seed)?.let { ReviewRow("Seed", DisplayValue.Text(it), Fields.seedText, notes = basicLatinNotes(seed)) }
         ?: ReviewRow("Seed", DisplayValue.Text(utf8Hex(seed)), Fields.seedText, notes = listOf(NOT_PRINTABLE_NOTE))
 
-/** The note of a row that shows the signed [text] as text: when it holds a character outside basic Latin, other text can look the same. */
+/** The note of a row that shows [text] as text (signed text or the claimed origin): with a character outside basic Latin, other text can look the same. */
 private fun basicLatinNotes(text: String): List<String> = if (outsideBasicLatin(text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
 
 private fun accountRow(label: String, chain: ChainId, account: SolanaMessageAccount, field: FieldPath) =
@@ -531,7 +532,7 @@ private class Accounted(val rows: List<ReviewRow>, val excluded: Map<FieldPath, 
  */
 private fun SolanaRequestReview.accounting(chain: ChainId): List<Accounted> = buildList {
     add(Accounted(listOf(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer))))
-    origin?.let { add(Accounted(listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))))) }
+    origin?.let { add(Accounted(listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE) + basicLatinNotes(it))))) }
     offchainMessage?.let { add(offchainAccounted(it, chain)) }
     if (message != null) signedFields().forEach { add(accounted(it, chain)) }
 }
