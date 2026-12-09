@@ -9,12 +9,14 @@ import app.lensly.core.parse.READER_FALLBACK
  * ("Input {n} ...") is outside the list: the number is a position Lensly counts, the one its review shows, and not a value the request wrote.
  */
 object BitcoinRefusals {
+    private val DEFAULT_LIMITS = ParserLimits().lowerTo(BITCOIN_LIMITS)
+
     val LIST: Set<String> = setOf(
         READER_FALLBACK,
         BitcoinRequestParser.WRONG_UR_TYPE,
-        "payload exceeds ${ParserLimits().maxPayloadBytes} bytes",
+        "payload exceeds ${DEFAULT_LIMITS.maxPayloadBytes} bytes",
         NOT_A_PSBT,
-        "The PSBT is larger than ${ParserLimits().maxSignDataBytes} bytes.",
+        "The PSBT is larger than ${DEFAULT_LIMITS.maxSignDataBytes} bytes.",
         BitcoinRequestParser.TOO_MANY_ACCOUNTS,
         BtcRefusal.SourceExcluded.reason,
         BtcRefusal.ConfirmationRequired.reason,

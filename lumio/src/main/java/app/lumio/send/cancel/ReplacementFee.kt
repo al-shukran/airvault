@@ -1,8 +1,10 @@
 package app.lumio.send.cancel
 
+import app.lumio.btc.MAX_FEE_RATE
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
+import app.lumio.send.solana.SolanaSend
 import java.math.BigInteger
 
 /** The fee per gas of an EVM transaction: its fee cap and its priority fee, in wei. A legacy transaction holds its one gas price in both. */
@@ -14,8 +16,19 @@ data class EvmFee(val maxFeePerGas: BigInteger, val maxPriorityFeePerGas: BigInt
  *
  * EVM: go-ethereum's pool (core/txpool/legacypool/list.go, list.Add, PriceBump 10) takes a transaction in a used nonce only when its fee cap and its
  * priority fee are each at least 10 % above the pending one's. Every field is measured against the highest such field of the send's pending attempts.
+ *
+ * Bitcoin (BIP125 rules 3 and 4, Bitcoin Core's rate rule): the absolute fee at least the sum of the fees of every pending attempt it conflicts with, plus
+ * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and its fee rate above the rate of each of them.
+ *
+ * Solana: no minimum. The first transaction a leader processes lands; the fee does not decide it. A cancel turns the Priority Fee switch on.
  */
 object ReplacementFee {
+    /**
+     * The fee rate a replacement pays for its own size on top of the fees it replaces (BIP125 rule 4), in sat/vB. Bitcoin Core's incremental relay
+     * fee is 100 sat/kvB on master and 1,000 sat/kvB in older releases, so 1 sat/vB meets both.
+     */
+    const val INCREMENTAL_RELAY_SAT_PER_VB = 1L
+
     private val HUNDRED = BigInteger.valueOf(100)
     private val BUMPED = BigInteger.valueOf(110)
     private val TWO = BigInteger.valueOf(2)
@@ -62,4 +75,37 @@ object ReplacementFee {
         val tip = fast.maxPriorityFeePerGas.max(least.maxPriorityFeePerGas)
         return EvmFee(maxFeePerGas = fast.maxFeePerGas.max(least.maxFeePerGas).max(tip), maxPriorityFeePerGas = tip)
     }
+
+    /**
+     * The least fee, in sat, a Bitcoin transaction of [vsize] vbytes pays to replace the pending [attempts]: the sum of their fees plus
+     * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and at least one sat more than the fee at the rate of each of them, so its rate is above
+     * theirs. Throws IllegalArgumentException when no attempt is pending, or when a pending attempt does not hold its virtual size.
+     */
+    fun bitcoinMinimumFee(attempts: List<SendAttempt>, vsize: Long): Long {
+        require(vsize > 0) { "A transaction has a size." }
+        val pending = attempts.filter { it.status == AttemptStatus.PENDING }
+        require(pending.isNotEmpty()) { "No attempt of this send is pending." }
+        val size = BigInteger.valueOf(vsize)
+        val relay = pending.fold(BigInteger.ZERO) { sum, attempt -> sum + attempt.plannedFee } + size * BigInteger.valueOf(INCREMENTAL_RELAY_SAT_PER_VB)
+        val aboveRate = pending.maxOf { attempt ->
+            val detail = requireNotNull(attempt.feeDetail as? AttemptFeeDetail.Bitcoin) { "An attempt of this send does not hold its size." }
+            // The smallest fee whose rate is above the attempt's: fee * oldVsize > oldFee * vsize.
+            attempt.plannedFee * size / BigInteger.valueOf(detail.vsize) + BigInteger.ONE
+        }
+        return relay.max(aboveRate).longValueExact()
+    }
+
+    /**
+     * The fee rate, in sat/vB, a Bitcoin cancel of [cancelVsize] vbytes starts with: [fastRate], the Fast stop of the fee sheet, raised when it is lower to
+     * the least whole rate at which the cancel pays [bitcoinMinimumFee] of the pending [attempts], and lowered when it is higher to [MAX_FEE_RATE], the
+     * highest rate the fee field accepts. Null when that least rate is above [MAX_FEE_RATE]: no rate the field accepts replaces the pending send.
+     */
+    fun bitcoinCancelRate(fastRate: Double, attempts: List<SendAttempt>, cancelVsize: Long): Double? {
+        val least = bitcoinMinimumFee(attempts, cancelVsize)
+        val leastRate = ((least + cancelVsize - 1) / cancelVsize).toDouble()
+        return if (leastRate > MAX_FEE_RATE) null else fastRate.coerceIn(leastRate, MAX_FEE_RATE)
+    }
+
+    /** The priority fee, in lamports, a Solana cancel starts with: the Priority Fee switch on, as a SOL send pays it. Solana has no replacement minimum. */
+    fun solanaCancelPriority(): Long = SolanaSend.sendPriorityFee(true)
 }

@@ -22,6 +22,7 @@ import app.airvault.core.model.checked
 import app.airvault.core.model.isPrintableText
 import app.airvault.core.model.isSingleLinePrintable
 import app.airvault.core.model.outsideBasicLatin
+import app.airvault.core.model.printableEscaped
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.AbiRows
@@ -261,12 +262,14 @@ class EvmReviewBuilder(
                 sections += ReviewSection(
                     "Not Signed",
                     typed.unsigned.map { (name, text) ->
-                        ReviewRow(
-                            "Unsigned: ${printableOrHex(name)}",
-                            DisplayValue.Text(printableOrHex(text)),
-                            null,
-                            notes = listOf(NOT_SIGNED_NOTE),
-                        )
+                        val shownName = printableOrHex(name)
+                        val shownText = printableOrHex(text)
+                        // A name or value shown as text, not as hex, with a character outside basic Latin can look like other text:
+                        // say so, as on signed rows. The check reads the text itself, so an escaped line or paragraph separator counts.
+                        val outside = (shownName == printableEscaped(name) && outsideBasicLatin(name)) ||
+                            (shownText == printableEscaped(text) && outsideBasicLatin(text))
+                        val basicLatin = if (outside) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
+                        ReviewRow("Unsigned: $shownName", DisplayValue.Text(shownText), null, notes = listOf(NOT_SIGNED_NOTE) + basicLatin)
                     },
                 )
             }

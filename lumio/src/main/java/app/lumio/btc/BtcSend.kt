@@ -27,6 +27,7 @@ import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
+import app.lumio.send.cancel.ReplacementFee
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Bitcoin
 import fr.acinq.bitcoin.Satoshi
@@ -204,12 +205,6 @@ internal fun unrecordedState(coin: BtcCoin): OrdState = if (coin.riskMarked) Ord
 
 /** The refusal when the coins that are left cannot pay a send, because an unconfirmed send of the account already spends the others. */
 internal const val PENDING_SPEND_WORDS = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
-
-/**
- * The fee rate a replacement pays for its own size on top of the fees it replaces (BIP125 rule 4), in sat/vB. Bitcoin Core's incremental relay
- * fee is 100 sat/kvB on master and 1,000 sat/kvB in older releases, so 1 sat/vB meets both.
- */
-private const val INCREMENTAL_RELAY_SAT_PER_VB = 1L
 
 /**
  * A send from one account, as far as Lumio can build it without a key: the coins it spends, the fee and the change, and the unsigned PSBT
@@ -401,18 +396,10 @@ object BtcSend {
         attempts.filter { it.sendId != null && canReplace(spendable, it) }.maxByOrNull { it.sentAtMs }
 
     /**
-     * The least fee a send of [vsize] vbytes pays to replace [replacing] (BIP125 rules 3 and 4, Bitcoin Core's rate rule): the fee of [replacing] plus
-     * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and a fee rate above the rate of [replacing]. [replacing] must pass [canReplace].
+     * The least fee a send of [vsize] vbytes pays to replace [replacing] ([ReplacementFee.bitcoinMinimumFee], BIP125 rules 3 and 4, Bitcoin Core's rate
+     * rule): the fee of [replacing] plus 1 sat for each of its own vbytes, and a fee rate above the rate of [replacing]. [replacing] must pass [canReplace].
      */
-    fun replacementMinFee(replacing: SendAttempt, vsize: Long): Long {
-        val oldVsize = BigInteger.valueOf(checkNotNull(replacing.feeDetail as? AttemptFeeDetail.Bitcoin) { "A replaced attempt keeps its vsize." }.vsize)
-        val oldFee = replacing.plannedFee
-        val size = BigInteger.valueOf(vsize)
-        val relay = oldFee + size * BigInteger.valueOf(INCREMENTAL_RELAY_SAT_PER_VB)
-        // The smallest fee whose rate is above the old one: fee * oldVsize > oldFee * vsize.
-        val aboveRate = oldFee * size / oldVsize + BigInteger.ONE
-        return relay.max(aboveRate).longValueExact()
-    }
+    fun replacementMinFee(replacing: SendAttempt, vsize: Long): Long = ReplacementFee.bitcoinMinimumFee(listOf(replacing), vsize)
 
     /**
      * The smallest whole fee rate, from 1 to 1,000 sat/vB, at which the send of [amountSats] to [recipient] that replaces [replacing] pays at least
