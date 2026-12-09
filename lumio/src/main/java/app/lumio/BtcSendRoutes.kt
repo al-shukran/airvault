@@ -887,11 +887,11 @@ internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId)
         }
     }
     if (length > 0) append(" · ")
-    append("sent ${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}")
+    append("sent$KEEP${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}")
     val vsize = (attempt.feeDetail as? AttemptFeeDetail.Bitcoin)?.vsize
     if (vsize != null && vsize > 0) {
         val tenths = effectiveRateTenths(attempt.plannedFee.longValueExact(), vsize)
-        append(" · fee ${tenths / 10}${if (tenths % 10 == 0L) "" else ".${tenths % 10}"} sat/vB")
+        append(" · fee$KEEP${tenths / 10}${if (tenths % 10 == 0L) "" else ".${tenths % 10}"}${KEEP}sat/${JOIN}vB")
     }
 }
 
@@ -899,3 +899,10 @@ internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId)
 private val PENDING_ADDRESS_STYLE = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontSize = 13.sp, letterSpacing = (-0.01).em)
 
 private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+/**
+ * The frame keeps "sent 14:02" and "fee 3 sat/vB" on one line each. Compose breaks after a no-break space and after a slash, so a word joiner follows
+ * each: the space stays a no-break space, and no line starts with "vB".
+ */
+private const val JOIN = "\u2060"
+private const val KEEP = "\u00A0$JOIN"

@@ -32,11 +32,14 @@ class BtcPendingCoinsLineTest {
         sendId = "pending-send",
     )
 
+    /** The line as read: its word joiners dropped and its no-break spaces as spaces, which keep "sent 14:02" and "fee 3 sat/vB" whole on screen. */
+    private fun String.plain(): String = filterNot { it == '\u2060' }.replace('\u00A0', ' ')
+
     @Test
     fun theLineNamesTheAmountTheWholeAddressTheTimeAndTheFeeRate() {
         assertEquals(
             "0.73 BTC to bc1q xy2k gdyg jrsq tzq2 n0yr f249 3p83 kkfj hx0w lh · sent 14:02 · fee 3 sat/vB",
-            pendingCoinsLine(attempt(), name = null, zone = ZoneOffset.UTC).text,
+            pendingCoinsLine(attempt(), name = null, zone = ZoneOffset.UTC).text.plain(),
         )
     }
 
@@ -44,7 +47,7 @@ class BtcPendingCoinsLineTest {
     fun aNamedRecipientIsNamedAndARateBetweenWholeNumbersKeepsItsTenthRoundedUp() {
         assertEquals(
             "0.73 BTC to \u2068Lena Park\u2069 · sent 14:02 · fee 3.1 sat/vB",
-            pendingCoinsLine(attempt(feeSats = 628), name = "Lena Park", zone = ZoneOffset.UTC).text,
+            pendingCoinsLine(attempt(feeSats = 628), name = "Lena Park", zone = ZoneOffset.UTC).text.plain(),
         )
     }
 }
