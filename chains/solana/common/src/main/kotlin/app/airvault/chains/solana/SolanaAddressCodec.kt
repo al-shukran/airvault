@@ -53,3 +53,15 @@ fun createWithSeed(base: ByteArray, seed: ByteArray, owner: ByteArray): ByteArra
     digest.update(owner)
     return digest.digest()
 }
+
+/** The seed of the durable nonce account that Lumio makes for an account. */
+const val LUMIO_NONCE_SEED = "lumio-nonce-0"
+
+/**
+ * The address of the nonce account that Lumio makes for [account], a 32-byte key: createWithSeed of the key, [LUMIO_NONCE_SEED] and the
+ * System Program, whose key is 32 zero bytes.
+ */
+fun lumioNonceAccountOf(account: ByteArray): ByteArray {
+    require(account.size == SOLANA_KEY_BYTES) { "A Solana address is 32 bytes." }
+    return createWithSeed(account, LUMIO_NONCE_SEED.toByteArray(Charsets.UTF_8), ByteArray(SOLANA_KEY_BYTES))
+}

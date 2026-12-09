@@ -114,6 +114,13 @@ internal object BtcSignedFixtures {
             TxOut(Satoshi(60_000L), ByteVector(mainnet.scriptPubKey(1, 0)))
         val mainnetPsbt = BtcFixtures.psbt(listOf(mainnetSpend), mainnetOutputs)
         add(SignedFixture("NATIVE_SEGWIT mainnet outputs of every address type", mainnetPsbt, mainnet, InputVerificationPolicy.STRICT))
+        // A cancel (#2807): two coins of the account back to its own change in one output, which the review shows as a cancel.
+        val cancelSpends = listOf(
+            BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L, salt = 4), account, 0, 0),
+            BtcFixtures.Spend(BtcFixtures.funding(account, 1, 1, 50_000L, salt = 5), account, 1, 1),
+        )
+        val cancel = BtcFixtures.psbt(cancelSpends, listOf(TxOut(Satoshi(146_000L), ByteVector(account.scriptPubKey(1, 0)))))
+        add(SignedFixture("NATIVE_SEGWIT cancel: one output, the account's own change", cancel, account, InputVerificationPolicy.STRICT))
     }
 
     /** The parsed request, its review, and the digest each owned input's signature was made over, in signing order. */

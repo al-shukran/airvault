@@ -252,10 +252,88 @@ class BitcoinReviewTest {
 
     @Test
     fun aRequestThatPaysNothingOutsideTheWalletSaysSo() {
+        // Two outputs of the account's own change: not the one-output shape of a cancel, so the review is the one it has always been.
         val allChange = request(feeSats = 10_000L).copy(
-            outputs = listOf(BtcReviewOutput(0, paid(CHANGE), 60_000L, isOwnChange = true, changeIndex = 0)),
+            outputs = listOf(
+                BtcReviewOutput(0, paid(CHANGE), 60_000L, isOwnChange = true, changeIndex = 0),
+                BtcReviewOutput(1, paid(CHANGE_1), 20_000L, isOwnChange = true, changeIndex = 1),
+            ),
         )
-        assertEquals("Pay nothing outside this wallet", reviewOf(allChange).summary.text())
+        val review = reviewOf(allChange)
+        assertEquals("Pay nothing outside this wallet", review.summary.text())
+        assertNotACancel(review)
+    }
+
+    /**
+     * A cancel (#2807): the request's one output is this account's own change. The review shows the sentence, the rows and the banner of the
+     * approved frame lensly-btc, a CAUTION with no tick, in addition to the warnings the review gives today.
+     */
+    @Test
+    fun aCancelOfTwoCoinsShowsTheDrawnSentenceRowsAndBanner() {
+        val review = reviewOf(cancelOf(50_000_000L, 25_000_000L))
+        assertEquals("Send 0.74996084 BTC from tb1qaccount to $CHANGE?", review.summary.text())
+        assertEquals(
+            listOf("Network Fee" to "0.00003916 BTC", "Fee Rate" to "22.0 sat/vB", "Inputs" to "2", "Outputs" to "1 · this wallet"),
+            review.facts.map { it.label to it.value?.text() },
+        )
+        assertEquals(listOf("bitcoin.risk-unchecked", "bitcoin.cancel"), review.warnings.map { it.code })
+        val cancel = review.warnings.last()
+        assertEquals(Danger.CAUTION, cancel.level)
+        assertEquals(
+            "Every output goes back to this wallet. This spends 2 coins: it can stop a pending send that spends any of them, but only if this one " +
+                "confirms first.",
+            cancel.message,
+        )
+        assertNull(cancel.acknowledge)
+        assertEquals(emptyList(), review.checkLabels())
+        assertEquals(emptySet(), review.unaccounted())
+    }
+
+    /** A cancel that spends one coin reads the drawn sentence in the singular (#2807 plan, 2026-12-07). */
+    @Test
+    fun aCancelOfOneCoinReadsInTheSingular() {
+        val review = reviewOf(cancelOf(75_000_000L))
+        assertEquals("1", review.facts.single { it.label == "Inputs" }.value?.text())
+        assertEquals(
+            "Every output goes back to this wallet. This spends 1 coin: it can stop a pending send that spends it, but only if this one confirms first.",
+            review.warnings.single { it.code == "bitcoin.cancel" }.message,
+        )
+    }
+
+    /** One output to an address outside the wallet is a send, not a cancel. */
+    @Test
+    fun oneOutputToAnOutsideAddressIsNotACancel() {
+        val outside = cancelOf(75_000_000L).let { it.copy(outputs = listOf(it.outputs.single().copy(output = paid(RECEIVER), isOwnChange = false, changeIndex = null))) }
+        val review = reviewOf(outside)
+        assertEquals("Send 0.74996084 BTC from tb1qaccount to $RECEIVER?", review.summary.text())
+        assertNotACancel(review)
+    }
+
+    /**
+     * One output whose derivation names a key of this wallet, but whose script that key does not produce, is not this account's change: the
+     * signer did not prove it, so it is not a cancel.
+     */
+    @Test
+    fun anOwnOutputWhoseDerivationIsNotProvedIsNotACancel() {
+        val claimed = cancelOf(75_000_000L).let { it.copy(outputs = listOf(it.outputs.single().copy(isOwnChange = false, changeIndex = null, claimsOwnKey = true))) }
+        assertNotACancel(reviewOf(claimed))
+    }
+
+    /** A request that spends [coins] of this account and returns them, less a fee of 3916 sats, to the account's change in one output. */
+    private fun cancelOf(vararg coins: Long): BtcReview = BtcReview(
+        inputPolicy = InputVerificationPolicy.STRICT,
+        inputs = coins.mapIndexed { index, sats -> BtcReviewInput(index, if (index == 0) first else second, sats, true, owned, 0xFFFFFFFDL) },
+        outputs = listOf(BtcReviewOutput(0, paid(CHANGE), coins.sum() - 3_916L, isOwnChange = true, changeIndex = 0)),
+        feeSats = 3_916L,
+        requiresConfirmation = false,
+        estimatedVsize = 178L,
+        lockTime = 0L,
+    )
+
+    /** The review is today's: no cancel banner, and the Total and Change Back facts. */
+    private fun assertNotACancel(review: Review) {
+        assertTrue(review.warnings.none { it.code == "bitcoin.cancel" || it.message.contains("pending") })
+        assertEquals(listOf("Network Fee", "Fee Rate", "Total", "Change Back"), review.facts.map { it.label })
     }
 
     @Test
@@ -537,6 +615,9 @@ class BitcoinReviewTest {
 /** A receiver's address and the account's change address on testnet4. */
 private const val RECEIVER = "tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"
 private const val CHANGE = "tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"
+
+/** A second change address of the account on testnet4. */
+private const val CHANGE_1 = "tb1qxvenxvenxvenxvenxvenxvenxvenxvenqzqps5"
 
 /** The output script that pays [address] on testnet4, which the review shows as that address. */
 private fun paid(address: String): BtcOutputScript = Chain.Testnet4.chainHash.let { chain ->

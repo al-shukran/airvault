@@ -17,6 +17,8 @@ import app.airvault.core.model.text
 import app.lensly.core.ur.PathStep
 import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -137,6 +139,37 @@ class SolanaSignedBytesFromRowTextTest {
         val altered = shown.withRowText("Compute Price", bumpFirstDigit(shown.textOf("Compute Price")))
         val rebuilt = rebuildFrom(review, altered)
         assertFalse(rebuilt.contentEquals(signed), "a changed compute price rebuilt the signed bytes")
+    }
+
+    /**
+     * A cancel (#2807): the advance of the payer's own nonce account, a compute price, and 0 SOL from the payer to itself. Its facts show the
+     * nonce account in place of the fee payer, and the transaction is still rebuilt from its rows.
+     */
+    @Test
+    fun aCancelIsRebuiltFromItsRows() {
+        val keys = listOf(
+            payer,
+            SolanaNonce.accountOf(payer),
+            Base58.decode(SolanaVectors.SYSTEM),
+            Base58.decode("SysvarRecentB1ockHashes11111111111111111111"),
+            SolanaPriorityFee.programKey(),
+        )
+        val le = { size: Int -> ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN) }
+        val signed = SolanaNonce.compile(
+            keys = keys,
+            readonlyUnsigned = 3,
+            recentBlockhash = Base58.decode(SolanaVectors.BLOCKHASH),
+            instructions = listOf(
+                SolanaNonce.Instruction(program = 2, accounts = listOf(1, 3, 0), data = le(4).putInt(4).array()),
+                SolanaNonce.Instruction(program = 4, accounts = emptyList(), data = SolanaPriorityFee.instructionData()),
+                SolanaNonce.Instruction(program = 2, accounts = listOf(0, 0), data = le(12).putInt(2).putLong(0L).array()),
+            ),
+        )
+        val review = checkNotNull(reviewedBytes(signed)) { "the cancel is refused" }
+        assertTrue(review.isCancel, "the fixture is not a cancel")
+        val shown = review.toReview()
+        assertEquals(listOf("Instructions", "Nonce Account"), shown.facts.take(2).map { it.label })
+        assertContentEquals(signed, rebuildFrom(review, shown))
     }
 
     /** The review of a fixture, or null when the review refuses it for the reason [refused] names. */

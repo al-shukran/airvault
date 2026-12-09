@@ -50,6 +50,8 @@ private val FEE = FieldPath("bitcoin.fee")
 private val FEE_RATE = FieldPath("bitcoin.fee-rate")
 private val TOTAL = FieldPath("bitcoin.total")
 private val CHANGE = FieldPath("bitcoin.change")
+private val INPUT_COUNT = FieldPath("bitcoin.input-count")
+private val OUTPUT_COUNT = FieldPath("bitcoin.output-count")
 private val SCRIPT_TYPE = FieldPath("bitcoin.script-type")
 private val SIZE = FieldPath("bitcoin.size")
 
@@ -140,10 +142,16 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
 }
 
 /**
- * The summary: a single outside output with an address is a [SummaryPart.Send] from [from]. A request that pays nothing outside the wallet
- * says so, and several outside outputs are counted. An outside output with no address is named as a script.
+ * The summary: a single outside output with an address is a [SummaryPart.Send] from [from]. A cancel ([isCancel]) is a send of its one output
+ * from [from] to that output's own address. Any other request that pays nothing outside the wallet says so, and several outside outputs are
+ * counted. An outside output with no address is named as a script.
  */
 private fun BtcReview.sentence(from: String): SummaryPart {
+    if (isCancel) {
+        val back = outputs.single()
+        // A change output is a key of this account, so it always pays an address.
+        return SummaryPart.Send(trimmedAmount(BigInteger.valueOf(back.amountSats), SAT_DECIMALS), "BTC", from, checkNotNull(back.address))
+    }
     val others = outputs.filterNot { it.isOwnChange }
     return when (others.size) {
         0 -> SummaryPart.Text("Pay nothing outside this wallet")
@@ -162,20 +170,38 @@ private fun BtcReview.sentence(from: String): SummaryPart {
 
 /**
  * The key/value list under the sentence. The fee, the fee rate and the total are unknown while an input amount is unverified, and they say
- * so in words. The change back is "None" when the request returns no change.
+ * so in words. The change back is "None" when the request returns no change. A cancel ([isCancel]) shows the coins it spends and its one
+ * output in place of the total and the change back, as the approved frame lensly-btc draws it (#2807): its total is the fee, and the sentence
+ * shows its change.
  */
 private fun BtcReview.facts(): List<ReviewRow> {
     val fee = feeSats
     val rate = feeRateTenths
     val total = totalSats()
     val change = changeBackSats()
-    return listOf(
+    val shared = listOf(
         ReviewRow("Network Fee", fee?.let(::amount) ?: DisplayValue.Text("Unknown"), FEE),
         ReviewRow("Fee Rate", DisplayValue.Text(rate?.let { "${tenthsText(it)} sat/vB" } ?: "Unknown"), FEE_RATE),
+    )
+    if (isCancel) {
+        return shared + listOf(
+            ReviewRow("Inputs", DisplayValue.Text(inputs.size.toString()), INPUT_COUNT),
+            ReviewRow("Outputs", DisplayValue.Text("1 · this wallet"), OUTPUT_COUNT),
+        )
+    }
+    return shared + listOf(
         ReviewRow("Total", total?.let(::amount) ?: DisplayValue.Text("Unknown"), TOTAL),
         ReviewRow("Change Back", if (change > 0) amount(change) else DisplayValue.Text("None"), CHANGE),
     )
 }
+
+/**
+ * True when the request has the shape of a cancel (#2807): exactly one output, and that output is this account's own change, which the
+ * signer proved by deriving its script ([BtcReviewOutput.isOwnChange]). Lensly cannot see the chain, so the review never says a send is
+ * pending; any other shape is reviewed as before.
+ */
+internal val BtcReview.isCancel: Boolean
+    get() = outputs.singleOrNull()?.isOwnChange == true
 
 /**
  * The row of a script: the address of a [BtcOutputScript.Paid] script, which encodes back to exactly the signed script, or the script itself.
@@ -282,6 +308,7 @@ private fun warningOf(warning: BtcWarning, confirmation: Boolean, riskCheck: Str
     is BtcWarning.DustOutputs -> Warning(Danger.CAUTION, "bitcoin.dust", warningText(warning))
     is BtcWarning.HighFeeRate -> Warning(Danger.CAUTION, "bitcoin.high-fee-rate", warningText(warning))
     is BtcWarning.HighFeeShare -> Warning(Danger.CAUTION, "bitcoin.high-fee-share", warningText(warning))
+    is BtcWarning.Cancel -> Warning(Danger.CAUTION, "bitcoin.cancel", warningText(warning))
 }
 
 /** The words a warning shows on the review and in its record. */
@@ -307,6 +334,13 @@ fun warningText(warning: BtcWarning): String = when (warning) {
     is BtcWarning.RiskMarkedInput ->
         "Input ${warning.index} (${outPointText(warning.outPoint)}) is marked as carrying an inscription or rune. Spending it may burn it."
     is BtcWarning.RiskUnchecked -> "Inputs were not checked for inscriptions or runes."
+    // Word for word from the approved frame lensly-btc, and its singular form for one coin (#2807 plan, 2026-12-07).
+    is BtcWarning.Cancel -> if (warning.coins == 1) {
+        "Every output goes back to this wallet. This spends 1 coin: it can stop a pending send that spends it, but only if this one confirms first."
+    } else {
+        "Every output goes back to this wallet. This spends ${warning.coins} coins: it can stop a pending send that spends any of them, but only " +
+            "if this one confirms first."
+    }
 }
 
 /**

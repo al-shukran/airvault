@@ -54,6 +54,13 @@ sealed class BtcWarning {
      * whether the lock has passed.
      */
     data class RelativeLock(val kind: LockKind, val input: Int) : BtcWarning()
+
+    /**
+     * The request has the shape of a cancel ([isCancel], #2807): its one output is this account's own change, and it spends [coins] coins. It
+     * can stop a pending send that spends any of them, but only if it confirms first. Offline, the review cannot see whether such a send exists,
+     * so the warning says only what can happen.
+     */
+    data class Cancel(val coins: Int) : BtcWarning()
 }
 
 /** The warnings of this review, in the order the review shows them. An empty list is a review with nothing to point out. */
@@ -72,6 +79,7 @@ fun BtcReview.warnings(): List<BtcWarning> = buildList {
     if (lockTimeEnforced) add(BtcWarning.LockTime(lockTime))
     addAll(relativeLockWarnings())
     addAll(feeWarnings)
+    if (isCancel) add(BtcWarning.Cancel(inputs.size))
 }
 
 /**

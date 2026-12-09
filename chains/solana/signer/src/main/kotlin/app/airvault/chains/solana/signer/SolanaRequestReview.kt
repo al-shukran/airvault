@@ -1,5 +1,6 @@
 package app.airvault.chains.solana.signer
 
+import app.airvault.chains.solana.lumioNonceAccountOf
 import app.airvault.core.islands.Islands
 import app.airvault.core.model.isSingleLinePrintable
 import app.lensly.core.registry.SolanaFees
@@ -57,6 +58,13 @@ enum class SolanaWarning {
      * this at CAUTION.
      */
     CLOSE_TO_OTHER_ADDRESS,
+
+    /**
+     * The transaction has the shape of a cancel ([SolanaRequestReview.isCancel], #2807): it uses the durable nonce of this account's own nonce
+     * account and sends 0 SOL to this same account. Offline, Lensly cannot see whether a pending send uses that nonce, so the warning says only
+     * what can happen. The review shows this at CAUTION.
+     */
+    CANCEL,
 }
 
 /**
@@ -214,6 +222,25 @@ class SolanaRequestReview internal constructor(
             if (instructions.any { it is SolanaInstruction.TokenCloseAccount && it.destination != SolanaMessageAccount.Static(signerAddress) }) {
                 add(SolanaWarning.CLOSE_TO_OTHER_ADDRESS)
             }
+            if (isCancel) add(SolanaWarning.CANCEL)
+        }
+
+    /**
+     * Whether the transaction has the shape of a cancel (#2807): first an Advance Nonce whose authority is the signer and whose nonce account is
+     * the signer's own nonce account ([lumioNonceAccountOf]), then only compute budget instructions, then exactly one System Transfer of 0
+     * lamports from the signer to the signer. Every instruction of the message is one of these. Any other shape is reviewed as before.
+     */
+    val isCancel: Boolean
+        get() {
+            val tx = message ?: return false
+            if (instructions.size != tx.instructions.size) return false
+            val self = SolanaMessageAccount.Static(signerAddress)
+            val advance = instructions.firstOrNull() as? SolanaInstruction.AdvanceNonce ?: return false
+            val transfer = instructions.last() as? SolanaInstruction.SystemTransfer ?: return false
+            return advance.authority == self &&
+                advance.nonceAccount == SolanaMessageAccount.Static(Base58.encode(lumioNonceAccountOf(signer))) &&
+                instructions.subList(1, instructions.size - 1).all { it.isComputeBudget } &&
+                transfer.lamports == 0uL && transfer.from == self && transfer.to == self
         }
 
     /**
@@ -252,6 +279,11 @@ private val SYSTEM_AND_TOKEN_PROGRAMS = setOf(SYSTEM_PROGRAM, TOKEN_PROGRAM, TOK
 private val SolanaInstruction.handsOverControl: Boolean
     get() = this is SolanaInstruction.TokenApprove || this is SolanaInstruction.TokenSetAuthority ||
         this is SolanaInstruction.AuthorizeNonce || this is SolanaInstruction.SystemAssign
+
+/** Whether this instruction is one of the compute budget instructions Lensly reads: they set the fee and the limits, and move nothing. */
+private val SolanaInstruction.isComputeBudget: Boolean
+    get() = this is SolanaInstruction.SetComputeUnitLimit || this is SolanaInstruction.SetComputeUnitPrice ||
+        this is SolanaInstruction.SetHeapSize || this is SolanaInstruction.SetAccountDataLimit
 
 /** Whether this instruction is a token transfer that the Token-2022 program runs. */
 private val SolanaInstruction.isToken2022Transfer: Boolean

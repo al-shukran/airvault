@@ -26,6 +26,11 @@ import androidx.compose.ui.unit.dp
 import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
+import app.airvault.chains.bitcoin.signer.BtcReview
+import app.airvault.chains.bitcoin.signer.BtcReviewInput
+import app.airvault.chains.bitcoin.signer.BtcReviewOutput
+import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmRequestParser
@@ -56,6 +61,7 @@ import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.app.AddressNotes
+import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.InternalAccount
 import app.lensly.app.SOLANA_FAMILY
@@ -66,6 +72,8 @@ import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
 import app.lensly.app.sign.SolanaSplFixtures
 import app.lensly.app.sign.WalletView
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
 import app.lensly.core.parse.ScanReply
 import app.lensly.core.parse.inProcessSandboxParser
 import app.lensly.core.registry.AbiRows
@@ -78,6 +86,8 @@ import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.WhitelistEntry
+import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.ur.DEFAULT_MAX_FRAGMENT
 import app.lensly.core.ur.PathStep
 import app.lensly.core.ur.framesOf
@@ -87,6 +97,7 @@ import app.lensly.ui.flow.SignFlowPorts
 import app.lensly.ui.flow.SignStep
 import app.lensly.ui.sign.SAMPLE_SIGNER
 import app.lensly.ui.sign.SignRefusedScreen
+import app.lensly.ui.sign.bitcoinReviewOf
 import app.lensly.ui.sign.ReviewScreen
 import app.lensly.ui.sign.keepAddressesWhole
 import app.lensly.ui.sign.undecodedCallRows
@@ -94,6 +105,14 @@ import app.lensly.ui.theme.LumenTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.ByteVector
+import fr.acinq.bitcoin.ByteVector32
+import fr.acinq.bitcoin.Chain
+import fr.acinq.bitcoin.KeyPath
+import fr.acinq.bitcoin.OutPoint
+import fr.acinq.bitcoin.Script
+import fr.acinq.bitcoin.TxHash
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -104,7 +123,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.web3j.crypto.Keys
 import org.web3j.utils.Numeric
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Review and refusal states of the sign flow. The reviews use [snapshotSettled], because whether APPROVE is on depends on
@@ -663,6 +685,114 @@ private fun CancelReviewScreen(review: Review) {
     )
 }
 
+/**
+ * The account that signs the approved cancel frame lensly-btc (#2807): Savings in wallet Air 1, a Native Segwit account on mainnet. Its
+ * addresses are the first receive and change addresses of the BIP84 test vector, since the frame's are drawn, not derived.
+ */
+private val CANCEL_BTC_SIGNER = SigningAccount(name = "Savings", walletName = "Air 1", address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
+private const val CANCEL_BTC_CHANGE = "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el"
+
+/**
+ * The cancel that the approved frame lensly-btc draws (#2807): two coins of the account, 0.5 and 0.25 BTC, back to its own change in one output,
+ * less a fee of 3916 sats at 22 sat/vB. The signer marks that output as the account's change once it has derived its script.
+ */
+private fun cancelBtcSample(): Review {
+    fun paid(address: String) =
+        BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(Chain.Mainnet.chainHash, address).right!!)), Chain.Mainnet.chainHash)
+    fun coin(index: Int, sats: Long) = BtcReviewInput(
+        index = index,
+        outPoint = OutPoint(TxHash(ByteVector32(ByteArray(32) { (index + 1).toByte() })), 0L),
+        amountSats = sats,
+        amountVerified = true,
+        ownerPath = KeyPath("m/84'/0'/0'/0/$index"),
+        sequence = 0xFFFFFFFDL,
+        spentScript = paid(CANCEL_BTC_SIGNER.address),
+    )
+    val review = BtcReview(
+        inputPolicy = InputVerificationPolicy.STRICT,
+        inputs = listOf(coin(0, 50_000_000L), coin(1, 25_000_000L)),
+        outputs = listOf(BtcReviewOutput(0, paid(CANCEL_BTC_CHANGE), 74_996_084L, isOwnChange = true, changeIndex = 0)),
+        feeSats = 3_916L,
+        requiresConfirmation = false,
+        estimatedVsize = 178L,
+        lockTime = 0L,
+    )
+    return bitcoinReviewOf(review, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, CANCEL_BTC_SIGNER.address)
+}
+
+/** The Bitcoin cancel review as the approved frame lensly-btc draws it: the app names the account's receive and change addresses Savings. */
+@Composable
+private fun CancelBtcReviewScreen() {
+    val savings = AddressNotes(InternalAccount(displayName = null, autoName = "Savings", label = null), entry = null)
+    ReviewScreen(
+        review = cancelBtcSample(),
+        signer = CANCEL_BTC_SIGNER,
+        addressNotes = mapOf(addressKeyOf(CANCEL_BTC_SIGNER.address) to savings, addressKeyOf(CANCEL_BTC_CHANGE) to savings),
+        addressChain = BITCOIN_FAMILY,
+        onApprove = {},
+        onReject = {},
+    )
+}
+
+/** The account that signs the approved cancel frame lensly-sol (#2807): Sol 0 in wallet Air 1, at the frame's address. */
+private val CANCEL_SOL_SIGNER = SigningAccount(name = "Sol 0", walletName = "Air 1", address = "9wQdKwHVP9aWLTHvWMMSBKtMaHtmWZw1L2TosqBAVb8a")
+
+/**
+ * The cancel that the approved frame lensly-sol draws (#2807), as the real [SolanaRequestCheck] reviews it: the advance of the account's own
+ * nonce account, Lumio's compute price, then 0 SOL from the account to itself.
+ */
+private fun cancelSolSample(): Review {
+    val signer = Base58.decode(CANCEL_SOL_SIGNER.address)
+    val keys = listOf(signer, SolanaNonce.accountOf(signer)) +
+        listOf("11111111111111111111111111111111", "SysvarRecentB1ockHashes11111111111111111111", SolanaPriorityFee.PROGRAM).map(Base58::decode)
+    val le = { size: Int -> ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN) }
+    // Each instruction: its program's key index, its account indices, then its data. The System Program is key 2, the sysvar key 3.
+    val instructions = listOf(
+        Triple(2, listOf(1, 3, 0), le(4).putInt(4).array()),
+        Triple(4, emptyList(), SolanaPriorityFee.instructionData()),
+        Triple(2, listOf(0, 0), le(12).putInt(2).putLong(0L).array()),
+    )
+    val message = ByteArrayOutputStream().apply {
+        write(byteArrayOf(1, 0, 3))
+        write(keys.size)
+        keys.forEach { write(it) }
+        write(ByteArray(32) { 7 })
+        write(instructions.size)
+        instructions.forEach { (program, accounts, data) ->
+            write(program)
+            write(accounts.size)
+            write(accounts.map { it.toByte() }.toByteArray())
+            write(data.size)
+            write(data)
+        }
+    }.toByteArray()
+    val request = SolSignRequest(
+        requestId = null,
+        signData = message,
+        derivationPath = listOf(PathStep(44, true), PathStep(501, true), PathStep(0, true)),
+        sourceFingerprint = null,
+        address = null,
+        origin = null,
+        signType = SolSignType.TRANSACTION,
+    )
+    return assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(signer))).review.toReview()
+}
+
+/** The Solana cancel review as the approved frame lensly-sol draws it: the app names the account Sol 0. */
+@Composable
+private fun CancelSolReviewScreen() {
+    ReviewScreen(
+        review = cancelSolSample(),
+        signer = CANCEL_SOL_SIGNER,
+        addressNotes = mapOf(
+            addressKeyOf(CANCEL_SOL_SIGNER.address) to AddressNotes(InternalAccount(displayName = null, autoName = "Sol 0", label = null), entry = null),
+        ),
+        addressChain = SOLANA_FAMILY,
+        onApprove = {},
+        onReject = {},
+    )
+}
+
 /** The account that signs the typed-data frames, whose address the From row shows. */
 private const val TYPED_SIGNER = "0xF278cF59F82eDcf871d630F28EcC8056f25C1cdb"
 
@@ -1013,6 +1143,19 @@ class SignScreenshotTest {
 
     @Test
     fun lenslyCancelEthStress() = compose.snapshotStress("lensly_cancel_eth_stress", null) { CancelReviewScreen(review = cancelEthSample()) }
+
+    // The approved cancel frames lensly-btc and lensly-sol (#2807), at the phone size and at 360 dp, font 1.3.
+    @Test
+    fun lenslyCancelBtc() = compose.snapshotFramed("lensly_cancel_btc", REVIEW_FRAME, 1f, {}) { CancelBtcReviewScreen() }
+
+    @Test
+    fun lenslyCancelBtcStress() = compose.snapshotStress("lensly_cancel_btc_stress", null) { CancelBtcReviewScreen() }
+
+    @Test
+    fun lenslyCancelSol() = compose.snapshotFramed("lensly_cancel_sol", REVIEW_FRAME, 1f, {}) { CancelSolReviewScreen() }
+
+    @Test
+    fun lenslyCancelSolStress() = compose.snapshotStress("lensly_cancel_sol_stress", null) { CancelSolReviewScreen() }
 
     // The approved EIP-712 Batch with an empty array (#1855), and the Permit deadline, Address and non-printable rows of the approved
     // row strips (#1997 O1, O2 and #2055 O3). Each frame is the real review of its fixture, at the phone size and at 360 dp, font 1.3.

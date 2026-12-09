@@ -3,6 +3,7 @@ package app.airvault.chains.solana.signer
 import app.airvault.chains.solana.SOLANA_DEVNET
 import app.airvault.chains.solana.SOLANA_MAINNET
 import app.airvault.chains.solana.SOLANA_TESTNET
+import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
@@ -167,6 +168,10 @@ fun solanaWarningText(warning: SolanaWarning): String = when (warning) {
     SolanaWarning.NEW_ACCOUNT_OWNER ->
         "New account for another program. The account is given to a program that is not the System Program or a token program. That " +
             "program decides what the deposit can do. Check the owner program shown."
+    // Word for word from the approved frame lensly-sol (#2807).
+    SolanaWarning.CANCEL ->
+        "This uses the durable nonce of your nonce account and sends 0 SOL to this same account. A pending send that uses the same nonce can " +
+            "no longer land if this one lands first."
     SolanaWarning.CLOSE_TO_OTHER_ADDRESS ->
         "Remaining SOL goes to another address. Closing the token account sends its remaining SOL to an address that is not this account. " +
             "Check the address shown."
@@ -229,14 +234,21 @@ private val SolanaInstruction.movesValueOrControl: Boolean
 /**
  * The short facts under the sentence: the instruction count, the fee payer, the base, priority and most fee in lamports, and the mint when a
  * single mint is named. A priority fee and a maximum fee that rest on the default compute limit say "up to", since the default is an upper
- * bound. The fee payer and the mint are shortened here, as the sentence shortens addresses.
+ * bound. The fee payer and the mint are shortened here, as the sentence shortens addresses. A cancel ([SolanaRequestReview.isCancel]) shows
+ * its nonce account in place of the fee payer, as the approved frame lensly-sol draws it (#2807); the Fee Payer row stays in its section.
  */
 private fun SolanaRequestReview.facts(): List<ReviewRow> {
     val feePayer = feePayer ?: return emptyList()
     val bound = if (priorityFeeIsBound) "up to " else ""
     return buildList {
         add(ReviewRow("Instructions", DisplayValue.Text(messageInstructionCount().toString()), Fields.instructions))
-        add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
+        val nonce = (instructions.firstOrNull() as? SolanaInstruction.AdvanceNonce)?.nonceAccount?.takeIf { isCancel }
+        if (nonce is SolanaMessageAccount.Static) {
+            // In groups of 4 cut to its two ends, as the frame draws it.
+            add(ReviewRow("Nonce Account", DisplayValue.Text(AddressGroups.ends(nonce.address), mono = true), Fields.nonceAccount))
+        } else {
+            add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
+        }
         add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.baseFee))
         add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.microLamports))
         add(ReviewRow("Max Fee", DisplayValue.Text("$bound${unsignedText(maxFeeLamports)} lamports", mono = true), Fields.maxFee))
@@ -487,6 +499,7 @@ private fun warningOf(warning: SolanaWarning): Warning = when (warning) {
         Warning(Danger.DANGER, "solana.hands-over-control", solanaWarningText(warning), acknowledge = ACK_CONTROL)
     SolanaWarning.NEW_ACCOUNT_OWNER -> Warning(Danger.CAUTION, "solana.new-account-owner", solanaWarningText(warning))
     SolanaWarning.CLOSE_TO_OTHER_ADDRESS -> Warning(Danger.CAUTION, "solana.close-to-other-address", solanaWarningText(warning))
+    SolanaWarning.CANCEL -> Warning(Danger.CAUTION, "solana.cancel", solanaWarningText(warning))
 }
 
 /** The signers of an off-chain message other than the signing account, in the order the message gives them. */

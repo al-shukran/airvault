@@ -77,9 +77,13 @@ class BtcSignedBytesFromRowTextTest {
         val fee: Long?,
         val feeRateTenths: Long?,
         val total: Long?,
-        val changeBack: Long,
+        val changeBack: Long?,
         val vsize: Long,
+        val cancel: CancelRows?,
     )
+
+    /** The texts of the Inputs and Outputs rows a cancel (#2807) shows in place of the Total and Change Back rows. */
+    private class CancelRows(val inputs: String, val outputs: String)
 
     @Test
     fun everyFixtureIsRebuiltFromTheValuesItsRowsShow() {
@@ -299,6 +303,11 @@ class BtcSignedBytesFromRowTextTest {
                 changeIndex = address.notes.firstNotNullOfOrNull { CHANGE_NOTE.matchEntire(it)?.groupValues?.get(1)?.toInt() },
             )
         }
+        // A cancel (#2807) shows the coins it spends and its one output in place of the Total and Change Back rows, and shows neither of those.
+        val cancel = rows.singleOrNull { it.field == "bitcoin.output-count" }?.let { outputs ->
+            assertTrue(rows.none { it.field == "bitcoin.total" || it.field == "bitcoin.change" }, "a cancel also shows a Total or Change Back row")
+            CancelRows(row("bitcoin.input-count").text, outputs.text)
+        }
         val feeRow = rows.single { it.field == "bitcoin.fee" && it.label == "Fee" }.text
         val networkFeeRow = rows.single { it.field == "bitcoin.fee" && it.label == "Network Fee" }.text
         return Shown(
@@ -310,9 +319,10 @@ class BtcSignedBytesFromRowTextTest {
             networkFee = optional(networkFeeRow) { btcOf(it) },
             fee = optional(feeRow) { satOf(it) },
             feeRateTenths = optional(row("bitcoin.fee-rate").text) { tenthsOf(it) },
-            total = optional(row("bitcoin.total").text) { btcOf(it) },
-            changeBack = whole(row("bitcoin.change").text) { btcOf(it) },
+            total = if (cancel == null) optional(row("bitcoin.total").text) { btcOf(it) } else null,
+            changeBack = if (cancel == null) whole(row("bitcoin.change").text) { btcOf(it) } else null,
             vsize = vsizeOf(row("bitcoin.size").text),
+            cancel = cancel,
         )
     }
 
@@ -321,7 +331,15 @@ class BtcSignedBytesFromRowTextTest {
         assertEquals(shown.networkFee, shown.fee, "$name: the Network Fee row and the Fee row show different fees")
         val paid = shown.outputs.filter { it.changeIndex == null }.sumOf { it.amount }
         val change = shown.outputs.filter { it.changeIndex != null }.sumOf { it.amount }
-        assertEquals(change, shown.changeBack, "$name: the Change Back row")
+        val cancel = shown.cancel
+        if (cancel == null) {
+            assertEquals(change, shown.changeBack, "$name: the Change Back row")
+        } else {
+            assertEquals(1, shown.outputs.size, "$name: a cancel shows more than one output")
+            assertTrue(shown.outputs.single().changeIndex != null, "$name: the one output of a cancel is not marked as this account's change")
+            assertEquals("1 · this wallet", cancel.outputs, "$name: the Outputs row")
+            assertEquals(shown.inputs.size.toString(), cancel.inputs, "$name: the Inputs row")
+        }
         for (output in shown.outputs) {
             output.changeIndex?.let { index ->
                 assertEquals(account.changeAddress(index), output.address, "$name: the output marked as change at index $index")
@@ -337,7 +355,8 @@ class BtcSignedBytesFromRowTextTest {
             val inputTotal = shown.inputs.sumOf { it.amount }
             val outputTotal = shown.outputs.sumOf { it.amount }
             assertEquals(inputTotal - outputTotal, fee, "$name: the fee is not the inputs minus the outputs")
-            assertEquals(paid + fee, shown.total, "$name: the Total row")
+            // A cancel shows no Total row: its total is the fee.
+            if (cancel == null) assertEquals(paid + fee, shown.total, "$name: the Total row")
             val roundedUp = (10 * fee + shown.vsize - 1) / shown.vsize
             assertEquals(roundedUp, shown.feeRateTenths, "$name: the Fee Rate row is not the fee over the size, rounded up")
         }
