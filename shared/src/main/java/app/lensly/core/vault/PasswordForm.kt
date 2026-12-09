@@ -1,8 +1,8 @@
 package app.lensly.core.vault
 
+import android.icu.text.Normalizer
 import android.icu.text.Normalizer2
 import java.nio.CharBuffer
-import java.text.Normalizer
 
 /**
  * The Unicode form of a password. A password is stored (derived) from its NFC form, so the same visible text derives one key whichever
@@ -12,36 +12,44 @@ object PasswordForm {
     /** Test seam: receives the buffer a normalisation used, after it was wiped. */
     internal var bufferSeen: ((StringBuilder) -> Unit)? = null
 
-    /**
-     * True when [password] is NFC already. Limit (#2913): java.text.Normalizer.isNormalized copies its argument into a String, so this
-     * check, and the NFD check in [nfdOrNull], leave a String copy of the password that is not wiped.
-     */
-    fun isNfc(password: CharArray): Boolean = Normalizer.isNormalized(CharBuffer.wrap(password), Normalizer.Form.NFC)
+    /** True when [password] is NFC already. */
+    fun isNfc(password: CharArray): Boolean {
+        val nfc = nfcOrNull(password) ?: return true
+        nfc.fill('\u0000')
+        return false
+    }
 
     /** The NFC form of [password] as a new array, or null when [password] is NFC already. The caller zeroes the result. */
-    fun nfcOrNull(password: CharArray): CharArray? {
-        if (isNfc(password)) return null
-        return normalised(password, Normalizer2.getNFCInstance())
-    }
+    fun nfcOrNull(password: CharArray): CharArray? = formOrNull(CharBuffer.wrap(password), Normalizer2.getNFCInstance())
 
     /** The NFD form of [password] as a new array, or null when [password] is NFD already. The caller zeroes the result. */
-    fun nfdOrNull(password: CharArray): CharArray? {
-        if (Normalizer.isNormalized(CharBuffer.wrap(password), Normalizer.Form.NFD)) return null
-        return normalised(password, Normalizer2.getNFDInstance())
+    fun nfdOrNull(password: CharArray): CharArray? = formOrNull(CharBuffer.wrap(password), Normalizer2.getNFDInstance())
+
+    /**
+     * The [normalizer] form of [text] as a new array, or null when [text] is in that form already. No String of [text] is made (#2913):
+     * ICU's quickCheck reads the characters in place, and a text it does not clear as YES is normalised into the wiped buffer and compared
+     * with [text]. Normalizer.isNormalized is not used: java.text's calls toString(), and ICU's NFC one copies into a buffer it never wipes.
+     */
+    internal fun formOrNull(text: CharSequence, normalizer: Normalizer2): CharArray? {
+        if (normalizer.quickCheck(text) == Normalizer.YES) return null
+        val result = normalised(text, normalizer)
+        if (result.size != text.length || result.indices.any { result[it] != text[it] }) return result
+        result.fill('\u0000')
+        return null
     }
 
     /**
-     * The [normalizer] form of [password] as a new array. ICU writes into a buffer pre-sized to four times the input plus 16 (the largest
+     * The [normalizer] form of [text] as a new array. ICU writes into a buffer pre-sized to four times the input plus 16 (the largest
      * NFD growth in 16-bit units), so it never re-allocates; the buffer and its whole capacity are overwritten with zeros before it is
-     * dropped. This step makes no String of the password; the form checks before it do (#2913).
+     * dropped. This step makes no String of the password.
      */
-    private fun normalised(password: CharArray, normalizer: Normalizer2): CharArray {
-        val buffer = StringBuilder(4 * password.size + 16)
+    private fun normalised(text: CharSequence, normalizer: Normalizer2): CharArray {
+        val buffer = StringBuilder(4 * text.length + 16)
         // A builder that stores Latin-1 text compactly switches to 16-bit storage here, not when the first wide password character arrives.
         buffer.append('\u0100')
         buffer.setLength(0)
         try {
-            normalizer.normalize(CharBuffer.wrap(password), buffer)
+            normalizer.normalize(text, buffer)
             val result = CharArray(buffer.length)
             buffer.getChars(0, buffer.length, result, 0)
             return result
