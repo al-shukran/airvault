@@ -36,6 +36,7 @@ import app.lumio.data.tx.TxKeys
 import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmSignedCancel
 import app.lumio.evm.RpcFailure
+import app.lumio.data.provider.ProviderError
 import app.lumio.evm.StoredCancel
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.clockOf
@@ -133,6 +134,7 @@ class CancelRouteTest {
         stored: StoredCancel? = null,
         storedCopy: EvmCancelCopy? = null,
         broadcastStored: suspend (StoredCancel) -> String = { error("No stored cancel.") },
+        confirmed: () -> Long = { 41 },
     ) {
         compose.setContent {
             LumenTheme {
@@ -145,6 +147,7 @@ class CancelRouteTest {
                             broadcasts.incrementAndGet()
                             network()
                         },
+                        confirmedNonce = { confirmed() },
                         attempts = store,
                         explorerUrl = { null },
                         onExplorer = {},
@@ -188,6 +191,7 @@ class CancelRouteTest {
         confirmed: Long = 41,
         blocksTake: BigInteger = BigInteger.valueOf(10_000_000_000L),
         network: (ByteArray) -> String = { raw -> "0x" + Hash.sha3(raw).toHex() },
+        confirmedAfter: () -> Long = { confirmed },
     ): Pair<StoredCancel, MutableList<ByteArray>> {
         val (first, stored) = storedSendWithItsCancel()
         val fresh = EvmCancel.build(
@@ -206,6 +210,7 @@ class CancelRouteTest {
                     network(raw)
                 }
             },
+            confirmed = confirmedAfter,
         )
         return stored to sent
     }
@@ -431,6 +436,74 @@ class CancelRouteTest {
         assertEquals(1, broadcasts.get())
         compose.onNodeWithText("The cancel was not sent. Your pending send is unchanged.").assertExists()
         compose.onAllNodesWithText("is still in", substring = true).assertCountEquals(0)
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** The page of a send whose nonce a confirmed transaction uses (#3173): no word says the send is unchanged or pending, and no Try Again. */
+    private fun assertNonceUsedPage() {
+        compose.onNodeWithText("Nonce 41 is already used by a confirmed transaction.").assertExists()
+        compose.onNodeWithText(
+            "The cancel was not sent. Your send, or another transaction in its place, already confirmed, so nothing is left to cancel.",
+        ).assertExists()
+        compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
+    }
+
+    /**
+     * #3175: the send confirms before its cancel, signed on Lensly (flow A), reaches the network, and the endpoint refuses the cancel for its nonce. The
+     * confirmed transaction count is above the nonce, so the page says the send is no longer pending, never that it is unchanged, and offers no new
+     * cancel at that nonce.
+     */
+    @Test
+    fun aCancelRefusedAfterTheSendConfirmedSaysTheSendIsNoLongerPending() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, first, broadcasts, network = { throw RpcFailure(RpcFailure.Reason.ERROR, "nonce too low: next nonce 42, tx nonce 41") }, confirmed = { 42 })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") || shown("Nothing Left Your Account") }
+        assertEquals(1, broadcasts.get())
+        assertNonceUsedPage()
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3175: after an unknown outcome the cancel itself may be what confirmed in the send's nonce, so the page never says the cancel was not sent, even
+     * when the confirmed count is above the nonce.
+     */
+    @Test
+    fun aCancelWithAnUnknownOutcomeNeverSaysItWasNotSent() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, first, broadcasts, network = { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.", ProviderError.Transient()) }, confirmed = { 42 })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("We Couldn't Confirm It Was Sent") || shown("Your Send Is No Longer Pending") }
+        compose.onAllNodesWithText("Your Send Is No Longer Pending").assertCountEquals(0)
+        compose.onAllNodesWithText("The cancel was not sent", substring = true).assertCountEquals(0)
+    }
+
+    /**
+     * #3175: the send confirms after Lumio read its nonce unused and before the stored cancel reaches the endpoint, which refuses it. The confirmed count
+     * read after the refusal is above the nonce, so the nonce-used page shows, and Try Again never opens a new cancel at that nonce.
+     */
+    @Test
+    fun aStoredCancelRefusedAfterTheSendConfirmedSaysTheSendIsNoLongerPending() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, network = { throw RpcFailure(RpcFailure.Reason.ERROR, "nonce too low: next nonce 42, tx nonce 41") }, confirmedAfter = { 42 })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") || shown("Nothing Left Your Account") }
+        assertEquals(1, broadcasts.get())
+        assertNonceUsedPage()
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }
 

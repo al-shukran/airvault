@@ -1,0 +1,1 @@
+A cancel the network refuses after its send, or another transaction in its place, already confirmed now shows that the send is no longer pending, with one way back to the account, instead of saying the pending send is unchanged and offering Try Again at the used nonce.
