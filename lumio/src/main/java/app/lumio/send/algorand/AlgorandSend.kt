@@ -143,7 +143,7 @@ object AlgorandSend {
     private const val WRONG_SIGNATURE = "This signature does not match this transaction. Scan the signature again."
     private const val WRONG_TXID = "The network reported a different transaction id. Check the explorer before you send again."
     internal const val OUTSIDE_SIGNED_RANGE = "An Algorand amount is at most 2^63 - 1 base units."
-    private const val NOT_ENOUGH = "The account cannot pay this amount, the fee and the minimum balance that must stay in it. Lower the amount."
+    internal const val NOT_ENOUGH = "The account cannot pay this amount, the fee and the minimum balance that must stay in it. Lower the amount."
 
     /** The reason [text] is not an Algorand address, or null when it is one. A valid address has 58 characters and a checksum that matches. */
     fun recipientError(text: String): String? = runCatching { recipientKey(text) }.exceptionOrNull()?.let { "Enter a valid Algorand address." }
@@ -359,7 +359,7 @@ object AlgorandSend {
     /**
      * The payment of [amount] at [fee]. An amount that a transaction cannot carry is refused, not narrowed, so no fee is worked out for another amount.
      */
-    private fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong, lease: ByteArray): Payment {
+    internal fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong, lease: ByteArray): Payment {
         require(amount.signum() >= 0 && amount.bitLength() < Long.SIZE_BITS) { OUTSIDE_SIGNED_RANGE }
         val first = params.lastRound.toULong()
         return Payment(
