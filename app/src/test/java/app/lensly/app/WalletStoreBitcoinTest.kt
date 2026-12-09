@@ -782,6 +782,29 @@ class WalletStoreBitcoinTest {
         assertEquals(BtcRefusal.NoStoredAccount, refused.refusal)
     }
 
+    /**
+     * #3032: a stored first receive address that is another seed's, on the account's network and in its Script Type, reads back (#2995 checks
+     * only its form), so the review checks it against the seed. Each account of the wallet is checked, the signing one and the others the
+     * review names, and the review is refused as unreadable.
+     */
+    @Test
+    fun aStoredAddressOfAnotherKeyIsRefusedByTheReview() {
+        val id = newWallet()
+        store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap)
+        val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)))
+        val request = requestFrom(walletAccount(BtcNetwork.MAINNET, 0))
+        assertNotNull(store.bitcoinReview(id, request, STRICT, SigningSourcePolicy.ANY))
+        for (position in record.accounts.indices) {
+            val account = record.accounts[position]
+            val foreign = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords), account.network, account.scriptType, account.index).receiveAddress(0)
+            val swapped = record.accounts.toMutableList().also { it[position] = account.copy(firstReceiveAddress = foreign) }
+            session.putRecord(id, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(record.copy(accounts = swapped)))
+            assertEquals(foreign, store.bitcoinAccounts(id)[position].firstReceiveAddress)
+
+            assertFailsWith<UnreadableWallet>(account.network.name) { store.bitcoinReview(id, request, STRICT, SigningSourcePolicy.ANY) }
+        }
+    }
+
     @Test
     fun anOutputPayingTheFirstReceiveAddressOfAnotherWalletIsNamedWithThatWallet() {
         val id = newWallet()
