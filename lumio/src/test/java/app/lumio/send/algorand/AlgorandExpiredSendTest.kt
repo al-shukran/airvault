@@ -17,6 +17,7 @@ import app.lumio.data.MonotonicClock
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.ProviderCatalog
+import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
@@ -86,6 +87,14 @@ class AlgorandExpiredSendTest {
 
     @Volatile private var roundAfterRefusal = FIRST_ROUND
 
+    // The count of round reads the local algod fails (HTTP 500) after it refuses a broadcast, and the count still to fail.
+    @Volatile private var failedReadsAfterRefusal = 0
+
+    @Volatile private var failingReads = 0
+
+    // When set, the local algod takes a broadcast with an answer that cannot be read, and moves its round to [roundAfterRefusal].
+    @Volatile private var unreadableAnswer = false
+
     @Before
     fun start() {
         server.dispatcher = algod()
@@ -113,6 +122,8 @@ class AlgorandExpiredSendTest {
         assertFalse(assertIs<SubmitState.Failed>(machine.state.value).retryable)
         compose.onAllNodesWithText("This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh.").assertCountEquals(1)
         compose.onAllNodesWithText("Try Again sends the same signed transaction", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("The transaction expired before the network received it.").assertCountEquals(1)
+        compose.onAllNodesWithText("Check the balance, then try again.", substring = true).assertCountEquals(0)
 
         compose.onNodeWithText("Try Again").performClick()
         compose.waitForIdle()
@@ -162,6 +173,81 @@ class AlgorandExpiredSendTest {
         assertTrue(assertIs<SubmitState.Failed>(refused.state.value).retryable)
     }
 
+    /**
+     * The node refuses the transaction as dead, and the round cannot be read again, even on a second try. The node said the transaction is past its
+     * last valid round, so the same bytes are not offered again.
+     */
+    @Test
+    fun aDeadRefusalWhoseRoundCannotBeReadAgainOffersNoRetry(): Unit = runBlocking {
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = plan.lastValid.toLong() + 1
+        failedReadsAfterRefusal = Int.MAX_VALUE
+        refusal = "TransactionPool.Remember: txn dead: round ${roundAfterRefusal} outside of ${FIRST_ROUND}--${plan.lastValid}"
+        val dead = submit()
+        dead.submit()
+
+        val failed = assertIs<SubmitState.Failed>(dead.state.value)
+        assertEquals(1, broadcasts.get())
+        assertFalse(failed.retryable)
+        assertFalse(failed.unknown)
+        assertEquals("The transaction expired before the network received it.", failed.message)
+        dead.submit()
+        assertEquals(1, broadcasts.get())
+    }
+
+    /** The first read of the round after a refusal fails and the second shows the round past the window: the refusal is the expiry. */
+    @Test
+    fun aRefusalIsReadAsTheExpiryWhenTheRoundIsReadOnTheSecondTry(): Unit = runBlocking {
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = plan.lastValid.toLong() + 1
+        failedReadsAfterRefusal = SCHEDULER_ATTEMPTS
+        refusal = "overspend"
+        val machine = submit()
+        machine.submit()
+
+        assertEquals(1, broadcasts.get())
+        assertFalse(assertIs<SubmitState.Failed>(machine.state.value).retryable)
+    }
+
+    /**
+     * A refusal that does not say the transaction is past its last valid round stays retryable when the round cannot be read again: a refusal for
+     * another reason, and a "txn dead" refusal from a node that is behind the first valid round.
+     */
+    @Test
+    fun aRefusalThatIsNotTheExpiryStaysRetryableWhenTheRoundCannotBeRead(): Unit = runBlocking {
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = round
+        failedReadsAfterRefusal = Int.MAX_VALUE
+        for (words in listOf("overspend", "TransactionPool.Remember: txn dead: round 5 outside of ${FIRST_ROUND}--${plan.lastValid}")) {
+            refusal = words
+            failingReads = 0
+            val machine = submit()
+            machine.submit()
+            val failed = assertIs<SubmitState.Failed>(machine.state.value)
+            assertTrue(failed.retryable, words)
+            assertFalse(failed.unknown, words)
+        }
+        assertEquals(2, broadcasts.get())
+    }
+
+    /**
+     * A broadcast whose answer cannot be read may have been taken by the network, even when the round then passes the window: the failure is not read
+     * as the expiry, so the page keeps the unknown outcome.
+     */
+    @Test
+    fun anUnreadableAnswerIsNotReadAsTheExpiry(): Unit = runBlocking {
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = plan.lastValid.toLong() + 1
+        unreadableAnswer = true
+        val machine = submit()
+        machine.submit()
+
+        val failed = assertIs<SubmitState.Failed>(machine.state.value)
+        assertEquals(1, broadcasts.get())
+        assertTrue(failed.unknown)
+        assertTrue(failed.retryable)
+    }
+
     /** A round that could not be read is no reason to give up the send: nothing was sent, and the same bytes can be sent again. */
     @Test
     fun aRoundThatCouldNotBeReadLeavesTheSendRetryableAndNotUnknown(): Unit = runBlocking {
@@ -173,6 +259,22 @@ class AlgorandExpiredSendTest {
         assertEquals(0, broadcasts.get())
         assertTrue(failed.retryable)
         assertFalse(failed.unknown)
+    }
+
+    /**
+     * Leaving a submit that cannot be retried starts the send again from its form, whose review plans from the current round. A failure that can be
+     * retried, and a submit that was never tapped, go back to the review of the same plan.
+     */
+    @Test
+    fun leavingAnExpiredSubmitStartsTheSendAgainFromItsForm(): Unit = runBlocking {
+        suspend fun leaving(failure: Exception?): AlgorandSendStep {
+            val machine = SubmitMachine<Unit, String>(signed = Unit, broadcast = { throw checkNotNull(failure) }, describe = ::algorandFailure)
+            if (failure != null) machine.submit()
+            return unsentExit(AlgorandSendStep.Submit(plan, ByteArray(16), listOf("part"), machine))
+        }
+        assertEquals(AlgorandSendStep.Amount, leaving(AlgorandSendExpired()))
+        assertEquals(plan, assertIs<AlgorandSendStep.Review>(leaving(ProviderError.Fatal("overspend"))).plan)
+        assertEquals(plan, assertIs<AlgorandSendStep.Review>(leaving(null)).plan)
     }
 
     private fun submit() = algorandSubmit(scheduler(), acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes))))) {}
@@ -233,13 +335,23 @@ class AlgorandExpiredSendTest {
     private fun algod(): Dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse = when {
             request.target == "/v2/transactions/params" && round == UNREADABLE -> MockResponse.Builder().code(500).build()
+            request.target == "/v2/transactions/params" && failingReads > 0 -> {
+                failingReads--
+                MockResponse.Builder().code(500).build()
+            }
             request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
                 """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
             ).build()
             request.target == "/v2/transactions" && refusal != null -> {
                 broadcasts.incrementAndGet()
                 round = roundAfterRefusal
+                failingReads = failedReadsAfterRefusal
                 MockResponse.Builder().code(400).body("""{"message":"$refusal"}""").build()
+            }
+            request.target == "/v2/transactions" && unreadableAnswer -> {
+                broadcasts.incrementAndGet()
+                round = roundAfterRefusal
+                MockResponse.Builder().body("""{"txId":"not an ID"}""").build()
             }
             request.target == "/v2/transactions" -> {
                 broadcasts.incrementAndGet()
@@ -254,5 +366,8 @@ class AlgorandExpiredSendTest {
         const val FIRST_ROUND = 61_000_000L
         const val UNREADABLE = -1L
         const val WAIT_MS = 10_000L
+
+        // The attempts the scheduler makes at one read before it gives up (Scheduler.MAX_ATTEMPTS).
+        const val SCHEDULER_ATTEMPTS = 3
     }
 }
