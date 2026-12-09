@@ -1,0 +1,1 @@
+After a send whose first broadcast got no clear answer, a refusal of Try Again no longer says the network did not accept the transaction or that it could not be sent (Algorand, EVM sends and cancels, Bitcoin, Solana); the failure page says this try failed and the network may already have the transaction.
