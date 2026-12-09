@@ -2,15 +2,16 @@ package app.lumio.data.tx
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
+import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.TxComment
 import app.lumio.data.db.TxDao
 import app.lumio.data.db.TxRow
 import app.lumio.data.db.TxTermRow
+import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.EvmReceipt
 import java.math.BigInteger
 import java.security.GeneralSecurityException
-import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -31,15 +32,20 @@ data class TxNote(val txId: String, val text: String, val updatedAt: Long)
  * filtered and sorted in memory. Each search word must match a term of the transaction or of its comment. Sorting is stable, so paging never repeats a row.
  */
 class TxStore(private val dao: TxDao, private val keys: TxKeys) {
-    /** Writes [txs]. Each transaction is stored under its id and its account, and a settled one is left as it is. */
+    /**
+     * Writes [txs]. Each transaction is stored under its id and its account, and a settled one is left as it is. The log is truncated when a write
+     * replaced a row or its terms, so the replaced bytes are not left in it.
+     */
     suspend fun put(txs: List<LumioTx>) {
+        var removed = 0
         for (tx in txs) {
             val txId = keys.name(TX_LABEL, tx.id)
             val accountKey = keys.accountKey(tx.account)
             if (dao.row(txId, accountKey)?.settled == true) continue
             val terms = termsOf(tx).map { TxTermRow(txId, accountKey, keys.name(TERM_LABEL, it)) }
-            dao.writeRow(rowOf(tx, txId, accountKey), terms)
+            removed += dao.writeRow(rowOf(tx, txId, accountKey), terms)
         }
+        if (removed > 0) checkpointLog()
     }
 
     /**
@@ -50,15 +56,17 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         val accountKey = keys.accountKey(account)
         val net = networkKey(network)
         val kept = keep.mapTo(HashSet()) { keys.name(TX_LABEL, it).asList() }
+        var removed = 0
         for (row in dao.rowsOf(accountKey)) {
             val tx = open(row)
             if (tx == null) {
                 // The network is sealed in a payload that does not decode, so such a row is removed for the account whatever its network. Settled rows stay.
-                if (!row.settled && opens(row)) dao.removeRow(row.txId, row.accountKey)
+                if (!row.settled && opens(row)) removed += dao.removeRow(row.txId, row.accountKey)
                 continue
             }
-            if (networkKey(tx.network) == net && tx.status == TxStatus.PENDING && row.txId.asList() !in kept) dao.removeRow(row.txId, row.accountKey)
+            if (networkKey(tx.network) == net && tx.status == TxStatus.PENDING && row.txId.asList() !in kept) removed += dao.removeRow(row.txId, row.accountKey)
         }
+        if (removed > 0) checkpointLog()
     }
 
     /**
@@ -91,30 +99,38 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /**
      * Removes every transaction of [accounts], with its terms, and the comment on each transaction that no other account still lists. Remove Wallet calls
-     * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired.
+     * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired. The log is then truncated, so it holds no copy
+     * of the deleted rows.
      */
     suspend fun removeAccounts(accounts: Collection<String>) {
-        val txIds = accounts.flatMap { account -> dao.rowsOf(keys.accountKey(account)).onEach { dao.removeRow(it.txId, it.accountKey) }.map { it.txId } }
-        txIds.distinctBy { it.asList() }.filterNot { dao.hasRow(it) }.forEach { dao.writeComment(it, COMMENT_KEY, comment = null, terms = emptyList()) }
+        var removed = 0
+        val txIds = accounts.flatMap { account -> dao.rowsOf(keys.accountKey(account)).onEach { removed += dao.removeRow(it.txId, it.accountKey) }.map { it.txId } }
+        txIds.distinctBy { it.asList() }.filterNot { dao.hasRow(it) }.forEach { removed += dao.writeComment(it, COMMENT_KEY, comment = null, terms = emptyList()) }
+        if (removed > 0) checkpointLog()
     }
 
     /**
      * Deletes every row and comment that does not open under [keys], then the terms that name nothing. The rows of a vault that a Duress Password unlock
      * replaced are sealed under a key that no session holds, and their keyed hashes would stay in the database. Run once when the vault opens, as the cache and the scan queue are (see `Cache.purgeUnreadable`). A row that opens but does not
-     * decode is kept: only a row that no session can open is the old vault's. The log is then truncated, so it holds no copy of the pages that held the
-     * deleted rows, and this runs last of the purges for that reason. A truncated log is emptied, not erased: the file system may keep its freed blocks
+     * decode is kept: only a row that no session can open is the old vault's. The log is then truncated when a row or term was removed, so it holds no copy of
+     * the pages that held them. A truncated log is emptied, not erased: the file system may keep its freed blocks
      * until they are reused, as it does for every shredded file.
      */
     suspend fun purgeUnreadable() {
         var kept = 0
+        var removed = 0
         while (true) {
             val page = dao.rowsPage(PURGE_PAGE, kept)
             if (page.isEmpty()) break
-            for (row in page) if (!opens(row)) dao.removeRow(row.txId, row.accountKey) else kept++
+            for (row in page) {
+                if (opens(row)) kept++ else removed += dao.removeRow(row.txId, row.accountKey)
+            }
         }
-        for (row in dao.comments()) if (!opensComment(row)) dao.writeComment(row.txId, COMMENT_KEY, comment = null, terms = emptyList())
-        dao.deleteOrphanTerms(COMMENT_KEY)
-        truncateLog { dao.truncateLog(SimpleSQLiteQuery("PRAGMA wal_checkpoint(TRUNCATE)")) }
+        for (row in dao.comments()) {
+            if (!opensComment(row)) removed += dao.writeComment(row.txId, COMMENT_KEY, comment = null, terms = emptyList())
+        }
+        removed += dao.deleteOrphanTerms(COMMENT_KEY)
+        if (removed > 0) checkpointLog()
     }
 
     /** The counterparties of the account's transactions that are not spam: the addresses the account has dealt with. */
@@ -154,12 +170,12 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         val payload = json.encodeToString(CommentPayload.serializer(), CommentPayload(txId, text)).encodeToByteArray()
         val sealed = Aead.seal(keys.encKey, commentAad(id), payload)
         val terms = TxTerms.of(text).map { TxTermRow(id, COMMENT_KEY, keys.name(TERM_LABEL, it)) }
-        dao.writeComment(id, COMMENT_KEY, TxComment(id, sealed, updatedAt), terms)
+        if (dao.writeComment(id, COMMENT_KEY, TxComment(id, sealed, updatedAt), terms) > 0) checkpointLog()
     }
 
     /** Removes the comment on [txId], and its search terms. */
     suspend fun clearComment(txId: String) {
-        dao.writeComment(keys.name(TX_LABEL, txId), COMMENT_KEY, comment = null, terms = emptyList())
+        if (dao.writeComment(keys.name(TX_LABEL, txId), COMMENT_KEY, comment = null, terms = emptyList()) > 0) checkpointLog()
     }
 
     /** The comment on [txId], or null when there is none. */
@@ -171,6 +187,9 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /** Every comment in the store. A comment that does not open under the key is left out. */
     suspend fun comments(): List<TxNote> = dao.comments().mapNotNull { openComment(it) }
+
+    /** Truncates the log, so the pages of the rows deleted before it are not left in it (see [truncateLog]). */
+    private suspend fun checkpointLog() = truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
 
     private fun rowOf(tx: LumioTx, txId: ByteArray, accountKey: ByteArray): TxRow = TxRow(
         txId = txId,
@@ -297,25 +316,11 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         private const val ASSET_LABEL = "asset"
         private const val TERM_LABEL = "term"
         private const val PURGE_PAGE = 200
-        private const val CHECKPOINT_TRIES = 3
-        private const val CHECKPOINT_RETRY_MS = 50L
-
         /** The key that a comment's terms are filed under. No keyed hash is all zeros, so it never names a row. */
         private val COMMENT_KEY = ByteArray(32)
         private val ROW_AAD = "lumio-tx-row-v1".toByteArray(Charsets.UTF_8)
         private val COMMENT_AAD = "lumio-tx-comment-v1".toByteArray(Charsets.UTF_8)
         private val json = Json
-
-        /**
-         * Runs [checkpoint], which returns the busy column of `wal_checkpoint(TRUNCATE)`: non-zero when a reader kept the log from being truncated. It
-         * runs again, up to [CHECKPOINT_TRIES] times in all, after a short wait for the reader to finish.
-         */
-        internal suspend fun truncateLog(checkpoint: suspend () -> Int) {
-            repeat(CHECKPOINT_TRIES) { attempt ->
-                if (checkpoint() == 0) return
-                if (attempt < CHECKPOINT_TRIES - 1) delay(CHECKPOINT_RETRY_MS)
-            }
-        }
 
         /** The confirmations at which a transaction on [net] is final: 6 on Bitcoin, and 64 on an EVM network, as the design sets them. */
         internal fun finalityOf(net: NetworkId): Long = if (net.isBtc) 6L else 64L

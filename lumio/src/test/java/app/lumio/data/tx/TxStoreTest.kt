@@ -8,6 +8,7 @@ import app.lumio.data.ETH
 import app.lumio.data.containsBytes
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.db.TxRow
+import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import java.io.File
@@ -17,6 +18,7 @@ import java.util.concurrent.Executor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -404,15 +406,15 @@ class TxStoreTest {
     @Test
     fun theLogIsTruncatedAgainWhileAReaderKeepsItBusyAndGivesUpAfterThreeTries() = runBlocking {
         var runs = 0
-        TxStore.truncateLog { if (++runs < 3) 1 else 0 }
+        truncateLog { if (++runs < 3) 1 else 0 }
         assertEquals(3, runs, "a busy log is truncated again until it is free")
 
         runs = 0
-        TxStore.truncateLog { runs++; 1 }
+        truncateLog { runs++; 1 }
         assertEquals(3, runs, "a log that stays busy is tried three times, no more")
 
         runs = 0
-        TxStore.truncateLog { runs++; 0 }
+        truncateLog { runs++; 0 }
         assertEquals(1, runs, "a log that is free is truncated once")
     }
 
@@ -421,4 +423,76 @@ class TxStoreTest {
         cursor.moveToFirst()
         cursor.getInt(0)
     }
+
+    /** The database file and its log: what a copy of the database holds at this moment. */
+    private fun databaseFiles(): List<File> = listOf(File(tmp.root, "tx.db"), File(tmp.root, "tx.db-wal")).filter { it.exists() }
+
+    /** Truncates the log, so the writes so far are in the file, as they are after a checkpoint. */
+    private fun checkpoint() {
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+    }
+
+    /**
+     * Issue #2938: a deleted row leaves none of its keyed transaction id in the database file or its log when the delete returns. The file is read while
+     * the database is open, as a copy taken right after the delete would be.
+     */
+    @Test
+    fun removeAccountsLeavesNoDeletedRowInTheDatabaseOrItsLog() = runBlocking {
+        store.put(listOf(rows[0]))
+        val txId = database.txs().rowsPage(10, 0).single().txId
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(txId) }, "the fixture holds the row's id before the delete")
+
+        store.removeAccounts(listOf(me))
+
+        assertEquals(0, database.txs().rowsPage(10, 0).size)
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(txId), "${it.name} holds a deleted row's id") }
+    }
+
+    /** Issue #2938, for the pending rows that the network no longer lists: see [removeAccountsLeavesNoDeletedRowInTheDatabaseOrItsLog]. */
+    @Test
+    fun dropPendingLeavesNoDeletedRowInTheDatabaseOrItsLog() = runBlocking {
+        store.put(listOf(rows[6]))
+        val txId = database.txs().rowsPage(10, 0).single().txId
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(txId) }, "the fixture holds the row's id before the delete")
+
+        store.dropPending(me, ETH, keep = emptySet())
+
+        assertEquals(0, database.txs().rowsPage(10, 0).size)
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(txId), "${it.name} holds a deleted row's id") }
+    }
+
+
+    /** Issue #2938: clearing a comment leaves none of its sealed text in the database file or its log when the clear returns. */
+    @Test
+    fun clearCommentLeavesNoClearedCommentInTheDatabaseOrItsLog() = runBlocking {
+        store.put(listOf(rows[0]))
+        store.setComment(rows[0].id, "Rent for March", 42L)
+        val sealed = database.txs().comments().single().text
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(sealed) }, "the fixture holds the comment before the clear")
+
+        store.clearComment(rows[0].id)
+
+        assertEquals(0, database.txs().comments().size)
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(sealed), "${it.name} holds a cleared comment") }
+    }
+
+    /** Issue #2938: replacing a pending row leaves none of its old sealed payload in the database file or its log when the replacement returns. */
+    @Test
+    fun replacingAPendingRowLeavesNoOldPayloadInTheDatabaseOrItsLog() = runBlocking {
+        store.put(listOf(rows[6]))
+        val old = database.txs().rowsPage(10, 0).single().payload
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(old) }, "the fixture holds the old payload before the replacement")
+
+        store.put(listOf(tx(7, 7_000L, oneEth.divide(BigInteger.TEN), status = TxStatus.PENDING, confirmations = 2L)))
+
+        val replaced = database.txs().rowsPage(10, 0)
+        assertEquals(1, replaced.size)
+        assertFalse(replaced.single().payload.contentEquals(old))
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(old), "${it.name} holds an old payload") }
+    }
+
 }

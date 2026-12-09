@@ -5,8 +5,10 @@ import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
+import app.airvault.core.model.Curve
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.PublicKeyAccess
 import app.airvault.core.signer.ScopedPublicKeyAccess
 import app.lensly.app.export.BrotliCompressor
@@ -18,6 +20,7 @@ import app.lensly.app.export.fitBytes
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcAccountSelection
+import app.lensly.core.btc.claimsAccount
 import app.lensly.core.btc.pathRequestAccounts
 import app.lensly.core.btc.pathRequestClaims
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
@@ -61,6 +64,11 @@ private const val UINT32_MASK = 0xFFFFFFFFL
  * wallet's keys see the call (#2656). The object is a `ScopedPublicKeyAccess`, not a `KeyAccess`, so the review cannot sign (#2658).
  */
 internal fun bitcoinReviewKeys(seed: ByteArray): PublicKeyAccess = ScopedPublicKeyAccess(bitcoinManifest.keys, WalletKeyAccess(seed))
+
+/** Keys for checks that read none: every read throws, so a key read added to them fails instead of opening a seed (#2977). */
+private object NoPublicKeys : PublicKeyAccess {
+    override fun publicKey(curve: Curve, path: Path): PublicKey = throw IllegalStateException("The key-free checks read no key.")
+}
 
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
@@ -791,6 +799,7 @@ class WalletStore(
             input.derivationPaths.values.map { it.masterKeyFingerprint } + input.taprootDerivationPaths.values.map { it.masterKeyFingerprint }
         }
         if (fingerprints.any { it !in 0L..UINT32_MASK }) throw BtcRefusedException(BtcRefusal.NotAPsbt)
+        refuseBitcoinWithoutKeys(id, stored, psbt, scripts, inputPolicy, sourcePolicy)
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
@@ -831,6 +840,25 @@ class WalletStore(
         } finally {
             seed.fill(0)
         }
+    }
+
+    /**
+     * Runs the refusals that [psbt] gives alone ([BtcSigner.refuseWithoutKeys]) before any seed is open (#2977), for the one stored account of
+     * wallet [id] that the request names under the stored master fingerprint. That is the account the selection in [bitcoinReview] chooses
+     * once the seed is open, so these are the refusals its review would make; a request that names no stored account, or several, is left to
+     * that selection. The checks read no key, so they get keys that refuse every read.
+     */
+    private fun refuseBitcoinWithoutKeys(
+        id: String,
+        stored: List<BitcoinAccountRecord>,
+        psbt: Psbt,
+        scripts: BtcParsedScripts,
+        inputPolicy: InputVerificationPolicy,
+        sourcePolicy: SigningSourcePolicy,
+    ) {
+        val fingerprint = meta(id)?.masterFingerprintHex?.toLong(16) ?: return
+        val record = stored.singleOrNull { claimsAccount(psbt, fingerprint, it.scriptType.accountPath(it.network, it.index)) } ?: return
+        BtcSigner(record.network, record.scriptType, record.index, fingerprint, NoPublicKeys, inputPolicy, sourcePolicy).refuseWithoutKeys(psbt, scripts)
     }
 
     /**
@@ -1703,8 +1731,8 @@ internal object WalletRecords {
     /**
      * Reads one string that writeUTF wrote, from the same bytes readUTF reads, into a character array the caller
      * zeroes. No String is made, because a String cannot be zeroed. Bytes writeUTF cannot have written (a lead byte
-     * it never writes, a byte that is not 10xxxxxx where a continuation byte is due, an overlong form other than
-     * C0 80 for U+0000) throw UTFDataFormatException.
+     * it never writes, a raw 00 byte, a byte that is not 10xxxxxx where a continuation byte is due, an overlong form
+     * other than C0 80 for U+0000) throw UTFDataFormatException.
      */
     private fun readUtfChars(input: DataInputStream): CharArray {
         val length = input.readUnsignedShort()
@@ -1717,7 +1745,8 @@ internal object WalletRecords {
             while (at < length) {
                 val lead = bytes[at].toInt() and 0xff
                 val size = when (lead shr 4) {
-                    in 0..7 -> 1
+                    0 -> if (lead == 0) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.") else 1 // writeUTF writes U+0000 as C0 80
+                    in 1..7 -> 1
                     12, 13 -> 2
                     14 -> 3
                     else -> throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")

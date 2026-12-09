@@ -72,8 +72,8 @@ import java.util.Locale
 
 /**
  * Last Chance, step 6 of the send: the signed transaction waits in memory for a count of [remaining] seconds out of [total], then Lumio sends it. [sending]
- * says the send is out, so the page offers no stop any more, and so does a count that has run out, such as a count of zero seconds. The words say the one
- * part that cannot be undone: after this, no one can.
+ * says the send is out, so the page offers no stop any more, and so does a count that has run out. A [total] of zero has no count: the page shows no ring
+ * and waits for Send Now or Stop, Don't Send. The words say the one part that cannot be undone: after this, no one can.
  */
 @Composable
 fun SendLastChancePage(
@@ -91,7 +91,8 @@ fun SendLastChancePage(
     onLock: () -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
-    val sendingNow = sending || remaining == 0
+    val waits = total <= 0
+    val sendingNow = sending || (!waits && remaining == 0)
     SendPage(
         title = "Send",
         backLabel = backLabel,
@@ -108,14 +109,18 @@ fun SendLastChancePage(
     ) {
         SendStepper(current = STEP_SEND)
         SendStepLabel(name = "Send", number = STEP_SEND + 1, modifier = Modifier.padding(top = 5.dp))
-        Box(modifier = Modifier.fillMaxWidth().padding(top = 33.dp), contentAlignment = Alignment.Center) {
-            CountdownRing(remaining = remaining, total = total)
+        if (!waits) {
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 33.dp), contentAlignment = Alignment.Center) {
+                CountdownRing(remaining = remaining, total = total)
+            }
         }
         SendHeading(text = "Signed by Lensly", top = 22.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Text(
             text = sentenceWithAddress(
                 if (sendingNow) {
                     "Sending $amount to $recipient."
+                } else if (waits) {
+                    "Lumio waits for Send Now to send $amount to $recipient."
                 } else {
                     "Sending $amount to $recipient in $remaining ${if (remaining == 1) "second" else "seconds"}."
                 },

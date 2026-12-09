@@ -1,0 +1,1 @@
+An Ethereum transaction request without the chain ID field whose transaction Lensly cannot read is now refused with the transaction reader's reason, the same one shown when the request names its chain, in place of "The request does not name a network".

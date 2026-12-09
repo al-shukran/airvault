@@ -1,0 +1,1 @@
+The EVM and Bitcoin Network Fee sheets now start from the frame's top edge, 112 dp below the screen's top, and run to the bottom, and their content scrolls when it is taller than the sheet, so the closing line stays reachable on a short screen.

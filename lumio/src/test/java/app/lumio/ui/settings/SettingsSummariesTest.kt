@@ -35,7 +35,7 @@ class SettingsSummariesTest {
     fun theTransactionsRowNamesTheSpamAndTheLastChancePause() {
         assertEquals("Spam hidden · 60 s last chance before sending", transactionsSummary(TransactionSettings()))
         assertEquals("Spam shown · 10 s last chance before sending", transactionsSummary(TransactionSettings(hideSpam = false, lastChanceSeconds = 10)))
-        assertEquals("Spam hidden · sends at once", transactionsSummary(TransactionSettings(lastChanceSeconds = 0)))
+        assertEquals("Spam hidden · waits for Send Now", transactionsSummary(TransactionSettings(lastChanceSeconds = 0)))
     }
 
     @Test

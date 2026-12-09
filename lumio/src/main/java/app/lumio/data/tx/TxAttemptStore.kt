@@ -1,8 +1,11 @@
 package app.lumio.data.tx
 
+import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
+import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.TxAttemptDao
 import app.lumio.data.db.TxAttemptRow
+import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
 import java.math.BigInteger
 import java.security.GeneralSecurityException
@@ -72,7 +75,7 @@ sealed interface AttemptFeeDetail {
 
 /**
  * One broadcast of a send as the store reads it: its place among the send's attempts, and what the attempt holds. [amount] is in base units of [asset],
- * which [recipient] receives. [amount], [asset], [recipient] and [feeDetail] are null for an attempt stored before they were kept.
+ * which [recipient] receives. [amount], [asset], [recipient], [feeDetail] and [sendId] are null for an attempt stored before they were kept.
  */
 data class SendAttempt(
     val index: Int,
@@ -89,6 +92,8 @@ data class SendAttempt(
     val feeDetail: AttemptFeeDetail? = null,
     /** The max fee per gas of an EVM attempt, in wei. It is null for the other chains. */
     val maxFeePerGas: BigInteger? = null,
+    /** The ID of the send the attempt belongs to, so that a transaction placed in its slot is stored as its next attempt. */
+    val sendId: String? = null,
 )
 
 /** The attempt that broadcast a transaction, and how many attempts its send has. */
@@ -96,7 +101,8 @@ data class AttemptOfTx(val attempt: SendAttempt, val attempts: Int)
 
 /**
  * The payload of an attempt, sealed as a whole. [plannedFee] is the decimal count of base units of the chain's native coin, and [amount] the decimal count
- * of base units of [asset]. The fields after [slot] have defaults, so a payload stored before they were kept still opens.
+ * of base units of [asset]. [sendId] is the send's ID, sealed with the rest, so the table still holds it only as a keyed hash. The fields after [slot] have
+ * defaults, so a payload stored before they were kept still opens.
  */
 @Serializable
 private class AttemptPayload(
@@ -112,6 +118,7 @@ private class AttemptPayload(
     val recipient: String? = null,
     val feeDetail: AttemptFeeDetail? = null,
     val maxFeePerGas: String? = null,
+    val sendId: String? = null,
 )
 
 /**
@@ -151,18 +158,29 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             recipient = recipient,
             feeDetail = feeDetail,
             maxFeePerGas = maxFeePerGas?.toString(),
+            sendId = sendId,
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
     }
 
-    /** Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. */
+    /**
+     * Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. The log is then truncated
+     * when an attempt was deleted, so it holds no copy of the deleted attempts.
+     */
     suspend fun removeAccounts(accounts: Collection<String>) {
-        for (account in accounts) dao.deleteAccount(keys.accountKey(account))
+        var removed = 0
+        for (account in accounts) {
+            removed += dao.deleteAccount(keys.accountKey(account))
+        }
+        if (removed > 0) truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
     }
 
     /** The attempts of the send [sendId], in the order they were broadcast. An attempt that does not open under the key is left out. */
     suspend fun attempts(sendId: String): List<SendAttempt> = dao.rowsOf(sendKeyOf(sendId)).mapNotNull { open(it) }
+
+    /** The attempts broadcast from the account [account], of every send, each send's in broadcast order. An attempt that does not open under the key is left out. */
+    suspend fun attemptsOf(account: String): List<SendAttempt> = dao.rowsOfAccount(keys.accountKey(account)).mapNotNull { open(it) }
 
     /** The number of attempts of the send [sendId]. */
     suspend fun countOf(sendId: String): Int = dao.countOf(sendKeyOf(sendId))
@@ -189,10 +207,14 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 
     /**
      * Deletes every attempt that does not open under the key: those of a vault that a Duress Password unlock replaced, whose key no session holds.
-     * The caller truncates the log after it, as TxStore.purgeUnreadable does.
+     * The log is truncated when an attempt was deleted.
      */
     suspend fun purgeUnreadable() {
-        for (row in dao.all()) if (open(row) == null) dao.delete(row.sendKey, row.attemptIndex)
+        var removed = 0
+        for (row in dao.all()) {
+            if (open(row) == null) removed += dao.delete(row.sendKey, row.attemptIndex)
+        }
+        if (removed > 0) truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
     }
 
     private fun open(row: TxAttemptRow): SendAttempt? = try {
@@ -212,6 +234,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             recipient = payload.recipient,
             feeDetail = payload.feeDetail,
             maxFeePerGas = payload.maxFeePerGas?.let { BigInteger(it) },
+            sendId = payload.sendId,
         )
     } catch (e: GeneralSecurityException) {
         null

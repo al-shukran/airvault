@@ -1,8 +1,11 @@
 package app.lumio.data.scan
 
+import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
+import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.ScanJobDao
 import app.lumio.data.db.ScanJobRow
+import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
 import app.lumio.data.sched.Priority
 import java.security.GeneralSecurityException
@@ -79,7 +82,7 @@ class ScanQueue(private val rows: () -> ScanRows?) {
     suspend fun complete(id: Long): Boolean {
         val open = rows() ?: return false
         if (!open.opens(id)) return false
-        open.dao.delete(id)
+        if (open.dao.delete(id) > 0) open.checkpointLog()
         return true
     }
 
@@ -89,15 +92,19 @@ class ScanQueue(private val rows: () -> ScanRows?) {
     /** Deletes the rows that the key does not open, as an older key left them. Run once when the vault opens. */
     suspend fun purgeUnreadable() {
         val open = rows() ?: return
+        var removed = 0
         for (row in open.dao.all()) {
-            if (unseal(open, row) == null) open.dao.delete(row.id)
+            if (unseal(open, row) == null) removed += open.dao.delete(row.id)
         }
+        if (removed > 0) open.checkpointLog()
     }
 
     /** Sends [event] to the subscribers of [events]. */
     internal suspend fun publish(event: ScanEvent) {
         channel.emit(event)
     }
+
+    private suspend fun ScanRows.checkpointLog() = truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
 
     private suspend fun ScanRows.opens(id: Long): Boolean = dao.get(id)?.let { unseal(this, it) } != null
 

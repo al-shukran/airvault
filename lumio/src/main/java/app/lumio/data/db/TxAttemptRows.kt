@@ -5,7 +5,9 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteQuery
 
 /**
  * One broadcast of a send. [sendKey] is the keyed hash of the send's ID, and [accountKey] the keyed hash of the account the send spends from, as the
@@ -20,7 +22,10 @@ class TxAttemptRow(
     val payload: ByteArray,
 )
 
-/** The table of the broadcast attempts. A send's attempts are read in index order, and counted per send. An account's attempts are deleted together. */
+/**
+ * The table of the broadcast attempts. A send's attempts are read in index order, and counted per send. An account's attempts are read and deleted
+ * together.
+ */
 @Dao
 abstract class TxAttemptDao {
     @Insert
@@ -39,6 +44,9 @@ abstract class TxAttemptDao {
     @Query("SELECT * FROM tx_attempt WHERE sendKey = :sendKey ORDER BY attemptIndex")
     abstract suspend fun rowsOf(sendKey: ByteArray): List<TxAttemptRow>
 
+    @Query("SELECT * FROM tx_attempt WHERE accountKey = :accountKey ORDER BY sendKey, attemptIndex")
+    abstract suspend fun rowsOfAccount(accountKey: ByteArray): List<TxAttemptRow>
+
     @Query("SELECT COUNT(*) FROM tx_attempt WHERE sendKey = :sendKey")
     abstract suspend fun countOf(sendKey: ByteArray): Int
 
@@ -46,8 +54,12 @@ abstract class TxAttemptDao {
     abstract suspend fun all(): List<TxAttemptRow>
 
     @Query("DELETE FROM tx_attempt WHERE accountKey = :accountKey")
-    abstract suspend fun deleteAccount(accountKey: ByteArray)
+    abstract suspend fun deleteAccount(accountKey: ByteArray): Int
 
     @Query("DELETE FROM tx_attempt WHERE sendKey = :sendKey AND attemptIndex = :attemptIndex")
-    abstract suspend fun delete(sendKey: ByteArray, attemptIndex: Int)
+    abstract suspend fun delete(sendKey: ByteArray, attemptIndex: Int): Int
+
+    /** Runs the checkpoint of [query], which truncates the log (see [TxDao.truncateLog]). */
+    @RawQuery
+    abstract suspend fun truncateLog(query: SupportSQLiteQuery): Int
 }

@@ -25,7 +25,8 @@ private const val COUNT_STEP_MS = 1_000L
 /**
  * The pages of a signed transaction, shared by every chain, in the order its state moves: Last Chance while it waits and then sends, On Its Way once
  * the network has it, and the failure page if the network refused it. The countdown runs only while the transaction is still idle, and "Send Now"
- * skips the wait. [lastChanceSeconds] is the length of that countdown, from the Transactions settings; zero sends at once.
+ * skips the wait. [lastChanceSeconds] is the length of that countdown, from the Transactions settings. At zero there is no countdown: the page waits, and only "Send Now"
+ * sends.
  * [headline] and [timing] say what the network is doing, and [onSent] is told the id the network reported. [summary] is the line under the heading of On Its Way.
  * [arrival] watches the sent transaction until it lands, and then the page says so, or until the network refuses it, and then the page says that instead.
  * Null watches nothing, and the page stays on its way.
@@ -62,6 +63,8 @@ internal fun SignedSendSteps(
         SubmitState.Idle, SubmitState.Submitting -> {
             var remaining by remember { mutableIntStateOf(lastChanceSeconds) }
             LaunchedEffect(Unit) {
+                // At zero, Lumio never sends on its own: only Send Now sends.
+                if (lastChanceSeconds <= 0) return@LaunchedEffect
                 while (remaining > 0 && machine.state.value is SubmitState.Idle) {
                     delay(COUNT_STEP_MS)
                     if (machine.state.value is SubmitState.Idle) remaining -= 1
