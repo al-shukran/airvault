@@ -348,6 +348,8 @@ class EvmReviewBuilder(
             denied.forEach { warnings += denylistWarning(it, FieldPath("evm.to")) }
             header += ReviewRow("Transaction Type", DisplayValue.Text(txTypeText(tx.type)), FieldPath("evm.type"))
             header += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), FieldPath("evm.nonce"))
+            // A cancel's facts open with the nonce it uses, as the approved frame lensly-eth draws it; the Nonce row above stays.
+            if (cancel) facts += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), FieldPath("evm.nonce"))
             facts += feeRows(tx)
             feeNote(tx)?.let { facts += ReviewRow("Fee Note", DisplayValue.Text(it), null) }
             if (tx.accessList.isNotEmpty()) {
