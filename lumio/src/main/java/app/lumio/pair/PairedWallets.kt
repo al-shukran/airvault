@@ -46,6 +46,8 @@ data class PairedAccount(val index: Int, val address: String, val name: String?,
  * wallet built without them. Ethereum accounts carry their names in [evmAccounts].
  * [bookRank] is how recently the wallet's Address Book was paired: the higher, the later. A wallet with no book has -1.
  * [bitcoinUsed] holds the highest used index of each Bitcoin account, in account order, as [BtcUsedIndexes] keeps it. It sets how far [bitcoinKeys] reach.
+ * [signsCancel] is true when the wallet's pairing announced that its Lensly signs a cancel with every send (#2806). A wallet paired before that, or by a
+ * Lensly that does not announce it, holds false until it is paired again.
  */
 data class PairedWallet(
     val id: String,
@@ -63,6 +65,7 @@ data class PairedWallet(
     val algorandNames: List<String?> = emptyList(),
     val bookRank: Int = -1,
     val bitcoinUsed: List<BtcUsed> = emptyList(),
+    val signsCancel: Boolean = false,
 ) {
     /**
      * The address keys of each Bitcoin account, from [BtcAddressKeys]: its addresses out to the window of its [bitcoinUsed]. They are read when the wallet
@@ -346,6 +349,7 @@ object PairedWallets {
             bitcoinNames = PairImport.storedNamesOf(pairing, Networks.BIP122),
             solanaNames = PairImport.storedNamesOf(pairing, Networks.SOLANA),
             algorandNames = PairImport.storedNamesOf(pairing, Networks.ALGORAND),
+            signsCancel = pairing.signsCancel,
         )
         val records = mutableMapOf(WalletRecordNames.META to PairRecords.encodeMeta(meta))
         for ((index, address) in PairImport.ethereumAddressesOf(pairing).withIndex()) {
@@ -443,6 +447,7 @@ object PairedWallets {
             solanaNames = sent(meta.solanaNames) { it },
             algorandNames = sent(meta.algorandNames) { it },
             bitcoinUsed = bitcoin.map { used[BtcAccountRef(id, it).key] ?: BtcUsed.NONE },
+            signsCancel = meta.signsCancel,
         )
     }
 }
