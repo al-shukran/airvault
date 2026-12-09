@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
@@ -278,6 +280,36 @@ class BtcSendRouteTest {
 
         assertTrue(shownPart(PENDING_SPEND_WORDS), "Use Max does not point to the Pending Send that can replace or cancel the send holding the coins.")
         assertFalse(shownPart(AUTO_CHOICE_SHORT_WORDS), "Use Max shows the automatic choice's words for a send Lumio can replace.")
+    }
+
+    @Test
+    fun useMaxCountsThePendingSendsCoinsOnceTheyArePickedAndReviewAcceptsIt() {
+        // #3121: one plain coin of 700 sat and a pending send's coin of 40,000 sat that Lumio stored an attempt for. Once the fee sheet picks that send's
+        // coins, the page counts 40,700 sat as available, and Use Max fills the most those coins pay instead of refusing with the Pending Send words.
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held))
+        openAmountPage("${btcText(700L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0001")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Not covered") }
+        compose.onAllNodesWithText("Not covered")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+        compose.onNodeWithText("Coins of Your Pending Send", useUnmergedTree = true).performScrollTo()
+        compose.onNodeWithText("Coins of Your Pending Send").performSemanticsAction(SemanticsActions.OnClick)
+        closeFeeSheet()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(40_700L)} available") }
+        assertFalse(shownPart(PENDING_SPEND_WORDS), "The page shows the Pending Send words before Use Max.")
+
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertFalse(shownPart(PENDING_SPEND_WORDS), "Use Max refuses with the Pending Send words while that send's coins are picked.")
+        val filled = amountSats()
+        assertTrue(filled in 10_001L until 40_700L, "Use Max filled $filled sat, not the most the pending send's coins and the plain coin pay.")
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Send ${btcText(filled)} from") }
+        assertTrue(shownPart("Send ${btcText(filled)} from"), "Review does not accept the amount Use Max filled.")
     }
 
     @Test

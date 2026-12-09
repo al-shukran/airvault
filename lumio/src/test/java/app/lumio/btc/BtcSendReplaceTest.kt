@@ -13,6 +13,7 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.pair.PairFixtures
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -121,6 +122,45 @@ class BtcSendReplaceTest {
         assertEquals(null, BtcSendInput.amountError("0.0015", spendable.availableSats(replacing)), "no false refusal for a send the plan pays")
         assertEquals(100_000L, spendable.availableSats(null))
         assertEquals("More than your available 0.001 BTC", BtcSendInput.amountError("0.0015", spendable.availableSats(null)), "new coins only")
+    }
+
+    @Test
+    fun useMaxWhileReplacingFillsTheMostThePlanPaysAndReviewAcceptsIt() {
+        // #3121: the pending send's coins and the plain confirmed coin; Use Max counts them all and plans the amount as Review does.
+        val plain = BtcSpendable(
+            listOf(free), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(second, first)),
+            states = mapOf((free.previous.txid.toString() to free.vout) to OrdState.PLAIN),
+        )
+        for (replacing in listOf(attempt(feeSats = 423, vsize = 141), attempt(feeSats = 10_000, vsize = 100))) {
+            val rate = BtcSend.replacementRate(watch, plain, other, 20_000, replacing)
+            val max = BtcSend.maxAmountSats(watch, plain, other, rate, replacing = replacing)!!
+            val plan = BtcSend.plan(watch, plain, other, max, rate, replacing = replacing)
+            assertEquals(max, plan.amountSats)
+            assertEquals(listOf(first, second, free), plan.coins, "Use Max counts the pending send's coins and the plain coin")
+            assertEquals(0L, plan.changeSats, "Use Max leaves no change")
+            assertTrue(plan.feeSats >= BtcSend.replacementMinFee(replacing, plan.vsize), "fee ${plan.feeSats} below the replacement minimum")
+            assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, plain, other, max + 1, rate, replacing = replacing) }
+        }
+        // A send of new coins only still counts only the plain coin.
+        assertEquals(BtcSend.maxAmountSats(watch, plain, other, 2.0), BtcSend.maxAmountSats(watch, plain, other, 2.0, replacing = null))
+    }
+
+    @Test
+    fun useMaxWhileReplacingNeverCountsAHeldCoinOutsideThePendingSend() {
+        // The confirmed coin has no recorded state, so it is held: Use Max counts only the pending send's coins (issue #1924).
+        val replacing = attempt()
+        val max = BtcSend.maxAmountSats(watch, spendable, other, 2.0, replacing = replacing)!!
+        assertEquals(listOf(first, second), BtcSend.plan(watch, spendable, other, max, 2.0, replacing = replacing).coins)
+    }
+
+    @Test
+    fun useMaxWhileReplacingRefusesWithTheAutomaticChoiceWordsWhenTheFeeTakesItAll() {
+        val tiny = coin(600, 3, 4)
+        val held = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(tiny)))
+        val refused = assertFailsWith<IllegalArgumentException> {
+            BtcSend.maxAmountSats(watch, held, other, 2.0, replacing = attempt(inputs = listOf(tiny)))
+        }
+        assertEquals(AUTO_CHOICE_SHORT_WORDS, refused.message)
     }
 
     @Test
