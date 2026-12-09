@@ -223,8 +223,8 @@ class AlgorandSlotTest {
         assertFailsWith<IllegalArgumentException> { AlgorandSlot.replaceOf(listOf(attempt()), account, funds, other, BigInteger.ZERO, null, fee) }
     }
 
-    private fun landing(attempts: List<SendAttempt>, round: Long, reads: Map<String, Landing>) =
-        runBlocking { AlgorandSlot.landingOf(attempts, round, reads::getValue) }
+    private fun landing(attempts: List<SendAttempt>, round: Long, reads: Map<String, Landing>, everyBroadcastStored: Boolean = true) =
+        runBlocking { AlgorandSlot.landingOf(attempts, round, everyBroadcastStored, reads::getValue) }
 
     @Test
     fun landingMarksTheConfirmedAttemptAndTheOthersReplacedOrDropped() {
@@ -271,6 +271,36 @@ class AlgorandSlotTest {
         assertEquals(
             mapOf(0 to AttemptLanding.CONFIRMED, 1 to AttemptLanding.DROPPED),
             landing(attempts, last + 5, mapOf("TX0" to Landing.LANDED, "TX1" to Landing.REFUSED)),
+        )
+    }
+
+    @Test
+    fun landingIsNeverExpiredWhenABroadcastMayLackAStoredAttempt() {
+        // #3135: a cancel or replacement the network took whose attempt was not stored (a failed store, an unreadable answer) may have confirmed in
+        // the slot. Every stored attempt reads refused past the last valid round, yet the send is not shown clean, so it is not expired.
+        val attempts = listOf(attempt(), attempt(index = 1))
+        val last = send.lastValid.toLong()
+        val refused = mapOf("TX0" to Landing.REFUSED, "TX1" to Landing.REFUSED)
+        assertEquals(
+            mapOf(0 to AttemptLanding.NOT_CONFIRMED, 1 to AttemptLanding.NOT_CONFIRMED),
+            landing(attempts, last, refused, everyBroadcastStored = false),
+        )
+        assertEquals(
+            mapOf(0 to AttemptLanding.NOT_CONFIRMED),
+            landing(listOf(attempt()), last + 5, mapOf("TX0" to Landing.REFUSED), everyBroadcastStored = false),
+        )
+        // Before the last valid round, or with an attempt confirmed or unread, the stored attempts decide as before.
+        assertEquals(
+            mapOf(0 to AttemptLanding.DROPPED, 1 to AttemptLanding.DROPPED),
+            landing(attempts, last - 1, refused, everyBroadcastStored = false),
+        )
+        assertEquals(
+            mapOf(0 to AttemptLanding.CONFIRMED, 1 to AttemptLanding.DROPPED),
+            landing(attempts, last + 5, mapOf("TX0" to Landing.LANDED, "TX1" to Landing.REFUSED), everyBroadcastStored = false),
+        )
+        assertEquals(
+            mapOf(0 to AttemptLanding.PENDING, 1 to AttemptLanding.DROPPED),
+            landing(attempts, last + 5, mapOf("TX0" to Landing.PENDING, "TX1" to Landing.REFUSED), everyBroadcastStored = false),
         )
     }
 
