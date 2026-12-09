@@ -105,6 +105,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -229,6 +230,8 @@ internal fun SolanaSendRoute(
     var feeSheet by remember { mutableStateOf(false) }
     // The pending attempt of this account whose nonce value the send names, read with the nonce account. The fee sheet says this send takes its place.
     var reused by remember { mutableStateOf<SendAttempt?>(null) }
+    // How many times the Amount page was opened from the recipient page. Each opening reads the balance again.
+    var amountOpens by remember { mutableStateOf(0) }
 
     // The chosen coin is offered once the account's coins are read. Until then, and for a token that the send does not offer, the send goes no further.
     val coinOffered = assets.any { it.key == selectedKey }
@@ -280,9 +283,25 @@ internal fun SolanaSendRoute(
         coinsRead = true
     }
 
+    // The balance and the setup's rent are read again each time the Amount page opens from the recipient page, so that the page and its Use Max never
+    // work from a read older than the page. Until the read lands the page shows no balance and offers no Use Max. A review stores the read it used.
+    LaunchedEffect(account, amountOpens) {
+        val from = account ?: return@LaunchedEffect
+        if (amountOpens == 0) return@LaunchedEffect
+        balance = null
+        val read = withContext(io) {
+            runCatching { scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND) to setupRentOf(noncePathOf(from)) }
+        }
+        read.onSuccess { (sol, rent) ->
+            balance = sol
+            setupRent = rent
+        }.onFailure { if (it !is CancellationException) notice = NETWORK_FAILED }
+    }
+
     /**
      * The plan of the send of the selected coin. A send names the account's nonce, and until the account has a nonce account the one-time setup comes
-     * first. A token send opens the recipient's token account for the mint when it has none, and that account pays its rent.
+     * first. A token send opens the recipient's token account for the mint when it has none, and that account pays its rent. The balance and the
+     * setup's rent of the read the plan used replace the page's, whether the plan is made or refused, so the page's Use Max then comes from that read.
      */
     fun review() {
         val from = account ?: return
@@ -302,30 +321,38 @@ internal fun SolanaSendRoute(
                     val available = scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND)
                     val nonceAccount = SolanaNonce.accountOf(from.key)
                     val state = scheduler.run(SolanaAccountRead(network, Base58.encode(nonceAccount)), Priority.FOREGROUND)
-                    when (val path = SolanaSend.noncePath(state, from.key)) {
-                        SolanaNoncePath.Setup -> {
-                            val rent = scheduler.run(RentExemptMinimum(network, SolanaNonce.ACCOUNT_BYTES), Priority.FOREGROUND)
-                            SolanaSend.checkSetupFunds(available, rent)
-                            SolanaSendStep.SetupReview(Base58.encode(nonceAccount), rent)
+                    val path = SolanaSend.noncePath(state, from.key)
+                    val setup = if (path == SolanaNoncePath.Setup) scheduler.run(RentExemptMinimum(network, SolanaNonce.ACCOUNT_BYTES), Priority.FOREGROUND) else null
+                    SolanaReviewRead(available, setup, runCatching {
+                        when (path) {
+                            SolanaNoncePath.Setup -> {
+                                val rent = checkNotNull(setup)
+                                SolanaSend.checkSetupFunds(available, rent)
+                                SolanaSendStep.SetupReview(Base58.encode(nonceAccount), rent)
+                            }
+                            is SolanaNoncePath.Durable -> {
+                                val mint = asset.token?.let { Base58.decode(it.mint) }
+                                val exists = mint == null || SolanaSplSend.recipientAccountExists(
+                                    scheduler.run(SolanaAccountRead(network, Base58.encode(SolanaTokenAccounts.associatedAddress(to, mint))), Priority.FOREGROUND),
+                                )
+                                val rent = if (exists) 0L else scheduler.run(RentExemptMinimum(network, SolanaAssets.TOKEN_ACCOUNT_BYTES), Priority.FOREGROUND)
+                                SolanaSendStep.Review(
+                                    SolanaAssets.plan(
+                                        network, asset, from, to, units, available, path.nonceValue, SolanaSend.newRequestId(), exists, rent, priority,
+                                    ),
+                                    rent,
+                                )
+                            }
                         }
-                        is SolanaNoncePath.Durable -> {
-                            val mint = asset.token?.let { Base58.decode(it.mint) }
-                            val exists = mint == null || SolanaSplSend.recipientAccountExists(
-                                scheduler.run(SolanaAccountRead(network, Base58.encode(SolanaTokenAccounts.associatedAddress(to, mint))), Priority.FOREGROUND),
-                            )
-                            val rent = if (exists) 0L else scheduler.run(RentExemptMinimum(network, SolanaAssets.TOKEN_ACCOUNT_BYTES), Priority.FOREGROUND)
-                            SolanaSendStep.Review(
-                                SolanaAssets.plan(
-                                    network, asset, from, to, units, available, path.nonceValue, SolanaSend.newRequestId(), exists, rent, priority,
-                                ),
-                                rent,
-                            )
-                        }
-                    }
+                    })
                 }
             }
             busy = false
-            outcome.fold(
+            outcome.onSuccess { read ->
+                balance = read.balance
+                setupRent = read.setupRent
+            }
+            outcome.mapCatching { read -> read.next.getOrThrow() }.fold(
                 onSuccess = { next -> step = next },
                 onFailure = { error -> notice = ownerWords(error, PREPARE_FAILED) },
             )
@@ -519,7 +546,10 @@ internal fun SolanaSendRoute(
                     recipientStatus = RECIPIENT_HINT
                     step = SolanaSendStep.ScanRecipient
                 },
-                onContinue = { step = SolanaSendStep.Amount },
+                onContinue = {
+                    amountOpens++
+                    step = SolanaSendStep.Amount
+                },
                 backLabel = backLabel,
                 offline = offline,
                 onBack = { navController.popBackStack() },
@@ -732,6 +762,9 @@ internal fun SolanaSendRoute(
         )
     }
 }
+
+/** What a review read: the balance, the setup's rent while the setup is pending (else null), and the step it leads to, or why it was refused. */
+private class SolanaReviewRead(val balance: BigInteger, val setupRent: Long?, val next: Result<SolanaSendStep>)
 
 /**
  * The account of the send and its place in the wallet, read from the [wallets] the vault holds. Null when the wallet is not there or holds no account at

@@ -1,6 +1,7 @@
 package app.lumio.send.solana
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
 import app.airvault.chains.solana.wallet.SolanaWallet
@@ -44,7 +46,12 @@ import app.lumio.pair.PairedWallets
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.io.File
+import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -77,6 +84,11 @@ class SolanaSendRouteTest {
 
     private val server = MockWebServer()
     private val blockhashReads = AtomicInteger()
+    private val balanceLamports = AtomicLong(5_000_000_000L)
+
+    /** The authority of the nonce account the server holds for the sender, or null while it holds none (the one-time setup is pending). */
+    @Volatile
+    private var nonceAuthority: ByteArray? = null
     private val clock = FakeClock()
 
     /** The token accounts that the account holds under the program of the request, by program ID. */
@@ -156,6 +168,47 @@ class SolanaSendRouteTest {
         compose.onNodeWithText("Continue").assertIsNotEnabled()
     }
 
+    @Test
+    fun theAmountPageReadsTheBalanceAgainWhenItOpens() {
+        val wallet = openVaultWithSolanaWallet()
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        balanceLamports.set(3_000_000_000L)
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+
+        assertEquals(1, compose.onAllNodesWithText("3 SOL available").fetchSemanticsNodes().size, "The Amount page shows the balance read before it opened.")
+        assertEquals(0, compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aRefusedReviewLeavesUseMaxOnTheBalanceTheReviewRead() {
+        val wallet = openVaultWithSolanaWallet()
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction())[0].assert(hasText(maxText(5_000_000_000L)))
+
+        // The balance drops before the review, so the review refuses the amount Use Max filled from the read the page opened with.
+        balanceLamports.set(2_000_000_000L)
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("More than your available", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodesWithText("2 SOL available").fetchSemanticsNodes().size, "The page still shows the read the review did not use.")
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction())[0].assert(hasText(maxText(2_000_000_000L)))
+    }
+
+    private fun maxText(balance: Long): String = SolanaSendInput.format(BigInteger.valueOf(checkNotNull(SolanaSend.maxLamports(BigInteger.valueOf(balance)))))
+
     private fun showSend(wallet: OpenWallet, startKey: String) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
@@ -187,7 +240,7 @@ class SolanaSendRouteTest {
         shadowOf(manager).setNetworkCapabilities(network, internet)
     }
 
-    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
+    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId, val key: ByteArray)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
     private fun openVaultWithSolanaWallet(): OpenWallet {
@@ -205,6 +258,7 @@ class SolanaSendRouteTest {
                 gate = gate,
                 walletId = wallet.id,
                 accountId = AccountId.of(Networks.SOL_MAINNET, SolanaWallet.addresses.fromPublicKey(Networks.SOL_MAINNET, wallet.solana.single())),
+                key = wallet.solana.single(),
             )
         }
     }
@@ -217,8 +271,8 @@ class SolanaSendRouteTest {
                     blockhashReads.incrementAndGet()
                     answer("""{"context":{"slot":1},"value":{"blockhash":"$BLOCKHASH","lastValidBlockHeight":250}}""")
                 }
-                body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":5000000000}""")
-                body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":null}""")
+                body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":${balanceLamports.get()}}""")
+                body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${nonceAuthority?.let(::nonceAccountValue)}}""")
                 body.contains("\"getMinimumBalanceForRentExemption\"") -> answer("1447680")
                 body.contains("\"getTokenAccountsByOwner\"") -> {
                     val held = tokenAccounts.filterKeys { body.contains("\"$it\"") }.values
@@ -227,6 +281,13 @@ class SolanaSendRouteTest {
                 else -> MockResponse.Builder().code(500).build()
             }
         }
+    }
+
+    /** The value of a `getAccountInfo` answer for an initialized nonce account of [authority]: version 1, state 1, the authority, a nonce value, a fee. */
+    private fun nonceAccountValue(authority: ByteArray): String {
+        val data = ByteBuffer.allocate(80).order(ByteOrder.LITTLE_ENDIAN).putInt(1).putInt(1).put(authority).put(ByteArray(32) { 4 }).putLong(5_000L).array()
+        return """{"data":["${Base64.getEncoder().encodeToString(data)}","base64"],"owner":"11111111111111111111111111111111",""" +
+            """"lamports":1447680,"executable":false,"rentEpoch":0,"space":80}"""
     }
 
     private fun answer(result: String) = MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
