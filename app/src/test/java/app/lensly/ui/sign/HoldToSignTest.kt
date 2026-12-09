@@ -71,6 +71,26 @@ class HoldToSignTest {
 
     private fun actions() = compose.onNodeWithTag(HOLD_TO_SIGN_TAG).fetchSemanticsNode().config
 
+    /** The width of the bar that fills while the control is held, in pixels. */
+    private fun fillWidth() = compose.onNodeWithTag(HOLD_TO_SIGN_FILL_TAG, useUnmergedTree = true).fetchSemanticsNode().size.width
+
+    /**
+     * Gives Lensly's window focus or takes it away through the view root, the way the platform reports another window taking
+     * focus (a dialog, the notification shade, another app's opened bubble or floating window). Robolectric cannot draw that
+     * window, so the focus change is sent on its own.
+     */
+    private fun windowFocus(focused: Boolean) {
+        val decor = compose.activity.window.decorView
+        compose.runOnUiThread {
+            val root = decor.parent
+            root.javaClass.getMethod("windowFocusChanged", Boolean::class.javaPrimitiveType).invoke(root, focused)
+        }
+        compose.waitForIdle()
+        assertEquals(focused, compose.runOnUiThread { decor.hasWindowFocus() }, "the window reports the focus change")
+        // The control picks the change up on the next frame, as on a device.
+        compose.mainClock.advanceTimeByFrame()
+    }
+
     /** The long-press action TalkBack and switch access send for "double tap and hold". */
     private fun assistiveLongPress() {
         compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performSemanticsAction(SemanticsActions.OnLongClick)
@@ -254,6 +274,103 @@ class HoldToSignTest {
         assertFalse(compose.runOnUiThread { longPress() }, "a paused Lensly refuses the long-press action in a destination too")
         compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
         assertEquals(0, signed, "the pause ended the running fill, and the refused long press started none")
+    }
+
+    @Test
+    fun losingWindowFocusDuringATouchHoldResetsTheFillAndSignsNothing() {
+        showControl(enabled = true)
+
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        assertTrue(fillWidth() > 0, "the bar fills while the finger is down")
+        windowFocus(false)
+        // The reset bar is laid out on the frame after the one that saw the focus change.
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, fillWidth(), "losing focus leaves no bar behind")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "losing focus ends the touch hold")
+
+        // Focus comes back while the same finger is still down: the hold does not resume.
+        windowFocus(true)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "focus coming back does not resume the ended hold")
+        assertEquals(0, fillWidth(), "focus coming back starts no bar for the finger already down")
+        release()
+        compose.mainClock.advanceTimeBy(1_000L)
+
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed, "a fresh hold with focus signs after the full time, so the test is not vacuous")
+    }
+
+    @Test
+    fun aPressWithoutWindowFocusStartsNoHold() {
+        showControl(enabled = true)
+
+        windowFocus(false)
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, fillWidth(), "a press without focus fills no bar")
+        assertEquals(0, signed, "a press without focus signs nothing")
+        release()
+        compose.mainClock.advanceTimeBy(1_000L)
+
+        windowFocus(true)
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed, "the same press with focus signs, so the test is not vacuous")
+    }
+
+    @Test
+    fun theLongPressActionRefusesWithoutWindowFocus() {
+        showControl(enabled = true)
+        val longPress = checkNotNull(actions()[SemanticsActions.OnLongClick].action)
+
+        windowFocus(false)
+        assertFalse(compose.runOnUiThread { longPress() }, "a window without focus refuses the long-press action")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, fillWidth(), "a refused long press fills no bar")
+        assertEquals(0, signed, "a refused long press signs nothing")
+
+        windowFocus(true)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the refused long press does not start once focus comes back")
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed, "with focus, a fresh long press signs after the full time, so the test is not vacuous")
+    }
+
+    @Test
+    fun losingWindowFocusDuringTheLongPressHoldResetsTheFillAndSignsNothing() {
+        showControl(enabled = true)
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        assertTrue(fillWidth() > 0, "the bar fills during the long-press hold")
+        // Another app's window takes focus and gives it back before the fill would be full.
+        windowFocus(false)
+        // The reset bar is laid out on the frame after the one that saw the focus change.
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, fillWidth(), "losing focus leaves no bar behind")
+        windowFocus(true)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+
+        assertEquals(0, signed, "losing focus during the fill ends the long-press hold; a fresh one is needed")
+    }
+
+    @Test
+    fun withFocusKeptTheLongPressActionSignsAfterTheFullTime() {
+        showControl(enabled = true)
+
+        // Focus that is lost and comes back before the long press leaves the control usable.
+        windowFocus(false)
+        windowFocus(true)
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        assertEquals(0, signed, "the long-press action does not sign before the full hold time")
+        compose.mainClock.advanceTimeBy(400L)
+        assertEquals(1, signed, "with focus kept, the long-press action signs once the fill is full")
     }
 
     @Test
