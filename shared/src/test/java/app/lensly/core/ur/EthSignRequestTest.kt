@@ -3,6 +3,7 @@ package app.lensly.core.ur
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.wallet.toHex
 import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
@@ -72,7 +73,7 @@ class EthSignRequestTest {
 
     @Test
     fun refusesPayloadsFarOverTheLimitBeforeParsing() {
-        val huge = payload(signData = Cbor.Bytes(ByteArray(70_000)))
+        val huge = payload(signData = Cbor.Bytes(ByteArray(EthSignRequest.MAX_PAYLOAD_BYTES)))
         val rejected = assertIs<EthSignRequest.Result.Rejected>(EthSignRequest.decode(huge))
         assertTrue(rejected.reason.contains("payload exceeds"), rejected.reason)
     }
@@ -150,8 +151,8 @@ class EthSignRequestTest {
     }
 
     @Test
-    fun refusesAKeyOutsideTheSevenFields() {
-        for (key in listOf(0L, 8L, 100L, 999L, 1000L)) {
+    fun refusesAKeyOutsideTheEightFields() {
+        for (key in listOf(0L, 9L, 100L, 999L, 1000L)) {
             val rejected = assertIs<EthSignRequest.Result.Rejected>(EthSignRequest.decode(payloadWithKey(key)), message = "key $key")
             assertEquals(
                 "This request uses something this Lensly does not know. It may come from a newer Lumio. Nothing was signed.",
@@ -201,6 +202,50 @@ class EthSignRequestTest {
         assertIs<EthSignRequest.Result.Rejected>(EthSignRequest.decode(payload(origin = Cbor.Text(atCap + "a"))))
     }
 
+    /** Key 8 is the cancel signed with a transaction (#2806). A request without it reads as before, with no cancel. */
+    @Test
+    fun aCancelOfATransactionDecodesAndARequestWithoutOneHasNone() {
+        assertNull(okOf(EthSignRequest.decode(payload())).cancelSignData)
+
+        val cancel = Numeric.hexStringToByteArray("02c90180808080808080c0")
+        for (type in listOf(DataType.TRANSACTION, DataType.TYPED_TRANSACTION)) {
+            val request = okOf(EthSignRequest.decode(payload(dataType = Cbor.Uint(type.wire.toLong()), cancel = Cbor.Bytes(cancel))))
+            assertContentEquals(cancel, request.cancelSignData, type.name)
+        }
+    }
+
+    /** A key 8 that is not the bytes of a transaction's cancel within the cap refuses the whole request: nothing of it is signed. */
+    @Test
+    fun aMalformedCancelRefusesTheWholeRequest() {
+        val atCap = ByteArray(EthSignRequest.MAX_CANCEL_SIGN_DATA_BYTES) { 1 }
+        assertContentEquals(atCap, okOf(EthSignRequest.decode(payload(cancel = Cbor.Bytes(atCap)))).cancelSignData)
+
+        val cases = mapOf(
+            "cancel as text" to payload(cancel = Cbor.Text("02")),
+            "cancel as an integer" to payload(cancel = Cbor.Uint(2)),
+            "cancel as an array" to payload(cancel = Cbor.Arr(listOf(Cbor.Bytes(byteArrayOf(2))))),
+            "empty cancel" to payload(cancel = Cbor.Bytes(ByteArray(0))),
+            "cancel one byte over the cap" to payload(cancel = Cbor.Bytes(ByteArray(EthSignRequest.MAX_CANCEL_SIGN_DATA_BYTES + 1))),
+            "cancel of a personal message" to payload(dataType = Cbor.Uint(DataType.PERSONAL_MESSAGE.wire.toLong()), cancel = Cbor.Bytes(byteArrayOf(2))),
+            "cancel of typed data" to payload(dataType = Cbor.Uint(DataType.TYPED_DATA.wire.toLong()), cancel = Cbor.Bytes(byteArrayOf(2))),
+        )
+        for ((name, bytes) in cases) {
+            val rejected = assertIs<EthSignRequest.Result.Rejected>(EthSignRequest.decode(bytes), message = name)
+            assertEquals(READER_FALLBACK, rejected.reason, name)
+        }
+    }
+
+    /** The payload cap holds the largest data to sign and the largest cancel together, and one byte more is refused before parsing. */
+    @Test
+    fun theLargestSignDataAndTheLargestCancelFitTogether() {
+        val largest = payload(
+            signData = Cbor.Bytes(ByteArray(EthSignRequest.MAX_SIGN_DATA_BYTES)),
+            cancel = Cbor.Bytes(ByteArray(EthSignRequest.MAX_CANCEL_SIGN_DATA_BYTES)),
+        )
+        assertTrue(largest.size <= EthSignRequest.MAX_PAYLOAD_BYTES)
+        assertEquals(EthSignRequest.MAX_CANCEL_SIGN_DATA_BYTES, okOf(EthSignRequest.decode(largest)).cancelSignData?.size)
+    }
+
     @Test
     fun randomAndMutatedInputNeverThrow() {
         val random = java.util.Random(7)
@@ -248,8 +293,9 @@ class EthSignRequestTest {
         path: Cbor? = keypath(),
         address: Cbor? = null,
         origin: Cbor? = Cbor.Text("metamask"),
+        cancel: Cbor? = null,
     ): ByteArray = Cbor.encode(
-        dictOf(1L to requestId, 2L to signData, 3L to dataType, 4L to chainId, 5L to path, 6L to address, 7L to origin),
+        dictOf(1L to requestId, 2L to signData, 3L to dataType, 4L to chainId, 5L to path, 6L to address, 7L to origin, 8L to cancel),
     )
 
     private fun keypath(

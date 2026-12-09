@@ -9,8 +9,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
+import org.web3j.utils.Numeric
 
 class EthSignatureDecoderTest {
     private val requestId = ByteArray(16) { (0x40 + it).toByte() }
@@ -72,6 +74,61 @@ class EthSignatureDecoderTest {
 
         assertEquals("duplicate map key", reason)
         assertFalse(reason.contains("987654321"), reason)
+    }
+
+    /**
+     * The answer of a released Lensly: {1: 37(h'9b1d..'), 2: r || s || v, 3: "Lensly"}, as EvmSignResponse writes it at lensly-v1.3.0. It
+     * reads as before, with no cancel (#2806). The Keystone answer, with origin "keystone", reads the same way.
+     */
+    @Test
+    fun aReleasedLenslyAnswerReadsWithNoCancel() {
+        val released = Numeric.hexStringToByteArray(
+            "a301d825509b1deb4d3b7d4bad9bdd2b0d7b3dcb6d025841" +
+                "d4f0a7bcd95bba1fbb1051885054730e3f47064288575aacc102fbbf6a9a14daa066991e360d3e3406c20c00a40973eff37c7d641e5b351ec4a99bfe86f335f713" +
+                "03664c656e736c79",
+        )
+        val parsed = assertIs<EthSignature.Result.Ok>(EthSignature.decode(UR(EthSignatureEncoder.UR_TYPE, released))).signature
+        assertContentEquals(Numeric.hexStringToByteArray("d4f0a7bcd95bba1fbb1051885054730e3f47064288575aacc102fbbf6a9a14daa066991e360d3e3406c20c00a40973eff37c7d641e5b351ec4a99bfe86f335f713"), parsed.signature)
+        assertEquals("Lensly", parsed.origin)
+        assertNull(parsed.cancelSignature)
+
+        val scanner = UrScanner()
+        assertTrue(scanner.receive(KeystoneVectors.ur("eth-signature.txt")))
+        assertNull(assertIs<EthSignature.Result.Ok>(EthSignature.decode(assertNotNull(scanner.result()))).signature.cancelSignature)
+    }
+
+    /** A cancel signature written as key 4 reads back beside the signature of the send. */
+    @Test
+    fun aCancelSignatureReadsBackBesideTheSendSignature() {
+        val cancel = ByteArray(65) { (it * 3 + 2).toByte() }.also { it[64] = 0 }
+
+        val parsed = assertIs<EthSignature.Result.Ok>(
+            EthSignature.decode(scanned(partsOf(EthSignatureEncoder.encode(requestId, signature, cancelSignature = cancel)))),
+        ).signature
+
+        assertContentEquals(signature, parsed.signature)
+        assertContentEquals(cancel, parsed.cancelSignature)
+    }
+
+    /** A key 4 that is not r || s || v refuses the whole answer, so a broken cancel is never stored beside a send. */
+    @Test
+    fun aMalformedCancelSignatureRefusesTheAnswer() {
+        val id = 1L to Cbor.Tagged(37L, Cbor.Bytes(requestId))
+        val send = 2L to Cbor.Bytes(signature)
+        val cases = mapOf(
+            "cancel of 64 bytes" to Cbor.Bytes(ByteArray(64)),
+            "cancel of 81 bytes" to Cbor.Bytes(ByteArray(81)),
+            "cancel as text" to Cbor.Text("00"),
+            "cancel as an integer" to Cbor.Uint(4),
+        )
+        for ((name, cancel) in cases) {
+            val rejected = assertIs<EthSignature.Result.Rejected>(EthSignature.decode(urOf(id, send, 4L to cancel)), name)
+            assertTrue(rejected.reason.startsWith("cancelSignature"), "$name: ${rejected.reason}")
+        }
+        // Both ends of the length range read.
+        for (size in listOf(65, 80)) {
+            assertEquals(size, assertIs<EthSignature.Result.Ok>(EthSignature.decode(urOf(id, send, 4L to Cbor.Bytes(ByteArray(size))))).signature.cancelSignature?.size)
+        }
     }
 
     @Test

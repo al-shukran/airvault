@@ -30,11 +30,14 @@ data class ParserLimits(
         /** The largest data to sign, in bytes. It also caps every RLP payload, which carries that data. */
         const val MAX_SIGN_DATA_BYTES = 64 * 1024
 
+        /** The largest cancel one request may carry beside its data to sign (#2806): an EVM cancel is about 120 bytes. */
+        const val MAX_CANCEL_SIGN_DATA_BYTES = 1024
+
         /**
-         * The most bytes of one request's CBOR payload. The data to sign is the bulk of it, and the other fields are small, so the
-         * whole payload has the same fixed headroom as a sol-sign-request.
+         * The most bytes of one request's CBOR payload. The data to sign and a cancel are the bulk of it, and the other fields are
+         * small, so the whole payload has a fixed headroom of 4,096 bytes above them.
          */
-        const val MAX_APP_PAYLOAD_BYTES = MAX_SIGN_DATA_BYTES + 4096
+        const val MAX_APP_PAYLOAD_BYTES = MAX_SIGN_DATA_BYTES + MAX_CANCEL_SIGN_DATA_BYTES + 4096
 
         /**
          * The most bytes of an app request's body, the bytes an app reads back from the wire. A body holds the data to sign and the

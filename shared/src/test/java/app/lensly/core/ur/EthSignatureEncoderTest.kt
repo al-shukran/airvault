@@ -61,5 +61,25 @@ class EthSignatureEncoderTest {
     fun rejectsOutOfSpecInputs() {
         assertFailsWith<IllegalArgumentException> { EthSignatureEncoder.encode(requestId.copyOf(15), signature) }
         assertFailsWith<IllegalArgumentException> { EthSignatureEncoder.encode(requestId, signature.copyOf(64)) }
+        assertFailsWith<IllegalArgumentException> { EthSignatureEncoder.encode(requestId, signature, cancelSignature = signature.copyOf(64)) }
+        assertFailsWith<IllegalArgumentException> { EthSignatureEncoder.encode(requestId, signature, cancelSignature = signature.copyOf(81)) }
+    }
+
+    /** With a cancel, the answer is the released answer with key 4 added after key 3: the map grows by one entry and nothing else moves (#2806). */
+    @Test
+    fun aCancelSignatureIsKeyFourAfterTheReleasedKeys() {
+        val released = cborOf(EthSignatureEncoder.encode(requestId, signature).first())
+        val cancel = signature.reversedArray()
+
+        val withCancel = cborOf(EthSignatureEncoder.encode(requestId, signature, cancelSignature = cancel).first())
+
+        assertEquals("a3", released.toHex().take(2))
+        assertEquals("a4" + released.toHex().drop(2) + "04" + "5841" + cancel.toHex(), withCancel.toHex())
+    }
+
+    private fun cborOf(frame: String): ByteArray {
+        val scanner = UrScanner()
+        assertTrue(scanner.receive(frame))
+        return assertNotNull(scanner.result()).cborBytes
     }
 }
