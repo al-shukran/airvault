@@ -19,6 +19,8 @@ class VaultHeader(
     val strongBox: Boolean,
     val hardwareBacked: Boolean,
     val keySecurityLevel: Int,
+    /** The vault format of the file: [VAULT_FORMAT_VERSION], or [LUMIO_110_VAULT_FORMAT] for a vault that Lumio 1.1.0 made (#3059). */
+    val format: Byte = VAULT_FORMAT_VERSION,
 ) {
     /** The fields, in the layout of the class comment. */
     fun encode(): ByteArray {
@@ -26,7 +28,7 @@ class VaultHeader(
         val flags = (if (strongBox) FLAG_STRONGBOX else 0) or (if (hardwareBacked) FLAG_HARDWARE else 0)
         return ByteBuffer.allocate(FIELDS_BYTES)
             .put(MAGIC)
-            .put(VERSION)
+            .put(format)
             .putInt(kdf.memoryKiB)
             .putInt(kdf.iterations)
             .putInt(kdf.parallelism)
@@ -40,7 +42,7 @@ class VaultHeader(
     /** The whole file: the [encode]d fields, then the MAC that [mac] makes of the MAC input for them. */
     fun encodeFile(mac: (ByteArray) -> ByteArray): ByteArray {
         val fields = encode()
-        return fields + mac(macInput(fields))
+        return fields + mac(macInput(fields, format))
     }
 
     companion object {
@@ -56,30 +58,31 @@ class VaultHeader(
         const val FILE_BYTES = FIELDS_BYTES + MAC_BYTES
 
         private val MAGIC = "LNVH".toByteArray(Charsets.US_ASCII)
-        private const val VERSION: Byte = VAULT_FORMAT_VERSION
         private const val FLAG_STRONGBOX = 1
         private const val FLAG_HARDWARE = 2
 
-        /**
-         * Starts the MAC input, so the header MAC is not any other MAC under the header key. It names the format version, so a header of
-         * another version never verifies.
-         */
-        private val MAC_LABEL = "lensly.vault.header.v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
 
         /** Bounds that keep a damaged or hostile header from forcing an absurd Argon2 cost. */
         private const val MIN_MEMORY_KIB = 8 * 1024
         private const val MAX_MEMORY_KIB = 256 * 1024
         private const val MAX_ITERATIONS = 64
 
-        private fun macInput(fields: ByteArray): ByteArray = MAC_LABEL + fields
+        /**
+         * The MAC input of [fields] of vault [format]. It starts with a label, so the header MAC is not any other MAC under the header key.
+         * The label names the format version, so a header never verifies as one of another version.
+         */
+        private fun macInput(fields: ByteArray, format: Byte): ByteArray = "lensly.vault.header.v$format".toByteArray(Charsets.US_ASCII) + fields
 
-        /** Parses the [FIELDS_BYTES] of the fields. A file is read by [decodeFile]. */
-        fun decode(bytes: ByteArray): VaultHeader {
+        /**
+         * Parses the [FIELDS_BYTES] of the fields. A file is read by [decodeFile]. A version that is not read (see [VaultKeyFile.reads]) throws.
+         */
+        fun decode(bytes: ByteArray, readsLumio110: Boolean = false): VaultHeader {
             if (bytes.size != FIELDS_BYTES) throw VaultException("The vault header has an unexpected size.")
             val buffer = ByteBuffer.wrap(bytes)
             val magic = ByteArray(MAGIC.size).also { buffer.get(it) }
             if (!magic.contentEquals(MAGIC)) throw VaultException("The vault header is not in a format this application reads.")
-            if (buffer.get() != VERSION) throw VaultException("The vault header is not in a format this application reads.")
+            val format = buffer.get()
+            if (!VaultKeyFile.reads(format, readsLumio110)) throw VaultException("The vault header is not in a format this application reads.")
             val kdf = KdfParams(
                 memoryKiB = buffer.getInt(),
                 iterations = buffer.getInt(),
@@ -102,20 +105,24 @@ class VaultHeader(
                 strongBox = flags and FLAG_STRONGBOX != 0,
                 hardwareBacked = flags and FLAG_HARDWARE != 0,
                 keySecurityLevel = securityLevel,
+                format = format,
             )
         }
 
         /**
          * Parses `header.bin` as [encodeFile] wrote it. [mac] makes the MAC of a MAC input. A file that is not [FILE_BYTES] long, or whose
          * MAC does not verify, is unverifiable, and the result is null. That includes a file of another format version, whose version byte
-         * is MACed like every other field: nothing is migrated from it, and the vault is erased.
+         * is MACed like every other field: nothing is migrated from it, and the vault is erased. [readsLumio110] (Lumio) also reads a header of
+         * [LUMIO_110_VAULT_FORMAT], MACed under its own label.
          */
-        fun decodeFile(file: ByteArray, mac: (ByteArray) -> ByteArray): VaultHeader? {
+        fun decodeFile(file: ByteArray, readsLumio110: Boolean = false, mac: (ByteArray) -> ByteArray): VaultHeader? {
             if (file.size != FILE_BYTES) return null
+            val format = file[MAGIC.size]
+            if (!VaultKeyFile.reads(format, readsLumio110)) return null
             val fields = file.copyOf(FIELDS_BYTES)
-            val expected = mac(macInput(fields))
+            val expected = mac(macInput(fields, format))
             if (!MessageDigest.isEqual(expected, file.copyOfRange(FIELDS_BYTES, FILE_BYTES))) return null
-            return decode(fields)
+            return decode(fields, readsLumio110)
         }
     }
 }

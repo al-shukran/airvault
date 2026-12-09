@@ -4,6 +4,7 @@ import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.Lumio110FailureState
+import app.lensly.core.vault.Lumio110Vault
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
@@ -17,7 +18,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * A vault that Lumio 1.1.0 left with its version 7 failure state opens after the update, with its paired wallets, and is not erased (#2229).
+ * A vault that Lumio 1.1.0 left, with its vault format 5 (#3059) and its version 7 failure state (#2229), opens after the update with its
+ * paired wallets, and is not erased.
  */
 class Lumio110VaultUnlockTest {
 
@@ -28,7 +30,7 @@ class Lumio110VaultUnlockTest {
     private val clock = FakeClock()
     private val layout by lazy { VaultLayout(File(tmp.root, "lumio-vault")) }
 
-    private fun vault(readsLumio110: Boolean) = Vault(layout, keys, clock, KDF, readsLumio110FailureState = readsLumio110)
+    private fun vault(readsLumio110: Boolean) = Vault(layout, keys, clock, KDF, readsLumio110 = readsLumio110)
 
     @Test
     fun aVaultOfLumio110OpensAfterTheUpdate() = runBlocking {
@@ -40,20 +42,22 @@ class Lumio110VaultUnlockTest {
     }
 
     @Test
-    fun aVaultWithoutTheVersion7ReaderIsErased() = runBlocking {
+    fun aVaultWithoutTheLumio110ReaderIsErased() = runBlocking {
         storeWalletAsLumio110()
 
-        // The defect of #2229: the version 7 copies read as unverified, so the unlock erases the vault before it checks the password.
+        // The defects of #2229 and #3059: the version 7 copies read as unverified, and the format 5 header does not verify, so the unlock
+        // erases the vault before it checks the password.
         assertIs<UnlockResult.Erased>(vault(readsLumio110 = false).unlock(OPENER.toCharArray()))
         Unit
     }
 
-    /** Creates the vault, stores a paired wallet, and leaves the failure state as Lumio 1.1.0 wrote it. Returns the wallet's id. */
+    /** Creates the vault, stores a paired wallet, and leaves the vault files and the failure state as Lumio 1.1.0 wrote them. Returns the wallet's id. */
     private suspend fun storeWalletAsLumio110(): String {
         val vault = vault(readsLumio110 = true)
         assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
         val session = assertIs<UnlockResult.Unlocked>(vault.unlock(OPENER.toCharArray())).session
         val id = PairedWallets.save(session, PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"))), nowMs = 100L).id
+        Lumio110Vault.rewrite(layout, keys, clock, OPENER)
         Lumio110FailureState.rewrite(layout.root, keys, clock)
         return id
     }
