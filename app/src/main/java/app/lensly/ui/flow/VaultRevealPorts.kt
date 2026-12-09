@@ -1,5 +1,6 @@
 package app.lensly.ui.flow
 
+import app.lensly.app.UnreadableSecret
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletSecret
 import app.lensly.app.WalletStore
@@ -41,11 +42,14 @@ internal class VaultRevealPorts(
         } catch (e: IllegalStateException) {
             // A closed session or a damaged vault. Only a session that was closed means the vault was locked meanwhile.
             if (gate.openSession() == null) SecretLoad.Locked else SecretLoad.Unavailable
+        } catch (e: UnreadableSecret) {
+            // A secret record that does not open or does not decode. The screen says the wallet could not be read, and nothing is shown.
+            SecretLoad.Unreadable
         } catch (e: IOException) {
-            // A record that cannot be read or decoded. The screen says so, and nothing is shown.
             SecretLoad.Unavailable
         } catch (e: IllegalArgumentException) {
-            SecretLoad.Unavailable
+            // Stored words that decode but are not a Mnemonic: the wallet could not be read.
+            SecretLoad.Unreadable
         }
     }
 }

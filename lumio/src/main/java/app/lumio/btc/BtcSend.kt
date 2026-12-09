@@ -153,11 +153,18 @@ class BtcSpendable(
     init {
         // Coins that add up past the coin supply are not real, so they are never shown as an available total (#2276). [BtcSend.spendable]
         // reads such a listing as an unreadable answer before it gets here.
-        require(sumSats(coins.map { it.valueSats }) != null) { "The coins add up past the coin supply." }
+        require(sumSats((coins + pendingCoins.values.flatten()).map { it.valueSats }) != null) { "The coins add up past the coin supply." }
     }
 
     /** The total of [coins] in satoshis. */
     val availableSats: Long get() = checkNotNull(sumSats(coins.map { it.valueSats }))
+
+    /**
+     * The total in satoshis that a send replacing [replacing] may spend: [coins] and the pending coins of [replacing], which such a send spends
+     * first ([BtcSend.plan]). [availableSats] when [replacing] is null, for a send of new coins.
+     */
+    fun availableSats(replacing: SendAttempt?): Long =
+        checkNotNull(sumSats((coins + replacing?.let { pendingCoins[it.txid] }.orEmpty()).map { it.valueSats }))
 
     /** The [OrdState] of [coin]. A coin with no recorded state is never plain: it is marked when it carries the mark, else unchecked. */
     fun stateOf(coin: BtcCoin): OrdState = states[coin.previous.txid.toString() to coin.vout] ?: unrecordedState(coin)
@@ -228,6 +235,8 @@ class BtcSendPlan(
      * change is kept or there is no remainder. When it is above 0, the review shows the effective fee rate (issue #1925).
      */
     val droppedChangeSats: Long = 0L,
+    /** The pending attempt this send replaces by spending its coins ([BtcSend.plan] with a replaced attempt), or null for a send of new coins. */
+    val replacing: SendAttempt? = null,
 ) {
     /** The fee rate the send pays, in tenths of a sat/vB: the fee times 10 divided by the vsize, rounded up, so it is never below the real one. */
     val effectiveRateTenths: Long get() = effectiveRateTenths(feeSats, vsize)
@@ -358,6 +367,13 @@ object BtcSend {
     }
 
     /**
+     * The pending send among [attempts] whose coins the fee sheet offers to a new send: an attempt that passes [canReplace] and keeps the ID of its send,
+     * under which the new send is stored as its next attempt; the one sent last when there are several. Null when there is none.
+     */
+    fun replaceableAttempt(spendable: BtcSpendable, attempts: List<SendAttempt>): SendAttempt? =
+        attempts.filter { it.sendId != null && canReplace(spendable, it) }.maxByOrNull { it.sentAtMs }
+
+    /**
      * The least fee a send of [vsize] vbytes pays to replace [replacing] (BIP125 rules 3 and 4, Bitcoin Core's rate rule): the fee of [replacing] plus
      * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and a fee rate above the rate of [replacing]. [replacing] must pass [canReplace].
      */
@@ -464,6 +480,7 @@ object BtcSend {
             psbt = psbt,
             heldSpent = HeldCoins.of(pick.coins, spendable::stateOf),
             droppedChangeSats = pick.droppedChangeSats,
+            replacing = replacing,
         )
     }
 

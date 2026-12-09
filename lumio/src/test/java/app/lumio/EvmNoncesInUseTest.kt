@@ -1,0 +1,94 @@
+package app.lumio
+
+import app.airvault.core.model.AddressGroups
+import app.lensly.app.isolated
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxStore
+import app.lumio.evm.EvmChain
+import app.lumio.transactions.evmNetwork
+import app.lumio.ui.kit.canonicalAddress
+import java.math.BigInteger
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * The pending sends the EVM fee sheet lists as nonces in use (#2988): which attempts stand for a nonce in use, and the line each row shows, as the approved
+ * frame us-sheet-eth writes it.
+ */
+class EvmNoncesInUseTest {
+    private val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
+    private val base = EvmChain(8453L, "Base", "ETH", 18, false, "https://basescan.org")
+    private val bob = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
+
+    /** 2026-12-07 14:02 UTC. */
+    private val at1402 = 1_796_652_120_000L
+
+    private fun attempt(nonce: Long, sentAtMs: Long = at1402, chain: EvmChain = ethereum, txid: String = "0x$nonce$sentAtMs") = SendAttempt(
+        index = 0,
+        kind = AttemptKind.SEND,
+        txid = txid,
+        plannedFee = BigInteger.ONE,
+        sentAtMs = sentAtMs,
+        status = AttemptStatus.PENDING,
+        chain = TxStore.networkKey(evmNetwork(chain)),
+        slot = AttemptSlot.Evm(nonce),
+    )
+
+    /**
+     * With confirmed count 5 and pending count 7, nonces 5 and 6 are in use: nonce 4 is in a block, 7 is the next one, an attempt on another chain holds
+     * another account nonce (sent later, so it would stand for nonce 6 if the chain were not checked), and a Solana attempt holds none. Of two attempts at nonce 5 the one sent last stands for it. Highest nonce first.
+     */
+    @Test
+    fun onlyTheNoncesFromTheConfirmedCountToBelowThePendingCountOnThisChainAreListedOneAttemptEachHighestFirst() {
+        val first = attempt(5, sentAtMs = at1402)
+        val replacement = attempt(5, sentAtMs = at1402 + 60_000)
+        val six = attempt(6)
+        val attempts = listOf(
+            attempt(4), first, six, replacement, attempt(7), attempt(6, sentAtMs = at1402 + 120_000, chain = base, txid = "0xbase"),
+            attempt(6).copy(slot = AttemptSlot.Solana("ab"), txid = "sol"),
+        )
+
+        val listed = pendingNonceAttempts(attempts, evmNetwork(ethereum), confirmed = 5, pending = 7)
+
+        assertEquals(listOf(6L to six, 5L to replacement), listed)
+    }
+
+    /** Nothing is in use when the confirmed and the pending counts are the same. */
+    @Test
+    fun withNothingPendingNoNonceIsListed() {
+        assertEquals(emptyList<Pair<Long, SendAttempt>>(), pendingNonceAttempts(listOf(attempt(4), attempt(5)), evmNetwork(ethereum), confirmed = 5, pending = 5))
+    }
+
+    /** The frame's line: amount, recipient by name, the time sent and the fee cap in gwei. */
+    @Test
+    fun theLineNamesTheAmountTheRecipientTheTimeAndTheFeeCap() {
+        val usdc = TxAsset(contract = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", symbol = "USDC", name = "USD Coin", decimals = 6)
+        val sent = attempt(41).copy(amount = BigInteger.valueOf(1_000_000_000L), asset = usdc, recipient = bob, maxFeePerGas = BigInteger.valueOf(2_400_000_000L))
+
+        assertEquals("1,000 USDC to ${isolated("Bob")} · sent 14:02 · max fee 2.4 gwei", evmPendingNonceLine(sent, "Bob", ZoneOffset.UTC))
+        assertEquals(
+            "1,000 USDC to ${AddressGroups.compact(canonicalAddress(bob))} · sent 14:02 · max fee 2.4 gwei",
+            evmPendingNonceLine(sent, null, ZoneOffset.UTC),
+        )
+    }
+
+    /** The whole part of the amount is in groups of three, and every decimal stays. */
+    @Test
+    fun theAmountKeepsEveryDecimalWithItsWholePartGrouped() {
+        val eth = TxAsset(contract = null, symbol = "ETH", name = "Ethereum", decimals = 18)
+        val sent = attempt(41).copy(amount = BigInteger("1234567000000000000000001"), asset = eth)
+
+        assertEquals("1,234,567.000000000000000001 ETH · sent 14:02", evmPendingNonceLine(sent, null, ZoneOffset.UTC))
+    }
+
+    /** An attempt stored before the amount, the recipient and the fee cap were kept shows the time it was sent alone. */
+    @Test
+    fun anAttemptWithoutItsAmountRecipientAndFeeShowsTheTimeAlone() {
+        assertEquals("sent 14:02", evmPendingNonceLine(attempt(41), "Bob", ZoneOffset.UTC))
+    }
+}

@@ -44,6 +44,7 @@ import app.lumio.btc.BtcSpendable
 import app.lumio.btc.FALLBACK_FEE_RATE_SAT_PER_VB
 import app.lumio.btc.HeldCoins
 import app.lumio.btc.btcText
+import app.lumio.btc.effectiveRateTenths
 import app.lumio.btc.coinAddress
 import app.lumio.btc.indexerOf
 import app.lumio.btc.networkId
@@ -53,8 +54,10 @@ import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Priority
 import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.BTC_ASSET
+import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
@@ -81,6 +84,7 @@ import app.lumio.ui.send.SendCoin
 import app.lumio.ui.send.SendCoinControlPage
 import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
+import app.lumio.ui.send.PendingCoinsRow
 import app.lumio.ui.send.SendFeeRateSheet
 import app.lumio.ui.send.SendRecipientPage
 import app.lumio.ui.send.SendReviewPage
@@ -97,6 +101,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.BigInteger
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import app.airvault.core.model.AddressGroups
+import app.lensly.ui.theme.ClearAirType
 
 /**
  * The steps of a Bitcoin send, in the order the owner goes through them: Recipient, Amount, Review, Lensly Signs, the scan of Lensly's reply, and the
@@ -216,6 +232,12 @@ internal fun BtcSendRoute(
     var coinsTickedFor by remember { mutableStateOf<BtcSendPlan?>(null) }
     // Whether the amount is the one Use Max filled in, so the note names the held coins it left out. Typing an amount clears it.
     var usedMax by remember { mutableStateOf(false) }
+    // The broadcast attempts of the account, read with the coins, so the fee sheet can offer the coins of a pending send (#2811).
+    var attempts by remember { mutableStateOf<List<SendAttempt>>(emptyList()) }
+    // The txid of the pending send whose coins the owner picked on the fee sheet, so this send replaces it. Null while the send spends new coins.
+    var replaceTxid by rememberSaveable { mutableStateOf<String?>(null) }
+    // The least whole fee rate at which this send replaces the pending send, planned with the preview; null when none can be planned.
+    var replaceMinRate by remember { mutableStateOf<Double?>(null) }
 
     val network = selected.account.network
     val fromName = PairLabels.scriptType(selected.account.scriptType)
@@ -232,6 +254,14 @@ internal fun BtcSendRoute(
             vault.addressStatsOf(network.networkId()),
             indexer = vault?.let { indexerOf(it.configs(), app.http) },
         )
+
+    // The attempts this vault stored for the account; none when no vault is open or they cannot be read, so no pending send's coins are offered.
+    suspend fun readAttempts(): List<SendAttempt> =
+        runCatching { vault?.attempts?.attemptsOf(selected.account.receiveAddress(0)) }.getOrNull().orEmpty()
+
+    // The pending send whose coins the fee sheet offers, and the one this send replaces: that send, once the owner picked its coins.
+    val replaceable = spendable?.let { BtcSend.replaceableAttempt(it, attempts) }
+    val replacing = replaceable?.takeIf { it.txid == replaceTxid }
 
     // The fee rate is optional: the form starts at the server's estimate for about 30 minutes, or at the fallback rate while that is read or when
     // no estimate comes. A rate the owner has typed is never replaced, and a blank field means the suggestion.
@@ -253,26 +283,39 @@ internal fun BtcSendRoute(
     LaunchedEffect(onSendPage) {
         if (!onSendPage) return@LaunchedEffect
         if (spendable == null) {
-            runCatching { withContext(Dispatchers.IO) { readSpendable() } }
-                .onSuccess { spendable = it }
+            runCatching { withContext(Dispatchers.IO) { readSpendable() to readAttempts() } }
+                .onSuccess { (pool, stored) ->
+                    attempts = stored
+                    spendable = pool
+                }
                 .onFailure { notice = ownerWords(it, NETWORK_FAILED) }
         }
     }
-    LaunchedEffect(onSendPage, recipient, amount, feeRate, spendable, coinTicks) {
+    LaunchedEffect(onSendPage, recipient, amount, feeRate, spendable, coinTicks, replaceable, replacing) {
         val pool = spendable
         preview = null
         coinRefusal = null
+        replaceMinRate = null
         if (!onSendPage || pool == null) return@LaunchedEffect
         val chosen = chosenCoins(pool)
         val (outcome, typedOk) = withContext(Dispatchers.Default) {
             val typed = runCatching {
                 Triple(BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), BtcSendInput.feeRate(feeRate))
             }
-            typed.mapCatching { (to, sats, rate) -> BtcSend.plan(selected.account, pool, to, sats, rate, chosen) } to typed.isSuccess
+            typed.mapCatching { (to, sats, rate) -> BtcSend.plan(selected.account, pool, to, sats, rate, chosen, replacing) } to typed.isSuccess
         }
         preview = outcome.getOrNull()
-        // A coin choice that cannot pay is refused in words here; a wrong amount or fee is shown by its own field.
-        coinRefusal = if (chosen != null && typedOk) outcome.exceptionOrNull()?.message else null
+        // A coin choice that cannot pay is refused in words here, as is a send that spends a pending send's coins; a wrong amount or fee is shown by its own field.
+        coinRefusal = if ((chosen != null || replacing != null) && typedOk) outcome.exceptionOrNull()?.message else null
+        replaceMinRate = replaceable?.let { attempt ->
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    BtcSend.replacementRate(
+                        selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), attempt, chosen,
+                    )
+                }.getOrNull()
+            }
+        }
     }
 
     fun review() {
@@ -286,16 +329,28 @@ internal fun BtcSendRoute(
                     val rate = BtcSendInput.feeRate(feeRate.ifBlank { BtcSend.formatFeeRate(suggestedRate ?: FALLBACK_FEE_RATE_SAT_PER_VB) })
                     // The coins are read again here, not reused from the Amount page, so a coin spent since then is not planned.
                     val pool = readSpendable()
-                    pool to BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool))
+                    val stored = readAttempts()
+                    // A send that replaces a pending send is never planned on new coins instead: when that send's coins are no longer pending (it
+                    // confirmed, or another transaction took its place), the send is refused and the owner sees the sheet without the choice.
+                    val replaced = replacedAtReview(replaceTxid, pool, stored)
+                    Triple(pool, stored, BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool), replaced))
                 }
             }
             busy = false
             outcome.fold(
-                onSuccess = { (pool, plan) ->
+                onSuccess = { (pool, stored, plan) ->
+                    attempts = stored
                     spendable = pool
                     step = BtcSendStep.Review(plan)
                 },
-                onFailure = { error -> notice = ownerWords(error, PREPARE_FAILED) },
+                onFailure = { error ->
+                    if (error is PendingSendGone) {
+                        attempts = error.attempts
+                        spendable = error.pool
+                        replaceTxid = null
+                    }
+                    notice = ownerWords(error, PREPARE_FAILED)
+                },
             )
         }
     }
@@ -482,7 +537,8 @@ internal fun BtcSendRoute(
         )
         BtcSendStep.Amount -> {
             val pool = spendable
-            val total = pool?.availableSats
+            // A send that replaces a pending send may also spend that send's coins, so they count as available while they are picked.
+            val total = pool?.availableSats(replacing)
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val sent = preview
@@ -523,6 +579,12 @@ internal fun BtcSendRoute(
                 onBack = { step = BtcSendStep.Recipient },
                 onLock = onLock,
             )
+            val pendingRow = remember(replaceable, replaceMinRate, own, addressBook) {
+                replaceable?.let { attempt ->
+                    val name = attempt.recipient?.let { addressNotesOf(it, BITCOIN_FAMILY, own, addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                    PendingCoinsRow(pendingCoinsLine(attempt, name, ZoneId.systemDefault()), replaceMinRate)
+                }
+            }
             if (sent != null) {
                 SendFeeRateSheet(
                     visible = feeSheet,
@@ -535,6 +597,9 @@ internal fun BtcSendRoute(
                         feeEdited = true
                     },
                     onClose = { feeSheet = false },
+                    pending = pendingRow,
+                    replace = replacing != null,
+                    onReplace = { pick -> replaceTxid = if (pick) replaceable?.txid else null },
                 )
             }
             if (changeRecipient) {
@@ -783,13 +848,68 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
     else -> fallback
 }
 
-/** Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. */
+/**
+ * Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. A send that spends the coins of
+ * a pending send ([BtcSendPlan.replacing]) takes that send's place, so it is stored as that send's next attempt, of the kind REPLACE.
+ */
 internal suspend fun TxAttemptStore?.recordBtcBroadcast(plan: BtcSendPlan, txid: String) {
     afterBroadcast {
         val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
+        val replaced = plan.replacing?.sendId
         recordBroadcast(
-            plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
+            replaced ?: plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
+            kind = if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
             amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
         )
     }
 }
+
+/** The pending send a send was to replace no longer holds its coins, read again at Review, with the coins and attempts read then. */
+internal class PendingSendGone(val pool: BtcSpendable, val attempts: List<SendAttempt>) : Exception()
+
+/**
+ * The pending send that the send planned at Review replaces: the one of [replaceTxid], read again from [pool] and [stored]. Null when the owner picked
+ * new coins ([replaceTxid] null). Throws [PendingSendGone] when that send no longer holds its coins, so the send is never planned on new coins instead.
+ */
+internal fun replacedAtReview(replaceTxid: String?, pool: BtcSpendable, stored: List<SendAttempt>): SendAttempt? = replaceTxid?.let { txid ->
+    BtcSend.replaceableAttempt(pool, stored)?.takeIf { it.txid == txid } ?: throw PendingSendGone(pool, stored)
+}
+
+/**
+ * The line of a pending send in the fee sheet's Coins section: its amount, to [name] or else its whole recipient address in groups of four in the address
+ * face, the time it was sent in [zone], and its fee rate, as "0.73 BTC to bc1q xy2k … lh · sent 14:02 · fee 3 sat/vB". The rate is the planned fee over
+ * the vsize in tenths of a sat/vB, rounded up as [effectiveRateTenths] rounds it, and written without ".0". A part the attempt does not hold is left out.
+ */
+internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId): AnnotatedString = buildAnnotatedString {
+    val what = attempt.amount?.let { btcText(it.longValueExact()) }
+    val recipient = attempt.recipient
+    what?.let(::append)
+    if (recipient != null) {
+        if (what != null) append(" ")
+        append("to ")
+        if (name != null) {
+            append(isolated(name))
+        } else {
+            withStyle(PENDING_ADDRESS_STYLE) { append(AddressGroups.group(recipient)) }
+        }
+    }
+    if (length > 0) append(" · ")
+    append("sent$KEEP${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}")
+    val vsize = (attempt.feeDetail as? AttemptFeeDetail.Bitcoin)?.vsize
+    if (vsize != null && vsize > 0) {
+        val tenths = effectiveRateTenths(attempt.plannedFee.longValueExact(), vsize)
+        append(" · fee$KEEP${tenths / 10}${if (tenths % 10 == 0L) "" else ".${tenths % 10}"}${KEEP}sat/${JOIN}vB")
+    }
+}
+
+/** The address in a pending send's line: the address face at 13 sp, as the approved frame us-sheet-btc sets it in the caption. */
+private val PENDING_ADDRESS_STYLE = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontSize = 13.sp, letterSpacing = (-0.01).em)
+
+private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+/**
+ * The frame keeps "sent 14:02" and "fee 3 sat/vB" on one line each. Compose breaks after a no-break space and after a slash, so a word joiner follows
+ * each: the space stays a no-break space, and no line starts with "vB".
+ */
+private const val JOIN = "\u2060"
+private const val KEEP = "\u00A0$JOIN"

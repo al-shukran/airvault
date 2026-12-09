@@ -261,6 +261,26 @@ class VaultDuressTest {
     }
 
     @Test
+    fun aDecoyWhoseRecordsEndWithAnErrorIsDroppedBeforeTheErrorReachesTheCaller() {
+        var erasedCalls = 0
+        vault = Vault(layout, keys, clock, KDF, onErased = { erasedCalls++ })
+        createVault()
+        val real = unlocked(attempt(APP))
+        real.createWallet()
+
+        // An Error passes the record step's catch of Exception. The setup still ends with it, and the decoy it committed is dropped first,
+        // so the Duress Password opens nothing and the App Password still opens the real vault (#3004).
+        val thrown = assertFailsWith<ForcedError> {
+            runBlocking { vault.setDuress(real, DURESS.toCharArray(), { it.createWallet() }) { throw ForcedError() } }
+        }
+        assertEquals("forced", thrown.message)
+        assertEquals(0, erasedCalls)
+        real.close()
+        assertRejected(unlockAfterDelay(DURESS))
+        unlocked(unlockAfterDelay(APP)).close()
+    }
+
+    @Test
     fun aClaimAndARollbackThatFailWithAnyExceptionEraseTheVault() {
         val random = ClaimBreaker()
         var armed = false
@@ -564,6 +584,9 @@ class VaultDuressTest {
     }
 
     /** The next request for randomness fails with a RuntimeException. The claim of the spare record files is the first one after the decoy's commit. */
+    /** An Error, which no catch of Exception stops. */
+    private class ForcedError : Error("forced")
+
     private class ClaimBreaker : SecureRandom() {
         var failNext = false
 

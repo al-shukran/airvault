@@ -1,0 +1,1 @@
+Lumio's EVM Fee and Nonce sheet lists the nonces in use at the account under the Nonce field while a send of the account is pending: Next Nonce, then each pending send with its amount, recipient, time sent and max fee, as the approved frame draws it. A tap on a row puts its nonce in the field. A send whose broadcast reply was lost is listed too, since the network may hold it.

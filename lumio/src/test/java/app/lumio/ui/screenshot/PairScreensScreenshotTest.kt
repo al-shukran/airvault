@@ -64,7 +64,7 @@ class PairScreensScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun pairManualLight() = compose.lumioSnapshot("pair_manual_light") { Page(manual("Pair with Lensly")) }
+    fun pairManualLight() = compose.lumioSnapshot("pair_manual_light", frame = frame) { Page(manual("Pair with Lensly")) }
 
     @Test
     fun pairManualCameraDenied() = compose.lumioSnapshot("pair_manual_camera_denied") { Page(manual("Pair with Lensly"), denied = true) }
@@ -74,7 +74,7 @@ class PairScreensScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun rePairLight() = compose.lumioSnapshot("re_pair_light") { Page(manual("Re-Pair with Lensly")) }
+    fun rePairLight() = compose.lumioSnapshot("re_pair_light", frame = frame) { Page(manual("Re-Pair with Lensly")) }
 
     /** A refused code (approved Option A, design/approved/pair-scan-refusal): the whole refusal in a card under the camera (issue #2985). */
     @Test

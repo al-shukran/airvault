@@ -46,6 +46,9 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.PrivateKey
 import app.lensly.ui.flow.guardedDecode
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.Script
+import fr.acinq.bitcoin.ScriptElt
 import fr.acinq.bitcoin.psbt.Psbt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -73,6 +76,9 @@ private object NoPublicKeys : PublicKeyAccess {
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
 
+/** The records [WalletStore.meta] reads, in one batch. */
+private val META_READ = listOf(WalletRecords.META, WalletRecords.BITCOIN, WalletRecordNames.SOLANA, WalletRecordNames.ALGORAND, WalletRecords.BASE_NAME)
+
 /** A Bitcoin Bulk Run refused because the wallet would keep more Bitcoin accounts than [PairingCodec.MAX_BITCOIN_ACCOUNTS]. Nothing is saved. */
 class BitcoinCapReached : IllegalArgumentException("A wallet keeps at most ${PairingCodec.MAX_BITCOIN_ACCOUNTS} Bitcoin accounts.")
 
@@ -90,6 +96,22 @@ class AppNotInstalled(val app: WalletApp) : Exception("The ${app.label} app is n
 
 /** A pairing that needs an account of the wallet, such as Lumio's, for a wallet with no App installed. Nothing is saved. */
 class NoAppsInstalled : Exception("No app is installed in this wallet.")
+
+/**
+ * The stored secret of a wallet that cannot be read: its record is there but does not open, it does not decode (a form writeUTF or the record
+ * format never writes), or its words decode but make no seed. The wallet is unreadable: every screen that reads its seed shows the notice
+ * that the wallet could not be read, and nothing is derived or saved. It is an [IOException], so a caller that treats any unreadable record
+ * as an unreadable wallet keeps doing so.
+ */
+class UnreadableSecret(cause: Exception? = null) : IOException("The wallet's secret could not be read.", cause)
+
+/**
+ * A change refused because records of a wallet that this vault holds cannot be read: the metadata, the base name, or the Bitcoin, Solana or
+ * Algorand record. Nothing is saved, so no write replaces a record that cannot be read. A screen that does not handle the refusal itself shows
+ * the notice that the wallet could not be read (#3033, #3043). It is an [IllegalArgumentException] with the message such a refusal always
+ * had, so a caller that handles any refused change keeps doing so, with the same text.
+ */
+class UnreadableWallet(message: String) : IllegalArgumentException(message)
 
 /**
  * What a wallet's secret is. A Mnemonic wallet holds a 24-word Mnemonic and an optional Passphrase, and every account
@@ -260,12 +282,20 @@ class WalletStore(
         false
     }
 
-    /** The metadata of wallet [id], or null if it does not exist or cannot be read. */
+    /**
+     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin, Solana or Algorand record cannot be
+     * read cannot be read either, so it is never shown as a wallet without those accounts, and no write replaces the record (#2995, #3033).
+     */
     fun meta(id: String): WalletMeta? {
-        val bytes = session.getRecord(id, WalletRecords.META) ?: return null
+        // One batch, so the Keystore unwraps the wallet's key once for the five records, not once per record.
+        val records = session.getRecords(id, META_READ)
+        val bytes = records[WalletRecords.META] ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
-            meta.copy(autoNameBase = storedBaseName(id) ?: return null)
+            decodedBitcoinRecord(records[WalletRecords.BITCOIN]) ?: return null
+            decodedSolanaKeys(records[WalletRecordNames.SOLANA]) ?: return null
+            decodedAlgorandKeys(records[WalletRecordNames.ALGORAND]) ?: return null
+            meta.copy(autoNameBase = decodedBaseName(records[WalletRecords.BASE_NAME]) ?: return null)
         } catch (e: IOException) {
             null
         } catch (e: IllegalArgumentException) {
@@ -273,12 +303,30 @@ class WalletStore(
         }
     }
 
-    /** The secret of wallet [id], or null if it does not exist. */
+    /**
+     * The metadata of wallet [id] for a change to it.
+     *
+     * @throws UnreadableWallet if the vault holds the wallet but [meta] cannot read it.
+     * @throws IllegalArgumentException if the vault holds no wallet [id].
+     */
+    private fun requireMeta(id: String): WalletMeta =
+        meta(id) ?: if (id in session.listWallets()) throw UnreadableWallet("No wallet $id.") else throw IllegalArgumentException("No wallet $id.")
+
+    /**
+     * The secret of wallet [id], or null if it has no secret record. Throws [UnreadableSecret] when the record is there but does not open,
+     * or when it cannot be decoded.
+     */
     fun secret(id: String): WalletSecret? {
         secretReadSeam?.invoke(id)
-        val bytes = session.getRecord(id, WalletRecords.SECRET) ?: return null
+        // getRecord gives null both for a record that is not there and for one that does not open. Only the first means no secret.
+        val bytes = session.getRecord(id, WalletRecords.SECRET)
+            ?: if (session.hasRecord(id, WalletRecords.SECRET)) throw UnreadableSecret() else return null
         try {
             return WalletRecords.decodeSecret(bytes).also(secretSeam)
+        } catch (e: IOException) {
+            throw UnreadableSecret(e)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
         } finally {
             bytes.fill(0)
         }
@@ -411,7 +459,7 @@ class WalletStore(
      */
     fun uninstallApp(id: String, app: WalletApp) {
         synchronized(session) {
-            val current = requireNotNull(meta(id)) { "No wallet $id." }
+            val current = requireMeta(id)
             require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_UNINSTALL }
             if (app !in installedApps(id)) return
             when (app) {
@@ -440,7 +488,7 @@ class WalletStore(
      * that already keeps [PairingCodec.MAX_ETHEREUM_ACCOUNTS] Ethereum accounts.
      */
     fun addAccount(id: String): WalletMeta = synchronized(session) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_ONE_ACCOUNT }
         if (current.accountCount == 0) throw AppNotInstalled(WalletApp.ETHEREUM)
         if (current.accountCount >= PairingCodec.MAX_ETHEREUM_ACCOUNTS) throw EthereumCapReached()
@@ -463,7 +511,7 @@ class WalletStore(
      * more than [PairingCodec.MAX_ETHEREUM_ACCOUNTS] Ethereum accounts. Nothing is saved then.
      */
     fun addAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): WalletMeta? {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         if (current.accountCount == 0) throw AppNotInstalled(WalletApp.ETHEREUM)
         return deriveEthereumAccounts(id, count, cap, onProgress)
     }
@@ -475,7 +523,7 @@ class WalletStore(
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val before = requireNotNull(meta(id)) { "No wallet $id." }
+        val before = requireMeta(id)
         require(before.kind == WalletKind.MNEMONIC) { SINGLE_KEY_ONE_ACCOUNT }
         val start = before.accountCount
         if (start + count > PairingCodec.MAX_ETHEREUM_ACCOUNTS) throw EthereumCapReached()
@@ -488,7 +536,7 @@ class WalletStore(
             seed.fill(0)
         }
         return synchronized(session) {
-            val current = requireNotNull(meta(id)) { "No wallet $id." }
+            val current = requireMeta(id)
             if (current.accountCount != start) {
                 null
             } else {
@@ -501,19 +549,29 @@ class WalletStore(
 
     /**
      * The Bitcoin accounts of wallet [id], in the order they were added. A wallet with none, or with a record that cannot be read,
-     * has an empty list.
+     * has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]).
      */
-    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = bitcoinRecord(id).accounts
+    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = readBitcoinRecord(id)?.accounts.orEmpty()
 
-    /** The Bitcoin record of wallet [id]: its accounts and the profiles kept for uninstalled ones. A missing or unreadable record is empty. */
-    private fun bitcoinRecord(id: String): BitcoinRecord {
-        val bytes = session.getRecord(id, WalletRecords.BITCOIN) ?: return BitcoinRecord()
+    /**
+     * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A missing record is empty.
+     *
+     * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
+     */
+    private fun bitcoinRecord(id: String): BitcoinRecord = readBitcoinRecord(id) ?: throw UnreadableWallet("The Bitcoin record of wallet $id cannot be read.")
+
+    /** The Bitcoin record of wallet [id]: empty when it is missing, and null when it cannot be read. */
+    private fun readBitcoinRecord(id: String): BitcoinRecord? = decodedBitcoinRecord(session.getRecord(id, WalletRecords.BITCOIN))
+
+    /** The Bitcoin record in [bytes]: empty when there are none, and null when they do not decode. */
+    private fun decodedBitcoinRecord(bytes: ByteArray?): BitcoinRecord? {
+        if (bytes == null) return BitcoinRecord()
         return try {
             WalletRecords.decodeBitcoinRecord(bytes)
         } catch (e: IOException) {
-            BitcoinRecord()
+            null
         } catch (e: IllegalArgumentException) {
-            BitcoinRecord()
+            null
         }
     }
 
@@ -544,7 +602,7 @@ class WalletStore(
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_BITCOIN }
         val existing = bitcoinAccounts(id)
         if (existing.size + count > PairingCodec.MAX_BITCOIN_ACCOUNTS) throw BitcoinCapReached()
@@ -571,16 +629,30 @@ class WalletStore(
 
     /**
      * The public keys of the Solana accounts of wallet [id], in account order: account N is the key at position N. A wallet with none, or
-     * with a record that cannot be read, has an empty list. The record holds no secret.
+     * with a record that cannot be read, has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]). The
+     * record holds no secret.
      */
-    fun solanaKeys(id: String): List<ByteArray> {
-        val bytes = session.getRecord(id, WalletRecordNames.SOLANA) ?: return emptyList()
+    fun solanaKeys(id: String): List<ByteArray> = readSolanaKeys(id).orEmpty()
+
+    /**
+     * The Solana keys of wallet [id] for a write of its record. A missing record is empty.
+     *
+     * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts.
+     */
+    private fun storedSolanaKeys(id: String): List<ByteArray> = readSolanaKeys(id) ?: throw UnreadableWallet("The Solana record of wallet $id cannot be read.")
+
+    /** The Solana keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
+    private fun readSolanaKeys(id: String): List<ByteArray>? = decodedSolanaKeys(session.getRecord(id, WalletRecordNames.SOLANA))
+
+    /** The Solana keys in [bytes]: empty when there are none, and null when they do not decode. */
+    private fun decodedSolanaKeys(bytes: ByteArray?): List<ByteArray>? {
+        if (bytes == null) return emptyList()
         return try {
             WalletRecords.decodeSolanaKeys(bytes)
         } catch (e: IOException) {
-            emptyList()
+            null
         } catch (e: IllegalArgumentException) {
-            emptyList()
+            null
         }
     }
 
@@ -592,14 +664,15 @@ class WalletStore(
      *
      * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, it is a Single Key wallet, which has no
      * seed, or it would keep more than [WalletRecords.SOLANA_MAX_ACCOUNTS] Solana accounts. Nothing is saved then.
+     * @throws UnreadableWallet if the wallet's records, or its Solana record read again before the write, cannot be read. Nothing is saved then.
      */
     fun addSolanaAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): List<ByteArray>? {
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_SOLANA }
-        val start = solanaKeys(id).size
+        val start = storedSolanaKeys(id).size
         if (start + count > WalletRecords.SOLANA_MAX_ACCOUNTS) throw SolanaCapReached()
         val seed = seedOf(id)
         val derived = try {
@@ -610,7 +683,7 @@ class WalletStore(
             seed.fill(0)
         }
         return synchronized(session) {
-            val now = solanaKeys(id)
+            val now = storedSolanaKeys(id)
             if (now.size != start) {
                 null
             } else {
@@ -632,16 +705,30 @@ class WalletStore(
 
     /**
      * The public keys of the Algorand accounts of wallet [id], in account order: account N is the key at position N. A wallet with none, or
-     * with a record that cannot be read, has an empty list. The record holds no secret.
+     * with a record that cannot be read, has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]). The
+     * record holds no secret.
      */
-    fun algorandKeys(id: String): List<ByteArray> {
-        val bytes = session.getRecord(id, WalletRecordNames.ALGORAND) ?: return emptyList()
+    fun algorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id).orEmpty()
+
+    /**
+     * The Algorand keys of wallet [id] for a write of its record. A missing record is empty.
+     *
+     * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts.
+     */
+    private fun storedAlgorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id) ?: throw UnreadableWallet("The Algorand record of wallet $id cannot be read.")
+
+    /** The Algorand keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
+    private fun readAlgorandKeys(id: String): List<ByteArray>? = decodedAlgorandKeys(session.getRecord(id, WalletRecordNames.ALGORAND))
+
+    /** The Algorand keys in [bytes]: empty when there are none, and null when they do not decode. */
+    private fun decodedAlgorandKeys(bytes: ByteArray?): List<ByteArray>? {
+        if (bytes == null) return emptyList()
         return try {
             WalletRecords.decodeAlgorandKeys(bytes)
         } catch (e: IOException) {
-            emptyList()
+            null
         } catch (e: IllegalArgumentException) {
-            emptyList()
+            null
         }
     }
 
@@ -653,15 +740,16 @@ class WalletStore(
      * accounts derived so far.
      *
      * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, or it is a Single Key wallet, which has no seed.
+     * @throws UnreadableWallet if the wallet's records, or its Algorand record read again before the write, cannot be read. Nothing is saved then.
      * @throws AlgorandCapReached if it would keep more than [WalletRecords.ALGORAND_MAX_ACCOUNTS] Algorand accounts. Nothing is saved then.
      */
     fun addAlgorandAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): List<ByteArray>? {
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_ALGORAND }
-        val start = algorandKeys(id).size
+        val start = storedAlgorandKeys(id).size
         if (start + count > WalletRecords.ALGORAND_MAX_ACCOUNTS) throw AlgorandCapReached()
         val seed = seedOf(id)
         val derived = try {
@@ -672,7 +760,7 @@ class WalletStore(
             seed.fill(0)
         }
         return synchronized(session) {
-            val now = algorandKeys(id)
+            val now = storedAlgorandKeys(id)
             if (now.size != start) {
                 null
             } else {
@@ -734,7 +822,7 @@ class WalletStore(
     fun ethereumPairingParts(id: String, name: String): List<String> {
         // Checked before anything is written, so a wallet without Ethereum gets no accounts from this pairing.
         if (WalletApp.ETHEREUM !in installedApps(id)) throw AppNotInstalled(WalletApp.ETHEREUM)
-        var meta = requireNotNull(meta(id)) { "No wallet $id." }
+        var meta = requireMeta(id)
         val missing = PairingExport.exportedCount(meta.accountCount) - meta.accountCount
         if (missing > 0) meta = addAccounts(id, missing, cap = missing) ?: return ethereumPairingParts(id, name)
         val fingerprint = requireNotNull(meta.masterFingerprintHex) { "Only a Mnemonic wallet has a fingerprint." }.toLong(16).toInt()
@@ -753,7 +841,7 @@ class WalletStore(
      * @throws NoAppsInstalled if no App is installed in the wallet, so it has no account to pair.
      */
     fun pairingParts(id: String, brotli: BrotliCompressor? = BrotliEncoder): List<String> {
-        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        val meta = requireMeta(id)
         require(meta.kind == WalletKind.MNEMONIC) { "A Single Key has no account key to pair." }
         // Checked before the seed is derived. Lumio refuses a pairing with no account, so none is built.
         val installed = installedApps(id)
@@ -887,7 +975,7 @@ class WalletStore(
         is WalletSecret.Mnemonic -> try {
             val seed = seedOf(secret)
             try {
-                use(WalletKeyAccess(seed, requireNotNull(meta(id)) { "No wallet $id." }.accountCount))
+                use(WalletKeyAccess(seed, requireMeta(id).accountCount))
             } finally {
                 seed.fill(0)
             }
@@ -901,9 +989,18 @@ class WalletStore(
         }
     }
 
-    /** The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. */
-    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray =
-        Mnemonic.ofChars(secret.words).use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+    /**
+     * The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. Stored words that are not a valid 24-word Mnemonic
+     * make no seed, so the wallet is unreadable: [UnreadableSecret].
+     */
+    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray {
+        val mnemonic = try {
+            Mnemonic.ofChars(secret.words)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
+        }
+        return mnemonic.use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+    }
 
     /** The BIP39 seed of wallet [id], which the caller zeroes. Throws for a wallet that is missing or is a Single Key. */
     private fun seedOf(id: String): ByteArray {
@@ -920,7 +1017,7 @@ class WalletStore(
      * has one account, so [count] must be 1, and the list holds the address its metadata stores: its key is not read (#2661).
      */
     fun addresses(id: String, count: Int): List<String> {
-        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        val meta = requireMeta(id)
         return when (meta.kind) {
             WalletKind.MNEMONIC -> {
                 val seed = seedOf(id)
@@ -949,7 +1046,7 @@ class WalletStore(
      * @throws IllegalArgumentException if the wallet does not exist or has no account [index].
      */
     fun accountAddress(id: String, index: Int): String {
-        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        val meta = requireMeta(id)
         require(index in 0 until meta.accountCount) { "No account $index in wallet $id." }
         return when (meta.kind) {
             WalletKind.MNEMONIC -> AccountAddresses.addressAt(meta.accountKeys[index], 0)
@@ -996,7 +1093,7 @@ class WalletStore(
     fun renameWallet(id: String, name: String): WalletMeta {
         val clean = displayNameOf(name)
         return synchronized(session) {
-            val current = requireNotNull(meta(id)) { "No wallet $id." }
+            val current = requireMeta(id)
             val updated = current.copy(name = clean)
             session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(updated))
             updated
@@ -1010,7 +1107,7 @@ class WalletStore(
      * @throws IllegalArgumentException if the wallet does not exist.
      */
     fun markSeedBackedUp(id: String): WalletMeta = synchronized(session) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         if (current.seedBackedUp) {
             current
         } else {
@@ -1033,8 +1130,6 @@ class WalletStore(
     }
 
     /** The name the wallet had at creation, from its record, or null if it has no readable record. */
-    private fun storedBaseName(id: String): String? = decodedBaseName(session.getRecord(id, WalletRecords.BASE_NAME))
-
     private fun decodedBaseName(bytes: ByteArray?): String? {
         if (bytes == null) return null
         return try {
@@ -1201,7 +1296,7 @@ class WalletStore(
     fun saveWalletProfile(id: String, profile: WalletProfile) {
         val clean = profile.checked()
         synchronized(session) {
-            requireNotNull(meta(id)) { "No wallet $id." }
+            requireMeta(id)
             if (clean.isEmpty) {
                 session.deleteRecord(id, WalletRecords.PROFILE)
             } else {
@@ -1241,13 +1336,13 @@ class WalletStore(
     }
 
     private fun requireAccount(id: String, index: Int) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(index in 0 until current.accountCount) { "Wallet $id has no account $index." }
     }
 
     /** Every account of wallet [id] in [accounts] must exist. */
     private fun requireAccounts(id: String, accounts: List<Int>) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         accounts.forEach { index ->
             require(index in 0 until current.accountCount) { "Wallet $id has no account $index." }
         }
@@ -1500,7 +1595,7 @@ internal object WalletRecords {
         require(count in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Account count out of range." }
         val accounts = List(count) {
             val key = readBitcoinKey(input)
-            val address = input.readUTF()
+            val address = bitcoinAddressOf(key, input.readUTF())
             val profile = if (input.readBoolean()) readAccountProfile(input) else AccountProfile()
             BitcoinAccountRecord(key.second, key.first, key.third, address, profile)
         }
@@ -1515,6 +1610,25 @@ internal object WalletRecords {
         val kept = keptList.toMap()
         require(kept.size == keptList.size && accounts.none { it.key in kept }) { "Duplicate Bitcoin account." }
         BitcoinRecord(accounts, kept)
+    }
+
+    /**
+     * [address] when it is an address of the account [key] names, in the form the account derives it: on the account's network, paying to
+     * its Script Type, and written as bitcoin-kmp writes that script back. Anything else is refused.
+     */
+    private fun bitcoinAddressOf(key: Triple<ScriptType, BtcNetwork, Int>, address: String): String {
+        val chainHash = key.second.chain.chainHash
+        val script = Bitcoin.addressToPublicKeyScript(chainHash, address).right
+        val paysScriptType: (List<ScriptElt>) -> Boolean = when (key.first) {
+            ScriptType.LEGACY -> Script::isPay2pkh
+            ScriptType.NESTED_SEGWIT -> Script::isPay2sh
+            ScriptType.NATIVE_SEGWIT -> Script::isPay2wpkh
+            ScriptType.TAPROOT -> Script::isPay2tr
+        }
+        require(script != null && paysScriptType(script) && Bitcoin.addressFromPublicKeyScript(chainHash, script).right == address) {
+            "A Bitcoin account stores an address of its own network and Script Type."
+        }
+        return address
     }
 
     private fun writeBitcoinKey(out: DataOutputStream, key: Triple<ScriptType, BtcNetwork, Int>) {
@@ -1612,7 +1726,7 @@ internal object WalletRecords {
         val version = input.readUnsignedByte()
         require(version == META_VERSION) { "Unknown record version $version." }
         val kind = WalletKind.fromWire(input.readUnsignedByte())
-        val name = input.readUTF()
+        val name = displayNameOf(input.readUTF())
         val createdAtMs = input.readLong()
         val deviceGenerated = input.readBoolean()
         val accountCount = input.readInt()
@@ -1621,6 +1735,7 @@ internal object WalletRecords {
         when (kind) {
             WalletKind.MNEMONIC -> {
                 val fingerprintHex = input.readUTF()
+                require(MASTER_FINGERPRINT.matches(fingerprintHex)) { "A Mnemonic wallet stores its fingerprint as 8 lower-case hexadecimal digits." }
                 val keys = List(input.readInt()) {
                     val publicKey = readField(input)
                     val chainCode = readField(input)
@@ -1667,6 +1782,9 @@ internal object WalletRecords {
     }
 
     private val SINGLE_KEY_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
+
+    /** A master fingerprint as [HdWallet.masterFingerprintHex] writes it. */
+    private val MASTER_FINGERPRINT = Regex("[0-9a-f]{8}")
 
     fun encodeSecret(words: List<String>, passphrase: String?): ByteArray {
         require(words.size in 1..MAX_WORDS) { "A wallet holds 1 to $MAX_WORDS words." }

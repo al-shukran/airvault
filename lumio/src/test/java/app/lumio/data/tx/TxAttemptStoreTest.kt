@@ -25,6 +25,13 @@ import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
 import app.lumio.recordBtcBroadcast
 import app.lumio.recordEvmBroadcast
+import app.lumio.recordedEvmBroadcast
+import app.lumio.pendingNonceAttempts
+import app.lumio.evm.RpcFailure
+import app.lumio.evm.EvmSentNonces
+import app.lumio.data.provider.ProviderError
+import app.lumio.transactions.evmNetwork
+import kotlin.test.assertFailsWith
 import app.lumio.send.algorand.AlgorandAssets
 import app.lumio.send.algorand.AlgorandFunds
 import app.lumio.send.algorand.AlgorandSend
@@ -309,6 +316,51 @@ class TxAttemptStoreTest {
         assertEquals(EVM_TO, attempt.recipient)
     }
 
+    private val session by lazy { VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + 1).toByte() }) }
+
+    /** A broadcast as the send route runs it, of the send [evmSend] with hash [hashOf] 1, the network's reply being [reply]. */
+    private fun broadcastEvm(reply: suspend () -> String): String = runBlocking {
+        recordedEvmBroadcast(session, WALLET, evmSend(), hashOf(1), store, reply)
+    }
+
+    private fun unknownOutcome(): Nothing = throw RpcFailure(RpcFailure.Reason.MALFORMED, "mismatch", ProviderError.Unreadable("mismatch"))
+
+    /**
+     * A send handed to the node whose reply is lost is stored as an attempt with what Lumio sent (#3036): the network may hold it, so the fee sheet lists
+     * its nonce as a pending send, as the review's own-pending warning already does.
+     */
+    @Test
+    fun anEvmSendWhoseBroadcastOutcomeIsUnknownIsStoredAndListedAsANonceInUse() = runBlocking {
+        assertFailsWith<RpcFailure> { broadcastEvm { unknownOutcome() } }
+
+        val attempt = store.attempts(SEND).single()
+        assertEquals(hashOf(1), attempt.txid)
+        assertEquals(AttemptSlot.Evm(41), attempt.slot)
+        assertEquals(BigInteger.valueOf(4_850_000L), attempt.amount)
+        assertEquals(EVM_TO, attempt.recipient)
+        assertEquals(BigInteger.valueOf(2_400_000_000L), attempt.maxFeePerGas)
+        assertEquals(listOf(41L to attempt), pendingNonceAttempts(store.attemptsOf(EVM_FROM), evmNetwork(sepolia), confirmed = 41, pending = 42))
+        assertTrue(EvmSentNonces.holds(session, sepolia.chainId, EVM_FROM, 41))
+    }
+
+    /** A retry of the same bytes that the network accepts after a lost reply is the same transaction: the send keeps one attempt. */
+    @Test
+    fun aRetryAcceptedAfterAnUnknownOutcomeKeepsOneAttempt() = runBlocking {
+        assertFailsWith<RpcFailure> { broadcastEvm { unknownOutcome() } }
+        assertEquals(hashOf(1), broadcastEvm { hashOf(1) })
+
+        assertEquals(listOf(hashOf(1)), store.attempts(SEND).map { it.txid })
+    }
+
+    /** A broadcast the network refused holds no nonce: no attempt is stored. */
+    @Test
+    fun aRefusedEvmBroadcastStoresNoAttempt() = runBlocking {
+        assertFailsWith<RpcFailure> { broadcastEvm { throw RpcFailure(RpcFailure.Reason.ERROR, "nonce too low", ProviderError.Fatal("nonce too low")) } }
+
+        assertEquals(emptyList(), store.attempts(SEND))
+        assertFalse(EvmSentNonces.holds(session, sepolia.chainId, EVM_FROM, 41))
+    }
+
     @Test
     fun aBitcoinBroadcastKeepsItsAmountRecipientAndVsize() = runBlocking {
         val net = BtcNetwork.TESTNET4
@@ -325,6 +377,27 @@ class TxAttemptStoreTest {
         assertEquals(other, attempt.recipient)
         assertEquals(AttemptFeeDetail.Bitcoin(plan.vsize), attempt.feeDetail)
         assertEquals(BigInteger.valueOf(plan.feeSats), attempt.plannedFee)
+    }
+
+    /** A Bitcoin send that spends the coins of a pending send takes its place (#2811): it is stored as that send's next attempt, of the kind REPLACE. */
+    @Test
+    fun aBitcoinSendThatSpendsAPendingSendsCoinsIsStoredAsItsReplaceAttempt() = runBlocking {
+        val net = BtcNetwork.TESTNET4
+        val account = BtcAccount.fromSeed(PairFixtures.seed, net, ScriptType.NATIVE_SEGWIT)
+        val other = BtcAccount.fromSeed(PairFixtures.seed, net, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+        val coin = BtcCoin(BtcFixtures.funding(account, 0, 0, 100_000L, 1), 0, 0, 0)
+        val first = BtcSend.plan(account.watchOnly(), BtcSpendable(listOf(coin), nextChangeIndex = 3), other, amountSats = 30_000, feeRateSatPerVb = 2.0)
+        store.recordBtcBroadcast(first, hashOf(1))
+        val pending = store.attempts(first.sendId).single()
+
+        val held = BtcSpendable(emptyList(), nextChangeIndex = 4, heldByPendingSend = true, pendingCoins = mapOf(hashOf(1) to listOf(coin)))
+        val replacement = BtcSend.plan(account.watchOnly(), held, other, amountSats = 30_000, feeRateSatPerVb = 5.0, replacing = pending)
+        store.recordBtcBroadcast(replacement, hashOf(2))
+
+        val attempts = store.attempts(first.sendId)
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), attempts.map { it.kind })
+        assertEquals(listOf(hashOf(1), hashOf(2)), attempts.map { it.txid })
+        assertEquals(0, store.countOf(replacement.sendId))
     }
 
     @Test
@@ -438,6 +511,7 @@ class TxAttemptStoreTest {
 
     private companion object {
         const val SEND = "5b2e8f10-7c3a-4d9e-9a61-2f0c4e8b7d13"
+        const val WALLET = "11111111-2222-4333-8444-555555555555"
         const val OTHER = "0a0b0c0d-0000-4000-8000-00000000beef"
         const val ACCOUNT = "0x00000000000000000000000000000000000000aa"
         const val EVM_FROM = "0x00000000000000000000000000000000000000Aa"

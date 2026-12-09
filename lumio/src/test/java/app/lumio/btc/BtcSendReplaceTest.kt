@@ -39,16 +39,19 @@ class BtcSendReplaceTest {
         feeSats: Long = 423,
         vsize: Long = 141,
         txid: String = pendingTxid,
+        sendId: String? = "pending-send",
+        sentAtMs: Long = 0L,
     ) = SendAttempt(
         index = 0,
         kind = AttemptKind.SEND,
         txid = txid,
         plannedFee = BigInteger.valueOf(feeSats),
-        sentAtMs = 0L,
+        sentAtMs = sentAtMs,
         status = AttemptStatus.PENDING,
         chain = "bitcoin:testnet4",
         slot = AttemptSlot.Bitcoin(inputs.map(::outpointOf)),
         feeDetail = AttemptFeeDetail.Bitcoin(vsize),
+        sendId = sendId,
     )
 
     @Test
@@ -90,6 +93,34 @@ class BtcSendReplaceTest {
         assertFalse(BtcSend.canReplace(spendable, attempt(inputs = listOf(first, free))), "the attempt spends a coin that is not pending")
         assertFalse(BtcSend.canReplace(spendable, attempt().copy(feeDetail = null)), "an attempt with no vsize has no rate to beat")
         assertFalse(BtcSend.canReplace(BtcSpendable(listOf(free), nextChangeIndex = 0), attempt()), "no coin is pending")
+    }
+
+    @Test
+    fun theSheetOffersThePendingSendThatHoldsTheCoinsAndKeepsItsSendId() {
+        val pending = attempt(sentAtMs = 2_000L)
+        val other = attempt(txid = "c".repeat(64), sendId = "other-send", sentAtMs = 3_000L)
+        assertEquals(pending, BtcSend.replaceableAttempt(spendable, listOf(other, pending)))
+        assertEquals(null, BtcSend.replaceableAttempt(spendable, listOf(attempt(sendId = null))), "no send ID to store the replacement under")
+        assertEquals(null, BtcSend.replaceableAttempt(spendable, listOf(other)), "no attempt is the unconfirmed transaction")
+        assertEquals(null, BtcSend.replaceableAttempt(BtcSpendable(listOf(free), nextChangeIndex = 0), listOf(pending)), "no coin is pending")
+    }
+
+    @Test
+    fun aPlanReplacingAnAttemptNamesIt() {
+        val replacing = attempt()
+        assertEquals(replacing, BtcSend.plan(watch, spendable, other, 20_000, 2.0, replacing = replacing).replacing)
+        assertEquals(null, BtcSend.plan(watch, spendable, other, 20_000, 2.0).replacing)
+    }
+
+    @Test
+    fun aSendThatReplacesAPendingSendCountsThatSendsCoinsAsAvailable() {
+        val replacing = attempt()
+        // 150,000 sat is more than the 100,000 sat confirmed coin, and the replacing plan pays it with the pending send's 70,000 sat.
+        BtcSend.plan(watch, spendable, other, amountSats = 150_000, feeRateSatPerVb = 2.0, replacing = replacing)
+        assertEquals(170_000L, spendable.availableSats(replacing))
+        assertEquals(null, BtcSendInput.amountError("0.0015", spendable.availableSats(replacing)), "no false refusal for a send the plan pays")
+        assertEquals(100_000L, spendable.availableSats(null))
+        assertEquals("More than your available 0.001 BTC", BtcSendInput.amountError("0.0015", spendable.availableSats(null)), "new coins only")
     }
 
     @Test

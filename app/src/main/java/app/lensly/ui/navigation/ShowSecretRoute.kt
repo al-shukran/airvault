@@ -81,6 +81,7 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
             ClearReason.TIMEOUT, ClearReason.DONE -> navController.popBackStack()
             ClearReason.VAULT_CLOSED -> navController.openHidden(HiddenRoute.GATE)
             ClearReason.UNAVAILABLE -> navController.openHidden(HiddenRoute.UNAVAILABLE)
+            ClearReason.UNREADABLE -> navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
             ClearReason.LOCKED, null -> Unit
         }
     }

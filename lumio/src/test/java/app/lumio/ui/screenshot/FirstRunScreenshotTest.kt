@@ -41,7 +41,7 @@ class FirstRunScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun welcomeLight() = compose.lumioSnapshot("first_run_welcome_light") { WelcomeScreen(onNext = {}) }
+    fun welcomeLight() = compose.lumioSnapshot("first_run_welcome_light", frame = frame) { WelcomeScreen(onNext = {}) }
 
     @Test
     fun keys() = compose.lumioSnapshot("first_run_keys") { KeysScreen(onNext = {}) }
@@ -71,7 +71,7 @@ class FirstRunScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun createPasswordMismatchLight() = compose.lumioSnapshot("first_run_create_password_mismatch_light") {
+    fun createPasswordMismatchLight() = compose.lumioSnapshot("first_run_create_password_mismatch_light", frame = frame) {
         PasswordScreen(password = "Gh5%Rt8!Yu2#Pk6@Ws3Fn", repeat = "Gh5%Rt8!Yu2#Pk6@Ws3Fn!", problem = NewPasswordProblem.Mismatch)
     }
 
@@ -85,7 +85,7 @@ class FirstRunScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun duressPasswordSameAsLumioLight() = compose.lumioSnapshot("first_run_duress_password_same_light") {
+    fun duressPasswordSameAsLumioLight() = compose.lumioSnapshot("first_run_duress_password_same_light", frame = frame) {
         PasswordScreen(
             password = "Gh5%Rt8!Yu2#Pk6@Ws3Fn",
             repeat = "Gh5%Rt8!Yu2#Pk6@Ws3Fn",
@@ -101,7 +101,7 @@ class FirstRunScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun deviceProtectionLight() = compose.lumioSnapshot("first_run_device_protection_light") {
+    fun deviceProtectionLight() = compose.lumioSnapshot("first_run_device_protection_light", frame = frame) {
         DeviceProtectionScreen(available = true, onEnable = {}, onNotNow = {})
     }
 

@@ -6,6 +6,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import app.lumio.evm.EvmAdvancedFields
 import androidx.compose.ui.test.performSemanticsAction
@@ -189,10 +194,93 @@ class NetworkFeeSheetTest {
         assertEquals(sheet.top.value + 26f, title.top.value, 0.5f)
     }
 
-    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}) {
+    /** Two pending sends of the account, at nonces 6 and 5, as the route lists them: highest first. */
+    private val inUse = NoncesInUse(
+        account = "PulsarNova #5",
+        pending = listOf(PendingNonce(6, "0.01 MON to Bob · sent 14:02 · max fee 2.4 gwei"), PendingNonce(5, "sent 13:40")),
+    )
+
+    /**
+     * #2988: with pending sends, Advanced lists the nonces in use under the Nonce field, as the frame us-sheet-eth draws it: the eyebrow, Next Nonce (the
+     * pending count), then each pending send, highest nonce first, above the gas limit. The row of the nonce in the field is selected.
+     */
+    @Test
+    fun theNoncesInUseListTheNextNonceThenEachPendingSendWithTheFieldsNonceSelected() {
+        showSheet(inUse = inUse)
+
+        val field = compose.onNodeWithText("Nonce").fetchSemanticsNode().positionInRoot.y
+        val eyebrow = compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").fetchSemanticsNode().positionInRoot.y
+        val next = compose.onNodeWithText(nextNonceTitle(7)).fetchSemanticsNode().positionInRoot.y
+        val six = compose.onNodeWithText(pendingNonceTitle(6)).fetchSemanticsNode().positionInRoot.y
+        val five = compose.onNodeWithText(pendingNonceTitle(5)).fetchSemanticsNode().positionInRoot.y
+        val gasLimit = compose.onNodeWithText("Gas Limit").fetchSemanticsNode().positionInRoot.y
+        assertTrue(field < eyebrow && eyebrow < next && next < six && six < five && five < gasLimit)
+        assertEquals("Next Nonce · 7", nextNonceTitle(7))
+        assertEquals("Nonce 6 · Your Pending Send", pendingNonceTitle(6))
+        compose.onNodeWithText(NEXT_NONCE_LINE).assertExists()
+        compose.onNodeWithText("Does not replace anything").assertExists()
+        compose.onNodeWithText("0.01 MON to Bob · sent 14:02 · max fee 2.4 gwei").assertExists()
+        compose.onNodeWithText(nextNonceTitle(7)).assertIsSelected()
+        compose.onNodeWithText(pendingNonceTitle(6)).assertIsNotSelected()
+        compose.onNodeWithText(pendingNonceTitle(5)).assertIsNotSelected()
+    }
+
+    /**
+     * A tap on a pending send's row puts its nonce in the field and selects the row; the pending warning then shows once, under the list, and the send
+     * the sheet applies carries that nonce.
+     */
+    @Test
+    fun aTapOnAPendingSendsRowPutsItsNonceInTheFieldAndTheWarningUnderTheList() {
+        val applied = mutableListOf<PreparedSend>()
+        showSheet(inUse = inUse, onApply = { applied += it })
+
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+
+        compose.onNode(hasSetTextAction() and hasText("6")).assertExists()
+        compose.onNodeWithText(pendingNonceTitle(6)).assertIsSelected()
+        compose.onNodeWithText(nextNonceTitle(7)).assertIsNotSelected()
+        val warning = "Nonce 6 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."
+        compose.onAllNodesWithText(warning).assertCountEquals(1)
+        val five = compose.onNodeWithText(pendingNonceTitle(5)).fetchSemanticsNode().positionInRoot.y
+        val shown = compose.onNodeWithText(warning).fetchSemanticsNode().positionInRoot.y
+        val gasLimit = compose.onNodeWithText("Gas Limit").fetchSemanticsNode().positionInRoot.y
+        assertTrue(five < shown && shown < gasLimit)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(listOf(6L), applied.map { it.nonce })
+    }
+
+    /**
+     * Advanced closed after a pending send's nonce was picked: the list is not drawn, so the nonce's warning shows once with the fee warnings and is not
+     * lost with the list.
+     */
+    @Test
+    fun withAdvancedClosedThePickedPendingNonceStillWarnsOnce() {
+        showSheet(inUse = inUse)
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+
+        compose.onNodeWithText("Advanced").performClick()
+
+        compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").assertDoesNotExist()
+        compose.onNodeWithText(pendingNonceTitle(6)).assertDoesNotExist()
+        val warning = "Nonce 6 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."
+        compose.onAllNodesWithText(warning).assertCountEquals(1)
+    }
+
+    /** With no pending send of the account the sheet lists no nonces in use: the Nonce field alone, as before. */
+    @Test
+    fun withNoPendingSendTheSheetListsNoNoncesInUse() {
+        showSheet(inUse = NoncesInUse("PulsarNova #5", emptyList()))
+
+        compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").assertDoesNotExist()
+        compose.onNodeWithText(nextNonceTitle(7)).assertDoesNotExist()
+        compose.onNodeWithText("Nonce").assertExists()
+    }
+
+    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null) {
         compose.setContent {
             ClearAirTheme {
-                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, onApply = onApply, onClose = onClose)
+                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, inUse = inUse, onApply = onApply, onClose = onClose)
             }
         }
     }
