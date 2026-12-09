@@ -64,7 +64,7 @@ internal object EvmCalls {
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
             is TxByHash -> transaction(req.hash, call("eth_getTransactionByHash", strings(req.hash), nullIsAnswer = true))
             is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
-            is ApprovalLogs -> approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req)))))
+            is ApprovalLogs -> heldApprovalLogs(req) { method, params -> call(method, params) }
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -183,6 +183,21 @@ internal object EvmCalls {
             ),
         ),
     )
+
+    /**
+     * The Approval events of [req], from an endpoint that holds every asked block (#3168). The endpoint's own head is read before and after the
+     * eth_getLogs call. A head below [ApprovalLogs.toBlock] means the endpoint can answer only up to its head, so the answer can lack the events of the
+     * blocks it does not hold; a head that went back between the two reads means another node answered behind the same address. Either way the read
+     * fails, so another endpoint is asked, and a lagging node never reads as fewer approvals.
+     */
+    private fun heldApprovalLogs(req: ApprovalLogs, call: (String, JsonArray) -> JsonElement): List<ApprovalLog> {
+        val before = count(call("eth_blockNumber", NO_PARAMS))
+        if (before < req.toBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+        val logs = approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req)))))
+        val after = count(call("eth_blockNumber", NO_PARAMS))
+        if (after < before) throw ProviderError.Fatal("The endpoint went back to an earlier block while it was read.")
+        return logs
+    }
 
     /**
      * The Approval events of an eth_getLogs answer to [req], in its order. A log marked removed (dropped by a reorganisation) is left out. Anything else

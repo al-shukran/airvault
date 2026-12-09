@@ -8,6 +8,8 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.config.ProviderConfigStore
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.ApprovalLog
+import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.DataPlugins
@@ -16,6 +18,7 @@ import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
@@ -78,6 +81,19 @@ class EvmReads(
     /** The transaction [hash] on [chain] as the endpoint holds it, or null when the endpoint does not know it. */
     suspend fun transaction(chain: EvmChain, hash: String, priority: Priority = Priority.BACKGROUND): EvmTx? =
         run(chain, priority, TxByHash(net(chain), hash))
+
+    /** The number of the newest block that the endpoint answering on [chain] holds. */
+    suspend fun head(chain: EvmChain, priority: Priority = Priority.VISIBLE): Long = run(chain, priority, HeadBlock(net(chain)))
+
+    /** The Approval events of [owners] on the token contracts [tokens] of [chain], from [fromBlock] to [toBlock] (both included). See [ApprovalLogs]. */
+    suspend fun approvalLogs(
+        chain: EvmChain,
+        tokens: List<String>,
+        owners: List<String>,
+        fromBlock: Long,
+        toBlock: Long,
+        priority: Priority = Priority.VISIBLE,
+    ): List<ApprovalLog> = run(chain, priority, ApprovalLogs(net(chain), tokens, owners, fromBlock, toBlock))
 
     suspend fun fees(chain: EvmChain, priority: Priority = Priority.VISIBLE): GasQuote = run(chain, priority, GasFees(net(chain)))
 
