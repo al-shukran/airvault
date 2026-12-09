@@ -1032,12 +1032,18 @@ internal suspend fun TxStore?.recordEvmPending(send: PreparedSend, txid: String,
 
 /**
  * Ends the pending row of the EVM send [txid] once its [receipt] is seen: confirmed, or failed when the transaction reverted. A row the explorer has already
- * replaced is left as it is. History only, so a failure to store it is dropped.
+ * replaced is left as it is, and so is a pending explorer row of the hash that names another asset, amount or party than [send]: the history's checks
+ * settle it (#3108). History only, so a failure to store it is dropped.
  */
 internal suspend fun TxStore?.recordEvmReceipt(send: PreparedSend, txid: String, receipt: EvmReceipt) {
     val store = this ?: return
     afterBroadcast {
-        store.endPending(send.from, txIdOf(evmNetwork(send.chain), txid), receipt)
+        val id = txIdOf(evmNetwork(send.chain), txid)
+        val row = store.tx(send.from, id) ?: return@afterBroadcast
+        val self = send.to.equals(send.from, ignoreCase = true)
+        val sent = row.asset.contract == evmAssetOf(send).contract && row.amount == send.valueWei &&
+            row.direction == (if (self) TxDirection.SELF else TxDirection.OUT) && row.counterparty == (if (self) null else send.to.lowercase())
+        if (sent) store.endPending(send.from, id, receipt)
     }
 }
 

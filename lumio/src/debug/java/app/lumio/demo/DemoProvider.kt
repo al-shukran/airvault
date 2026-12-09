@@ -76,6 +76,7 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
             is Nonce -> 7L
             is PendingNonce -> NonceCounts(confirmed = 7L, pending = 7L)
             is TxReceipt -> receiptOf(net, req.hash, now)
+            is TxByHash -> transactionOf(net, req.hash, now)
             is HeadBlock -> DEMO_HEAD_BLOCK
             is EstimateGas -> if (req.data == "0x") BigInteger.valueOf(21_000) else BigInteger.valueOf(65_000)
             is GasFees -> GasQuote(baseFee = gwei(80), priorityFee = gwei(1.9))
@@ -225,6 +226,11 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
         val logs = listOfNotNull((row as? ExplorerTx.Token)?.let { transferLog(it.contract, it.from, it.to.orEmpty(), it.amount) })
         return EvmReceipt(success = true, blockNumber = row.blockNumber, blockHash = row.blockHash, logs = logs)
     }
+
+    /** The transaction of a demo history row of the native coin, with that row's parties and value, so the demo history shows confirmed (#3108). */
+    private fun transactionOf(net: NetworkId, hash: String, now: Long): EvmTx? =
+        DemoFixtures.evmAddresses.asSequence().flatMap { history(net, it, now) }.filterIsInstance<ExplorerTx.Normal>().firstOrNull { it.hash == hash }
+            ?.let { EvmTx(from = it.from, to = it.to, valueWei = it.valueWei) }
 
     private fun eth(amount: String): BigInteger = java.math.BigDecimal(amount).movePointRight(18).toBigInteger()
 

@@ -10,6 +10,8 @@ import app.lumio.data.provider.Http
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.NativePrice
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.EvmTx
+import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
 import app.lumio.data.tx.TxStore
@@ -69,6 +71,7 @@ class DemoProviderTest {
             assertEquals(row.blockNumber, receipt.blockNumber)
             assertEquals(row.blockHash, receipt.blockHash)
             if (row is ExplorerTx.Token) assertTrue(receipt.transfersOf(row.contract, row.from, row.to!!, row.amount) > row.ordinal)
+            if (row is ExplorerTx.Normal) assertEquals(EvmTx(row.from, row.to, row.valueWei), run(DemoProfile.FULL, TxByHash(ethereum, row.hash)))
             assertTrue(head - row.blockNumber >= TxStore.finalityOf(ethereum))
         }
     }

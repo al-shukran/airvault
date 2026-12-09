@@ -7,11 +7,13 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.MAX_TX_PAGE
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.TipHeight
+import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
 import app.lumio.data.sched.Priority
@@ -46,6 +48,9 @@ class TxHistory(
 
         /** The receipt of [hash] on [net], or null while the network has not included it. */
         suspend fun receipt(net: NetworkId, hash: String): EvmReceipt?
+
+        /** The transaction [hash] on [net] as the endpoint holds it, or null when the endpoint does not know it. */
+        suspend fun transaction(net: NetworkId, hash: String): EvmTx?
 
         /** The nonce that the transaction [hash] spends, from its stored attempt, or null when no attempt names it. */
         suspend fun nonceOf(hash: String): Long?
@@ -84,12 +89,16 @@ class TxHistory(
 
     /**
      * The endpoint reads of one EVM refresh. A row is shown in its block when the receipt of its transaction names the row's block number and block hash,
-     * and, for a token transfer, holds a log of that transfer (contract, parties, amount; the row's ordinal counts identical ones). Its depth is the
+     * and, for a token transfer, holds a log of that transfer (contract, parties, amount; the row's ordinal counts identical ones). A normal row also
+     * needs the endpoint's transaction of its hash to have the row's sender, recipient and value, and a contract creation the receipt's contract as the
+     * row's (#3108): the receipt alone shows the hash in the block, not what it moved or between whom. Its depth is the
      * endpoint's head block minus the receipt's block. No receipt, another block, no matching log, or a failed read shows nothing, and the row stays
-     * pending. Each transaction's receipt and the head are read at most once per refresh, and only for a row that names a block and is not settled yet.
+     * pending. Each transaction's receipt and the head are read at most once per refresh, and only for a row that names a block and is not settled yet;
+     * the transaction itself only for a normal row whose receipt is in its block.
      */
     private inner class Inclusions(private val net: NetworkId, private val priority: Priority) {
         private val receipts = HashMap<String, EvmReceipt?>()
+        private val txs = HashMap<String, EvmTx?>()
         private var head: Long? = null
         private var headRead = false
 
@@ -100,12 +109,23 @@ class TxHistory(
             val block = receipt.blockNumber
             if (block != row.blockNumber || !blockHash.equals(receipt.blockHash, ignoreCase = true)) return null
             if (row is ExplorerTx.Token && receipt.transfersOf(row.contract, row.from, row.to ?: return null, row.amount) <= row.ordinal) return null
+            if (row is ExplorerTx.Normal && !shows(row, receipt)) return null
             if (!headRead) {
                 head = read(HeadBlock(net))
                 headRead = true
             }
             val top = head ?: return null
             return Inclusion(confirmations = (top - block).coerceAtLeast(0L), failed = !receipt.success)
+        }
+
+        /**
+         * True when the endpoint's transaction of [row] has the row's sender, recipient and value, and [receipt] the contract a creation row names. A
+         * creation row that names no contract is not shown, whatever the receipt names.
+         */
+        private suspend fun shows(row: ExplorerTx.Normal, receipt: EvmReceipt): Boolean {
+            val tx = txs.getOrElse(row.hash) { read(TxByHash(net, row.hash)).also { txs[row.hash] = it } } ?: return false
+            val created = row.to != null || (row.createdContract != null && receipt.contractAddress.equals(row.createdContract, ignoreCase = true))
+            return tx.from.equals(row.from, ignoreCase = true) && tx.to.equals(row.to, ignoreCase = true) && tx.valueWei == row.valueWei && created
         }
 
         private suspend fun <T> read(req: Request<T>): T? = try {
@@ -140,7 +160,8 @@ class TxHistory(
 
     /**
      * Settles the pending EVM rows of [address] on [net] that the network has decided, as a Bitcoin refresh drops the pending rows its list no longer has
-     * (#2968). A row with a receipt ends confirmed, or failed when the transaction reverted. A row without one, whose nonce the account's confirmed nonce
+     * (#2968). A row with a receipt ends confirmed, or failed when the transaction reverted. A row of the native coin, which can be the explorer's row of
+     * the hash, ends only when the endpoint's transaction also has the row's sender, recipient and value (#3108). A row without one, whose nonce the account's confirmed nonce
      * has passed, was dropped: it is removed on the second refresh in a row that finds it so, since one lagging read must not remove a send that landed,
      * as the send's watch does. The nonce is read before the receipt, so a transaction mined between the two reads is never taken for a dropped one. A
      * row whose read fails, or whose nonce no attempt names, stays pending for the next refresh. It runs with Prefer RPC on too: these are RPC reads.
@@ -157,7 +178,7 @@ class TxHistory(
                 when {
                     receipt != null -> {
                         dropNoticed.remove(key)
-                        store.endPending(address, tx.id, receipt)
+                        if (!tx.asset.isNative || reads.transaction(net, tx.hash)?.isTransferOf(tx) == true) store.endPending(address, tx.id, receipt)
                     }
                     !used -> dropNoticed.remove(key)
                     dropNoticed.add(key) -> Unit
@@ -172,6 +193,18 @@ class TxHistory(
                 // The read did not answer: the row stays pending, and the next refresh reads it again.
             }
         }
+    }
+
+    /** True when this transaction moved [row]'s amount of the native coin between the parties the row names, as its direction reads them. */
+    private fun EvmTx.isTransferOf(row: LumioTx): Boolean {
+        val (sender, recipient) = when (row.direction) {
+            TxDirection.IN -> row.counterparty to row.account
+            TxDirection.OUT -> row.account to row.counterparty
+            TxDirection.SELF -> row.account to row.account
+        }
+        // A row that names no other party (a creation that names no contract) is no transfer that this transaction can show.
+        if (sender == null || recipient == null) return false
+        return valueWei == row.amount && from.equals(sender, ignoreCase = true) && to.equals(recipient, ignoreCase = true)
     }
 
     /** [fetched], flagged by the spam heuristic against the counterparties the store already holds, then written. Returns the number written. */

@@ -13,6 +13,7 @@ import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.DataPlugins
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
 import app.lumio.data.provider.Http
@@ -22,6 +23,7 @@ import app.lumio.data.provider.NonceCounts
 import app.lumio.data.provider.PendingNonce
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
+import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
 import app.lumio.data.rpc.CustomRpc
 import app.lumio.data.rpc.RpcPlugins
@@ -72,6 +74,10 @@ class EvmReads(
     /** The receipt of [hash] on [chain], or null while the network has not included it. */
     suspend fun receipt(chain: EvmChain, hash: String, priority: Priority = Priority.BACKGROUND): EvmReceipt? =
         run(chain, priority, TxReceipt(net(chain), hash))
+
+    /** The transaction [hash] on [chain] as the endpoint holds it, or null when the endpoint does not know it. */
+    suspend fun transaction(chain: EvmChain, hash: String, priority: Priority = Priority.BACKGROUND): EvmTx? =
+        run(chain, priority, TxByHash(net(chain), hash))
 
     suspend fun fees(chain: EvmChain, priority: Priority = Priority.VISIBLE): GasQuote = run(chain, priority, GasFees(net(chain)))
 

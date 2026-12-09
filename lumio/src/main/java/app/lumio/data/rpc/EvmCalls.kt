@@ -7,6 +7,7 @@ import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmLog
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
 import app.lumio.data.provider.HeadBlock
@@ -16,6 +17,7 @@ import app.lumio.data.provider.NonceCounts
 import app.lumio.data.provider.PendingNonce
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
+import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
 import java.math.BigInteger
 import kotlinx.serialization.json.JsonArray
@@ -53,6 +55,7 @@ internal object EvmCalls {
             is Nonce -> nonce(address(req.address), req.pending) { method, params -> call(method, params) }
             is PendingNonce -> counts(address(req.address)) { method, params -> call(method, params) }
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
+            is TxByHash -> transaction(req.hash, call("eth_getTransactionByHash", strings(req.hash), nullIsAnswer = true))
             is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
@@ -137,7 +140,25 @@ internal object EvmCalls {
             blockNumber = block,
             blockHash = optionalText(fields["blockHash"])?.lowercase()?.takeIf { HASH.matches(it) },
             logs = (fields["logs"] as? JsonArray).orEmpty().mapNotNull { log(it) },
+            contractAddress = optionalText(fields["contractAddress"])?.lowercase()?.takeIf { ADDRESS.matches(it) },
         )
+    }
+
+    /**
+     * The transaction [hash] in lower case, or null for a `null` answer: the endpoint does not know it. An answer for another hash, or one whose `from`
+     * is not an address, whose `to` is neither an address nor null, or whose `value` is not a quantity, is a malformed answer.
+     */
+    private fun transaction(hash: String, element: JsonElement): EvmTx? {
+        if (element is JsonNull) return null
+        val fields = element as? JsonObject ?: throw ProviderError.Fatal("The endpoint sent no transaction.")
+        if (!optionalText(fields["hash"]).equals(hash, ignoreCase = true)) throw ProviderError.Fatal("The endpoint sent another transaction.")
+        val from = optionalText(fields["from"])?.takeIf { ADDRESS.matches(it) } ?: throw ProviderError.Fatal("The endpoint sent no sender.")
+        val to = when (val field = fields["to"]) {
+            null, JsonNull -> null
+            else -> optionalText(field)?.takeIf { ADDRESS.matches(it) } ?: throw ProviderError.Fatal("The endpoint sent a recipient that is not an address.")
+        }
+        val value = fields["value"]?.let { parseQuantity(stringOf(it)) } ?: throw ProviderError.Fatal("The endpoint sent no value.")
+        return EvmTx(from = from.lowercase(), to = to?.lowercase(), valueWei = value)
     }
 
     /** One log of a receipt in lower case, or null when it does not read as a log. */
