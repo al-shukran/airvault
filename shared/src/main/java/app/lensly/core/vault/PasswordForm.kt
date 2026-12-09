@@ -20,10 +20,15 @@ object PasswordForm {
     }
 
     /** The NFC form of [password] as a new array, or null when [password] is NFC already. The caller zeroes the result. */
-    fun nfcOrNull(password: CharArray): CharArray? = formOrNull(CharBuffer.wrap(password), Normalizer2.getNFCInstance())
+    fun nfcOrNull(password: CharArray): CharArray? =
+        if (isAscii(password)) null else formOrNull(CharBuffer.wrap(password), Normalizer2.getNFCInstance())
 
     /** The NFD form of [password] as a new array, or null when [password] is NFD already. The caller zeroes the result. */
-    fun nfdOrNull(password: CharArray): CharArray? = formOrNull(CharBuffer.wrap(password), Normalizer2.getNFDInstance())
+    fun nfdOrNull(password: CharArray): CharArray? =
+        if (isAscii(password)) null else formOrNull(CharBuffer.wrap(password), Normalizer2.getNFDInstance())
+
+    /** ASCII text is in every Unicode form, so an ASCII password needs no ICU call (and plain JVM tests, without android.icu, unlock). */
+    private fun isAscii(password: CharArray): Boolean = password.all { it < '\u0080' }
 
     /**
      * The [normalizer] form of [text] as a new array, or null when [text] is in that form already. No String of [text] is made (#2913):
