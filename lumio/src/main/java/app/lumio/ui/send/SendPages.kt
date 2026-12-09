@@ -418,8 +418,8 @@ fun SendAmountPage(
 /**
  * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in groups of four,
  * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
- * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. With a [confirm], the warning and its tick row
- * close the page, and Show to Lensly stays disabled, with the confirm's hint under it, until the box is ticked.
+ * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. Each of [confirms] adds its warning and tick row at
+ * the end of the page, and Show to Lensly stays disabled, with the hint of the first unticked one under it, until every box is ticked.
  */
 @Composable
 fun SendReviewPage(
@@ -439,11 +439,11 @@ fun SendReviewPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
-    confirm: SendConfirm? = null,
+    confirms: List<SendConfirm> = emptyList(),
     canShow: Boolean = true,
 ) {
     val palette = LocalClearAirPalette.current
-    val waitsForTick = confirm != null && !confirm.ticked
+    val waitsFor = confirms.firstOrNull { !it.ticked }
     SendPage(
         title = "Review",
         backLabel = backLabel,
@@ -452,8 +452,8 @@ fun SendReviewPage(
         onLock = onLock,
         bottomAction = {
             SendHint(text = "Lensly shows this same sentence, address and fee next.", bottom = 14.dp)
-            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = canShow && !waitsForTick)
-            if (waitsForTick) SendHint(text = confirm!!.hint, bottom = 0.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs))
+            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = canShow && waitsFor == null)
+            if (waitsFor != null) SendHint(text = waitsFor.hint, bottom = 0.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs))
             ClearAirTextAction(text = "Edit", onClick = onEdit, modifier = Modifier.padding(top = 1.dp), labelLift = 6.dp)
         },
     ) {
@@ -530,7 +530,7 @@ fun SendReviewPage(
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)
         }
-        confirm?.let { SendConfirmRow(it) }
+        confirms.forEach { SendConfirmRow(it) }
         notice?.let {
             Spacer(Modifier.height(ClearAirSpacing.sm))
             ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed)

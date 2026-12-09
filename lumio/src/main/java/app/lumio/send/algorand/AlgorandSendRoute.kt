@@ -66,6 +66,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.rememberTransactions
 import app.lumio.send.ArrivalWatch
+import app.lumio.send.FeeCheck
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
@@ -74,6 +75,7 @@ import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
@@ -606,6 +608,11 @@ internal fun AlgorandSendRoute(
             }
             val toName = if (optIn) fromName else nameOrAddress(notes, current.plan.toAddress)
             val toAddress = if (optIn) current.plan.fromAddress else current.plan.toAddress
+            // The balance of the read the plan used. A review never opens before its read, but without one Show to Lensly stays off.
+            val balance = loaded?.balance
+            var feeTickedFor by remember { mutableStateOf<AlgorandSendPlan?>(null) }
+            val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
+            val canShow = balance != null && feeRow?.ticked != false
             SendReviewPage(
                 heading = if (optIn) {
                     AnnotatedString("Opt In to ${selected.symbol} (ASA ${selected.assetId})?")
@@ -621,8 +628,10 @@ internal fun AlgorandSendRoute(
                 rows = algorandRows(current.plan, selected.symbol, selected.decimals, networkLabel),
                 warnings = lookalikeWarnings(notes),
                 notice = notice,
-                onShow = { confirm(current.plan) },
+                onShow = { if (canShow) confirm(current.plan) },
                 onEdit = { backToStart() },
+                confirms = listOfNotNull(feeRow),
+                canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,
                 onBack = { backToStart() },
@@ -746,6 +755,17 @@ internal suspend fun reviewPlan(
 }
 
 /** The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. */
+/**
+ * The fee confirm of [plan] on the Review page (#1895), or null when its Network Fee needs no tick against [balance], the ALGO balance in microAlgos
+ * ([FeeCheck]). Only an ALGO payment is checked against its amount; an asset transfer or opt-in moves another unit. The box is ticked only for the
+ * plan [tickedFor] names, so a new plan, with its own fee, clears it.
+ */
+internal fun algorandFeeConfirm(plan: AlgorandSendPlan, balance: BigInteger, tickedFor: AlgorandSendPlan?, onTick: (Boolean) -> Unit): SendConfirm? {
+    val finding = FeeCheck.check(plan.fee, balance, plan.amount.takeIf { plan is AlgorandPaymentPlan }) ?: return null
+    val text = FeeCheck.warning("The fee is ${AlgorandFormat.amount(plan.fee)}.", finding, AlgorandFormat.amount(plan.amount), "ALGO")
+    return SendConfirm(text, FeeCheck.TICK, FeeCheck.HINT, ticked = tickedFor === plan, onTick = onTick)
+}
+
 private fun algorandRows(plan: AlgorandSendPlan, symbol: String, decimals: Int, networkLabel: String): List<SummaryRow> = buildList {
     if (plan is AsaSendPlan && plan.isOptIn) {
         add(SummaryRow("Asset", symbol))
