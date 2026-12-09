@@ -142,6 +142,43 @@ class PairCameraTest {
     }
 
     /**
+     * At font size 1.3 on a 360 dp phone, every status the scan shows is laid out whole, never cut short, broken only at spaces, between the bottom of the
+     * bracket box (238 dp under the camera's top, as at 1.0) and the top of the bar: the camera grows by the caption's lines past the first (issue #3014).
+     */
+    @Test
+    fun everyStatusShowsInFullUnderTheBracketsAtLargeFont() {
+        var status by mutableStateOf(SCAN_HINT)
+        compose.setContent {
+            Theme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+                    Box(modifier = Modifier.width(PHONE_WIDTH).padding(horizontal = 20.dp)) {
+                        SegmentedViewfinder(progress = 0.6f, complete = false, caption = status, modifier = Modifier.testTag("camera")) { }
+                    }
+                }
+            }
+        }
+
+        for (each in listOf(SCAN_HINT, readingStatus(12, 20), readingStatus(120, 120), SCAN_READING, SCAN_STALLED, DECODE_FAILED_TEXT)) {
+            status = each
+            compose.waitForIdle()
+            val camera = compose.onNodeWithTag("camera").getBoundsInRoot()
+            val text = compose.onNodeWithText(each).getBoundsInRoot()
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(each).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+
+            for (line in 0 until layout.lineCount) {
+                assertFalse(layout.isLineEllipsized(line), "\"$each\" is cut short on line $line")
+                if (line > 0) assertEquals(' ', each[layout.getLineStart(line) - 1], "\"$each\" breaks inside a word on line $line")
+            }
+            assertEquals(each.length, layout.getLineEnd(layout.lineCount - 1), "\"$each\" is not laid out whole")
+            // The mock's bracket box ends 238 dp under the camera's top (300 - 62), and its bar is 4 dp thick, 20 dp above the foot.
+            assertTrue(text.top >= camera.top + 238.dp, "\"$each\" overlaps the brackets: ${text.top} against ${camera.top + 238.dp}")
+            assertTrue(text.bottom <= camera.bottom - 24.dp, "\"$each\" overlaps the bar: ${text.bottom} against ${camera.bottom - 24.dp}")
+        }
+    }
+
+    /**
      * A refusal shows in full on a 360 dp phone at font size 1.3: the 161-character changed-key refusal, the same refusal for the longest wallet name
      * (96 bytes, 253 characters), and the others are laid out whole in the card under the camera, never cut short with an ellipsis, and the camera's
      * one-line caption does not repeat them (issue #2985).

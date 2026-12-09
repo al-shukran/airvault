@@ -3,6 +3,7 @@ package app.lumio.ui.scan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,11 +26,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.qr.DECODE_FAILED_TEXT
 import app.lensly.ui.theme.ClearAirType
@@ -79,16 +82,20 @@ private val SCRIM_CLEAR = 96.dp
 private val SCRIM_FULL = 48.dp
 private const val SCRIM_ALPHA = 0.8f
 
-/** The caption: one line across the camera, 30 dp up from its foot, under the brackets and over the bar, in full paper. */
+/**
+ * The caption: across the camera, 30 dp up from its foot, under the brackets and over the bar, in full paper. It takes as many lines as it needs, broken at
+ * words and never cut short; each line past the first makes the camera that much taller under the brackets, so at large text it still clears them
+ * (issue #3014).
+ */
 private val CAPTION_BOTTOM = 30.dp
 private const val CAPTION_ALPHA = 1f
 
 /**
  * The viewfinder of the pairing scan, as the mock draws its frame: the camera in [viewport] over a dark backdrop, with rounded corners, four paper
- * corner brackets, the [caption] on one line under them and, under it, a bar of 20 segments that fills with [progress] (all of it when the code is
+ * corner brackets, the [caption] under them and, under it, a bar of 20 segments that fills with [progress] (all of it when the code is
  * [complete]). The tick per part and the success haptic are the same as the other viewfinders'. The art is drawn over the camera and takes no part in
  * reading the code. A screen reader speaks the caption when it appears if it is a notice: the decode failure or the stall hint. A refusal does not go in
- * the caption, whose one line would cut it short: the pairing page shows it in a card under the camera (issue #2985).
+ * the caption: the pairing page shows it in a card under the camera (issue #2985).
  */
 @Composable
 fun SegmentedViewfinder(
@@ -101,20 +108,24 @@ fun SegmentedViewfinder(
     ScanFeedback(progress = progress, complete = complete)
     val filled = if (complete) SEGMENTS else ((progress ?: 0f) * SEGMENTS).roundToInt().coerceIn(0, SEGMENTS)
     val paper = LocalClearAirPalette.current.paper
-    Box(modifier = modifier.fillMaxWidth().height(ViewfinderHeight).clip(RoundedCornerShape(CAMERA_RADIUS)).drawBehind { drawCameraBackdrop() }) {
-        viewport(Modifier.fillMaxSize())
-        Box(modifier = Modifier.fillMaxSize().drawBehind { drawCameraScrim(); drawCameraBrackets(paper) })
-        Text(
-            text = caption,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = CAPTION_BOTTOM).semantics { if (isAlert(caption)) liveRegion = LiveRegionMode.Polite },
-            style = ClearAirType.time,
-            color = paper.copy(alpha = CAPTION_ALPHA),
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Bar(filled = filled, modifier = Modifier.align(Alignment.BottomCenter))
-        CheckMark(visible = complete, modifier = Modifier.align(Alignment.Center))
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // The caption's lines past the first, which raise the brackets and the scrim by their height and make the camera that much taller.
+        val lines = rememberTextMeasurer().measure(caption, ClearAirType.time, constraints = Constraints(maxWidth = constraints.maxWidth))
+        val rise = (lines.size.height - lines.getLineBottom(0)).coerceAtLeast(0f)
+        val height = ViewfinderHeight + with(LocalDensity.current) { rise.toDp() }
+        Box(modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(CAMERA_RADIUS)).drawBehind { drawCameraBackdrop() }) {
+            viewport(Modifier.fillMaxSize())
+            Box(modifier = Modifier.fillMaxSize().drawBehind { drawCameraScrim(rise); drawCameraBrackets(paper, rise) })
+            Text(
+                text = caption,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = CAPTION_BOTTOM).semantics { if (isAlert(caption)) liveRegion = LiveRegionMode.Polite },
+                style = ClearAirType.time,
+                color = paper.copy(alpha = CAPTION_ALPHA),
+                textAlign = TextAlign.Center,
+            )
+            Bar(filled = filled, modifier = Modifier.align(Alignment.BottomCenter))
+            CheckMark(visible = complete, modifier = Modifier.align(Alignment.Center))
+        }
     }
 }
 
@@ -149,10 +160,10 @@ private fun Bar(filled: Int, modifier: Modifier) {
     }
 }
 
-/** The scrim under the caption and the bar of a scan card: the camera's edge colour, dense at the foot and clear 96 dp above it. */
-internal fun DrawScope.drawCameraScrim() {
-    val clear = (size.height - SCRIM_CLEAR.toPx()).coerceAtLeast(0f)
-    val full = (size.height - SCRIM_FULL.toPx()).coerceAtLeast(clear)
+/** The scrim under the caption and the bar of a scan card: the camera's edge colour, dense at the foot and clear 96 dp above it, plus [rise] px. */
+internal fun DrawScope.drawCameraScrim(rise: Float = 0f) {
+    val clear = (size.height - SCRIM_CLEAR.toPx() - rise).coerceAtLeast(0f)
+    val full = (size.height - SCRIM_FULL.toPx() - rise).coerceAtLeast(clear)
     drawRect(
         brush = Brush.verticalGradient(
             0f to Color.Transparent,
@@ -163,8 +174,11 @@ internal fun DrawScope.drawCameraScrim() {
     )
 }
 
-/** The four corner brackets of a scan card, in [paper] at the mock's alpha: one path, each stroke half its width inside the bracket box. */
-internal fun DrawScope.drawCameraBrackets(paper: Color) {
+/**
+ * The four corner brackets of a scan card, in [paper] at the mock's alpha: one path, each stroke half its width inside the bracket box, whose foot is
+ * [rise] px higher than the mock's.
+ */
+internal fun DrawScope.drawCameraBrackets(paper: Color, rise: Float = 0f) {
     val stroke = BRACKET_STROKE.toPx()
     val half = stroke / 2f
     val arm = BRACKET_ARM.toPx() - half
@@ -172,7 +186,7 @@ internal fun DrawScope.drawCameraBrackets(paper: Color) {
     val left = (size.width - BRACKET_BOX_WIDTH.toPx()) / 2f + half
     val right = (size.width + BRACKET_BOX_WIDTH.toPx()) / 2f - half
     val top = BRACKET_TOP.toPx() + half
-    val bottom = size.height - BRACKET_BOTTOM.toPx() - half
+    val bottom = size.height - BRACKET_BOTTOM.toPx() - rise - half
     val path = Path().apply {
         moveTo(left, top + arm)
         lineTo(left, top + radius)
