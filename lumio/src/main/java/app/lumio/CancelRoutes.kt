@@ -49,6 +49,7 @@ import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.notSentWords
+import app.lumio.send.outcomeUnknown
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.CANCEL_SCAN_BODY
 import app.lumio.ui.send.CANCEL_STEPS
@@ -67,6 +68,7 @@ import app.lumio.ui.send.rememberSendOffline
 import app.lensly.core.registry.Amounts
 import java.math.BigInteger
 import java.security.SecureRandom
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,6 +86,15 @@ private const val BROADCAST_FAILED = "The transaction could not be sent. Check t
 internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFailure {
     val refused = !unknown && error is RpcFailure && error.reason != RpcFailure.Reason.UNREACHABLE
     return SubmitFailure(cancelFailure(error, unknown).message, retryable = !refused)
+}
+
+/** True when the account's confirmed transaction count, read by [confirmedNonce], is above [nonce]; false when it cannot be read. */
+private suspend fun nonceUsed(nonce: Long, confirmedNonce: suspend () -> Long): Boolean = try {
+    confirmedNonce() > nonce
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
 }
 
 /**
@@ -196,6 +207,9 @@ internal fun CancelRoute(
                     )
                 }
             },
+            confirmedNonce = {
+                withContext(Dispatchers.IO) { app.evmReadsFor(session).nonce(now.cancel.chain, now.cancel.from, pending = false, Priority.FOREGROUND) }
+            },
             attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts,
             explorerUrl = { hash -> EvmSend.explorerLink(now.cancel.chain, hash) },
             onExplorer = { hash -> EvmSend.explorerLink(now.cancel.chain, hash)?.let(::openExplorer) },
@@ -279,7 +293,8 @@ private sealed interface CancelStep {
  * The pages of an EVM cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet changes only its fees. [copyOf]
  * gives the words of a cancel, [fingerprint] is the wallet's for the sign request, and [newRequestId] makes the request's ID. When the whole reply is
  * read and it is a signature of the cancel from the account that sends, [broadcast] runs at once, once: there is no Last Chance and nothing to tap.
- * Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. [onLeave] leaves the flow.
+ * Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. [onLeave] leaves the flow. After a failure, a
+ * confirmed transaction count ([confirmedNonce]) above the send's nonce shows the page of a send that is no longer pending (#3175).
  *
  * With [stored], the cancel Lensly signed with the send (#2806), the flow opens on its review ([storedCopy]), and a tap sends it at once through
  * [broadcastStored], with no trip to Lensly; it is stored the same way. When its fee is low now, the review offers a new cancel first. A refusal of the
@@ -291,6 +306,7 @@ internal fun EvmCancelFlow(
     copyOf: (PreparedSend) -> EvmCancelCopy,
     fingerprint: Long,
     broadcast: suspend (PairedSignature<EvmSignedSend>) -> String,
+    confirmedNonce: suspend () -> Long,
     attempts: TxAttemptStore?,
     explorerUrl: (String) -> String?,
     onExplorer: (String) -> Unit,
@@ -319,6 +335,30 @@ internal fun EvmCancelFlow(
         step = CancelStep.Scanning(requestId, parts)
     }
 
+    /**
+     * [send], which sends a cancel at the send's nonce [nonce], with the flow's page for a used nonce: the send is no longer pending, so the page never
+     * says it is unchanged and offers no new cancel at that nonce (#3173). It shows on [NonceUsed], and after a failure of every try with a known outcome
+     * when the account's confirmed transaction count ([confirmedNonce]) is above [nonce] (#3175): the send, or another transaction in its place,
+     * confirmed before the cancel reached the network. After an unknown outcome the cancel itself may be what confirmed, so the failure page stays.
+     */
+    fun <S> checkingNonce(nonce: Long, copy: EvmCancelCopy, send: suspend (S) -> String): suspend (S) -> String {
+        var mayHaveLeft = false
+        return { signed ->
+            try {
+                send(signed)
+            } catch (e: NonceUsed) {
+                step = CancelStep.Used(e.message.orEmpty(), copy)
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
+                if (!mayHaveLeft && nonceUsed(nonce, confirmedNonce)) step = CancelStep.Used(NonceUsed(nonce).message.orEmpty(), copy)
+                throw e
+            }
+        }
+    }
+
     /** Checks Lensly's reply against the cancel and, when it is the cancel's signature, sends it at once. */
     fun applySignature(scanning: CancelStep.Scanning, ur: com.sparrowwallet.hummingbird.UR) {
         scanBusy = true
@@ -333,10 +373,11 @@ internal fun EvmCancelFlow(
                     notice = if (error is IllegalArgumentException) error.message ?: SIGNATURE_FAILED else SIGNATURE_FAILED
                 },
                 onSuccess = { paired ->
+                    val send = checkingNonce(signing.nonce, copyOf(signing), broadcast)
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signed ->
-                            broadcast(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, txid, AttemptKind.CANCEL) } }
+                            send(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, txid, AttemptKind.CANCEL) } }
                         },
                         describe = ::cancelFailure,
                     )
@@ -349,17 +390,11 @@ internal fun EvmCancelFlow(
 
     /** Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. */
     fun sendStored(kept: StoredCancel, copy: EvmCancelCopy) {
+        val send = checkingNonce(kept.cancel.nonce, copy, broadcastStored)
         val machine = SubmitMachine(
             signed = kept,
             broadcast = { signed: StoredCancel ->
-                val txid = try {
-                    broadcastStored(signed)
-                } catch (e: NonceUsed) {
-                    // The send is no longer pending: its own page says so, never the page of a cancel the network refused.
-                    step = CancelStep.Used(e.message.orEmpty(), copy)
-                    throw e
-                }
-                txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
+                send(signed).also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
             },
             describe = ::storedCancelFailure,
         )

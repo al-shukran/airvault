@@ -240,7 +240,7 @@ internal fun CancelReviewPage(
 }
 
 /**
- * The page of the cancel Lensly signed with the send when a confirmed transaction already uses the send's nonce: nothing was sent, the send is no longer
+ * The page of a cancel when a confirmed transaction already uses the send's nonce: nothing was sent, the send is no longer
  * pending, and nothing is left to cancel, so it offers no new cancel. [words] say what happened, and [fromName] names the sending account.
  */
 @Composable
