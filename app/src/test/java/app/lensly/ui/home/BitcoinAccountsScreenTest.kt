@@ -10,14 +10,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.app.AccountProfile
 import app.lensly.app.BitcoinAccountRecord
+import app.lensly.app.BitcoinRecord
+import app.lensly.app.WalletRecords
+import app.lensly.app.accountKeyOf
 import app.lensly.app.SINGLE_KEY_NO_BITCOIN
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
+import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.wallet.Mnemonic
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
+import fr.acinq.bitcoin.ByteVector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -207,11 +213,34 @@ class BitcoinAccountsScreenTest {
         assertEquals(3, route.edited)
     }
 
+    /**
+     * #3103: the list shows the address of each account's stored key. An account given another key's address of the same network and Script
+     * Type reads back from its record with the address of its own key, so the list never shows the other address.
+     */
+    @Test
+    fun theListShowsTheAddressOfTheStoredKeyAndNeverAnotherKeys() {
+        val own = BtcAccount.fromSeed(Mnemonic.toSeed(List(23) { "abandon" } + "art"), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0)
+        val other = BtcAccount.fromSeed(Mnemonic.toSeed(List(23) { "zoo" } + "vote"), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0)
+        val given = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, accountKeyOf(own), other.receiveAddress(0))
+        val read = WalletRecords.decodeBitcoinRecord(WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(given)))).accounts
+        compose.setContent {
+            LumenTheme {
+                Bitcoin(Route(), accounts = read)
+            }
+        }
+
+        compose.onNodeWithText(groupAddress(own.receiveAddress(0))).assertIsDisplayed()
+        compose.onNodeWithText(groupAddress(other.receiveAddress(0))).assertDoesNotExist()
+    }
+
     private companion object {
-        val legacy = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.LEGACY, 0, "1LegacyTestAddress0000000000000000")
-        val nativeMainnet = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, "bc1qnativemainnettestaddress000000000")
-        val nativeTestnet = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, "tb1qnativetestnet4testaddress00000000")
-        val taproot = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.TAPROOT, 0, "bc1ptaprootmainnettestaddress0000000000000000000")
+        /** The account key of the fixtures below, which are shown and never read back: each row shows the address its fixture gives. */
+        val fixtureAccountKey = ByteVector(ByteArray(65))
+
+        val legacy = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.LEGACY, 0, fixtureAccountKey, "1LegacyTestAddress0000000000000000")
+        val nativeMainnet = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, fixtureAccountKey, "bc1qnativemainnettestaddress000000000")
+        val nativeTestnet = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, fixtureAccountKey, "tb1qnativetestnet4testaddress00000000")
+        val taproot = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.TAPROOT, 0, fixtureAccountKey, "bc1ptaprootmainnettestaddress0000000000000000000")
 
         /** One account of each Script Type, and one of them on testnet4, so each filter and badge has a row to show. */
         val accounts = listOf(legacy, nativeMainnet, nativeTestnet, taproot)

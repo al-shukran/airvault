@@ -15,6 +15,7 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
 import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
+import fr.acinq.bitcoin.ByteVector
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -174,8 +175,8 @@ class WalletStoreInstallTest {
         val names = store.bitcoinAccounts(id).associate { it.index to it.profile.name }
         assertEquals(100, names.size)
         assertEquals(listOf(1), names.filterValues { it == null }.keys.toList())
-        assertEquals("Account 0", names[0])
-        assertEquals("Account 99", names[99])
+        assertEquals("N0", names[0])
+        assertEquals("N99", names[99])
     }
 
     @Test
@@ -184,16 +185,16 @@ class WalletStoreInstallTest {
         store.uninstallApp(id, WalletApp.BITCOIN)
         store.installApp(id, WalletApp.BITCOIN)
 
-        // 99 kept profiles and 100 accounts of 70 bytes do not fit 8192 bytes together, so the oldest kept profiles go.
+        // 99 kept profiles and 100 accounts of 72 bytes do not fit 8192 bytes together, so the oldest kept profiles go.
         val added = assertNotNull(store.addBitcoinAccounts(id, ScriptType.TAPROOT, BtcNetwork.MAINNET, count = 99, cap = 99))
 
         assertEquals(99, added.size)
         assertEquals(100, store.bitcoinAccounts(id).size)
-        assertEquals("Account 0", store.bitcoinAccounts(id).first().profile.name)
+        assertEquals("N0", store.bitcoinAccounts(id).first().profile.name)
         assertTrue(assertNotNull(session.getRecord(id, WalletRecords.BITCOIN)).size <= WalletRecordNames.BITCOIN_CAPACITY)
         // The trim drops the oldest kept profiles first, so the newest (index 99) survives and index 1 is gone.
         val kept = WalletRecords.decodeBitcoinRecord(assertNotNull(session.getRecord(id, WalletRecords.BITCOIN))).kept
-        assertEquals("Account 99", kept[Triple(ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 99)]?.name)
+        assertEquals("N99", kept[Triple(ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 99)]?.name)
         assertNull(kept[Triple(ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1)])
         // Naming an account never fails for kept profiles either, and an uninstall still succeeds.
         store.saveBitcoinProfile(id, store.bitcoinAccounts(id).last(), AccountProfile(name = "Last"))
@@ -227,63 +228,8 @@ class WalletStoreInstallTest {
     }
 
     @Test
-    fun aBitcoinRecordThatLensly120WroteLoadsWithItsNamesAndIsWrittenBackAsVersion3() {
-        // The bytes Lensly 1.0.0 to 1.2.0 wrote for one account with a name, a label and a group, one with a name, and one with none. They are
-        // written here by hand, in that release's layout, and not by the encoder under test.
-        val seed = seed()
-        val first = BtcAccount.fromSeed(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0).receiveAddress(0)
-        val second = BtcAccount.fromSeed(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 1).receiveAddress(0)
-        val third = BtcAccount.fromSeed(seed, BtcNetwork.MAINNET, ScriptType.TAPROOT, 0).receiveAddress(0)
-        val released = WalletRecords.writeBytes { out ->
-            out.writeByte(2)
-            out.writeInt(3)
-            out.writeByte(BtcNetwork.MAINNET.coinType)
-            out.writeByte(ScriptType.NATIVE_SEGWIT.purpose)
-            out.writeInt(0)
-            out.writeUTF(first)
-            out.writeBoolean(true)
-            out.writeByte(2) // the account profile version
-            out.writeByte(1 or 8 or 16) // a name, a label and a group
-            out.writeUTF("Savings")
-            out.writeUTF("Cold")
-            out.writeUTF("Family")
-            out.writeByte(BtcNetwork.MAINNET.coinType)
-            out.writeByte(ScriptType.NATIVE_SEGWIT.purpose)
-            out.writeInt(1)
-            out.writeUTF(second)
-            out.writeBoolean(true)
-            out.writeByte(2)
-            out.writeByte(1)
-            out.writeUTF("Spending")
-            out.writeByte(BtcNetwork.MAINNET.coinType)
-            out.writeByte(ScriptType.TAPROOT.purpose)
-            out.writeInt(0)
-            out.writeUTF(third)
-            out.writeBoolean(false)
-        }
-        val id = newWallet()
-        session.putRecord(id, WalletRecords.BITCOIN, released)
-
-        val loaded = store.bitcoinAccounts(id)
-
-        assertEquals(listOf(first, second, third), loaded.map { it.firstReceiveAddress })
-        assertEquals(
-            listOf(AccountProfile(name = "Savings", label = "Cold", group = "Family"), AccountProfile(name = "Spending"), AccountProfile()),
-            loaded.map { it.profile },
-        )
-
-        // The next write is version 3 and keeps them, and an uninstall keeps them for a reinstall.
-        store.saveBitcoinProfile(id, loaded[2], AccountProfile(name = "Taproot"))
-        assertEquals(3, assertNotNull(session.getRecord(id, WalletRecords.BITCOIN))[0].toInt())
-        assertEquals(listOf("Savings", "Spending", "Taproot"), store.bitcoinAccounts(id).map { it.profile.name })
-        store.uninstallApp(id, WalletApp.BITCOIN)
-        store.installApp(id, WalletApp.BITCOIN)
-        assertEquals(listOf("Savings"), store.bitcoinAccounts(id).map { it.profile.name })
-    }
-
-    @Test
     fun aBitcoinRecordWithAKeptProfileForAnInstalledAccountIsRefused() {
-        val account = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, "bc1qexample")
+        val account = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, ByteVector(ByteArray(BITCOIN_ACCOUNT_KEY_BYTES)), "bc1qexample")
 
         assertFailsWith<IllegalArgumentException> {
             WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(account), mapOf(account.key to AccountProfile(name = "Savings"))))
@@ -365,8 +311,9 @@ class WalletStoreInstallTest {
 
     @Test
     fun aWalletWithTheRecordsLensly120WroteOpensWithAllFourInstalled() {
-        // The records Lensly 1.2.0 wrote for a new wallet: one account of each App at index 0. They are written here directly, without the
-        // install code under test, and reading them back must show all four Apps installed with the same addresses.
+        // The records Lensly 1.2.0 wrote for a new wallet (the Bitcoin record in its current layout, with the account key): one account of each
+        // App at index 0. They are written here directly, without the install code under test, and reading them back must show all four Apps
+        // installed with the same addresses.
         val seed = seed()
         val id = session.createWallet()
         session.putRecord(id, WalletRecords.SECRET, WalletRecords.encodeSecret(DEMO_WORDS, null))
@@ -386,7 +333,7 @@ class WalletStoreInstallTest {
             network = BtcNetwork.MAINNET,
             scriptType = ScriptType.NATIVE_SEGWIT,
             index = 0,
-            firstReceiveAddress = BtcAccount.fromSeed(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0).receiveAddress(0),
+            accountKey = accountKeyOf(BtcAccount.fromSeed(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0)),
         )
         session.putRecord(id, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(bitcoin))))
         session.putRecord(id, WalletRecordNames.SOLANA, WalletRecords.encodeSolanaKeys(listOf(SolanaAccount.publicKey(seed, 0))))
@@ -464,7 +411,6 @@ class WalletStoreInstallTest {
         assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(id))
     }
 
-    /** A wallet with [count] Native SegWit mainnet accounts, each named "Account N". */
     /**
      * FS-661 P1.2c: the Bitcoin record refuses a profile that takes it past 8192 bytes, so a wallet cannot give all 100 of its Bitcoin accounts
      * the longest name. The names it does take, sent with 100 Solana and 100 Algorand Auto-Names under the longest wallet name and base, fit
@@ -500,10 +446,14 @@ class WalletStoreInstallTest {
         )
     }
 
+    /**
+     * A wallet with [count] Native SegWit mainnet accounts, each named "N<index>". The names are short: 100 accounts take 7,209 bytes of the
+     * Bitcoin record, which leaves 983 for profiles (#3103).
+     */
     private fun newWalletWithNamedBitcoinAccounts(count: Int): String {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, count = count - 1, cap = count - 1)
-        store.bitcoinAccounts(id).forEach { store.saveBitcoinProfile(id, it, AccountProfile(name = "Account ${it.index}")) }
+        store.bitcoinAccounts(id).forEach { store.saveBitcoinProfile(id, it, AccountProfile(name = "N${it.index}")) }
         return id
     }
 

@@ -46,9 +46,7 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.PrivateKey
 import app.lensly.ui.flow.guardedDecode
-import fr.acinq.bitcoin.Bitcoin
-import fr.acinq.bitcoin.Script
-import fr.acinq.bitcoin.ScriptElt
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.psbt.Psbt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -218,13 +216,14 @@ sealed interface WalletSecret {
  *   group count (byte) and each group (UTF). A wallet whose fields are all defaults has no record.
  * - `base-name`, version 1: the wallet's name at creation (UTF), which its accounts' Auto-Names are built from. It is
  *   written once, at creation. A wallet without one is not listed.
- * - `bitcoin`, version 3: the count (int), then each Bitcoin account: its network as its BIP44 coin type (byte), its Script Type as
- *   its BIP43 purpose (byte), its index (int), its first receive address (UTF), and a byte that is 1 when it has a profile, which then
- *   follows in the layout of an account record. Then the kept count (int) and each profile kept for an account that is not installed:
- *   its network, Script Type and index as above, then its profile in the layout of an account record. Uninstalling Bitcoin moves the
- *   profiles of its accounts here, and an account that returns takes its profile back. Version 2, which Lensly 1.0.0 to 1.2.0 wrote, has
- *   no kept profiles, and it is read and then written as version 3. A wallet with no record has no Bitcoin account and no kept profile.
- *   The record is one fixed size, so the profiles share the room the accounts leave.
+ * - `bitcoin`, version 4: the count (int), then each Bitcoin account: its network as its BIP44 coin type (byte), its Script Type as
+ *   its BIP43 purpose (byte), its index (int), its account key (65 bytes: the compressed public key, then the chain code), and a byte that
+ *   is 1 when it has a profile, which then follows in the layout of an account record. Then the kept count (int) and each profile kept for
+ *   an account that is not installed: its network, Script Type and index as above, then its profile in the layout of an account record.
+ *   Uninstalling Bitcoin moves the profiles of its accounts here, and an account that returns takes its profile back. The record stores
+ *   no address: an account's first receive address is derived from its key on every read (#3103). A record of another version is not
+ *   read. A wallet with no record has no Bitcoin account and no kept profile. The record is one fixed size, so the profiles share the room
+ *   the accounts leave: 100 accounts take 7,209 bytes of its 8,192.
  *
  * No record stores which Apps a wallet has installed. An App is installed in a wallet when the wallet holds at least one of its accounts
  * (see [installedApps]).
@@ -867,7 +866,7 @@ class WalletStore(
      * public data only, so no App Password is needed for it.
      *
      * @throws BtcRefusedException when a rule refuses the request. Nothing is derived for signing then.
-     * @throws UnreadableWallet if a stored first receive address is not the one the seed gives its account (#3032).
+     * @throws UnreadableWallet if a stored account key is not the one the seed gives its account (#3032, #3103).
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key, which has no Bitcoin account.
      */
     fun bitcoinReview(
@@ -892,9 +891,9 @@ class WalletStore(
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
-            // A stored first receive address that is not the one the seed gives its account is another key's address of the same network
-            // and Script Type, so the review is refused (#3032). The review names accounts only by the addresses the seed derives.
-            if (stored.zip(accounts).any { (record, account) -> record.firstReceiveAddress != account.receiveAddress(0) }) {
+            // A stored account key that is not the one the seed gives its account is another key of the same network and Script Type, so
+            // the review is refused (#3032). The review names this wallet's accounts only by the addresses the seed derives.
+            if (stored.zip(accounts).any { (record, account) -> record.accountKey != accountKeyOf(account) }) {
                 throw UnreadableWallet("The Bitcoin record of wallet $id does not match its seed.")
             }
             // The island decides the wallet, the account and the address from the key paths the inputs name (FS-661). The selection and
@@ -1442,11 +1441,8 @@ internal object WalletRecords {
     private const val ACCOUNT_PROFILE_VERSION = 2
     private const val WALLET_PROFILE_VERSION = 1
 
-    /** The version of the Bitcoin record, which holds each account's profile and the profiles kept for uninstalled accounts. */
-    private const val BITCOIN_VERSION = 3
-
-    /** The version of the Bitcoin record that Lensly 1.0.0 to 1.2.0 wrote: no kept profiles. It is read, never written. */
-    private const val BITCOIN_VERSION_2 = 2
+    /** The version of the Bitcoin record, which holds each account's key and profile and the profiles kept for uninstalled accounts. */
+    private const val BITCOIN_VERSION = 4
 
     /** The fields of an account profile, one bit each. The flags byte says which ones follow, in this order. */
     private const val FIELD_NAME = 1
@@ -1563,9 +1559,9 @@ internal object WalletRecords {
 
     /**
      * The Bitcoin record: the version byte, the count (int), then each account: its network as its BIP44 coin type (byte), its Script Type
-     * as its BIP43 purpose (byte), its index (int), its first receive address (UTF), and whether it has a profile (a byte, 1 when it does),
-     * with the profile after it. Then the kept count (int), and for each kept profile the account's network, Script Type and index as above,
-     * with the profile after them. Two accounts, or two kept profiles, with one Script Type, network and index are refused, both when
+     * as its BIP43 purpose (byte), its index (int), its account key (65 bytes), and whether it has a profile (a byte, 1 when it does),
+     * with the profile after it. No address is written: a reader derives it from the key. Then the kept count (int), and for each kept
+     * profile the account's network, Script Type and index as above, with the profile after them. Two accounts, or two kept profiles, with one Script Type, network and index are refused, both when
      * written and when read, and so is a kept profile for an account the record holds.
      */
     fun encodeBitcoinRecord(record: BitcoinRecord): ByteArray {
@@ -1576,12 +1572,13 @@ internal object WalletRecords {
         require(accounts.size <= PairingCodec.MAX_BITCOIN_ACCOUNTS) { "A wallet keeps at most ${PairingCodec.MAX_BITCOIN_ACCOUNTS} Bitcoin accounts." }
         require(record.kept.size <= PairingCodec.MAX_BITCOIN_ACCOUNTS) { "A wallet keeps at most ${PairingCodec.MAX_BITCOIN_ACCOUNTS} Bitcoin profiles." }
         require(accounts.none { it.key in record.kept }) { "A Bitcoin account that is installed keeps its profile in its entry." }
+        require(accounts.all { it.accountKey.size() == BITCOIN_ACCOUNT_KEY_BYTES }) { "A Bitcoin account key is $BITCOIN_ACCOUNT_KEY_BYTES bytes." }
         return writeBytes { out ->
             out.writeByte(BITCOIN_VERSION)
             out.writeInt(accounts.size)
             accounts.forEach { account ->
                 writeBitcoinKey(out, account.key)
-                out.writeUTF(account.firstReceiveAddress)
+                out.write(account.accountKey.toByteArray())
                 out.writeBoolean(!account.profile.isEmpty)
                 if (!account.profile.isEmpty) writeAccountProfile(out, account.profile)
             }
@@ -1593,48 +1590,28 @@ internal object WalletRecords {
         }
     }
 
-    /** The accounts of a Bitcoin record and the profiles kept for uninstalled ones. A version 2 record has no kept profile. */
+    /**
+     * The accounts of a Bitcoin record and the profiles kept for uninstalled ones. Each account's first receive address is derived from its
+     * stored key, so no stored text can name another key's address (#3103). A key that is not a public key is refused, and so is the wallet.
+     */
     fun decodeBitcoinRecord(bytes: ByteArray): BitcoinRecord = readBytes(bytes) { input ->
         val version = input.readUnsignedByte()
-        require(version == BITCOIN_VERSION || version == BITCOIN_VERSION_2) { "Unknown record version $version." }
+        require(version == BITCOIN_VERSION) { "Unknown record version $version." }
         val count = input.readInt()
         require(count in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Account count out of range." }
         val accounts = List(count) {
             val key = readBitcoinKey(input)
-            val address = bitcoinAddressOf(key, input.readUTF())
+            val accountKey = ByteVector(ByteArray(BITCOIN_ACCOUNT_KEY_BYTES).also { input.readFully(it) })
             val profile = if (input.readBoolean()) readAccountProfile(input) else AccountProfile()
-            BitcoinAccountRecord(key.second, key.first, key.third, address, profile)
+            BitcoinAccountRecord(key.second, key.first, key.third, accountKey, profile = profile)
         }
         require(accounts.map { it.key }.distinct().size == accounts.size) { "Duplicate Bitcoin account." }
-        val keptList = if (version == BITCOIN_VERSION_2) {
-            emptyList()
-        } else {
-            val keptCount = input.readInt()
-            require(keptCount in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Kept profile count out of range." }
-            List(keptCount) { readBitcoinKey(input) to readAccountProfile(input) }
-        }
+        val keptCount = input.readInt()
+        require(keptCount in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Kept profile count out of range." }
+        val keptList = List(keptCount) { readBitcoinKey(input) to readAccountProfile(input) }
         val kept = keptList.toMap()
         require(kept.size == keptList.size && accounts.none { it.key in kept }) { "Duplicate Bitcoin account." }
         BitcoinRecord(accounts, kept)
-    }
-
-    /**
-     * [address] when it is an address of the account [key] names, in the form the account derives it: on the account's network, paying to
-     * its Script Type, and written as bitcoin-kmp writes that script back. Anything else is refused.
-     */
-    private fun bitcoinAddressOf(key: Triple<ScriptType, BtcNetwork, Int>, address: String): String {
-        val chainHash = key.second.chain.chainHash
-        val script = Bitcoin.addressToPublicKeyScript(chainHash, address).right
-        val paysScriptType: (List<ScriptElt>) -> Boolean = when (key.first) {
-            ScriptType.LEGACY -> Script::isPay2pkh
-            ScriptType.NESTED_SEGWIT -> Script::isPay2sh
-            ScriptType.NATIVE_SEGWIT -> Script::isPay2wpkh
-            ScriptType.TAPROOT -> Script::isPay2tr
-        }
-        require(script != null && paysScriptType(script) && Bitcoin.addressFromPublicKeyScript(chainHash, script).right == address) {
-            "A Bitcoin account stores an address of its own network and Script Type."
-        }
-        return address
     }
 
     private fun writeBitcoinKey(out: DataOutputStream, key: Triple<ScriptType, BtcNetwork, Int>) {

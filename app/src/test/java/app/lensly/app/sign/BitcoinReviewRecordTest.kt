@@ -14,6 +14,7 @@ import app.airvault.core.signer.RequestKind
 import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.BitcoinAccountRecord
 import app.lensly.app.BitcoinReviewed
+import app.lensly.app.accountKeyOf
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
@@ -50,7 +51,7 @@ class BitcoinReviewRecordTest {
         val psbt = BtcFixtures.psbt(listOf(spend), outputs, withPreviousTransaction = false)
         val signer = BtcFixtures.signerOf(account, seed, InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
         val review = edit(signer.review(psbt))
-        val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, account.receiveAddress(0))
+        val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, accountKeyOf(account))
         val core = bitcoinReviewOf(review, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, SAMPLE_SIGNER.address)
         return AppPrepared.Ready(
             walletId = "wallet",
@@ -172,7 +173,7 @@ class BitcoinReviewRecordTest {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L), withPreviousTransaction = false)
         val review = BtcFixtures.signerOf(account, seed, InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING).review(psbt)
-        val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, account.receiveAddress(0))
+        val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, accountKeyOf(account))
 
         val facts = bitcoinRecordFactsOf(BitcoinReviewed(record, review, SAMPLE_SIGNER, acceptedRequest()), shownOther)
 

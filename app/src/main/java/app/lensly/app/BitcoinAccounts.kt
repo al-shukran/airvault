@@ -6,8 +6,13 @@ import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
+import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.ur.PathStep
+import fr.acinq.bitcoin.ByteVector
+import fr.acinq.bitcoin.ByteVector32
+import fr.acinq.bitcoin.DeterministicWallet
+import fr.acinq.bitcoin.PublicKey
 
 /**
  * A Bitcoin request reviewed against a wallet: the Bitcoin account it spends from, as its stored record, and the review the owner
@@ -25,9 +30,12 @@ data class BitcoinReviewed(
 )
 
 /**
- * A Bitcoin account of a wallet, as the wallet's `bitcoin` record keeps it: its network, its Script Type and its account index, and
- * the first receive address, m/.../0/0, which the owner checks against the online wallet that imports the account. Every field is
- * public.
+ * A Bitcoin account of a wallet, as the wallet's `bitcoin` record keeps it: its network, its Script Type, its account index and its
+ * [accountKey], and the first receive address, m/.../0/0, which the owner checks against the online wallet that imports the account. Every
+ * field is public.
+ *
+ * The record stores the account key and no address. [firstReceiveAddress] is derived from [accountKey] when the record is built, so the
+ * address the vault shows and names an account by is always the address of the account's key (#3103). Only test fixtures pass it.
  *
  * An account is unique inside its wallet by its Script Type, network and index. The same index on two networks is two keys, since
  * each network has its own coin type in the path.
@@ -39,7 +47,9 @@ data class BitcoinAccountRecord(
     val network: BtcNetwork,
     val scriptType: ScriptType,
     val index: Int,
-    val firstReceiveAddress: String,
+    /** The account's public key (33 bytes, compressed) and its chain code (32 bytes): the BIP32 key at [storedPath]. */
+    val accountKey: ByteVector,
+    val firstReceiveAddress: String = firstReceiveAddressOf(network, scriptType, index, accountKey),
     val profile: AccountProfile = AccountProfile(),
 ) {
     /** The identity of the account inside its wallet. */
@@ -58,18 +68,50 @@ data class BitcoinAccountRecord(
 }
 
 /**
- * What a wallet's `bitcoin` record holds: its [accounts], and the [kept] profiles of accounts that were uninstalled, by account key. An
- * account that returns takes its kept profile back, so uninstalling the Bitcoin app does not lose a name, label or group. Only a profile that
- * is not the default is kept, and the oldest are dropped when more than 100 are kept or the record is full. Every field is public.
+ * What a wallet's `bitcoin` record holds: its [accounts], and the [kept] profiles of accounts that were uninstalled, by
+ * [BitcoinAccountRecord.key]. An account that returns takes its kept profile back, so uninstalling the Bitcoin app does not lose a name, label
+ * or group. Only a profile that is not the default is kept, and the oldest are dropped when more than 100 are kept or the record is full.
+ * Every field is public.
  */
 data class BitcoinRecord(
     val accounts: List<BitcoinAccountRecord> = emptyList(),
     val kept: Map<Triple<ScriptType, BtcNetwork, Int>, AccountProfile> = emptyMap(),
 )
 
+/** The bytes of a stored Bitcoin account key: the compressed public key, then the chain code. */
+internal const val BITCOIN_ACCOUNT_KEY_BYTES = 65
+private const val PUBLIC_KEY_BYTES = 33
+private const val ACCOUNT_DEPTH = 3
+
+/** The account key of [account] as a Bitcoin record stores it: its public key, then its chain code. */
+internal fun accountKeyOf(account: BtcAccount): ByteVector = account.xpub.publickeybytes.concat(account.xpub.chaincode)
+
 /**
- * The records of the Bitcoin accounts of [scriptType] on [network] at [indices], derived from [seed]. Each one carries its first
- * receive address. [onProgress] receives the number of accounts derived so far, so a long run can show how far it has got.
+ * The first receive address, m/.../0/0, of the Bitcoin account of [scriptType] on [network] at [index] whose account key is [accountKey],
+ * derived from the key alone.
+ *
+ * @throws IllegalArgumentException if [accountKey] is not 65 bytes, or its first 33 are not a compressed public key on the curve.
+ */
+internal fun firstReceiveAddressOf(network: BtcNetwork, scriptType: ScriptType, index: Int, accountKey: ByteVector): String {
+    require(accountKey.size() == BITCOIN_ACCOUNT_KEY_BYTES) { "A Bitcoin account key is $BITCOIN_ACCOUNT_KEY_BYTES bytes." }
+    val publicKey = accountKey.take(PUBLIC_KEY_BYTES)
+    require(PublicKey(publicKey).isValid()) { "A Bitcoin account key holds a public key." }
+    val path = scriptType.accountPath(network, index)
+    val xpub = DeterministicWallet.ExtendedPublicKey(
+        publickeybytes = publicKey,
+        chaincode = ByteVector32(accountKey.drop(PUBLIC_KEY_BYTES).toByteArray()),
+        depth = ACCOUNT_DEPTH,
+        path = path,
+        parent = 0L,
+    )
+    // An address does not depend on the master fingerprint, and the record does not hold it.
+    return BtcWatchOnlyAccount(network, scriptType, masterFingerprint = 0L, path = path, xpub = xpub).receiveAddress(0)
+}
+
+/**
+ * The records of the Bitcoin accounts of [scriptType] on [network] at [indices], derived from [seed]. Each one carries its account key
+ * and the first receive address of that key. [onProgress] receives the number of accounts derived so far, so a long run can show how far it
+ * has got.
  */
 internal fun bitcoinAccountRecords(
     seed: ByteArray,
@@ -78,9 +120,9 @@ internal fun bitcoinAccountRecords(
     indices: IntRange,
     onProgress: (Int) -> Unit = {},
 ): List<BitcoinAccountRecord> = indices.mapIndexed { position, index ->
-    val address = BtcAccount.fromSeed(seed, network, scriptType, index).receiveAddress(0)
+    val key = accountKeyOf(BtcAccount.fromSeed(seed, network, scriptType, index))
     onProgress(position + 1)
-    BitcoinAccountRecord(network, scriptType, index, address)
+    BitcoinAccountRecord(network, scriptType, index, key)
 }
 
 /** The index of the next Bitcoin account of [scriptType] on [network]: one past the highest one held, or 0 when there is none. */

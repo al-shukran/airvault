@@ -47,6 +47,7 @@ import app.lensly.ui.home.WalletHomeScreen
 import app.lensly.ui.home.WalletsScreen
 import app.lensly.ui.home.refusalReason
 import app.lensly.ui.settings.FailureCapChoice
+import fr.acinq.bitcoin.ByteVector
 import java.util.TimeZone
 import org.junit.After
 import org.junit.Before
@@ -686,12 +687,15 @@ class HomeScreensScreenshotTest {
     )
 
     /** One Bitcoin account of each Script Type on mainnet and one on testnet4, so the filter and the network badges have rows to show. */
+    /** The account key of the sample Bitcoin accounts, which are shown and never read back: each row shows the address its sample gives. */
+    private val fixtureAccountKey = ByteVector(ByteArray(65))
+
     private val sampleBitcoinAccounts = listOf(
-        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.LEGACY, 0, "1Lgcy0000000000000000000000000000000"),
-        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NESTED_SEGWIT, 0, "3Nst00000000000000000000000000000000"),
-        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, "bc1qnat00000000000000000000000000000000"),
-        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.TAPROOT, 0, "bc1ptap0000000000000000000000000000000000000000000000000000"),
-        BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, "tb1qnat00000000000000000000000000000000"),
+        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.LEGACY, 0, fixtureAccountKey, "1Lgcy0000000000000000000000000000000"),
+        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NESTED_SEGWIT, 0, fixtureAccountKey, "3Nst00000000000000000000000000000000"),
+        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, fixtureAccountKey, "bc1qnat00000000000000000000000000000000"),
+        BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.TAPROOT, 0, fixtureAccountKey, "bc1ptap0000000000000000000000000000000000000000000000000000"),
+        BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, fixtureAccountKey, "tb1qnat00000000000000000000000000000000"),
     )
 
     /** Three Solana accounts, each a base58 public key of 44 characters, so the rows wrap the way a real address does. */
