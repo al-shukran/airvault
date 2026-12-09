@@ -167,7 +167,7 @@ class AlgorandCancelTest {
         assertFalse(failed.retryable)
         assertEquals(AlgorandCancel.NO_LONGER_SENDABLE, failed.message)
         assertFalse(failed.message.contains("xpired"))
-        assertFalse(AlgorandCancel.failure(AlgorandSendExpired()).message.contains("xpired"))
+        assertFalse(AlgorandCancel.failure(AlgorandSendExpired(), unknown = false).message.contains("xpired"))
     }
 
     /** The words of the cancel review and its sent page, with the frames' sample data (cancel-algo, csent-algo). */

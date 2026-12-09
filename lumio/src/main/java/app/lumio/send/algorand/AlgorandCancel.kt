@@ -28,7 +28,7 @@ object AlgorandCancel {
      * What a cancel's failure page says when the network can no longer accept the signed cancel. The same sentence is true whether or not an earlier try
      * reached the network, so an unknown broadcast is never followed by words saying the network did not receive it (#3135, #3141).
      */
-    internal const val NO_LONGER_SENDABLE = "This signed transaction can no longer be sent."
+    internal const val NO_LONGER_SENDABLE = app.lumio.send.NO_LONGER_SENDABLE
 
     /**
      * The cancel of the send whose broadcasts are [attempts], from [account], with the network at [funds]. [reads] says where one transaction ID
@@ -58,9 +58,12 @@ object AlgorandCancel {
         }
     }
 
-    /** The words of a failed cancel broadcast: as a send's ([algorandFailure]), except that a cancel past its last valid round says [NO_LONGER_SENDABLE]. */
-    internal fun failure(error: Throwable): SubmitFailure =
-        if (error is AlgorandSendExpired) SubmitFailure(NO_LONGER_SENDABLE, retryable = false) else algorandFailure(error)
+    /**
+     * The words of a failed cancel broadcast: as a send's ([algorandFailure], with [unknown] true after an unknown outcome), except that a cancel past its
+     * last valid round always says [NO_LONGER_SENDABLE].
+     */
+    internal fun failure(error: Throwable, unknown: Boolean): SubmitFailure =
+        if (error is AlgorandSendExpired) SubmitFailure(NO_LONGER_SENDABLE, retryable = false) else algorandFailure(error, unknown)
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the send's first attempt, its amount, recipient and fee, and the
