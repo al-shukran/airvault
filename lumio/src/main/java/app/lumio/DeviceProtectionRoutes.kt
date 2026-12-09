@@ -22,6 +22,7 @@ import app.lensly.ui.flow.BiometricEnableOutcome
 import app.lensly.ui.flow.BiometricEnableStep
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.wallet.PasswordStep
 import app.lumio.ui.kit.lumioComposable
@@ -47,6 +48,7 @@ private fun DeviceProtectionEnableRoute(navController: NavHostController, gate: 
         biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock,
         onDone = { navController.popBackStack() },
         onUnavailable = { navController.openHidden(GateRoutes.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
     )
 }
@@ -61,6 +63,7 @@ private fun DeviceProtectionEnableScreen(
     biometric: GateBiometric,
     onDone: () -> Unit,
     onUnavailable: () -> Unit,
+    onErased: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -77,6 +80,7 @@ private fun DeviceProtectionEnableScreen(
         when ((step as? BiometricEnableStep.Ended)?.outcome) {
             BiometricEnableOutcome.ON, BiometricEnableOutcome.OFF -> onDone()
             BiometricEnableOutcome.UNAVAILABLE -> onUnavailable()
+            BiometricEnableOutcome.ERASED -> onErased()
             null -> Unit
         }
     }

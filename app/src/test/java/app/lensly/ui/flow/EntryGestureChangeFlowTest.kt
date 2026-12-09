@@ -64,6 +64,18 @@ class EntryGestureChangeFlowTest {
     }
 
     @Test
+    fun aCheckThatErasedTheVaultEndsTheChangeWithoutSaving() = runBlocking<Unit> {
+        val ports = FakeGesturePorts(answer = { PasswordCheck.Erased })
+        val flow = EntryGestureChangeFlow(EntryGesture.PINCH_TRIPLE_TAP, ports)
+
+        flow.submitPassword("wrong".toCharArray())
+
+        // Not the password step again: the erase leaves, as every erase does (#3113).
+        assertEquals(EntryGestureStep.Ended(EntryGestureOutcome.ERASED), flow.state.value)
+        assertTrue(ports.saved.isEmpty())
+    }
+
+    @Test
     fun aPasswordRefusedWhileTheVaultIsUnavailableEndsTheChange() = runBlocking<Unit> {
         val ports = FakeGesturePorts(answer = { PasswordCheck.Unavailable })
         val flow = EntryGestureChangeFlow(EntryGesture.PINCH_TRIPLE_TAP, ports)

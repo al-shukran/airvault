@@ -10,4 +10,10 @@ enum class PasswordCheck {
 
     /** The vault could not be checked, for example because its stored state is damaged. */
     Unavailable,
+
+    /**
+     * The password was wrong and was the last try the Failure Limits allow, so the vault erased itself, and the open session went with it.
+     * Never an acceptance: every screen that asks for the App Password leaves through its erase exit, as after every other erase.
+     */
+    Erased,
 }

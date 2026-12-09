@@ -89,6 +89,19 @@ class PairCodePasswordTest {
     }
 
     @Test
+    fun aCheckThatErasedTheVaultLeavesWithNoCode() {
+        var erased = 0
+        showCode(check = { PasswordCheck.Erased }, onErased = { erased++ })
+
+        type("wrong")
+        pressDone()
+
+        // Not the password step again: the erase leaves, as every erase does (#3113).
+        assertEquals(1, erased)
+        assertTrue(built.isEmpty())
+    }
+
+    @Test
     fun theCodeLocksAgainWhenTheAppLeavesTheForeground() {
         showCode(check = { PasswordCheck.Accepted })
         type(APP_PASSWORD)
@@ -316,6 +329,7 @@ class PairCodePasswordTest {
         paired: WalletMeta = wallet,
         check: suspend (CharArray) -> PasswordCheck,
         onUnavailable: () -> Unit = {},
+        onErased: () -> Unit = {},
         onUnreadable: () -> Unit = {},
         lumioParts: suspend (WalletMeta) -> List<String> = { meta ->
             built += meta
@@ -339,6 +353,7 @@ class PairCodePasswordTest {
                     ethereumParts = ethereumParts,
                     checkPassword = check,
                     onUnavailable = onUnavailable,
+                    onErased = onErased,
                     onUnreadable = onUnreadable,
                     onOpenApps = onOpenApps,
                 )

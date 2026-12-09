@@ -26,8 +26,9 @@ private const val GESTURE_STEP_COUNT = 2
 
 /**
  * The change to [target]: the App Password, then the practice of [target]. Only a practice that works saves it, and the saved gesture
- * then shows in the choice. A wrong password says nothing, as at the gate. [onSaved] runs once the gesture is saved, and [onUnavailable]
- * when the vault cannot be checked. The app keeps its own navigation: it decides where [onBack] and the two outcomes go.
+ * then shows in the choice. A wrong password says nothing, as at the gate. [onSaved] runs once the gesture is saved, [onUnavailable]
+ * when the vault cannot be checked, and [onErased] when the check erased the vault. The app keeps its own navigation: it decides where
+ * [onBack] and the three outcomes go.
  */
 @Composable
 fun EntryGestureChangeScreen(
@@ -36,6 +37,7 @@ fun EntryGestureChangeScreen(
     target: EntryGesture,
     onSaved: () -> Unit,
     onUnavailable: () -> Unit,
+    onErased: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -52,6 +54,7 @@ fun EntryGestureChangeScreen(
         when ((step as? EntryGestureStep.Ended)?.outcome) {
             EntryGestureOutcome.SAVED -> onSaved()
             EntryGestureOutcome.UNAVAILABLE -> onUnavailable()
+            EntryGestureOutcome.ERASED -> onErased()
             null -> Unit
         }
     }

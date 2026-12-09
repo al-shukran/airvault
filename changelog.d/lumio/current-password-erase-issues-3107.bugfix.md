@@ -1,0 +1,1 @@
+When the current password on the Change Password or Duress Password page is the last wrong try the Failure Limits allow and so erases the vault, Lumio now leaves as it does after every other erase, instead of showing a wrong-password message.

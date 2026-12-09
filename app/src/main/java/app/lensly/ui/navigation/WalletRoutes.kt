@@ -1027,6 +1027,7 @@ private fun ExportAccountsRoute(navController: NavHostController, gate: VaultGat
             }
         },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onDone = { navController.popBackStack() },
         onBack = { navController.popBackStack() },
     )

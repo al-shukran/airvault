@@ -29,6 +29,7 @@ import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.navigation.HiddenRoute
+import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openAddressBookFor
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.navigation.rememberAddressBook
@@ -92,6 +93,7 @@ internal fun SignWalletRoute(
     BackHandler { flow.back() }
     LaunchedEffect(step) {
         if (step == SignStep.Closed) navController.popBackStack()
+        if (step == SignStep.Erased) leaveHidden(navController, gate)
     }
 
     when (val shown = step) {
@@ -133,7 +135,7 @@ internal fun SignWalletRoute(
             parts = shown.parts,
             onDone = flow::leave,
         )
-        SignStep.Closed -> Unit
+        SignStep.Closed, SignStep.Erased -> Unit
     }
 }
 

@@ -86,13 +86,17 @@ fun AutoLockSheet(visible: Boolean, current: AutoLock, onClose: () -> Unit, onPi
     }
 }
 
-/** The App Password step of an Auto-Lock change: one masked field, cleared on each try, and the change once the password is accepted. */
+/**
+ * The App Password step of an Auto-Lock change: one masked field, cleared on each try, and the change once the password is accepted. A check
+ * that erased the vault leaves through [onErased], never with the wrong-password error.
+ */
 @Composable
 internal fun AutoLockPasswordDialog(
     choice: AutoLock,
     checkPassword: suspend (CharArray) -> PasswordCheck,
     onClose: () -> Unit,
     onAccepted: () -> Unit,
+    onErased: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
@@ -114,6 +118,7 @@ internal fun AutoLockPasswordDialog(
             when (check) {
                 PasswordCheck.Accepted -> onAccepted()
                 PasswordCheck.Rejected -> error = WRONG_CURRENT_PASSWORD
+                PasswordCheck.Erased -> onErased()
                 PasswordCheck.Unavailable -> onClose()
             }
         }
