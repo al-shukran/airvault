@@ -35,6 +35,7 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.LocalSendStartKey
 import app.lumio.LumioApp
+import app.lumio.LumioRoute
 import app.lumio.backLabel
 import app.lumio.chains.ChainHoldings
 import app.lumio.data.net.NetworkId
@@ -48,6 +49,7 @@ import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
@@ -159,23 +161,25 @@ internal fun algorandSubmit(
     record: suspend (String) -> Unit,
 ): SubmitMachine<PairedSignature<AlgorandSignedSend>, String> = SubmitMachine(
     signed = signed,
-    broadcast = { sent ->
-        withContext(Dispatchers.IO) {
-            // A transaction past its last valid round is not sent: the owner is told so, and the send is started again.
-            AlgorandSend.requireUnexpired(scheduler, sent.value.plan)
-            val txid = try {
-                AlgorandSend.broadcast(scheduler, sent)
-            } catch (e: ProviderError.Fatal) {
-                // An answer that cannot be read is no refusal: the network may hold the transaction.
-                if (e !is ProviderError.Unreadable && refusedAsExpired(scheduler, sent.value.plan, e)) throw AlgorandSendExpired(e)
-                throw e
-            }
-            record(txid)
-            txid
-        }
-    },
+    broadcast = { sent -> withContext(Dispatchers.IO) { algorandBroadcast(scheduler, sent).also { txid -> record(txid) } } },
     describe = ::algorandFailure,
 )
+
+/**
+ * One broadcast of the signed Algorand transaction [sent], which first reads the round of the network: a transaction past its last valid round is not
+ * sent and throws [AlgorandSendExpired], and so does a refusal that [refusedAsExpired] reads as that expiry. Returns the transaction ID.
+ */
+internal suspend fun algorandBroadcast(scheduler: Scheduler, sent: PairedSignature<AlgorandSignedSend>): String {
+    // A transaction past its last valid round is not sent: the owner is told so, and the send is started again.
+    AlgorandSend.requireUnexpired(scheduler, sent.value.plan)
+    return try {
+        AlgorandSend.broadcast(scheduler, sent)
+    } catch (e: ProviderError.Fatal) {
+        // An answer that cannot be read is no refusal: the network may hold the transaction.
+        if (e !is ProviderError.Unreadable && refusedAsExpired(scheduler, sent.value.plan, e)) throw AlgorandSendExpired(e)
+        throw e
+    }
+}
 
 /**
  * True when [refusal], a node's refusal of [plan]'s transaction, is its expiry: a node a round ahead of the first read refuses a transaction whose window
@@ -691,6 +695,10 @@ internal fun AlgorandSendRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            // An opt-in's row keeps no action: its cancel would read as a send of 0 of the asset (#2797).
+            onCancel = {
+                if (!(current.plan is AsaSendPlan && current.plan.isOptIn)) navController.navigate(LumioRoute.algorandCancel(walletId, account, current.plan.sendId))
+            },
         )
     }
 }
@@ -838,9 +846,10 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
 
 /**
  * Stores the broadcast of an Algorand send: its lease and valid rounds as the slot, and what it moves and to whom. An asset transfer's asset is the asset,
- * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves.
+ * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves. [kind] is the attempt's kind: a send,
+ * or a cancel placed in the send's slot.
  */
-internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String) {
+internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String, kind: AttemptKind = AttemptKind.SEND) {
     afterBroadcast {
         val slot = AlgorandSend.attemptSlot(plan)
         val asset = when (plan) {
@@ -849,7 +858,7 @@ internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendP
             else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
         }
         recordBroadcast(
-            plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot,
+            plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot, kind,
             amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
         )
     }

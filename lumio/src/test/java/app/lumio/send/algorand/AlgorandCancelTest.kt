@@ -1,0 +1,193 @@
+package app.lumio.send.algorand
+
+import app.airvault.chains.algorand.AlgoAddress
+import app.airvault.chains.algorand.Payment
+import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.lumio.data.provider.AlgorandSuggestedParams
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.algorand.ALGORAND_TESTNET
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxStore
+import app.lumio.send.Landing
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import app.lumio.send.cancel.ReplacementFee
+import app.lumio.ui.send.AlgorandCancelCopy
+import java.math.BigInteger
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+
+/**
+ * The cancel of a pending Algorand send (#2797, T2): it is built in the send's lease and rounds at ten times the network's minimum fee, it is refused with
+ * words when it cannot take the send's place, and no word on a cancel ever calls a send expired after a broadcast whose outcome is unknown (#3135).
+ */
+class AlgorandCancelTest {
+    private val signer = ByteArray(32) { 9 }
+    private val recipient = ByteArray(32) { 8 }
+    private val params = AlgorandSuggestedParams(
+        genesisId = "testnet-v1.0",
+        genesisHash = ByteArray(32) { 1 },
+        lastRound = 50_000_000L,
+        feePerByte = 0L,
+        minFee = 1_000L,
+    )
+    private val funds = AlgorandFunds(BigInteger.valueOf(10_000_000_000L), params)
+    private val account = AlgorandSlot.Account(ALGORAND_TESTNET, AlgoAddress.encode(signer), signer, fingerprint = 1L, accountIndex = 0)
+
+    /** The pending send: 2 ALGO to [recipient] at the minimum fee, with its own lease. */
+    private val send: AlgorandPaymentPlan = AlgorandSend.plan(ALGORAND_TESTNET, funds, 1L, 0, signer, recipient, BigInteger.valueOf(2_000_000L))
+
+    private fun attempt(
+        index: Int = 0,
+        slot: AttemptSlot = AlgorandSend.attemptSlot(send),
+        plannedFee: BigInteger = send.fee,
+    ) = SendAttempt(
+        index = index,
+        kind = if (index == 0) AttemptKind.SEND else AttemptKind.CANCEL,
+        txid = "TX$index",
+        plannedFee = plannedFee,
+        sentAtMs = 1_000L + index,
+        status = AttemptStatus.PENDING,
+        chain = TxStore.networkKey(ALGORAND_TESTNET),
+        slot = slot,
+        amount = BigInteger.valueOf(2_000_000L),
+        asset = TxAsset(null, "ALGO", "Algorand", 6),
+        recipient = AlgoAddress.encode(recipient),
+        sendId = send.sendId,
+        account = AlgoAddress.encode(signer),
+    )
+
+    private fun AlgorandFunds.at(lastRound: Long) = AlgorandFunds(balance, params.copy(lastRound = lastRound), holdings)
+
+    private fun build(attempts: List<SendAttempt> = listOf(attempt()), at: AlgorandFunds = funds, landing: Landing = Landing.PENDING) =
+        runBlocking { AlgorandCancel.build(attempts, account, at, reads = { landing }) }
+
+    private fun refusalOf(attempts: List<SendAttempt> = listOf(attempt()), at: AlgorandFunds = funds, landing: Landing = Landing.PENDING): String =
+        assertFailsWith<IllegalArgumentException> { build(attempts, at, landing) }.message.orEmpty()
+
+    @Test
+    fun theCancelKeepsTheLeaseAndRoundsAndPaysTenTimesTheMinimumFee() {
+        val cancel = build()
+        val txn = assertIs<Payment>(AlgoTxnDecoder.decode(cancel.txnBytes))
+
+        assertContentEquals(send.txn.lease, txn.lease, "the cancel holds the send's lease")
+        assertEquals(send.txn.firstValid, txn.firstValid)
+        assertEquals(send.txn.lastValid, txn.lastValid)
+        assertContentEquals(signer, txn.receiver, "the cancel pays the sender")
+        assertEquals(0UL, txn.amount)
+        assertEquals(10_000UL, txn.fee, "ten times the network's minimum fee of 1,000 microAlgos")
+        assertEquals(send.sendId, cancel.sendId, "the cancel is stored under the send's ID")
+    }
+
+    @Test
+    fun theFeeIsRaisedAboveAnAttemptThatAlreadyPaysTenTimesTheMinimum() {
+        assertEquals(BigInteger.valueOf(10_000L), ReplacementFee.algorandCancelFee(1_000L, listOf(attempt())))
+        val dear = listOf(attempt(), attempt(index = 1, plannedFee = BigInteger.valueOf(10_000L)))
+        assertEquals(BigInteger.valueOf(10_001L), ReplacementFee.algorandCancelFee(1_000L, dear))
+        assertEquals(10_001UL, assertIs<Payment>(AlgoTxnDecoder.decode(build(dear).txnBytes)).fee)
+    }
+
+    @Test
+    fun aCancelThatCannotTakeTheSendsPlaceIsRefusedWithWords() {
+        val noLease = attempt(slot = AttemptSlot.Algorand(null, send.firstValid.toLong(), send.lastValid.toLong()))
+        val refusals = mapOf(
+            "no lease" to refusalOf(listOf(noLease)),
+            "confirmed" to refusalOf(landing = Landing.LANDED),
+            "past the last round" to refusalOf(at = funds.at(lastRound = send.lastValid.toLong())),
+            "not enough ALGO" to refusalOf(at = AlgorandFunds(BigInteger.valueOf(105_000L), params)),
+            "no attempt" to refusalOf(emptyList()),
+        )
+        assertEquals("This send has no lease, so nothing can take its place.", refusals["no lease"])
+        assertEquals(AlgorandCancel.CONFIRMED, refusals["confirmed"])
+        assertEquals(AsaSend.NOT_ENOUGH_ALGO, refusals["not enough ALGO"])
+        for ((case, words) in refusals) {
+            assertTrue(words.isNotBlank(), case)
+            assertFalse(words.contains("xpired"), "$case: $words")
+        }
+    }
+
+    /** Every attempt refused past the last round, with no proof every broadcast was stored: the cancel is refused, and no word says Expired (#3135). */
+    @Test
+    fun aSendPastItsWindowIsNeverCalledExpired() {
+        val words = refusalOf(at = funds.at(lastRound = send.lastValid.toLong() + 5), landing = Landing.REFUSED)
+        assertFalse(words.contains("xpired"), words)
+        val landing = runBlocking { AlgorandSlot.landingOf(listOf(attempt()), send.lastValid.toLong() + 5, everyBroadcastStored = false) { Landing.REFUSED } }
+        assertEquals(AlgorandSlot.AttemptLanding.NOT_CONFIRMED, landing.getValue(0))
+    }
+
+    /** A cancel broadcast whose outcome is unknown, then past its last round on Try Again, reads as unknown and never as expired (#3135, #3141). */
+    @Test
+    fun anUnknownCancelBroadcastNeverReadsAsExpired() {
+        var tries = 0
+        val machine = SubmitMachine<Unit, String>(
+            signed = Unit,
+            broadcast = {
+                tries++
+                if (tries == 1) throw ProviderError.Unreadable("The answer does not have the documented shape.") else throw AlgorandSendExpired()
+            },
+            describe = AlgorandCancel::failure,
+        )
+        runBlocking { machine.submit() }
+        assertTrue(assertIs<SubmitState.Failed>(machine.state.value).unknown)
+        runBlocking { machine.submit() }
+
+        val failed = assertIs<SubmitState.Failed>(machine.state.value)
+        assertEquals(2, tries)
+        assertTrue(failed.unknown, "the earlier unknown outcome stays unknown")
+        assertFalse(failed.retryable)
+        assertEquals(AlgorandCancel.NO_LONGER_SENDABLE, failed.message)
+        assertFalse(failed.message.contains("xpired"))
+        assertFalse(AlgorandCancel.failure(AlgorandSendExpired()).message.contains("xpired"))
+    }
+
+    /** The words of the cancel review and its sent page, with the frames' sample data (cancel-algo, csent-algo). */
+    @Test
+    fun theWordsAreTheFramesWords() {
+        val to = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ"
+        val copy = AlgorandCancelCopy(
+            amount = "18,000 ALGO", token = null, attempt = 1, sendFeeText = "0.001 ALGO", recipient = to, recipientName = null, ownName = "Algo 0",
+            leaseStart = "K7f2 Qm9x", lastValid = 47_812_340L, cancelFee = "0.01 ALGO", above = true, network = "Algorand Mainnet",
+        )
+        val grouped = "MXQ4 3KBN 63OX X7N3 4XFV XRWA HZMO XMEC CLRR 3WY5 QRY5 BOO4 K3CQ EIKK EQ"
+        assertEquals("Cancel Your 18,000 ALGO Send?", copy.heading)
+        assertEquals(
+            "Lumio sends 0 ALGO to your own address with your send's lease and rounds, and a higher fee. Only one of the two can confirm.",
+            copy.intro,
+        )
+        assertEquals("Your Send · Attempt 1 · Pending", copy.eyebrow)
+        assertEquals("Fee 0.001 ALGO", copy.sendFee)
+        assertEquals("To $grouped · Not in address book", copy.sendTo)
+        assertEquals("0 ALGO", copy.cancelValue)
+        assertEquals("To \u2068Algo 0\u2069, your own address", copy.cancelTo)
+        assertEquals("Same Lease", copy.slotLabel)
+        assertEquals("K7f2 Qm9x …", copy.slotValue)
+        assertEquals("Your send's lease, until round 47,812,340", copy.slotDetail)
+        assertEquals("Above your send's 0.001 ALGO", copy.feeDetail)
+        assertEquals("The 18,000 ALGO stays in \u2068Algo 0\u2069. You pay only the cancel's fee, 0.01 ALGO.", copy.cancelWins)
+        assertEquals("The cancel is refused and costs nothing. The 18,000 ALGO reaches $grouped.", copy.sendWins)
+        assertEquals("Only one can confirm, until round 47,812,340.", copy.fact)
+        assertEquals("If it confirms first, your 18,000 ALGO send to $grouped can no longer confirm.", copy.sentSummary)
+        assertEquals("18,000 ALGO Stays With You", copy.staysTitle)
+    }
+
+    @Test
+    fun theCopyOfABuiltCancelNamesItsFeeAndTheSendsLeaseAndLastRound() {
+        val cancel = build()
+        val copy = AlgorandCancel.copyOf(cancel, listOf(attempt()), "Account 1", null, "Algorand Testnet")
+        assertEquals("2 ALGO", copy.amount)
+        assertEquals("0.01 ALGO", copy.cancelFee)
+        assertEquals("Fee 0.001 ALGO", copy.sendFee)
+        assertEquals(java.util.Base64.getEncoder().encodeToString(send.txn.lease).take(8).chunked(4).joinToString(" "), copy.leaseStart)
+        assertEquals("Only one can confirm, until round ${"%,d".format(java.util.Locale.US, send.lastValid.toLong())}.", copy.fact)
+    }
+}
