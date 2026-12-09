@@ -76,6 +76,9 @@ private object NoPublicKeys : PublicKeyAccess {
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
 
+/** The records [WalletStore.meta] reads, in one batch. */
+private val META_READ = listOf(WalletRecords.META, WalletRecords.BITCOIN, WalletRecordNames.SOLANA, WalletRecordNames.ALGORAND, WalletRecords.BASE_NAME)
+
 /** A Bitcoin Bulk Run refused because the wallet would keep more Bitcoin accounts than [PairingCodec.MAX_BITCOIN_ACCOUNTS]. Nothing is saved. */
 class BitcoinCapReached : IllegalArgumentException("A wallet keeps at most ${PairingCodec.MAX_BITCOIN_ACCOUNTS} Bitcoin accounts.")
 
@@ -101,6 +104,14 @@ class NoAppsInstalled : Exception("No app is installed in this wallet.")
  * as an unreadable wallet keeps doing so.
  */
 class UnreadableSecret(cause: Exception? = null) : IOException("The wallet's secret could not be read.", cause)
+
+/**
+ * A change refused because records of a wallet that this vault holds cannot be read: the metadata, the base name, or the Bitcoin, Solana or
+ * Algorand record. Nothing is saved, so no write replaces a record that cannot be read. A screen that does not handle the refusal itself shows
+ * the notice that the wallet could not be read (#3033, #3043). It is an [IllegalArgumentException] with the message such a refusal always
+ * had, so a caller that handles any refused change keeps doing so, with the same text.
+ */
+class UnreadableWallet(message: String) : IllegalArgumentException(message)
 
 /**
  * What a wallet's secret is. A Mnemonic wallet holds a 24-word Mnemonic and an optional Passphrase, and every account
@@ -276,19 +287,30 @@ class WalletStore(
      * read cannot be read either, so it is never shown as a wallet without those accounts, and no write replaces the record (#2995, #3033).
      */
     fun meta(id: String): WalletMeta? {
-        val bytes = session.getRecord(id, WalletRecords.META) ?: return null
+        // One batch, so the Keystore unwraps the wallet's key once for the five records, not once per record.
+        val records = session.getRecords(id, META_READ)
+        val bytes = records[WalletRecords.META] ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
-            readBitcoinRecord(id) ?: return null
-            readSolanaKeys(id) ?: return null
-            readAlgorandKeys(id) ?: return null
-            meta.copy(autoNameBase = storedBaseName(id) ?: return null)
+            decodedBitcoinRecord(records[WalletRecords.BITCOIN]) ?: return null
+            decodedSolanaKeys(records[WalletRecordNames.SOLANA]) ?: return null
+            decodedAlgorandKeys(records[WalletRecordNames.ALGORAND]) ?: return null
+            meta.copy(autoNameBase = decodedBaseName(records[WalletRecords.BASE_NAME]) ?: return null)
         } catch (e: IOException) {
             null
         } catch (e: IllegalArgumentException) {
             null
         }
     }
+
+    /**
+     * The metadata of wallet [id] for a change to it.
+     *
+     * @throws UnreadableWallet if the vault holds the wallet but [meta] cannot read it.
+     * @throws IllegalArgumentException if the vault holds no wallet [id].
+     */
+    private fun requireMeta(id: String): WalletMeta =
+        meta(id) ?: if (id in session.listWallets()) throw UnreadableWallet("No wallet $id.") else throw IllegalArgumentException("No wallet $id.")
 
     /**
      * The secret of wallet [id], or null if it has no secret record. Throws [UnreadableSecret] when the record is there but does not open,
@@ -437,7 +459,7 @@ class WalletStore(
      */
     fun uninstallApp(id: String, app: WalletApp) {
         synchronized(session) {
-            val current = requireNotNull(meta(id)) { "No wallet $id." }
+            val current = requireMeta(id)
             require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_UNINSTALL }
             if (app !in installedApps(id)) return
             when (app) {
@@ -466,7 +488,7 @@ class WalletStore(
      * that already keeps [PairingCodec.MAX_ETHEREUM_ACCOUNTS] Ethereum accounts.
      */
     fun addAccount(id: String): WalletMeta = synchronized(session) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_ONE_ACCOUNT }
         if (current.accountCount == 0) throw AppNotInstalled(WalletApp.ETHEREUM)
         if (current.accountCount >= PairingCodec.MAX_ETHEREUM_ACCOUNTS) throw EthereumCapReached()
@@ -489,7 +511,7 @@ class WalletStore(
      * more than [PairingCodec.MAX_ETHEREUM_ACCOUNTS] Ethereum accounts. Nothing is saved then.
      */
     fun addAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): WalletMeta? {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         if (current.accountCount == 0) throw AppNotInstalled(WalletApp.ETHEREUM)
         return deriveEthereumAccounts(id, count, cap, onProgress)
     }
@@ -501,7 +523,7 @@ class WalletStore(
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val before = requireNotNull(meta(id)) { "No wallet $id." }
+        val before = requireMeta(id)
         require(before.kind == WalletKind.MNEMONIC) { SINGLE_KEY_ONE_ACCOUNT }
         val start = before.accountCount
         if (start + count > PairingCodec.MAX_ETHEREUM_ACCOUNTS) throw EthereumCapReached()
@@ -514,7 +536,7 @@ class WalletStore(
             seed.fill(0)
         }
         return synchronized(session) {
-            val current = requireNotNull(meta(id)) { "No wallet $id." }
+            val current = requireMeta(id)
             if (current.accountCount != start) {
                 null
             } else {
@@ -534,14 +556,16 @@ class WalletStore(
     /**
      * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A missing record is empty.
      *
-     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
+     * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
      */
-    private fun bitcoinRecord(id: String): BitcoinRecord =
-        requireNotNull(readBitcoinRecord(id)) { "The Bitcoin record of wallet $id cannot be read." }
+    private fun bitcoinRecord(id: String): BitcoinRecord = readBitcoinRecord(id) ?: throw UnreadableWallet("The Bitcoin record of wallet $id cannot be read.")
 
     /** The Bitcoin record of wallet [id]: empty when it is missing, and null when it cannot be read. */
-    private fun readBitcoinRecord(id: String): BitcoinRecord? {
-        val bytes = session.getRecord(id, WalletRecords.BITCOIN) ?: return BitcoinRecord()
+    private fun readBitcoinRecord(id: String): BitcoinRecord? = decodedBitcoinRecord(session.getRecord(id, WalletRecords.BITCOIN))
+
+    /** The Bitcoin record in [bytes]: empty when there are none, and null when they do not decode. */
+    private fun decodedBitcoinRecord(bytes: ByteArray?): BitcoinRecord? {
+        if (bytes == null) return BitcoinRecord()
         return try {
             WalletRecords.decodeBitcoinRecord(bytes)
         } catch (e: IOException) {
@@ -578,7 +602,7 @@ class WalletStore(
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_BITCOIN }
         val existing = bitcoinAccounts(id)
         if (existing.size + count > PairingCodec.MAX_BITCOIN_ACCOUNTS) throw BitcoinCapReached()
@@ -613,14 +637,16 @@ class WalletStore(
     /**
      * The Solana keys of wallet [id] for a write of its record. A missing record is empty.
      *
-     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts.
+     * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts.
      */
-    private fun storedSolanaKeys(id: String): List<ByteArray> =
-        requireNotNull(readSolanaKeys(id)) { "The Solana record of wallet $id cannot be read." }
+    private fun storedSolanaKeys(id: String): List<ByteArray> = readSolanaKeys(id) ?: throw UnreadableWallet("The Solana record of wallet $id cannot be read.")
 
     /** The Solana keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
-    private fun readSolanaKeys(id: String): List<ByteArray>? {
-        val bytes = session.getRecord(id, WalletRecordNames.SOLANA) ?: return emptyList()
+    private fun readSolanaKeys(id: String): List<ByteArray>? = decodedSolanaKeys(session.getRecord(id, WalletRecordNames.SOLANA))
+
+    /** The Solana keys in [bytes]: empty when there are none, and null when they do not decode. */
+    private fun decodedSolanaKeys(bytes: ByteArray?): List<ByteArray>? {
+        if (bytes == null) return emptyList()
         return try {
             WalletRecords.decodeSolanaKeys(bytes)
         } catch (e: IOException) {
@@ -637,14 +663,14 @@ class WalletStore(
      * while the run derived, nothing is saved and the result is null. [onProgress] receives the number of accounts derived so far.
      *
      * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, it is a Single Key wallet, which has no
-     * seed, its Solana record cannot be read, or it would keep more than [WalletRecords.SOLANA_MAX_ACCOUNTS] Solana accounts. Nothing is saved
-     * then.
+     * seed, or it would keep more than [WalletRecords.SOLANA_MAX_ACCOUNTS] Solana accounts. Nothing is saved then.
+     * @throws UnreadableWallet if the wallet's records, or its Solana record read again before the write, cannot be read. Nothing is saved then.
      */
     fun addSolanaAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): List<ByteArray>? {
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_SOLANA }
         val start = storedSolanaKeys(id).size
         if (start + count > WalletRecords.SOLANA_MAX_ACCOUNTS) throw SolanaCapReached()
@@ -687,14 +713,16 @@ class WalletStore(
     /**
      * The Algorand keys of wallet [id] for a write of its record. A missing record is empty.
      *
-     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts.
+     * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts.
      */
-    private fun storedAlgorandKeys(id: String): List<ByteArray> =
-        requireNotNull(readAlgorandKeys(id)) { "The Algorand record of wallet $id cannot be read." }
+    private fun storedAlgorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id) ?: throw UnreadableWallet("The Algorand record of wallet $id cannot be read.")
 
     /** The Algorand keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
-    private fun readAlgorandKeys(id: String): List<ByteArray>? {
-        val bytes = session.getRecord(id, WalletRecordNames.ALGORAND) ?: return emptyList()
+    private fun readAlgorandKeys(id: String): List<ByteArray>? = decodedAlgorandKeys(session.getRecord(id, WalletRecordNames.ALGORAND))
+
+    /** The Algorand keys in [bytes]: empty when there are none, and null when they do not decode. */
+    private fun decodedAlgorandKeys(bytes: ByteArray?): List<ByteArray>? {
+        if (bytes == null) return emptyList()
         return try {
             WalletRecords.decodeAlgorandKeys(bytes)
         } catch (e: IOException) {
@@ -711,15 +739,15 @@ class WalletStore(
      * wallet's Algorand accounts changed while the run derived, nothing is saved and the result is null. [onProgress] receives the number of
      * accounts derived so far.
      *
-     * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, it is a Single Key wallet, which has no seed, or
-     * its Algorand record cannot be read.
+     * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, or it is a Single Key wallet, which has no seed.
+     * @throws UnreadableWallet if the wallet's records, or its Algorand record read again before the write, cannot be read. Nothing is saved then.
      * @throws AlgorandCapReached if it would keep more than [WalletRecords.ALGORAND_MAX_ACCOUNTS] Algorand accounts. Nothing is saved then.
      */
     fun addAlgorandAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): List<ByteArray>? {
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
             "A Bulk Run makes 1 to $cap accounts."
         }
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_ALGORAND }
         val start = storedAlgorandKeys(id).size
         if (start + count > WalletRecords.ALGORAND_MAX_ACCOUNTS) throw AlgorandCapReached()
@@ -794,7 +822,7 @@ class WalletStore(
     fun ethereumPairingParts(id: String, name: String): List<String> {
         // Checked before anything is written, so a wallet without Ethereum gets no accounts from this pairing.
         if (WalletApp.ETHEREUM !in installedApps(id)) throw AppNotInstalled(WalletApp.ETHEREUM)
-        var meta = requireNotNull(meta(id)) { "No wallet $id." }
+        var meta = requireMeta(id)
         val missing = PairingExport.exportedCount(meta.accountCount) - meta.accountCount
         if (missing > 0) meta = addAccounts(id, missing, cap = missing) ?: return ethereumPairingParts(id, name)
         val fingerprint = requireNotNull(meta.masterFingerprintHex) { "Only a Mnemonic wallet has a fingerprint." }.toLong(16).toInt()
@@ -813,7 +841,7 @@ class WalletStore(
      * @throws NoAppsInstalled if no App is installed in the wallet, so it has no account to pair.
      */
     fun pairingParts(id: String, brotli: BrotliCompressor? = BrotliEncoder): List<String> {
-        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        val meta = requireMeta(id)
         require(meta.kind == WalletKind.MNEMONIC) { "A Single Key has no account key to pair." }
         // Checked before the seed is derived. Lumio refuses a pairing with no account, so none is built.
         val installed = installedApps(id)
@@ -947,7 +975,7 @@ class WalletStore(
         is WalletSecret.Mnemonic -> try {
             val seed = seedOf(secret)
             try {
-                use(WalletKeyAccess(seed, requireNotNull(meta(id)) { "No wallet $id." }.accountCount))
+                use(WalletKeyAccess(seed, requireMeta(id).accountCount))
             } finally {
                 seed.fill(0)
             }
@@ -989,7 +1017,7 @@ class WalletStore(
      * has one account, so [count] must be 1, and the list holds the address its metadata stores: its key is not read (#2661).
      */
     fun addresses(id: String, count: Int): List<String> {
-        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        val meta = requireMeta(id)
         return when (meta.kind) {
             WalletKind.MNEMONIC -> {
                 val seed = seedOf(id)
@@ -1018,7 +1046,7 @@ class WalletStore(
      * @throws IllegalArgumentException if the wallet does not exist or has no account [index].
      */
     fun accountAddress(id: String, index: Int): String {
-        val meta = requireNotNull(meta(id)) { "No wallet $id." }
+        val meta = requireMeta(id)
         require(index in 0 until meta.accountCount) { "No account $index in wallet $id." }
         return when (meta.kind) {
             WalletKind.MNEMONIC -> AccountAddresses.addressAt(meta.accountKeys[index], 0)
@@ -1065,7 +1093,7 @@ class WalletStore(
     fun renameWallet(id: String, name: String): WalletMeta {
         val clean = displayNameOf(name)
         return synchronized(session) {
-            val current = requireNotNull(meta(id)) { "No wallet $id." }
+            val current = requireMeta(id)
             val updated = current.copy(name = clean)
             session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(updated))
             updated
@@ -1079,7 +1107,7 @@ class WalletStore(
      * @throws IllegalArgumentException if the wallet does not exist.
      */
     fun markSeedBackedUp(id: String): WalletMeta = synchronized(session) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         if (current.seedBackedUp) {
             current
         } else {
@@ -1102,8 +1130,6 @@ class WalletStore(
     }
 
     /** The name the wallet had at creation, from its record, or null if it has no readable record. */
-    private fun storedBaseName(id: String): String? = decodedBaseName(session.getRecord(id, WalletRecords.BASE_NAME))
-
     private fun decodedBaseName(bytes: ByteArray?): String? {
         if (bytes == null) return null
         return try {
@@ -1270,7 +1296,7 @@ class WalletStore(
     fun saveWalletProfile(id: String, profile: WalletProfile) {
         val clean = profile.checked()
         synchronized(session) {
-            requireNotNull(meta(id)) { "No wallet $id." }
+            requireMeta(id)
             if (clean.isEmpty) {
                 session.deleteRecord(id, WalletRecords.PROFILE)
             } else {
@@ -1310,13 +1336,13 @@ class WalletStore(
     }
 
     private fun requireAccount(id: String, index: Int) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         require(index in 0 until current.accountCount) { "Wallet $id has no account $index." }
     }
 
     /** Every account of wallet [id] in [accounts] must exist. */
     private fun requireAccounts(id: String, accounts: List<Int>) {
-        val current = requireNotNull(meta(id)) { "No wallet $id." }
+        val current = requireMeta(id)
         accounts.forEach { index ->
             require(index in 0 until current.accountCount) { "Wallet $id has no account $index." }
         }

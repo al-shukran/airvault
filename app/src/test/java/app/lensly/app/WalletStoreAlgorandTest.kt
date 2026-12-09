@@ -188,9 +188,9 @@ class WalletStoreAlgorandTest {
         session.putRecord(id, WalletRecordNames.ALGORAND, damaged)
 
         // No writer replaces the record it cannot read, so the wallet's 3 Algorand accounts are never lost.
-        assertFailsWith<IllegalArgumentException> { store.addAlgorandAccounts(id, 1, cap) }
-        assertFailsWith<IllegalArgumentException> { store.installApp(id, WalletApp.ALGORAND) }
-        assertFailsWith<IllegalArgumentException> { store.uninstallApp(id, WalletApp.ALGORAND) }
+        assertFailsWith<UnreadableWallet> { store.addAlgorandAccounts(id, 1, cap) }
+        assertFailsWith<UnreadableWallet> { store.installApp(id, WalletApp.ALGORAND) }
+        assertFailsWith<UnreadableWallet> { store.uninstallApp(id, WalletApp.ALGORAND) }
         assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.ALGORAND))
 
         // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Algorand account. Opening
@@ -199,6 +199,19 @@ class WalletStoreAlgorandTest {
         assertTrue(store.list().none { it.id == id })
         store.dropIncomplete()
         assertTrue(id in session.listWallets())
+    }
+
+    /** The record is damaged while the run derives, after its first read: the read again under the session's lock refuses it, so no write replaces it. */
+    @Test
+    fun anAlgorandRecordDamagedDuringABulkRunIsNotReplaced() {
+        val id = newWallet()
+        store.addAlgorandAccounts(id, 2, cap)
+        val damaged = requireNotNull(session.getRecord(id, WalletRecordNames.ALGORAND)).copyOf(3)
+
+        assertFailsWith<UnreadableWallet> {
+            store.addAlgorandAccounts(id, 2, cap, onProgress = { session.putRecord(id, WalletRecordNames.ALGORAND, damaged) })
+        }
+        assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.ALGORAND))
     }
 
     private fun hardened(index: Long): Long = 0x80000000L + index
