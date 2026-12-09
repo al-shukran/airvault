@@ -1,11 +1,17 @@
 package app.lumio.ui.send
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,7 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
@@ -23,7 +34,9 @@ import app.lumio.btc.BtcAdvanced
 import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.FEE_RATE_RANGE_WORDS
+import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirField
+import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirStopSlider
@@ -33,9 +46,20 @@ import kotlin.math.floor
 import kotlin.math.roundToLong
 
 /**
+ * A pending send of the account whose coins a new Bitcoin send may spend, and so replace it (BIP125), as the fee sheet's Coins section names it. [line]
+ * is its amount, recipient, the time it was sent and its fee rate. [minRate] is the least whole fee rate at which this send replaces it, or null when no
+ * rate from 1 to 1,000 sat/vB can be planned with its coins.
+ */
+data class PendingCoinsRow(val line: AnnotatedString, val minRate: Double?)
+
+/**
  * The fee sheet of a Bitcoin send (F3): the fee rate as a whole number of sat/vB, a three-stop slider that sets it, and the fee warnings as one note.
  * The stops are the server's suggested rate times one half, one and two, the same rule as the EVM fee. Nothing is saved: when the sheet closes, a
  * text the field holds validly is passed to [onApply], and the send is planned again at that rate.
+ *
+ * While the account has a [pending] send whose coins this send may spend, a Coins section under the slider offers New Coins or the Coins of Your Pending
+ * Send, with [replace] the current choice. Picking the pending send's coins raises the field to its [PendingCoinsRow.minRate] when it holds less. The
+ * choice is passed to [onReplace] when the sheet closes, as the rate is.
  */
 @Composable
 fun SendFeeRateSheet(
@@ -46,9 +70,13 @@ fun SendFeeRateSheet(
     timing: String,
     onApply: (String) -> Unit,
     onClose: () -> Unit,
+    pending: PendingCoinsRow? = null,
+    replace: Boolean = false,
+    onReplace: (Boolean) -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
     var text by remember(visible, rate) { mutableStateOf(BtcSend.formatFeeRate(rate)) }
+    var useCoins by remember(visible, replace, pending != null) { mutableStateOf(replace && pending != null) }
     val parsed = runCatching { BtcSendInput.feeRate(text) }
     val value = parsed.getOrNull()
     val error = parsed.exceptionOrNull()?.message?.takeIf { text.isNotBlank() }
@@ -58,6 +86,7 @@ fun SendFeeRateSheet(
         visible = visible,
         onClose = {
             if (value != null) onApply(text)
+            if (pending != null) onReplace(useCoins)
             onClose()
         },
         // As the approved frame us-sheet-btc draws it: the sheet starts 112 dp below the screen's top and runs to the bottom.
@@ -82,7 +111,16 @@ fun SendFeeRateSheet(
                 selected = selected,
                 onSelect = { index -> text = BtcSend.formatFeeRate(stopRate(suggestedRate, FeeStop.entries[index])) },
             )
-            Spacer(Modifier.height(ClearAirSpacing.md))
+            if (pending != null) {
+                CoinsSection(pending, useCoins) { pick ->
+                    useCoins = pick
+                    val least = pending.minRate
+                    if (pick && least != null) text = BtcSend.formatFeeRate(maxOf(value ?: rate, least))
+                }
+                Spacer(Modifier.height(18.dp))
+            } else {
+                Spacer(Modifier.height(ClearAirSpacing.md))
+            }
             ClearAirField(
                 label = "Fee Rate",
                 value = text,
@@ -108,6 +146,55 @@ fun SendFeeRateSheet(
         }
     }
 }
+
+/**
+ * The Coins section of the approved frame us-sheet-btc: the eyebrow, New Coins and the Coins of Your Pending Send as two choices, and the line under them.
+ * The line is true whichever is picked: the pending send's coins are still pending, and this send replaces it only when they are picked and it pays more.
+ */
+@Composable
+private fun CoinsSection(pending: PendingCoinsRow, useCoins: Boolean, onPick: (Boolean) -> Unit) {
+    val palette = LocalClearAirPalette.current
+    ClearAirEyebrow(text = "Coins", top = 22.dp, bottom = 0.dp)
+    CoinsChoice(title = NEW_COINS_TITLE, line = AnnotatedString(NEW_COINS_LINE), selected = !useCoins) { onPick(false) }
+    CoinsChoice(title = PENDING_COINS_TITLE, line = pending.line, selected = useCoins) { onPick(true) }
+    // The mark hangs: a second line of the sentence starts under its first word, not under the mark.
+    Row(modifier = Modifier.padding(top = ClearAirSpacing.xs).fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText)
+        Spacer(Modifier.width(ClearAirSpacing.xxs))
+        Text(text = PENDING_COINS_NOTE, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
+    }
+}
+
+/** One choice of the Coins section: a 2 dp ink edge when it is picked, else a 1 dp hairline, as the frame's choice rows. */
+@Composable
+private fun CoinsChoice(title: String, line: AnnotatedString, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalClearAirPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .padding(top = ClearAirSpacing.xs)
+            .fillMaxWidth()
+            .clip(shape)
+            .border(if (selected) 2.dp else 1.dp, if (selected) palette.ink else palette.hairline, shape)
+            .background(palette.sheet)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = ClearAirSpacing.md, vertical = 14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        ClearAirRadio(selected = selected)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = line, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+/** The texts of the Coins section, as the approved frame us-sheet-btc words them. */
+internal const val NEW_COINS_TITLE = "New Coins"
+internal const val NEW_COINS_LINE = "Does not replace anything"
+internal const val PENDING_COINS_TITLE = "Coins of Your Pending Send"
+internal const val PENDING_COINS_NOTE = "These coins belong to a send that is still pending. This send can replace it if it pays a higher fee."
 
 /**
  * The rate of [stop] for the server's [suggested] rate, as a whole number of sat/vB and never below one.

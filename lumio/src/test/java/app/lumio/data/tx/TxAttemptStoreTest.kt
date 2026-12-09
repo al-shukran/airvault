@@ -327,6 +327,27 @@ class TxAttemptStoreTest {
         assertEquals(BigInteger.valueOf(plan.feeSats), attempt.plannedFee)
     }
 
+    /** A Bitcoin send that spends the coins of a pending send takes its place (#2811): it is stored as that send's next attempt, of the kind REPLACE. */
+    @Test
+    fun aBitcoinSendThatSpendsAPendingSendsCoinsIsStoredAsItsReplaceAttempt() = runBlocking {
+        val net = BtcNetwork.TESTNET4
+        val account = BtcAccount.fromSeed(PairFixtures.seed, net, ScriptType.NATIVE_SEGWIT)
+        val other = BtcAccount.fromSeed(PairFixtures.seed, net, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+        val coin = BtcCoin(BtcFixtures.funding(account, 0, 0, 100_000L, 1), 0, 0, 0)
+        val first = BtcSend.plan(account.watchOnly(), BtcSpendable(listOf(coin), nextChangeIndex = 3), other, amountSats = 30_000, feeRateSatPerVb = 2.0)
+        store.recordBtcBroadcast(first, hashOf(1))
+        val pending = store.attempts(first.sendId).single()
+
+        val held = BtcSpendable(emptyList(), nextChangeIndex = 4, heldByPendingSend = true, pendingCoins = mapOf(hashOf(1) to listOf(coin)))
+        val replacement = BtcSend.plan(account.watchOnly(), held, other, amountSats = 30_000, feeRateSatPerVb = 5.0, replacing = pending)
+        store.recordBtcBroadcast(replacement, hashOf(2))
+
+        val attempts = store.attempts(first.sendId)
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), attempts.map { it.kind })
+        assertEquals(listOf(hashOf(1), hashOf(2)), attempts.map { it.txid })
+        assertEquals(0, store.countOf(replacement.sendId))
+    }
+
     @Test
     fun anAlgorandBroadcastKeepsItsAmountAssetAndRecipient() = runBlocking {
         val params = AlgorandSuggestedParams(
