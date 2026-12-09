@@ -1,0 +1,1 @@
+When a wallet passphrase with non-ASCII characters is converted to its standard Unicode form for signing, the converted copy is now kept only in memory that is erased after use, and no copy is left that cannot be erased.

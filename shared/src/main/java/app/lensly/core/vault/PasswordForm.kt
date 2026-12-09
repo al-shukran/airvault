@@ -7,6 +7,7 @@ import java.nio.CharBuffer
 /**
  * The Unicode form of a password. A password is stored (derived) from its NFC form, so the same visible text derives one key whichever
  * form the keyboard emits. A vault made before this rule derived from the raw text, so an unlock also tries the typed text as it came.
+ * A BIP39 passphrase is salted in its NFKD form ([nfkdOrNull]).
  */
 object PasswordForm {
     /** Test seam: receives the buffer a normalisation used, after it was wiped. */
@@ -27,6 +28,10 @@ object PasswordForm {
     fun nfdOrNull(password: CharArray): CharArray? =
         if (isAscii(password)) null else formOrNull(CharBuffer.wrap(password), Normalizer2.getNFDInstance())
 
+    /** The NFKD form of a BIP39 [passphrase] as a new array, or null when it is NFKD already (#3066). The caller zeroes the result. */
+    fun nfkdOrNull(passphrase: CharArray): CharArray? =
+        if (isAscii(passphrase)) null else formOrNull(CharBuffer.wrap(passphrase), Normalizer2.getNFKDInstance())
+
     /** ASCII text is in every Unicode form, so an ASCII password needs no ICU call (and plain JVM tests, without android.icu, unlock). */
     private fun isAscii(password: CharArray): Boolean = password.all { it < '\u0080' }
 
@@ -44,12 +49,12 @@ object PasswordForm {
     }
 
     /**
-     * The [normalizer] form of [text] as a new array. ICU writes into a buffer pre-sized to four times the input plus 16 (the largest
-     * NFD growth in 16-bit units), so it never re-allocates; the buffer and its whole capacity are overwritten with zeros before it is
-     * dropped. This step makes no String of the password.
+     * The [normalizer] form of [text] as a new array. ICU writes into a buffer pre-sized to eighteen times the input plus 16 (the largest
+     * growth of any form in 16-bit units: NFKD of U+FDFA, UAX #15), so it never re-allocates; the buffer and its whole capacity are
+     * overwritten with zeros before it is dropped. This step makes no String of the password.
      */
     private fun normalised(text: CharSequence, normalizer: Normalizer2): CharArray {
-        val buffer = StringBuilder(4 * text.length + 16)
+        val buffer = StringBuilder(18 * text.length + 16)
         // A builder that stores Latin-1 text compactly switches to 16-bit storage here, not when the first wide password character arrives.
         buffer.append('\u0100')
         buffer.setLength(0)

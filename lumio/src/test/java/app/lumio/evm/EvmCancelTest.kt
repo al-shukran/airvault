@@ -15,6 +15,12 @@ import app.lumio.data.tx.TxStore
 import app.lumio.send.cancel.EvmFee
 import app.lumio.send.cancel.ReplacementFee
 import java.math.BigInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -131,6 +137,48 @@ class EvmCancelTest {
     fun aPlainTransferKeepsItsExactGasAndAnythingElseGetsTheSendsMargin() {
         assertEquals(BigInteger.valueOf(21_000), EvmCancel.gasLimitOf(BigInteger.valueOf(21_000)))
         assertEquals(BigInteger.valueOf(45_000), EvmCancel.gasLimitOf(BigInteger.valueOf(30_000)))
+    }
+
+    /**
+     * #3069: the cancel takes the endpoint's estimate up to the send's ceiling (EvmSend.MAX_TRANSFER_ESTIMATE, 1,000,000), and above it builds no
+     * cancel, with words the cancel page shows.
+     */
+    @Test
+    fun anEstimateAboveAMillionBuildsNoCancel() {
+        val mainnet = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+        val estimate = AtomicLong()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val result = when (Regex("\"method\":\"([^\"]+)\"").find(request.body?.utf8().orEmpty())?.groupValues?.get(1)) {
+                    "eth_chainId" -> "\"0x1\""
+                    "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
+                    "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
+                    "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                    "eth_estimateGas" -> "\"0x" + estimate.get().toString(16) + "\""
+                    else -> return MockResponse.Builder().code(400).build()
+                }
+                return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
+            }
+        }
+        server.start()
+        try {
+            val attempts = listOf(attempt(chain = TxStore.networkKey(NetworkId(Networks.evm(1L), testnet = false))))
+            fun prepareAt(gas: Long): PreparedSend {
+                estimate.set(gas)
+                val reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString()))))
+                return runBlocking { EvmCancel.prepare(reads, mainnet, from, 0, SEND, attempts) }
+            }
+
+            assertEquals(BigInteger.valueOf(1_500_000L), prepareAt(1_000_000L).gasLimit)
+            val refused = assertFailsWith<RpcFailure> { prepareAt(1_000_001L) }
+            assertEquals(
+                "The endpoint estimated more than 1,000,000 gas for this cancel, far more than a plain transfer costs. Lumio did not build the cancel.",
+                refused.message,
+            )
+        } finally {
+            server.close()
+        }
     }
 
     private companion object {

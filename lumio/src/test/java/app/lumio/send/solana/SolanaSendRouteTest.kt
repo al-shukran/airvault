@@ -1,6 +1,7 @@
 package app.lumio.send.solana
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
 import app.airvault.chains.solana.wallet.SolanaWallet
@@ -44,10 +46,18 @@ import app.lumio.pair.PairedWallets
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.io.File
+import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -77,6 +87,20 @@ class SolanaSendRouteTest {
 
     private val server = MockWebServer()
     private val blockhashReads = AtomicInteger()
+    private val balanceLamports = AtomicLong(5_000_000_000L)
+    private val rentReads = AtomicInteger()
+
+    /** While set, the server holds each token read until it is counted down. */
+    @Volatile
+    private var tokenReadHeld: CountDownLatch? = null
+
+    /** Whether the server fails each balance read. */
+    @Volatile
+    private var balanceFails = false
+
+    /** The authority of the nonce account the server holds for the sender, or null while it holds none (the one-time setup is pending). */
+    @Volatile
+    private var nonceAuthority: ByteArray? = null
     private val clock = FakeClock()
 
     /** The token accounts that the account holds under the program of the request, by program ID. */
@@ -156,6 +180,73 @@ class SolanaSendRouteTest {
         compose.onNodeWithText("Continue").assertIsNotEnabled()
     }
 
+    @Test
+    fun theAmountPageReadsTheBalanceAgainWhenItOpens() {
+        val wallet = openVaultWithSolanaWallet()
+        goOnline()
+        // The account's first read (5 SOL) is held at its token read, so the Amount page opens before it lands.
+        val tokenRead = CountDownLatch(1).also { tokenReadHeld = it }
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        balanceLamports.set(3_000_000_000L)
+        compose.onNodeWithText("Continue").performClick()
+        val read = runCatching { compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("3 SOL available").fetchSemanticsNodes().isNotEmpty() } }
+        // The first read then lands: it reads the setup's rent after it has stored what it read, so a second rent read means it has stored it.
+        tokenRead.countDown()
+        compose.waitUntil(timeoutMillis = 10_000) { rentReads.get() >= 2 }
+        compose.waitForIdle()
+
+        assertTrue(read.isSuccess, "The Amount page shows no balance read when it opened.")
+        assertEquals(1, compose.onAllNodesWithText("3 SOL available").fetchSemanticsNodes().size, "The Amount page shows the balance read before it opened.")
+        assertEquals(0, compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aRefusedReviewLeavesUseMaxOnTheBalanceTheReviewRead() {
+        val wallet = openVaultWithSolanaWallet()
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction())[0].assert(hasText(maxText(5_000_000_000L)))
+
+        // The balance drops before the review, so the review refuses the amount Use Max filled from the read the page opened with.
+        balanceLamports.set(2_000_000_000L)
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("More than your available", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodesWithText("2 SOL available").fetchSemanticsNodes().size, "The page still shows the read the review did not use.")
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction())[0].assert(hasText(maxText(2_000_000_000L)))
+    }
+
+    @Test
+    fun aReadThatWorksWhenThePageOpensAgainClearsTheWordsOfAFailedOne() {
+        val wallet = openVaultWithSolanaWallet()
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        balanceFails = true
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        balanceFails = false
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(0, compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().size, "The page says the network could not be read next to the balance it read")
+    }
+
+    private fun maxText(balance: Long): String = SolanaSendInput.format(BigInteger.valueOf(checkNotNull(SolanaSend.maxLamports(BigInteger.valueOf(balance)))))
+
     private fun showSend(wallet: OpenWallet, startKey: String) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
@@ -187,7 +278,7 @@ class SolanaSendRouteTest {
         shadowOf(manager).setNetworkCapabilities(network, internet)
     }
 
-    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
+    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId, val key: ByteArray)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
     private fun openVaultWithSolanaWallet(): OpenWallet {
@@ -205,6 +296,7 @@ class SolanaSendRouteTest {
                 gate = gate,
                 walletId = wallet.id,
                 accountId = AccountId.of(Networks.SOL_MAINNET, SolanaWallet.addresses.fromPublicKey(Networks.SOL_MAINNET, wallet.solana.single())),
+                key = wallet.solana.single(),
             )
         }
     }
@@ -217,16 +309,28 @@ class SolanaSendRouteTest {
                     blockhashReads.incrementAndGet()
                     answer("""{"context":{"slot":1},"value":{"blockhash":"$BLOCKHASH","lastValidBlockHeight":250}}""")
                 }
-                body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":5000000000}""")
-                body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":null}""")
-                body.contains("\"getMinimumBalanceForRentExemption\"") -> answer("1447680")
+                body.contains("\"getBalance\"") && balanceFails -> MockResponse.Builder().code(500).build()
+                body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":${balanceLamports.get()}}""")
+                body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${nonceAuthority?.let(::nonceAccountValue)}}""")
+                body.contains("\"getMinimumBalanceForRentExemption\"") -> {
+                    rentReads.incrementAndGet()
+                    answer("1447680")
+                }
                 body.contains("\"getTokenAccountsByOwner\"") -> {
+                    tokenReadHeld?.await(20, TimeUnit.SECONDS)
                     val held = tokenAccounts.filterKeys { body.contains("\"$it\"") }.values
                     answer("""{"context":{"slot":1},"value":[${held.joinToString(",")}]}""")
                 }
                 else -> MockResponse.Builder().code(500).build()
             }
         }
+    }
+
+    /** The value of a `getAccountInfo` answer for an initialized nonce account of [authority]: version 1, state 1, the authority, a nonce value, a fee. */
+    private fun nonceAccountValue(authority: ByteArray): String {
+        val data = ByteBuffer.allocate(80).order(ByteOrder.LITTLE_ENDIAN).putInt(1).putInt(1).put(authority).put(ByteArray(32) { 4 }).putLong(5_000L).array()
+        return """{"data":["${Base64.getEncoder().encodeToString(data)}","base64"],"owner":"11111111111111111111111111111111",""" +
+            """"lamports":1447680,"executable":false,"rentEpoch":0,"space":80}"""
     }
 
     private fun answer(result: String) = MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
@@ -243,6 +347,7 @@ class SolanaSendRouteTest {
     private companion object {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val BALANCE = "Balance 5 SOL"
+        const val READ_FAILED = "The Solana network could not be read. Try again."
         const val CLASSIC_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         val MINT: String = Base58.encode(ByteArray(32) { 7 })

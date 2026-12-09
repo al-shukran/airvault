@@ -121,6 +121,19 @@ class CustomTokenLookupTest {
     }
 
     @Test
+    fun aSymbolWithDirectionOrSeparatorCharactersIsRefused() {
+        for (symbol in listOf("USDC\u202E", "USDC\u2069", "US\u200BDC", "US\u2028DC", "US\u2029DC")) {
+            val refused = assertFailsWith<IllegalArgumentException>(symbol) { lookup(erc20(symbol = symbol)) }
+            assertEquals("The token's symbol is not one Lumio can show.", refused.message)
+        }
+    }
+
+    @Test
+    fun aNameIsKeptAsPlainText() {
+        assertEquals("USD Coin", lookup(erc20(name = "USD\u202E Coin")).name)
+    }
+
+    @Test
     fun anAddressThatIsNotAContractIsRefusedBeforeAnyCall() {
         val reads = erc20()
 
