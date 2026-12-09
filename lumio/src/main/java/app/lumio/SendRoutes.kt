@@ -41,6 +41,7 @@ import app.lensly.app.lookalikeWarningText
 import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
+import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.app.export.partsOf
 import app.lensly.app.reviewDetail
@@ -866,7 +867,8 @@ internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, St
 /**
  * The rows under the recipient on the Review page, in the order Lensly shows them: the amount, the most the fee can be, the nonce the send uses (#1894),
  * the network and the sender, named with its full address.
- * A token that is not in the [bundled] list adds three rows after the amount (#1896): its symbol marked as a custom token that is not verified, its full
+ * A token that is not in the [bundled] list adds three rows after the amount (#1896): its symbol, as plain text so it cannot reorder the mark, marked as
+ * a custom token that is not verified, its full
  * contract address, and the amount in base units with the decimals the network reports. The list is empty by default, so a caller that names none marks
  * every token.
  * A send ends with the hash of its calldata only when Lensly cannot read that calldata, the same condition under which Lensly shows the hash row.
@@ -880,7 +882,7 @@ internal fun reviewRows(
     add(SummaryRow("Amount", amountText(send)))
     val token = send.token
     if (token != null && !TokenCatalog.isBundled(bundled, token)) {
-        add(SummaryRow("Token", "${isolated(token.symbol)} · custom token, not verified"))
+        add(SummaryRow("Token", "${isolated(plainNameOf(token.symbol))} · custom token, not verified"))
         add(SummaryRow("Contract", groupAddress(token.contract), mono = true))
         add(SummaryRow("Base Units", "${send.valueWei} (${token.decimals} decimals, as the network reports)"))
     }

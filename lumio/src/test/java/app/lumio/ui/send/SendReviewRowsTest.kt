@@ -5,6 +5,7 @@ import app.lumio.evm.PreparedSend
 import app.lumio.reviewRows
 import app.lumio.tokens.Token
 import java.math.BigInteger
+import java.text.Bidi
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -82,5 +83,16 @@ class SendReviewRowsTest {
     @Test
     fun aTokenIsMarkedWhenTheCallerNamesNoBundledList() {
         assertEquals(listOf("Amount", "Token", "Contract", "Base Units"), reviewRows(send(usdc), "PulsarNova").map { it.label }.take(4))
+    }
+
+    @Test
+    fun aSymbolCannotReorderTheCustomTokenMark() {
+        // A symbol that closes the isolate early (PDI) and opens a right-to-left override (RLO) would show "custom token, not verified" backwards.
+        val spoof = tkn.copy(symbol = "USDC\u2069\u202E")
+
+        val value = reviewRows(send(spoof), "PulsarNova", bundled = bundled).single { it.label == "Token" }.value
+
+        assertEquals("\u2068USDC\u2069 · custom token, not verified", value)
+        assertEquals(0, Bidi(value, Bidi.DIRECTION_LEFT_TO_RIGHT).getLevelAt(value.indexOf("custom")))
     }
 }
