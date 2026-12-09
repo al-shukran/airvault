@@ -754,7 +754,6 @@ internal suspend fun reviewPlan(
     return AlgorandReviewRead(funds, plan)
 }
 
-/** The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. */
 /**
  * The fee confirm of [plan] on the Review page (#1895), or null when its Network Fee needs no tick against [balance], the ALGO balance in microAlgos
  * ([FeeCheck]). Only an ALGO payment is checked against its amount; an asset transfer or opt-in moves another unit. The box is ticked only for the
@@ -766,6 +765,7 @@ internal fun algorandFeeConfirm(plan: AlgorandSendPlan, balance: BigInteger, tic
     return SendConfirm(text, FeeCheck.TICK, FeeCheck.HINT, ticked = tickedFor === plan, onTick = onTick)
 }
 
+/** The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. */
 private fun algorandRows(plan: AlgorandSendPlan, symbol: String, decimals: Int, networkLabel: String): List<SummaryRow> = buildList {
     if (plan is AsaSendPlan && plan.isOptIn) {
         add(SummaryRow("Asset", symbol))
