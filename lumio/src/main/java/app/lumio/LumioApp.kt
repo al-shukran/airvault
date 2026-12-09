@@ -37,13 +37,16 @@ import app.lumio.data.price.TokenLogos
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.Provider
 import app.lumio.data.provider.ProviderCatalog
+import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.blockchair.BlockchairProvider
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.scan.QueuedJob
 import app.lumio.data.scan.ScanQueue
 import app.lumio.data.scan.ScanRunner
+import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxHistory
 import app.lumio.data.tx.TxSpam
@@ -60,6 +63,7 @@ import app.lumio.tokens.TokenCatalog
 import app.lumio.portfolio.PortfolioBoard
 import app.lumio.send.ArrivalNotifications
 import app.lumio.send.SendArrivals
+import app.lumio.transactions.evmNetwork
 import app.lumio.ui.receive.receiveShareDir
 import app.lumio.wallets.WalletsBoard
 import java.io.File
@@ -250,7 +254,23 @@ class LumioApp : Application(), VaultApplication {
             },
             preferRpc = { PreferRpcStore.read(session) },
             clock = WallClock,
+            pendingReads = evmPendingReads(vault, chains),
+            dropNoticed = vault.evmDropNoticed,
         )
+    }
+
+    /** The reads that settle the pending EVM rows of [vault] on [chains]: they go through the session's EVM reads, so an owner's RPC address is kept. */
+    private fun evmPendingReads(vault: LumioVault, chains: List<EvmChain>): TxHistory.PendingReads = object : TxHistory.PendingReads {
+        private val reads by lazy { evmReadsFor(vault.session) }
+
+        private fun chainOf(net: NetworkId): EvmChain = chains.firstOrNull { evmNetwork(it) == net } ?: throw ProviderError.Unsupported()
+
+        override suspend fun confirmedNonce(net: NetworkId, address: String): Long =
+            reads.nonce(chainOf(net), address, pending = false, Priority.BACKGROUND)
+
+        override suspend fun receipt(net: NetworkId, hash: String): EvmReceipt? = reads.receipt(chainOf(net), hash)
+
+        override suspend fun nonceOf(hash: String): Long? = (vault.attempts.attemptOf(hash)?.attempt?.slot as? AttemptSlot.Evm)?.nonce
     }
 
     private var database: LumioDatabase? = null

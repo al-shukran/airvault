@@ -9,6 +9,7 @@ import app.lumio.data.db.TxRow
 import app.lumio.data.db.TxTermRow
 import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
+import app.lumio.data.provider.EvmReceipt
 import java.math.BigInteger
 import java.security.GeneralSecurityException
 import kotlinx.serialization.Serializable
@@ -66,6 +67,34 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
             if (networkKey(tx.network) == net && tx.status == TxStatus.PENDING && row.txId.asList() !in kept) removed += dao.removeRow(row.txId, row.accountKey)
         }
         if (removed > 0) checkpointLog()
+    }
+
+    /**
+     * Ends the pending transaction [txId] of [account] as its [receipt] shows: confirmed, or failed when it reverted, with the fee it paid and its block
+     * when the receipt reads them. A row that is no longer pending, such as the explorer's row of the same transaction, is left as it is, and so is a
+     * transaction the store does not hold.
+     */
+    suspend fun endPending(account: String, txId: String, receipt: EvmReceipt) {
+        val tx = tx(account, txId)?.takeIf { it.status == TxStatus.PENDING } ?: return
+        val status = if (receipt.success) TxStatus.CONFIRMED else TxStatus.FAILED
+        put(listOf(tx.copy(status = status, fee = receipt.feeWei ?: tx.fee, blockNumber = receipt.blockNumber ?: tx.blockNumber)))
+    }
+
+    /** The pending transactions of [account] on [network]. A row that does not open is left out. */
+    suspend fun pendingOf(account: String, network: NetworkId): List<LumioTx> {
+        val net = networkKey(network)
+        return dao.rowsOf(keys.accountKey(account)).mapNotNull { open(it) }.filter { networkKey(it.network) == net && it.status == TxStatus.PENDING }
+    }
+
+    /**
+     * Removes the pending transaction [txId] of [account], which the network dropped, as [dropPending] removes a pending row that the network no longer
+     * lists. A row that is no longer pending, such as the explorer's row of a mined transaction, stays.
+     */
+    suspend fun removePending(account: String, txId: String) {
+        val name = keys.name(TX_LABEL, txId)
+        val accountKey = keys.accountKey(account)
+        val row = dao.row(name, accountKey) ?: return
+        if (open(row)?.status == TxStatus.PENDING) dao.removeRow(name, accountKey)
     }
 
     /**
