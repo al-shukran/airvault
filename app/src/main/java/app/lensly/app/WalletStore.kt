@@ -46,6 +46,9 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.PrivateKey
 import app.lensly.ui.flow.guardedDecode
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.Script
+import fr.acinq.bitcoin.ScriptElt
 import fr.acinq.bitcoin.psbt.Psbt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -268,11 +271,15 @@ class WalletStore(
         false
     }
 
-    /** The metadata of wallet [id], or null if it does not exist or cannot be read. */
+    /**
+     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin record cannot be read cannot be read
+     * either, so it is never shown as a wallet without Bitcoin accounts (#2995).
+     */
     fun meta(id: String): WalletMeta? {
         val bytes = session.getRecord(id, WalletRecords.META) ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
+            readBitcoinRecord(id) ?: return null
             meta.copy(autoNameBase = storedBaseName(id) ?: return null)
         } catch (e: IOException) {
             null
@@ -518,19 +525,27 @@ class WalletStore(
 
     /**
      * The Bitcoin accounts of wallet [id], in the order they were added. A wallet with none, or with a record that cannot be read,
-     * has an empty list.
+     * has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]).
      */
-    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = bitcoinRecord(id).accounts
+    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = readBitcoinRecord(id)?.accounts.orEmpty()
 
-    /** The Bitcoin record of wallet [id]: its accounts and the profiles kept for uninstalled ones. A missing or unreadable record is empty. */
-    private fun bitcoinRecord(id: String): BitcoinRecord {
+    /**
+     * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A missing record is empty.
+     *
+     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
+     */
+    private fun bitcoinRecord(id: String): BitcoinRecord =
+        requireNotNull(readBitcoinRecord(id)) { "The Bitcoin record of wallet $id cannot be read." }
+
+    /** The Bitcoin record of wallet [id]: empty when it is missing, and null when it cannot be read. */
+    private fun readBitcoinRecord(id: String): BitcoinRecord? {
         val bytes = session.getRecord(id, WalletRecords.BITCOIN) ?: return BitcoinRecord()
         return try {
             WalletRecords.decodeBitcoinRecord(bytes)
         } catch (e: IOException) {
-            BitcoinRecord()
+            null
         } catch (e: IllegalArgumentException) {
-            BitcoinRecord()
+            null
         }
     }
 
@@ -1526,7 +1541,7 @@ internal object WalletRecords {
         require(count in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Account count out of range." }
         val accounts = List(count) {
             val key = readBitcoinKey(input)
-            val address = input.readUTF()
+            val address = bitcoinAddressOf(key, input.readUTF())
             val profile = if (input.readBoolean()) readAccountProfile(input) else AccountProfile()
             BitcoinAccountRecord(key.second, key.first, key.third, address, profile)
         }
@@ -1541,6 +1556,25 @@ internal object WalletRecords {
         val kept = keptList.toMap()
         require(kept.size == keptList.size && accounts.none { it.key in kept }) { "Duplicate Bitcoin account." }
         BitcoinRecord(accounts, kept)
+    }
+
+    /**
+     * [address] when it is an address of the account [key] names, in the form the account derives it: on the account's network, paying to
+     * its Script Type, and written as bitcoin-kmp writes that script back. Anything else is refused.
+     */
+    private fun bitcoinAddressOf(key: Triple<ScriptType, BtcNetwork, Int>, address: String): String {
+        val chainHash = key.second.chain.chainHash
+        val script = Bitcoin.addressToPublicKeyScript(chainHash, address).right
+        val paysScriptType: (List<ScriptElt>) -> Boolean = when (key.first) {
+            ScriptType.LEGACY -> Script::isPay2pkh
+            ScriptType.NESTED_SEGWIT -> Script::isPay2sh
+            ScriptType.NATIVE_SEGWIT -> Script::isPay2wpkh
+            ScriptType.TAPROOT -> Script::isPay2tr
+        }
+        require(script != null && paysScriptType(script) && Bitcoin.addressFromPublicKeyScript(chainHash, script).right == address) {
+            "A Bitcoin account stores an address of its own network and Script Type."
+        }
+        return address
     }
 
     private fun writeBitcoinKey(out: DataOutputStream, key: Triple<ScriptType, BtcNetwork, Int>) {
@@ -1638,7 +1672,7 @@ internal object WalletRecords {
         val version = input.readUnsignedByte()
         require(version == META_VERSION) { "Unknown record version $version." }
         val kind = WalletKind.fromWire(input.readUnsignedByte())
-        val name = input.readUTF()
+        val name = displayNameOf(input.readUTF())
         val createdAtMs = input.readLong()
         val deviceGenerated = input.readBoolean()
         val accountCount = input.readInt()
@@ -1647,6 +1681,7 @@ internal object WalletRecords {
         when (kind) {
             WalletKind.MNEMONIC -> {
                 val fingerprintHex = input.readUTF()
+                require(MASTER_FINGERPRINT.matches(fingerprintHex)) { "A Mnemonic wallet stores its fingerprint as 8 lower-case hexadecimal digits." }
                 val keys = List(input.readInt()) {
                     val publicKey = readField(input)
                     val chainCode = readField(input)
@@ -1693,6 +1728,9 @@ internal object WalletRecords {
     }
 
     private val SINGLE_KEY_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
+
+    /** A master fingerprint as [HdWallet.masterFingerprintHex] writes it. */
+    private val MASTER_FINGERPRINT = Regex("[0-9a-f]{8}")
 
     fun encodeSecret(words: List<String>, passphrase: String?): ByteArray {
         require(words.size in 1..MAX_WORDS) { "A wallet holds 1 to $MAX_WORDS words." }
