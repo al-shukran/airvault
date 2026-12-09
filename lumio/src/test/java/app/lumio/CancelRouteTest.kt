@@ -3,6 +3,8 @@ package app.lumio
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -101,11 +103,11 @@ class CancelRouteTest {
     )
 
     /** The send stored as its first attempt, and its cancel at a Fast fee of 14 gwei. */
-    private fun cancelOfStoredSend(): Pair<PreparedSend, SendAttempt> {
+    private fun cancelOfStoredSend(balance: BigInteger = BigInteger.TEN.pow(18)): Pair<PreparedSend, SendAttempt> {
         runBlocking { store.recordEvmBroadcast(send, "0x" + "11".repeat(32)) }
         val attempts = runBlocking { store.attempts(send.sendId) }
         val fast = EvmFee(BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L))
-        return EvmCancel.build(sepolia, 0, from, send.sendId, attempts, fast, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)) to attempts.single()
+        return EvmCancel.build(sepolia, 0, from, send.sendId, attempts, fast, BigInteger.valueOf(21_000), balance) to attempts.single()
     }
 
     /** Lensly's signature of [signed] under the cancel's request ID, as the frames of its code. */
@@ -210,6 +212,35 @@ class CancelRouteTest {
         assertEquals(AttemptKind.CANCEL, stop.kind)
         assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
         assertEquals(BigInteger.valueOf(20_000_000_000L), stop.maxFeePerGas)
+    }
+
+    /**
+     * A cancel whose fee the balance cannot pay is refused as soon as its review loads (#3049, owner ruling 2026-12-09): the review says why and Cancel
+     * This Send stays off, so Lensly never signs it. Change Fee stays open, and a fee the balance pays lifts the refusal.
+     */
+    @Test
+    fun aCancelTheBalanceCannotPayIsRefusedAtLoadAndAFeeItCanPayLiftsIt() {
+        // 0.0001 ETH: 21,000 gas at the 14 gwei prefill can cost 0.000294 ETH; at 3 gwei it can cost 0.000063 ETH.
+        val (cancel, first) = cancelOfStoredSend(balance = BigInteger.TEN.pow(14))
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, first, broadcasts)
+        val refusal = "The balance is 0.0001 ETH, but this cancel can cost up to 0.000294 ETH at these fees."
+
+        compose.onNodeWithText(refusal, substring = true).assertExists()
+        compose.onNodeWithText("Cancel This Send").assertIsNotEnabled().performClick()
+        compose.onAllNodesWithText("Show This Cancel to Lensly").assertCountEquals(0)
+
+        compose.onNodeWithText("Change Fee").performClick()
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNode(hasSetTextAction() and hasText("14")).performTextReplacement("3")
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText("The balance is", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").assertIsEnabled().performClick()
+        compose.onNodeWithText("Lensly shows: send 0 ETH to \u2068PulsarNova\u2069, nonce 41, max fee 0.000063 ETH.").assertExists()
+        assertEquals(0, broadcasts.get())
     }
 
     /** A cancel the network did not take says so, and that the send is unchanged: never "Your 0 ETH is still in" (decision 2026-12-09). */

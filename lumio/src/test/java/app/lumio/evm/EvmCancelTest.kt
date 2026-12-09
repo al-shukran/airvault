@@ -114,6 +114,19 @@ class EvmCancelTest {
         assertEquals(BigInteger.valueOf(3_000_000_000L), tx.maxPriorityFeePerGas)
     }
 
+    /** #3049: the cancel is refused while the balance does not cover what it can cost at its fees, and only then. */
+    @Test
+    fun aCancelTheBalanceCannotPayHasARefusal() {
+        val cost = cancelOf(attempt()).maxCostWei
+        fun at(balance: BigInteger) = EvmCancel.refusal(EvmCancel.build(sepolia, 0, from, SEND, listOf(attempt()), fast, BigInteger.valueOf(21_000), balance))
+
+        assertEquals(BigInteger.valueOf(294_000_000_000_000L), cost)
+        assertEquals(null, at(cost))
+        assertEquals(null, at(BigInteger.TEN.pow(18)))
+        assertEquals("The balance is 0.00005 ETH, but this cancel can cost up to 0.000294 ETH at these fees.", at(BigInteger.valueOf(50_000_000_000_000L)))
+        assertEquals("The balance is 0.000293999999999999 ETH, but this cancel can cost up to 0.000294 ETH at these fees.", at(cost - BigInteger.ONE))
+    }
+
     @Test
     fun aPlainTransferKeepsItsExactGasAndAnythingElseGetsTheSendsMargin() {
         assertEquals(BigInteger.valueOf(21_000), EvmCancel.gasLimitOf(BigInteger.valueOf(21_000)))
