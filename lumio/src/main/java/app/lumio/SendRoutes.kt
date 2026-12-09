@@ -41,6 +41,7 @@ import app.lensly.app.lookalikeWarningText
 import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
+import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.app.export.partsOf
 import app.lensly.app.reviewDetail
@@ -841,11 +842,11 @@ private fun amountText(send: PreparedSend): String {
     return if (token == null) {
         EvmFormat.amount(send.valueWei, send.chain.decimals, send.chain.symbol)
     } else {
-        EvmFormat.amount(send.valueWei, token.decimals, token.symbol)
+        EvmFormat.amount(send.valueWei, token.decimals, plainNameOf(token.symbol))
     }
 }
 
-private fun reviewHeading(send: PreparedSend, fromName: String, toName: AnnotatedString): AnnotatedString =
+internal fun reviewHeading(send: PreparedSend, fromName: String, toName: AnnotatedString): AnnotatedString =
     headingWithRecipient("Send ${amountText(send)} from ${isolated(fromName)} to ", toName)
 
 /** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */

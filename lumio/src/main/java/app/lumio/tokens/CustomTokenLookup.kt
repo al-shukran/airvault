@@ -1,5 +1,6 @@
 package app.lumio.tokens
 
+import app.lensly.app.plainNameOf
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
 import app.lumio.evm.RpcFailure
@@ -21,6 +22,9 @@ internal object CustomTokenLookup {
     private const val MAX_NAME = 64
 
     private const val EMPTY_REPLY = 2
+
+    /** Character types a symbol may not hold: control characters, format characters that reorder or hide text (#3080), and line and paragraph separators. */
+    private val HIDDEN = setOf(Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR)
     private val ADDRESS = Regex("0x[0-9a-fA-F]{40}")
     private val ZERO_ADDRESS = "0x" + "0".repeat(40)
 
@@ -41,8 +45,10 @@ internal object CustomTokenLookup {
         if (decimals > BigInteger.valueOf(MAX_DECIMALS.toLong())) throw IllegalArgumentException("The token reports $decimals decimals. Lumio accepts up to $MAX_DECIMALS.")
         val symbol = text(reads, chain, contract, Erc20.SYMBOL)?.trim()
         if (symbol.isNullOrEmpty()) throw IllegalArgumentException("The contract gives no symbol(), so it is not an ERC-20 token.")
-        if (symbol.length > MAX_SYMBOL || symbol.any { it.isISOControl() }) throw IllegalArgumentException("The token's symbol is not one Lumio can show.")
-        val name = text(reads, chain, contract, Erc20.NAME)?.trim()?.take(MAX_NAME)?.takeIf { it.isNotEmpty() } ?: symbol
+        if (symbol.length > MAX_SYMBOL || symbol.codePoints().anyMatch { Character.getType(it).toByte() in HIDDEN }) {
+            throw IllegalArgumentException("The token's symbol is not one Lumio can show.")
+        }
+        val name = text(reads, chain, contract, Erc20.NAME)?.let { plainNameOf(it, MAX_NAME) }?.takeIf { it.isNotEmpty() } ?: symbol
         return Token(chain.chainId, contract, symbol, name, decimals.toInt())
     }
 
