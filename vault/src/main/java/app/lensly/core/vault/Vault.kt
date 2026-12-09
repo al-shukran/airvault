@@ -80,8 +80,8 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  *
  * The Vault Key is protected by three keys, and all are needed to recover it:
  * 1. Slot: a non-exportable Keystore HMAC-SHA256 key (`k2`) binds every guess to this device.
- * 2. Software: `K_sw = HKDF-SHA256(Argon2id(password, salt) || HMAC(slot key, Argon2id(password, salt)), info = "lensly-vault-slot-v5")`,
- *    used with AES-256-GCM to wrap the hardware blob. The Keystore sees the stretched password, so each guess needs the full Argon2
+ * 2. Software: `K_sw = HKDF-SHA256(Argon2id(password, salt) || HMAC(slot key, Argon2id(password, salt)), info = "lensly-vault-slot-v6")`,
+ *    ("v5" in a vault of [LUMIO_110_VAULT_FORMAT]), used with AES-256-GCM to wrap the hardware blob. The Keystore sees the stretched password, so each guess needs the full Argon2
  *    work and this device's slot key, and nothing stored lets a copy of the vault files be tested without both.
  * 3. Hardware: a non-exportable Keystore AES-256-GCM key (`k1`) wraps the Vault Key.
  *
@@ -109,7 +109,8 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  * [FailureState.keyFileDigest]). An older copy put back no longer matches, so it is unverifiable and the vault is erased.
  *
  * The header (`header.bin`) is MACed under the header key. A header that does not verify is unverifiable, so [unlock] erases the vault
- * before it checks any password, as it does for an unverifiable failure state (see [VaultHeader]).
+ * before it checks any password, as it does for an unverifiable failure state (see [VaultHeader]). The verified header names the vault
+ * format, and a key file of another format is unverifiable too.
  *
  * Argon2 runs on [Dispatchers.Default]. File and Keystore work runs on [Dispatchers.IO]. The password arrays passed to
  * [create], [unlock], [rekey], [setDuress] and [setFailureLimits] are zeroed before those calls return.
@@ -134,11 +135,14 @@ class Vault constructor(
     private val random: SecureRandom = SecureRandom(),
     /** Stretches a password into a key. The tests count its calls, so a try that is refused before the password is checked derives nothing. */
     private val argon2: (CharArray, ByteArray, KdfParams) -> ByteArray = Argon2Kdf::derive,
-    /** True for Lumio, whose released 1.1.0 wrote the version 7 failure state, which this vault then reads (#2229). */
-    private val readsLumio110FailureState: Boolean = false,
+    /**
+     * True for Lumio, whose released 1.1.0 wrote the version 7 failure state (#2229) and vault format [LUMIO_110_VAULT_FORMAT] (#3059), which
+     * this vault then reads. A vault of that format keeps it: every file this vault writes for it is of that format.
+     */
+    private val readsLumio110: Boolean = false,
 ) {
-    constructor(context: Context, clock: Clock = RealClock, onErased: () -> Unit = {}, readsLumio110FailureState: Boolean = false) :
-        this(context, clock, null, hardwareKeyUserAuth = true, onErased = onErased, readsLumio110FailureState = readsLumio110FailureState)
+    constructor(context: Context, clock: Clock = RealClock, onErased: () -> Unit = {}, readsLumio110: Boolean = false) :
+        this(context, clock, null, hardwareKeyUserAuth = true, onErased = onErased, readsLumio110 = readsLumio110)
 
     constructor(context: Context, clock: Clock, kdfOverride: KdfParams?, onErased: () -> Unit = {}) :
         this(context, clock, kdfOverride, hardwareKeyUserAuth = true, onErased = onErased)
@@ -153,7 +157,7 @@ class Vault constructor(
         kdfOverride: KdfParams?,
         hardwareKeyUserAuth: Boolean,
         onErased: () -> Unit = {},
-        readsLumio110FailureState: Boolean = false,
+        readsLumio110: Boolean = false,
     ) : this(
         layout = VaultLayout.of(context),
         keys = AndroidKeystoreBackend(context.applicationContext, hardwareKeyUserAuth),
@@ -163,7 +167,7 @@ class Vault constructor(
         backupAllowed = BackupExclusion.allowsBackup(context.applicationInfo.flags),
         authorize = { confirmDeviceCredential(context.applicationContext) },
         onErased = onErased,
-        readsLumio110FailureState = readsLumio110FailureState,
+        readsLumio110 = readsLumio110,
     )
 
     private val mutex = Mutex()
@@ -317,7 +321,7 @@ class Vault constructor(
                 // Biometric tries do not count toward the failure delay or erase count: the OS BIOMETRIC_STRONG lockout already limits them.
                 if (!layout.exists()) return@withLock null
                 // An unverifiable header is erased before the key is looked at, as it is before a password is checked.
-                if (verifiedHeader() == null) {
+                val header = verifiedHeader() ?: run {
                     eraseLocked()
                     return@withLock null
                 }
@@ -336,7 +340,7 @@ class Vault constructor(
                     return@withLock null
                 }
                 state?.let { recoverPromotionLocked(it.keyFileDigest) }
-                val contents = verifiedKeyFile(state) ?: run {
+                val contents = verifiedKeyFile(state, header.format) ?: run {
                     eraseLocked()
                     return@withLock null
                 }
@@ -576,10 +580,10 @@ class Vault constructor(
             val vaultKey = ByteArray(KEY_BYTES).also { random.nextBytes(it) }
             try {
                 val kdf = kdfOverride ?: withContext(Dispatchers.Default) { calibrateKdf() }
-                val softKey = withContext(Dispatchers.Default) { deriveStoredKey(password, salt, kdf) }
+                val softKey = withContext(Dispatchers.Default) { deriveStoredKey(password, salt, kdf, VAULT_FORMAT_VERSION) }
                 try {
                     val realSlot = withHardwareAuth {
-                        sealSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, vaultKey, VaultRole.REAL_SIDE_0)
+                        sealSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, vaultKey, VaultRole.REAL_SIDE_0, VAULT_FORMAT_VERSION)
                     }
                     val decoySlot = VaultKeyFile.randomSlot(random)
                     val keyFile = VaultKeyFile.encode(listOf(realSlot, decoySlot), random)
@@ -694,11 +698,11 @@ class Vault constructor(
         val role = VaultRole.real(VaultRole.sideOf(opened.role))
         val (hardwareKey, slot) = withHardwareAuth {
             val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-            key to sealSlot(opened.softKey, key, opened.vaultKey, role)
+            key to sealSlot(opened.softKey, key, opened.vaultKey, role, opened.format)
         }
         try {
-            commitKeyFile(listOf(slot, VaultKeyFile.randomSlot(random)), onDigest = ::writePromotionMarker, promotion = true) {
-                unwrapsTo(opened.softKey, hardwareKey, slot, opened.vaultKey, role)
+            commitKeyFile(listOf(slot, VaultKeyFile.randomSlot(random)), opened.format, onDigest = ::writePromotionMarker, promotion = true) {
+                unwrapsTo(opened.softKey, hardwareKey, slot, opened.vaultKey, role, opened.format)
             }
         } catch (e: PromotionUnfinishedException) {
             // The commit stands and the marker and the new file are kept: the next unlock puts the file in place.
@@ -963,7 +967,7 @@ class Vault constructor(
 
     /** Clears the mark when [vaultKey] still opens a slot of the key file: a promotion or a wipe since the copies began leaves it alone. */
     private fun clearMarkLocked(vaultKey: ByteArray, side: Int, decoyPublicKey: ByteArray) {
-        if (VaultKeyFile.ownerIndex(VaultKeyFile.decode(readVaultFile(layout.vaultKey)), vaultKey) < 0) return
+        if (VaultKeyFile.ownerIndex(VaultKeyFile.decode(readVaultFile(layout.vaultKey), readsLumio110), vaultKey) < 0) return
         val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side)
         try {
             session.clearPhotoCopiesPending(decoyPublicKey)
@@ -1025,7 +1029,7 @@ class Vault constructor(
         val keyFile = readVaultFile(layout.vaultKey)
         val state = markerState(VaultKeyFile.digestOf(keyFile))
         if (state == PromotionMarker.NONE) return state
-        val owned = session.withKeyLocked { key -> VaultKeyFile.ownerIndex(VaultKeyFile.decode(keyFile), key) >= 0 }
+        val owned = session.withKeyLocked { key -> VaultKeyFile.ownerIndex(VaultKeyFile.decode(keyFile, readsLumio110), key) >= 0 }
         return if (owned) state else PromotionMarker.NONE
     }
 
@@ -1148,6 +1152,9 @@ class Vault constructor(
     ) {
         val store: FailureStore = token.store
 
+        /** The vault format of the files the slot was read from. A file written for it keeps that format. */
+        val format: Byte = token.contents.format
+
         /** Zeroes the keys this slot holds. */
         fun close() {
             Arrays.fill(softKey, 0)
@@ -1267,7 +1274,7 @@ class Vault constructor(
             // A hardware key that is gone for good, or a slot that holds no vault key and role, cannot be repaired: the vault is erased.
             val unwrapped = withHardwareAuth {
                 val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                unwrapOpened(key, opened.single().second)
+                unwrapOpened(key, opened.single().second, contents.format)
             }
             if (unwrapped == null) return erasedCheck()
             val (vaultKey, role) = unwrapped
@@ -1313,9 +1320,10 @@ class Vault constructor(
         if (FailureDelay.eraseOwed(check.state)) return erasedFailureCheck()
         // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
         recoverPromotionLocked(check.state.keyFileDigest)
-        // A key file that is not the one last written, or that cannot be read as a key file, is unverifiable too (see [verifiedKeyFile]).
+        // A key file that is not the one last written, that cannot be read as a key file, or whose format is not the header's, is unverifiable
+        // too (see [verifiedKeyFile]).
         // With the key file read, every fact is known, and the island decides on all of them. The null test narrows the type, as at the header.
-        val contents = verifiedKeyFile(check.state)
+        val contents = verifiedKeyFile(check.state, header.format)
         val eraseOnKeyFile = FailureDelay.erasesBeforePassword(
             headerVerified = true,
             keyFileVerified = contents != null,
@@ -1394,9 +1402,9 @@ class Vault constructor(
             val vaultKey = session.copyOfVaultKey()
             val role = VaultRole.real(session.side)
             try {
-                val softKey = withContext(Dispatchers.Default) { deriveStoredKey(newPassword, header.salt, header.kdf) }
+                val softKey = withContext(Dispatchers.Default) { deriveStoredKey(newPassword, header.salt, header.kdf, header.format) }
                 try {
-                    val contents = VaultKeyFile.decode(layout.vaultKey.readBytes())
+                    val contents = keyFileOf(header)
                     val real = realSlotOf(contents, vaultKey)
                     val decoy = 1 - real
                     // A new App Password that opens the decoy slot would open both vaults. It is refused as a weak one is.
@@ -1405,10 +1413,10 @@ class Vault constructor(
                     }
                     val (hardwareKey, realSlot) = withHardwareAuth {
                         val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                        key to sealSlot(softKey, key, vaultKey, role)
+                        key to sealSlot(softKey, key, vaultKey, role, header.format)
                     }
-                    commitKeyFile(listOf(realSlot, contents.slots[decoy])) {
-                        unwrapsTo(softKey, hardwareKey, realSlot, vaultKey, role)
+                    commitKeyFile(listOf(realSlot, contents.slots[decoy]), header.format) {
+                        unwrapsTo(softKey, hardwareKey, realSlot, vaultKey, role, header.format)
                     }
                     return CreateResult.Created
                 } finally {
@@ -1438,9 +1446,9 @@ class Vault constructor(
             val vaultKey = session.copyOfVaultKey()
             val decoyKey = ByteArray(KEY_BYTES).also { random.nextBytes(it) }
             try {
-                val contents = VaultKeyFile.decode(layout.vaultKey.readBytes())
+                val contents = keyFileOf(header)
                 val own = realSlotOf(contents, vaultKey)
-                val softKey = withContext(Dispatchers.Default) { deriveStoredKey(duressPassword, header.salt, header.kdf) }
+                val softKey = withContext(Dispatchers.Default) { deriveStoredKey(duressPassword, header.salt, header.kdf, header.format) }
                 try {
                     // The Duress Password may not open the slot of the session that sets it: one password must never open both vaults.
                     if (opensSlot(duressPassword, softKey, header, contents, own)) return DuressResult.SameAsAppPassword
@@ -1495,10 +1503,10 @@ class Vault constructor(
         val committed = try {
             val (hardwareKey, decoySlot) = withHardwareAuth {
                 val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                key to sealSlot(softKey, key, decoyKey, VaultRole.decoy(decoySide))
+                key to sealSlot(softKey, key, decoyKey, VaultRole.decoy(decoySide), contents.format)
             }
-            commitKeyFile(listOf(contents.slots[real], decoySlot)) {
-                unwrapsTo(softKey, hardwareKey, decoySlot, decoyKey, VaultRole.decoy(decoySide))
+            commitKeyFile(listOf(contents.slots[real], decoySlot), contents.format) {
+                unwrapsTo(softKey, hardwareKey, decoySlot, decoyKey, VaultRole.decoy(decoySide), contents.format)
             }
             true
         } catch (e: VaultException) {
@@ -1526,7 +1534,7 @@ class Vault constructor(
                     filling.close()
                 }
             } catch (e: Exception) {
-                return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
+                return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
             }
             // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's
             // files for a later one.
@@ -1596,13 +1604,13 @@ class Vault constructor(
             // A setup that ends with an exception (an Error included, which the claim's catch lets through) must not keep the decoy it
             // committed: the Duress Password then opens nothing new. The exception still reaches the caller.
             try {
-                dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
+                dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
             } catch (drop: Throwable) {
                 e.addSuppressed(drop)
             }
             throw e
         }
-        if (setupFails) return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
+        if (setupFails) return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
         return DuressResult.Enabled
     }
 
@@ -1630,16 +1638,16 @@ class Vault constructor(
 
     /**
      * Undoes a committed decoy whose record files, photo key, photo mark or photo copies could not be made or cleared: the decoy slot
-     * becomes random bytes, and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be
+     * becomes random bytes, in a key file of vault [format], and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be
      * replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept.
      *
      * No slot opens the decoy's key any longer, so the photo copies mark of the real vault is cleared too: the next unlock would otherwise
      * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
      * is: the next unlock makes one round of copies for the dead key, and that round clears the mark (see [resumePhotoCopies]).
      */
-    private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray): DuressResult {
+    private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray, format: Byte): DuressResult {
         try {
-            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random))) { true }
+            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format) { true }
         } catch (e: Exception) {
             eraseLocked()
             return DuressResult.Failed
@@ -1666,12 +1674,12 @@ class Vault constructor(
         finishPendingPromotion(session)
         val vaultKey = session.copyOfVaultKey()
         try {
-            val contents = VaultKeyFile.decode(layout.vaultKey.readBytes())
+            val contents = VaultKeyFile.decode(layout.vaultKey.readBytes(), readsLumio110)
             val real = realSlotOf(contents, vaultKey)
             // The decoy slot becomes random bytes first, so the Duress Password opens nothing from this write on. Its files
             // are purged after that, so a failure before the write leaves the decoy as it was.
             try {
-                commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random))) { true }
+                commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random)), contents.format) { true }
             } catch (e: IOException) {
                 throw VaultException("The vault key file could not be changed.", e)
             }
@@ -1692,7 +1700,7 @@ class Vault constructor(
         val probePassword = CALIBRATION_PASSWORD.toCharArray()
         val salt = ByteArray(VaultHeader.SALT_BYTES).also { random.nextBytes(it) }
         val started = System.nanoTime()
-        val out = deriveSoftKey(probePassword, salt, params)
+        val out = deriveSoftKey(probePassword, salt, params, VAULT_FORMAT_VERSION)
         val elapsedMs = (System.nanoTime() - started) / 1_000_000L
         Arrays.fill(out, 0)
         elapsedMs
@@ -1722,17 +1730,20 @@ class Vault constructor(
      * whether or not it succeeds, and it never reports which slot a password is for.
      */
     private fun openSoftLayer(softKey: ByteArray, contents: VaultKeyFile.Contents, index: Int): ByteArray? = try {
-        Aead.open(softKey, VaultKeyFile.SOFTWARE_AAD, contents.sealedOf(index))
+        Aead.open(softKey, VaultKeyFile.softwareAad(contents.format), contents.sealedOf(index))
     } catch (e: AEADBadTagException) {
         null
     }
 
-    /** The Vault Key and role inside a hardware-wrapped blob, or null when the blob does not open or holds no key and role. The caller zeroes the key. */
-    private fun unwrapOpened(hardwareKey: SecretKey, hardwareWrapped: ByteArray): Pair<ByteArray, Byte>? {
+    /**
+     * The Vault Key and role inside a hardware-wrapped blob of vault [format], or null when the blob does not open or holds no key and role. The
+     * caller zeroes the key.
+     */
+    private fun unwrapOpened(hardwareKey: SecretKey, hardwareWrapped: ByteArray, format: Byte): Pair<ByteArray, Byte>? {
         // A hardware layer that does not authenticate under a software layer that did holds no vault key: the vault is erased.
         val plain = keystore(HARDWARE_FAILURE) {
             try {
-                Aead.openWithKeystore(hardwareKey, VaultKeyFile.HARDWARE_AAD, hardwareWrapped)
+                Aead.openWithKeystore(hardwareKey, VaultKeyFile.hardwareAad(format), hardwareWrapped)
             } catch (e: AEADBadTagException) {
                 return null
             }
@@ -1748,13 +1759,20 @@ class Vault constructor(
     }
 
     /**
-     * True when [slot] opens under [softKey] and the hardware key to exactly [vaultKey] followed by [role]. The two are compared in place,
-     * so no copy of the Vault Key is made that this function could not zero.
+     * True when [slot], of vault [format], opens under [softKey] and the hardware key to exactly [vaultKey] followed by [role]. The two are
+     * compared in place, so no copy of the Vault Key is made that this function could not zero.
      */
-    internal fun unwrapsTo(softKey: ByteArray, hardwareKey: SecretKey, slot: ByteArray, vaultKey: ByteArray, role: Byte): Boolean {
+    internal fun unwrapsTo(
+        softKey: ByteArray,
+        hardwareKey: SecretKey,
+        slot: ByteArray,
+        vaultKey: ByteArray,
+        role: Byte,
+        format: Byte = VAULT_FORMAT_VERSION,
+    ): Boolean {
         return try {
-            val hardwareWrapped = Aead.open(softKey, VaultKeyFile.SOFTWARE_AAD, VaultKeyFile.sealedPartOf(slot))
-            val plain = Aead.openWithKeystore(hardwareKey, VaultKeyFile.HARDWARE_AAD, hardwareWrapped)
+            val hardwareWrapped = Aead.open(softKey, VaultKeyFile.softwareAad(format), VaultKeyFile.sealedPartOf(slot))
+            val plain = Aead.openWithKeystore(hardwareKey, VaultKeyFile.hardwareAad(format), hardwareWrapped)
             try {
                 var difference = plain.size xor (vaultKey.size + 1)
                 for (i in vaultKey.indices) difference = difference or (plain.getOrElse(i) { 0 }.toInt() xor vaultKey[i].toInt())
@@ -1770,21 +1788,21 @@ class Vault constructor(
         }
     }
 
-    /** The slot for [role]: [vaultKey] and the role, sealed under both layers, in a slot that names the vault. */
-    private fun sealSlot(softKey: ByteArray, hardwareKey: SecretKey, vaultKey: ByteArray, role: Byte): ByteArray {
+    /** The slot of vault [format] for [role]: [vaultKey] and the role, sealed under both layers, in a slot that names the vault. */
+    private fun sealSlot(softKey: ByteArray, hardwareKey: SecretKey, vaultKey: ByteArray, role: Byte, format: Byte): ByteArray {
         val plain = vaultKey + role
         try {
             val hardwareWrapped = keystore(HARDWARE_FAILURE) {
-                Aead.sealWithKeystore(hardwareKey, VaultKeyFile.HARDWARE_AAD, plain)
+                Aead.sealWithKeystore(hardwareKey, VaultKeyFile.hardwareAad(format), plain)
             }
-            return VaultKeyFile.slotOf(vaultKey, Aead.seal(softKey, VaultKeyFile.SOFTWARE_AAD, hardwareWrapped), random)
+            return VaultKeyFile.slotOf(vaultKey, Aead.seal(softKey, VaultKeyFile.softwareAad(format), hardwareWrapped), random)
         } finally {
             Arrays.fill(plain, 0)
         }
     }
 
     /**
-     * Writes [slots] as the new `unlock.bin`, after reading it back. The file is committed only if every slot in [slots] is in it
+     * Writes [slots] as the new `unlock.bin` of vault [format], after reading it back. The file is committed only if every slot in [slots] is in it
      * byte for byte and [verified] holds. Otherwise the temp file is removed and nothing changes. [onDigest] gets the digest of the verified
      * new file before anything is replaced, and a failure in it stops the change. A [promotion] retires the old file by overwriting it in place
      * before the new one replaces it (see [rollForwardKeyFile]): from the moment the state names the new file the change only goes forward, and a
@@ -1792,6 +1810,7 @@ class Vault constructor(
      */
     private fun commitKeyFile(
         slots: List<ByteArray>,
+        format: Byte,
         onDigest: (String) -> Unit = {},
         promotion: Boolean = false,
         verified: () -> Boolean,
@@ -1803,13 +1822,13 @@ class Vault constructor(
         if (VaultKeyFile.digestOf(readVaultFile(layout.vaultKey)) != previous.keyFileDigest) {
             throw VaultException("The vault key file is not the one last written, so the vault was not changed.")
         }
-        val temp = writeTemp(layout.vaultKey, VaultKeyFile.encode(slots, random))
+        val temp = writeTemp(layout.vaultKey, VaultKeyFile.encode(slots, random, format))
         var digest = ""
         val intact = try {
             val bytes = temp.readBytes()
-            val contents = VaultKeyFile.decode(bytes)
+            val contents = VaultKeyFile.decode(bytes, readsLumio110)
             digest = VaultKeyFile.digestOf(bytes)
-            slots.all { wanted -> contents.slots.any { it.contentEquals(wanted) } } && verified()
+            contents.format == format && slots.all { wanted -> contents.slots.any { it.contentEquals(wanted) } } && verified()
         } catch (e: VaultException) {
             false
         } catch (e: IOException) {
@@ -1933,18 +1952,19 @@ class Vault constructor(
     }
 
     /**
-     * The software key of a slot: `K_sw = HKDF-SHA256(Argon2id(password, salt) || HMAC(slot key, Argon2id(password, salt)), info = SLOT_INFO)`.
+     * The software key of a slot of vault [format]: `K_sw = HKDF-SHA256(Argon2id(password, salt) || HMAC(slot key, Argon2id(password, salt)),
+     * info = slotInfo(format))`.
      * The HMAC runs in the device's Keystore on the stretched password, so each guess needs the full Argon2 work and this device. The call
      * blocks, so a caller runs it on [Dispatchers.Default]. The caller zeroes the result. An unlock does not call it: it stretches through
      * [unlockSoftKey], which takes the [FailureChecked] token.
      */
-    private fun deriveSoftKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {
+    private fun deriveSoftKey(password: CharArray, salt: ByteArray, kdf: KdfParams, format: Byte): ByteArray {
         val stretched = argon2(password, salt, kdf)
         try {
             val bound = keystore(HARDWARE_FAILURE) { keys.slotMac(stretched) }
             val ikm = stretched + bound
             try {
-                return hkdfSha256(ikm, salt = null, info = SLOT_INFO, length = KEY_BYTES)
+                return hkdfSha256(ikm, salt = null, info = slotInfo(format), length = KEY_BYTES)
             } finally {
                 Arrays.fill(bound, 0)
                 Arrays.fill(ikm, 0)
@@ -1959,7 +1979,7 @@ class Vault constructor(
      * [checkFailureStateLocked] makes after the count is saved, so an unlock cannot stretch a password before the check. Runs like [deriveSoftKey].
      */
     private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =
-        deriveSoftKey(password, token.header.salt, token.header.kdf)
+        deriveSoftKey(password, token.header.salt, token.header.kdf, token.header.format)
 
     /**
      * The stretch of a refused try: [CALIBRATION_PASSWORD], a fixed input that is not secret, under the header that [refused] verified. It spends
@@ -1969,17 +1989,17 @@ class Vault constructor(
     private fun unlockSoftKey(refused: FailureCheck.Refused): ByteArray {
         val fixedInput = CALIBRATION_PASSWORD.toCharArray()
         try {
-            return deriveSoftKey(fixedInput, refused.header.salt, refused.header.kdf)
+            return deriveSoftKey(fixedInput, refused.header.salt, refused.header.kdf, refused.header.format)
         } finally {
             Arrays.fill(fixedInput, '\u0000')
         }
     }
 
     /** [deriveSoftKey] of the NFC form of [password], the form every new or changed password is stored from. */
-    private fun deriveStoredKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {
+    private fun deriveStoredKey(password: CharArray, salt: ByteArray, kdf: KdfParams, format: Byte): ByteArray {
         val nfc = PasswordForm.nfcOrNull(password)
         try {
-            return deriveSoftKey(nfc ?: password, salt, kdf)
+            return deriveSoftKey(nfc ?: password, salt, kdf, format)
         } finally {
             nfc?.fill('\u0000')
         }
@@ -1996,7 +2016,7 @@ class Vault constructor(
         val other = if (PasswordForm.isNfc(password)) PasswordForm.nfdOrNull(password) else password
         if (other == null) return opensAsStored
         try {
-            val otherKey = withContext(Dispatchers.Default) { deriveSoftKey(other, header.salt, header.kdf) }
+            val otherKey = withContext(Dispatchers.Default) { deriveSoftKey(other, header.salt, header.kdf, header.format) }
             try {
                 return openSoftLayer(otherKey, contents, index) != null || opensAsStored
             } finally {
@@ -2176,7 +2196,7 @@ class Vault constructor(
         }
     }
 
-    private fun failureStore(): FailureStore = FailureStore(layout.root, keys, readBootCount, readsLumio110 = readsLumio110FailureState)
+    private fun failureStore(): FailureStore = FailureStore(layout.root, keys, readBootCount, readsLumio110 = readsLumio110)
 
     /**
      * The header in `header.bin`, when its MAC verifies under the header key. Null means unverifiable: the caller erases the vault, or refuses
@@ -2186,7 +2206,7 @@ class Vault constructor(
     private fun verifiedHeader(): VaultHeader? {
         val file = readVaultFile(layout.header)
         return try {
-            VaultHeader.decodeFile(file) { input -> headerMacForCheck(input) }
+            VaultHeader.decodeFile(file, readsLumio110) { input -> headerMacForCheck(input) }
         } catch (e: VaultException) {
             null
         }
@@ -2204,18 +2224,25 @@ class Vault constructor(
 
     /**
      * The contents of `unlock.bin`, or null when it is unverifiable, so the caller erases the vault: its digest is not the one in [state]
-     * (an older copy was put back, or the file was edited), or it is not a key file of this format (another version, a wrong size or
-     * magic). A null [state], one that could not be read, skips the digest check. A file that cannot be read throws [VaultException], which
-     * is not a verdict on the file.
+     * (an older copy was put back, or the file was edited), or it is not a key file of vault [format], the verified header's (another
+     * version, a wrong size or magic). A null [state], one that could not be read, skips the digest check. A file that cannot be read throws
+     * [VaultException], which is not a verdict on the file.
      */
-    private fun verifiedKeyFile(state: FailureState?): VaultKeyFile.Contents? {
+    private fun verifiedKeyFile(state: FailureState?, format: Byte): VaultKeyFile.Contents? {
         val bytes = readVaultFile(layout.vaultKey)
         if (state != null && VaultKeyFile.digestOf(bytes) != state.keyFileDigest) return null
         return try {
-            VaultKeyFile.decode(bytes)
+            VaultKeyFile.decode(bytes, readsLumio110).takeIf { it.format == format }
         } catch (e: VaultException) {
             null
         }
+    }
+
+    /** The contents of `unlock.bin` for a change under the verified [header]. A key file of another format is refused, and nothing is written. */
+    private fun keyFileOf(header: VaultHeader): VaultKeyFile.Contents {
+        val contents = VaultKeyFile.decode(layout.vaultKey.readBytes(), readsLumio110)
+        if (contents.format != header.format) throw VaultException("The vault key file is not of the header's format, so the vault was not changed.")
+        return contents
     }
 
     /** [verifiedHeader] for a change that needs the header. Without a verified header nothing is written, and the next unlock erases the vault. */
@@ -2252,7 +2279,9 @@ class Vault constructor(
         const val MARKER_BYTES = 32
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
-        val SLOT_INFO = "lensly-vault-slot-v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
+
+        /** The HKDF info of a slot's software key in vault [format]. It names the format, so a key of one format opens no slot of another. */
+        fun slotInfo(format: Byte): ByteArray = "lensly-vault-slot-v$format".toByteArray(Charsets.US_ASCII)
 
         inline fun <T> keystoreOrNull(block: () -> T): T? = try {
             block()

@@ -15,7 +15,7 @@ import app.lensly.core.vault.VaultSession
 class LumioGate(private val vault: Vault, attach: (VaultSession) -> SessionAttachment? = { null }) {
     /** Lumio's gate around its vault, which [onErased] follows after the vault erased itself. */
     constructor(context: Context, onErased: () -> Unit, attach: (VaultSession) -> SessionAttachment? = { null }) :
-        this(Vault(context, onErased = onErased, readsLumio110FailureState = true), attach)
+        this(Vault(context, onErased = onErased, readsLumio110 = true), attach)
 
     /** The gate that every call but [reset] goes through. */
     val gate: VaultGate = VaultGate(vault, attach)

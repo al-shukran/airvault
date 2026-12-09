@@ -9,8 +9,7 @@ import org.junit.Test
  * The Clear Air palettes, by the WCAG 2.x contrast ratio. Text reads at 4.5:1 or better on each surface it sits on. Glyphs and control edges read at
  * 3:1 or better. The spark fill is not checked: on paper it is below 3:1, so it always comes with a second cue, as the proposal says.
  *
- * The glyph pairs are the ones the proposal lists. Ink 3 on the light Sunk field reads at 2.99:1, which is below 3:1, and the proposal does not
- * list that pair, so ink 3 is not a control edge on a light field.
+ * The glyph pairs are the ones the proposal lists.
  */
 class ClearAirColorsTest {
 
@@ -36,6 +35,7 @@ class ClearAirColorsTest {
         val texts = mapOf(
             "ink" to palette.ink,
             "ink2" to palette.ink2,
+            "ink3" to palette.ink3,
             "sparkText" to palette.sparkText,
             "vaultBlue" to palette.vaultBlue,
             "rose" to palette.rose,

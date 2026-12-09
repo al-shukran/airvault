@@ -4,13 +4,18 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,14 +35,25 @@ class HoldToSignTest {
 
     private var signed = 0
 
+    private val enabled = mutableStateOf(true)
+
     private fun showControl(enabled: Boolean) {
         signed = 0
+        this.enabled.value = enabled
         compose.mainClock.autoAdvance = false
         compose.setContent {
             LumenTheme {
-                HoldToSignButton(enabled = enabled, onSign = { signed++ })
+                HoldToSignButton(enabled = this.enabled.value, onSign = { signed++ })
             }
         }
+        compose.waitForIdle()
+    }
+
+    private fun actions() = compose.onNodeWithTag(HOLD_TO_SIGN_TAG).fetchSemanticsNode().config
+
+    /** The long-press action TalkBack and switch access send for "double tap and hold". */
+    private fun assistiveLongPress() {
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performSemanticsAction(SemanticsActions.OnLongClick)
         compose.waitForIdle()
     }
 
@@ -154,6 +170,60 @@ class HoldToSignTest {
         compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
 
         assertEquals(1, signed, "a move with no cover leaves the hold running, so the mid-press test is not vacuous")
+    }
+
+    @Test
+    fun theLongPressActionSignsOnceOnlyAfterTheFullHold() {
+        showControl(enabled = true)
+        assertTrue(SemanticsActions.OnLongClick in actions(), "an enabled control has a long-press action")
+        assertFalse(SemanticsActions.OnClick in actions(), "a double tap (the click action) does nothing")
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        assertEquals(0, signed, "the long-press action does not sign before the full hold time")
+
+        compose.mainClock.advanceTimeBy(400L)
+        assertEquals(1, signed, "the long-press action signs once the fill is full")
+
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(1, signed, "one long press signs once")
+    }
+
+    @Test
+    fun aDisabledControlHasNoAction() {
+        showControl(enabled = false)
+
+        assertFalse(SemanticsActions.OnLongClick in actions())
+        assertFalse(SemanticsActions.OnClick in actions())
+    }
+
+    @Test
+    fun disablingTheControlDuringTheLongPressHoldSignsNothing() {
+        showControl(enabled = true)
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        enabled.value = false
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the check the hold path passes (enabled) also stops the long-press hold")
+
+        enabled.value = true
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "enabling the control again does not resume the cancelled hold")
+    }
+
+    @Test
+    fun aTouchPressDuringTheLongPressHoldTakesItOver() {
+        showControl(enabled = true)
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        release()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+
+        assertEquals(0, signed, "a touch press cancels the long-press hold, and a short press signs nothing")
     }
 
     @Test
