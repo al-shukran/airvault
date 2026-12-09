@@ -895,19 +895,37 @@ class OffChainSignatureReviewTest {
         assertTrue(BASIC_LATIN_NOTE in row.notes)
     }
 
-    /** Basic Latin only, or text shown as hex: the Not Signed row has no basic Latin note. */
+    /** A Not Signed name or value with a line or paragraph separator is shown as text with an escape and carries the note, as a signed row would. */
+    @Test
+    fun aNotSignedSeparatorShownAsAnEscapeHasTheBasicLatinNote() {
+        val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"a\\u2028b\",\"n\\u2029\":\"hi\"")
+
+        val rows = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows
+        val memo = rows.single { it.label == "Unsigned: memo" }
+        val name = rows.single { it.label == "Unsigned: n\\u2029" }
+
+        assertEquals("a\\u2028b", memo.value.text())
+        assertEquals(BASIC_LATIN_NOTE, memo.notes.last())
+        assertEquals(BASIC_LATIN_NOTE, name.notes.last())
+    }
+
+    /** Basic Latin only, or a name or value shown as hex (not printable, or shown as bytes): the Not Signed row has no basic Latin note. */
     @Test
     fun aNotSignedRowInBasicLatinOrHexHasNoBasicLatinNote() {
         val json = USD_SEND.replace(
             "\"hyperliquidChain\":\"Testnet\"",
-            "\"hyperliquidChain\":\"Testnet\",\"memo\":\"0x01 (not printable) \",\"hidden\":\"\u202eevil\"",
+            "\"hyperliquidChain\":\"Testnet\",\"memo\":\"0x01 (not printable) \",\"hidden\":\"\u202eevil\",\"\u202ekey\":\"x\"," +
+                "\"caf\u00e9 (shown as bytes)\":\"caf\u00e9 (not printable)\"",
         )
 
         val rows = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows
 
-        assertTrue(rows.isNotEmpty())
+        assertEquals(6, rows.size)
         rows.forEach { assertFalse(BASIC_LATIN_NOTE in it.notes, it.label) }
         assertTrue(rows.single { it.label == "Unsigned: hidden" }.value.text().endsWith(" (not printable)"))
+        assertTrue(rows.any { it.label.startsWith("Unsigned: 0x") && it.label.endsWith(" (not printable)") })
+        val bytes = rows.single { it.label.endsWith(" (shown as bytes)") }
+        assertTrue(bytes.value.text().endsWith(" (shown as bytes)"))
     }
 
     @Test
