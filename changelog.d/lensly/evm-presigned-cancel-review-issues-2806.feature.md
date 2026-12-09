@@ -1,0 +1,1 @@
+When an Ethereum send request carries its cancel, Lensly checks that it is the cancel of that send (same nonce, 0 to the same account, no data, a higher fee), shows it under "Also Signed: Its Cancel" with one more banner sentence, and one "Hold to Sign Both" signs the send and its cancel together; a cancel of any other shape refuses the whole request.

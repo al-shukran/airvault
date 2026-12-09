@@ -1,9 +1,11 @@
 package app.lensly.app.sign
 
+import app.airvault.chains.evm.signer.CancelShape
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmReviewBuilder
 import app.airvault.chains.evm.signer.EvmReviewResult
 import app.airvault.chains.evm.signer.ParsedRequest
+import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
@@ -15,6 +17,7 @@ import app.airvault.core.model.isSingleLinePrintable
 import app.lensly.app.AddressNotes
 import app.lensly.app.SigningAccount
 import app.lensly.app.autoAccountName
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.Registry
@@ -26,7 +29,8 @@ sealed interface Prepared {
     /**
      * The review the owner reads, built by [EvmReviewBuilder] from the request that gets signed. [signer] is the account that signs, and
      * [addressNotes] are the notes of the review's addresses, which the port reads. [key] is the key that signs, which [walletId] holds.
-     * [acceptance] is the island's acceptance of [request].
+     * [acceptance] is the island's acceptance of [request]. [cancel] is the cancel the request asks to sign with its transaction (#2806), which
+     * [review] shows, or null when it asks for none.
      * Nothing is signed here: the sign flow signs the approved request through the chain app.
      */
     data class Ready(
@@ -37,6 +41,7 @@ sealed interface Prepared {
         val walletId: String,
         val acceptance: RequestAcceptance,
         val addressNotes: Map<String, AddressNotes> = emptyMap(),
+        val cancel: UnsignedTx? = null,
     ) : Prepared {
         /** The account whose own key signs, or null for a BIP44 address key, which belongs to no account of the wallet. */
         val accountIndex: Int? get() = key.accountIndex
@@ -70,6 +75,9 @@ class SignPipeline(
      * [EvmKey.of] reads: m/44'/60'/N'/0/0 for account N, or m/44'/60'/0'/0/N for a BIP44 address key below the account count. A Single Key
      * wallet has neither, so its request must name the wallet's address, and only that address signs. The derivation path is not read for a
      * Single Key.
+     *
+     * A request that carries a cancel (#2806) is refused whole with [READER_FALLBACK] unless [CancelShape.of] reads it as the cancel of its
+     * transaction that the signing account sends to itself. Its review then shows the cancel too.
      */
     fun prepare(parsed: ParsedRequest, wallet: WalletView): Prepared {
         val request = parsed.request
@@ -132,17 +140,24 @@ class SignPipeline(
             null -> "Address ${key.index}"
             else -> wallet.accountNames[account] ?: autoAccountName(wallet.autoNameBase, account)
         }
-        return when (val result = reviews.review(parsed, address, path)) {
-            is EvmReviewResult.Ok -> Prepared.Ready(
-                review = result.review,
-                signer = SigningAccount(name = label, walletName = wallet.name, address = address, isAddressKey = key.accountIndex == null),
-                request = request,
-                key = key,
-                walletId = wallet.id,
-                acceptance = acceptance,
-            )
-            is EvmReviewResult.Refused -> Prepared.Refused(result.reason, result.rows)
+        val built = when (val result = reviews.review(parsed, address, path)) {
+            is EvmReviewResult.Ok -> result.review
+            is EvmReviewResult.Refused -> return Prepared.Refused(result.reason, result.rows)
         }
+        val cancel = request.cancelSignData?.let { signData ->
+            val send = (parsed.tx as? UnsignedTx.Result.Ok)?.tx
+            send?.let { CancelShape.of(it, signData, request.dataType, address) } ?: return Prepared.Refused(READER_FALLBACK)
+        }
+        val review = cancel?.let { CancelShape.shownIn(built, it, label, registry.network(it.chainId.longValueExact())) } ?: built
+        return Prepared.Ready(
+            review = review,
+            signer = SigningAccount(name = label, walletName = wallet.name, address = address, isAddressKey = key.accountIndex == null),
+            request = request,
+            key = key,
+            walletId = wallet.id,
+            acceptance = acceptance,
+            cancel = cancel,
+        )
     }
 
     /**

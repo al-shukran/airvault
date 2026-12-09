@@ -24,6 +24,7 @@ import app.lensly.core.evm.MessageSigner
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
 import app.lensly.core.parse.CANNOT_BE_READ
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.toHex
 import org.web3j.crypto.Sign
@@ -94,7 +95,9 @@ object EvmSigner : SignerApp<EvmDecoded> {
      * `eth-signature`. The key must be the sender the review shows, so a key of another account signs nothing. The signature covers the data the
      * review shows: the transaction or message of the body, and the typed data of the body. The app checks, before any key is opened, that
      * signData reads to that typed data, so signData is not read here (#1910). The caller, VaultSignPorts.appSign, checks before any key is opened
-     * that [approval] was given for this request's exact bytes, its wallet and its account, for every kind of request (#656, #1949).
+     * that [approval] was given for this request's exact bytes, its wallet and its account, for every kind of request (#656, #1949). A request that
+     * carries a cancel (#2806) gets the cancel signed with the same key, in the same answer, only when [CancelShape.of] reads it as the cancel of
+     * this transaction from the approved sender, and the approved review shows it.
      */
     override fun sign(decoded: EvmDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val request = decoded.request
@@ -109,10 +112,12 @@ object EvmSigner : SignerApp<EvmDecoded> {
         // Every refusal that the request and the review give alone runs before the key is read (#2955).
         val approvedSender = senderOf(approval.review)
         val signatureWith = signingOf(parsed, approval.review)
+        val cancelWith = cancelSigningOf(parsed, approval.review, approvedSender)
         val sender = addressOf(keys.publicKey(Curve.SECP256K1, path).bytes)
         require(sender.equals(approvedSender, ignoreCase = true)) { SENDER_MISMATCH }
         val signature = signatureWith { digest -> keys.signEcdsaSecp256k1(path, digest) }
-        return SignResponse(EvmSignResponse.UR_TYPE, EvmSignResponse.cbor(requestId, signature))
+        val cancelSignature = cancelWith?.invoke { digest -> keys.signEcdsaSecp256k1(path, digest) }
+        return SignResponse(EvmSignResponse.UR_TYPE, EvmSignResponse.cbor(requestId, signature, cancelSignature = cancelSignature))
     }
 }
 
@@ -141,6 +146,20 @@ private fun signingOf(parsed: ParsedRequest, review: Review): ((ByteArray) -> Ec
             return { signDigest -> TypedDataSigner.signatureOf(typed, signDigest) }
         }
     }
+}
+
+/**
+ * The signing of the cancel that [parsed] carries (#2806), or null when it carries none. The cancel must be the cancel of the transaction of
+ * [parsed] that [sender] sends to itself ([CancelShape.of]), and [review] must show it, or the whole request is refused with the reader's fallback
+ * sentence before any key is read.
+ */
+private fun cancelSigningOf(parsed: ParsedRequest, review: Review, sender: String): (((ByteArray) -> EcdsaSignature) -> ByteArray)? {
+    val signData = parsed.request.cancelSignData ?: return null
+    val cancel = CancelShape.of(txOf(parsed), signData, parsed.request.dataType, sender) ?: throw IllegalArgumentException(READER_FALLBACK)
+    require(CancelShape.isShownIn(review, cancel.nonce)) { READER_FALLBACK }
+    val signed = EvmSigned(cancel.signedFields())
+    TxSigner.payloadOf(signData, signed)
+    return { signDigest -> TxSigner.signatureOf(signData, signed, signDigest) }
 }
 
 /** An EVM request read before any key is opened: the request, and the body that [EvmRequestBody.decode] reads from it. */

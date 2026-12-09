@@ -126,6 +126,7 @@ internal fun SignWalletRoute(
                 onApprove = flow::approve,
                 onReject = flow::leave,
                 onOpenAddress = openAddress,
+                signsBoth = ready.signsCancel,
             )
         }
         is SignStep.AppConfirming -> ConfirmPasswordRoute(busy = shown.busy, gate = gate, onConfirm = flow::confirm)
