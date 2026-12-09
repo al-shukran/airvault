@@ -275,6 +275,33 @@ class TxHistoryTest {
         assertEquals(2, rpc.calls)
     }
 
+    /**
+     * #3062: an explorer row whose block was not checked is pending, so the refresh's receipt reads end it. A receipt's fee is the sender's: a received
+     * transaction and a token transfer keep no fee, as the explorer maps them (with Prefer RPC on, no explorer read writes them again).
+     */
+    @Test
+    fun aReceiptThatEndsAReceivedExplorerRowGivesItNoFee() = runBlocking {
+        val explorer = explorer()
+        val rpc = FakeProvider("rpc", kind = Kind.RPC, networks = setOf(ETH), ops = setOf(OpKey("evm.block")))
+        explorer.outcomes.add(
+            explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash1, friend, me) + "]")) +
+                explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "]")),
+        )
+        rpc.outcomes.add("0x" + "22".repeat(32))
+        history(scheduler(this, explorer, rpc)).refresh(ETH, me)
+        fun stored(): List<LumioTx> = runBlocking { store.page(TxQuery(accounts = setOf(me), includeSpam = true), 0, 10) }
+        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), stored().map { it.status })
+
+        val reads = Reads().apply {
+            receipts[hash1] = EvmReceipt(success = true, feeWei = BigInteger.valueOf(420_000_000_000_000L), blockNumber = 18_000_000L)
+            receipts[hash2] = EvmReceipt(success = true, feeWei = BigInteger.valueOf(50_000L), blockNumber = 18_000_000L)
+        }
+        assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), preferRpc = true, pending = reads).refresh(ETH, me) }
+
+        assertEquals(listOf(TxStatus.CONFIRMED, TxStatus.CONFIRMED), stored().map { it.status })
+        assertEquals(listOf<BigInteger?>(null, null), stored().map { it.fee }, "the account paid no fee for either row")
+    }
+
     /** One normal transaction of [me] to [friend] for each index in [range], with a hash that is distinct for each index. */
     private fun normals(range: IntRange): List<ExplorerTx> = range.map { normal("0x" + "%064x".format(it), me, friend) }
 
