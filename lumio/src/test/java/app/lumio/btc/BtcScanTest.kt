@@ -111,7 +111,7 @@ class BtcScanTest {
     /** Both servers answer the same history: the first receive address holds [sats] confirmed, in one unspent output. */
     private fun fund(sats: Long) {
         val address = account.receiveAddress(0)
-        val utxo = """[{"txid":"${"a".repeat(64)}","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000}}]"""
+        val utxo = """[{"txid":"${"a".repeat(64)}","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}"}}]"""
         for (server in listOf(first, second)) {
             server.stats[address] = addressJson(chain = side(fundedSum = sats, fundedCount = 1, txCount = 1))
             server.utxos[address] = utxo
@@ -902,7 +902,7 @@ class BtcScanTest {
     @Test
     fun aScanWhoseUnspentTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
         fun outputs(vararg sats: Long) = sats.withIndex().joinToString(",", "[", "]") { (vout, value) ->
-            """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000}}"""
+            """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000,"block_hash":"${"b".repeat(64)}"}}"""
         }
         // Address 0 lists two outputs of the whole supply each: each is an amount, and their sum is not.
         assertUnreadableAndStoredScanStays {

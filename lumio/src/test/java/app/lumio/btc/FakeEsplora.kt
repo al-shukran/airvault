@@ -34,6 +34,9 @@ internal class FakeEsplora : Dispatcher() {
     /** Each address's `GET /address/{address}/utxo` answer. */
     val utxos = mutableMapOf<String, String>()
 
+    /** The answer of `GET /block-height/{height}`: the hash of the block at each height. A height that is not set answers 404. */
+    val blocks = mutableMapOf<Long, String>()
+
     /** The answer of `GET /blocks/tip/height`. */
     var tip: String = "850000\n"
 
@@ -74,6 +77,7 @@ internal class FakeEsplora : Dispatcher() {
         val body = when {
             path == "/api/blocks/tip/height" -> tip
             path == "/api/fee-estimates" -> FEES
+            parts.size == 4 && parts[2] == "block-height" -> blocks[parts[3].toLongOrNull()] ?: return MockResponse.Builder().code(404).build()
             parts.size == 4 && parts[1] == "api" && parts[2] == "address" -> stats[parts[3]] ?: addressJson()
             parts.size == 5 && parts[2] == "address" && parts[4] == "txs" -> txs[parts[3]] ?: "[]"
             parts.size == 5 && parts[2] == "address" && parts[4] == "utxo" -> utxos[parts[3]] ?: "[]"

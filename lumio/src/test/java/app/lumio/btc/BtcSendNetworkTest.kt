@@ -69,6 +69,9 @@ import org.junit.Test
  */
 private val FAST_LIMITS = Limits(rps = 1_000.0, burst = 1_000, maxConcurrent = 8)
 
+/** The block that the fixtures list their confirmed outputs in, at height 850,000. The local Esplora reports it there unless a test says otherwise. */
+private val LISTED_BLOCK = "d".repeat(64)
+
 /** A provider that is down: every request fails as a transient error, as a server's 500 does. */
 private class DownProvider : Provider {
     override val id = "down"
@@ -103,6 +106,7 @@ class BtcSendNetworkTest {
 
     @Before
     fun start() {
+        fake.blocks[850_000L] = LISTED_BLOCK
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.target
@@ -159,7 +163,7 @@ class BtcSendNetworkTest {
         raw[funding.txid.toString()] = Transaction.write(funding).toHex()
         val address = watch.receiveAddress(0)
         fake.stats[address] = addressJson(chain = side(fundedSum = 100_000L, fundedCount = 1, txCount = 1))
-        fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000}}]"""
+        fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000,"block_hash":"$LISTED_BLOCK"}}]"""
         return BtcFixtures.Spend(funding, account, 0, 0)
     }
 
@@ -169,7 +173,7 @@ class BtcSendNetworkTest {
         raw[funding.txid.toString()] = Transaction.write(funding).toHex()
         val address = watch.receiveAddress(0)
         fake.stats[address] = addressJson(chain = side(fundedSum = 100_000L, fundedCount = 1, txCount = 1))
-        fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000}}]"""
+        fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000,"block_hash":"$LISTED_BLOCK"}}]"""
     }
 
     private fun assertPreviousTransactionUnreadable(rawValue: Long) = runBlocking<Unit> {
@@ -195,7 +199,7 @@ class BtcSendNetworkTest {
             raw[funding.txid.toString()] = Transaction.write(funding).toHex()
             val address = watch.receiveAddress(index)
             fake.stats[address] = addressJson(chain = side(fundedSum = value, fundedCount = 1, txCount = 1))
-            fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":$value,"status":{"confirmed":true,"block_height":850000}}]"""
+            fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":$value,"status":{"confirmed":true,"block_height":850000,"block_hash":"$LISTED_BLOCK"}}]"""
         }
     }
 
@@ -518,15 +522,18 @@ class BtcSendNetworkTest {
         val small = BtcFixtures.funding(account, 0, 0, 50_000L)
         listOf(large, small).forEach { raw[it.txid.toString()] = Transaction.write(it).toHex() }
         fake.stats[watch.receiveAddress(0)] = addressJson(chain = side(fundedSum = 150_000L, fundedCount = 2, txCount = 2))
-        fake.utxos[watch.receiveAddress(0)] = """[{"txid":"${large.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000}},""" +
-            """{"txid":"${small.txid}","vout":0,"value":50000,"status":{"confirmed":true,"block_height":850000}}]"""
+        fake.utxos[watch.receiveAddress(0)] = """[{"txid":"${large.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000,"block_hash":"$LISTED_BLOCK"}},""" +
+            """{"txid":"${small.txid}","vout":0,"value":50000,"status":{"confirmed":true,"block_height":850000,"block_hash":"$LISTED_BLOCK"}}]"""
         return large to small
     }
 
-    /** The answer of `GET /address/{address}/txs` that lists one unconfirmed transaction spending [txid]:[vout] of receive address 0. */
-    private fun unconfirmedSpend(txid: String, vout: Int, valueSats: Long): String =
+    /**
+     * The answer of `GET /address/{address}/txs` that lists one transaction spending [txid]:[vout] of receive address 0, with [status]: unconfirmed
+     * unless a test gives another.
+     */
+    private fun unconfirmedSpend(txid: String, vout: Int, valueSats: Long, status: String = """{"confirmed":false}"""): String =
         """[{"txid":"${"b".repeat(64)}","vin":[{"txid":"$txid","vout":$vout,"prevout":{"scriptpubkey_address":"${watch.receiveAddress(0)}","value":$valueSats}}],""" +
-            """"vout":[{"scriptpubkey_address":"${watch.receiveAddress(1)}","value":${valueSats - 1_000}}],"status":{"confirmed":false}}]"""
+            """"vout":[{"scriptpubkey_address":"${watch.receiveAddress(1)}","value":${valueSats - 1_000}}],"status":$status}]"""
 
     private val pendingRefusal = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
 
@@ -543,6 +550,36 @@ class BtcSendNetworkTest {
         assertEquals(100_000L, spendable.pendingCoins.values.single().single().valueSats)
         val error = assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0) }
         assertEquals(pendingRefusal, error.message)
+    }
+
+    /** #3063: a coin the server lists with a height is spent only once the provider reports its listed block at that height. */
+    @Test
+    fun aCoinIsConfirmedOnlyOnceItsBlockIsReportedAtItsHeight() = runBlocking<Unit> {
+        fund()
+        val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+        for (reported in listOf("e".repeat(64), null)) {
+            if (reported == null) fake.blocks.remove(850_000L) else fake.blocks[850_000L] = reported
+
+            val spendable = BtcSend.spendable(watch, scheduler())
+
+            assertTrue(spendable.coins.isEmpty(), "block at the height: $reported; the listed block is not there, so the coin is not confirmed")
+            assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0) }
+        }
+        fake.blocks[850_000L] = LISTED_BLOCK
+        assertEquals(1, BtcSend.spendable(watch, scheduler()).coins.size, "the listed block is reported at its height, so the coin is confirmed")
+    }
+
+    /** #3063: a send of the account that the server lists with a height still holds its coins until its block is reported at that height. */
+    @Test
+    fun aListedSendWhoseBlockIsNotReportedAtItsHeightStillHoldsItsCoins() = runBlocking<Unit> {
+        val spend = fund()
+        val unchecked = """{"confirmed":true,"block_height":850001,"block_hash":"${"e".repeat(64)}","block_time":1700000000}"""
+        fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(spend.funding.txid.toString(), 0, 100_000L, unchecked)
+
+        val spendable = BtcSend.spendable(watch, scheduler())
+
+        assertTrue(spendable.coins.isEmpty(), "the send's block is not reported at its height, so its coin is still held")
+        assertEquals(listOf("${spend.funding.txid}:0"), spendable.pendingCoins.getValue("b".repeat(64)).map(::outpointOf))
     }
 
     @Test
