@@ -263,11 +263,15 @@ class WalletStore(
         false
     }
 
-    /** The metadata of wallet [id], or null if it does not exist or cannot be read. */
+    /**
+     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin record cannot be read cannot be read
+     * either, so it is never shown as a wallet without Bitcoin accounts (#2995).
+     */
     fun meta(id: String): WalletMeta? {
         val bytes = session.getRecord(id, WalletRecords.META) ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
+            readBitcoinRecord(id) ?: return null
             meta.copy(autoNameBase = storedBaseName(id) ?: return null)
         } catch (e: IOException) {
             null
@@ -504,19 +508,27 @@ class WalletStore(
 
     /**
      * The Bitcoin accounts of wallet [id], in the order they were added. A wallet with none, or with a record that cannot be read,
-     * has an empty list.
+     * has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]).
      */
-    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = bitcoinRecord(id).accounts
+    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = readBitcoinRecord(id)?.accounts.orEmpty()
 
-    /** The Bitcoin record of wallet [id]: its accounts and the profiles kept for uninstalled ones. A missing or unreadable record is empty. */
-    private fun bitcoinRecord(id: String): BitcoinRecord {
+    /**
+     * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A missing record is empty.
+     *
+     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
+     */
+    private fun bitcoinRecord(id: String): BitcoinRecord =
+        requireNotNull(readBitcoinRecord(id)) { "The Bitcoin record of wallet $id cannot be read." }
+
+    /** The Bitcoin record of wallet [id]: empty when it is missing, and null when it cannot be read. */
+    private fun readBitcoinRecord(id: String): BitcoinRecord? {
         val bytes = session.getRecord(id, WalletRecords.BITCOIN) ?: return BitcoinRecord()
         return try {
             WalletRecords.decodeBitcoinRecord(bytes)
         } catch (e: IOException) {
-            BitcoinRecord()
+            null
         } catch (e: IllegalArgumentException) {
-            BitcoinRecord()
+            null
         }
     }
 

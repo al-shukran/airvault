@@ -45,6 +45,7 @@ import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Input
 import fr.acinq.bitcoin.psbt.KeyPathWithMaster
 import fr.acinq.bitcoin.psbt.Psbt
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -223,10 +224,37 @@ class WalletStoreBitcoinTest {
             assertFailsWith<IllegalArgumentException>(other) { WalletRecords.decodeBitcoinRecord(bytes) }
         }
 
-        // The store reads a refused record as it reads any Bitcoin record it cannot decode: as no Bitcoin account.
+    }
+
+    @Test
+    fun aBitcoinRecordThatCannotBeReadMakesTheWalletUnreadableAndNoWriteReplacesIt() {
         val id = newWallet()
-        session.putRecord(id, WalletRecords.BITCOIN, withByte(0x00))
-        assertTrue(store.bitcoinAccounts(id).isEmpty())
+        store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap)
+        val second = store.bitcoinAccounts(id)[1]
+        store.saveBitcoinProfile(id, second, AccountProfile(name = "Savings"))
+        // Account 0's address in upper case: the same address, but not as the account writes it, so the record is refused on read.
+        val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)))
+        val first = record.accounts[0]
+        val damaged = WalletRecords.encodeBitcoinRecord(
+            record.copy(accounts = listOf(first.copy(firstReceiveAddress = first.firstReceiveAddress.uppercase())) + record.accounts.drop(1)),
+        )
+        session.putRecord(id, WalletRecords.BITCOIN, damaged)
+
+        // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Bitcoin account. Opening
+        // the vault keeps it.
+        assertNull(store.meta(id))
+        assertTrue(store.list().none { it.id == id })
+        store.dropIncomplete()
+        assertTrue(id in session.listWallets())
+
+        // No writer replaces the record it cannot read, so the other account and its profile are never lost.
+        assertFailsWith<IllegalArgumentException> { store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap) }
+        assertFailsWith<IllegalArgumentException> { store.installApp(id, WalletApp.BITCOIN) }
+        assertFailsWith<IllegalArgumentException> { store.uninstallApp(id, WalletApp.BITCOIN) }
+        // The profile writer reads the record itself, not through the wallet's metadata, and refuses because it cannot read it.
+        val refused = assertFailsWith<IllegalArgumentException> { store.saveBitcoinProfile(id, second, AccountProfile(name = "Spending")) }
+        assertEquals("The Bitcoin record of wallet $id cannot be read.", refused.message)
+        assertContentEquals(damaged, session.getRecord(id, WalletRecords.BITCOIN))
     }
 
     @Test
