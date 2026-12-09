@@ -1,0 +1,1 @@
+Lumio refuses to add a token whose symbol holds characters that reorder or hide text, and shows the symbol and name of a token added earlier as plain text, so a token symbol can no longer reorder the send review heading or the Amount row.

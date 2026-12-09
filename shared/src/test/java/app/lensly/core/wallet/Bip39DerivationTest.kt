@@ -6,12 +6,16 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.web3j.crypto.MnemonicUtils
 
 /**
  * The seed derivation Lensly runs itself, over bytes and character arrays. It must give the same bytes as the web3j
  * call it replaced for any word count and any passphrase, because a different seed would change every address.
+ * Robolectric: a non-ASCII passphrase is normalized with android.icu (#3066).
  */
+@RunWith(RobolectricTestRunner::class)
 class Bip39DerivationTest {
 
     private val artWords = List(23) { "abandon" } + "art"

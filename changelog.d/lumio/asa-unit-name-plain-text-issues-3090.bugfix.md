@@ -1,0 +1,1 @@
+An Algorand asset's unit name is shown as plain text in the opt-in and send reviews, the coin picker and the holdings, so a direction character its creator put in the name cannot reorder the review heading.
