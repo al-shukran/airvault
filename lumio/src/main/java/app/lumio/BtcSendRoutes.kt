@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
@@ -101,6 +102,7 @@ import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.BigInteger
@@ -169,7 +171,7 @@ private sealed interface BtcSendLoad {
  * A Bitcoin send from the paired [account] of the wallet [walletId], which is fixed. The send runs on the shared Clear Air pages: the recipient, the
  * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no key.
  * It builds the unsigned transaction from public reads, and it broadcasts only a signed answer that carries the same transaction, with every input signed.
- * The coins are read through [readCoins] when it is given (tests give it), else from the network.
+ * The coins are read through [readCoins] and the fee estimates through [readFeeEstimates] when they are given (tests give them), else from the network.
  */
 @Composable
 internal fun BtcSendRoute(
@@ -180,6 +182,7 @@ internal fun BtcSendRoute(
     mode: NetworkMode,
     onLock: () -> Unit,
     readCoins: (suspend () -> BtcSpendable)? = null,
+    readFeeEstimates: (suspend () -> Map<Int, Double>?)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -272,14 +275,20 @@ internal fun BtcSendRoute(
     val replacing = replaceable?.takeIf { it.txid == replaceTxid }
 
     // The fee rate is optional: the form starts at the server's estimate for about 30 minutes, or at the fallback rate while that is read or when
-    // no estimate comes. A rate the owner has typed is never replaced, and a blank field means the suggestion.
+    // no estimate comes. A rate the owner has typed is never replaced, and a blank field means the suggestion. An estimate that arrives while the fee
+    // sheet is open waits for it to close, so it never replaces a rate being typed there (#3112).
     LaunchedEffect(network) {
         if (feeRate.isBlank() && !feeEdited) feeRate = BtcSend.formatFeeRate(FALLBACK_FEE_RATE_SAT_PER_VB)
         val estimates = runCatching {
-            withContext(Dispatchers.IO) { app.scheduler.run(FeeEstimates(network.networkId()), Priority.FOREGROUND) }
+            if (readFeeEstimates != null) {
+                readFeeEstimates()
+            } else {
+                withContext(Dispatchers.IO) { app.scheduler.run(FeeEstimates(network.networkId()), Priority.FOREGROUND) }
+            }
         }.getOrNull()
         val suggestion = BtcSend.feeSuggestion(estimates)
         suggestedRate = suggestion.satPerVb
+        snapshotFlow { feeSheet }.first { open -> !open }
         feeRate = BtcSend.fieldAfterSuggestion(feeRate, feeEdited, suggestion.satPerVb)
     }
 
@@ -599,6 +608,8 @@ internal fun BtcSendRoute(
                     PendingCoinsRow(pendingCoinsLine(attempt, name, ZoneId.systemDefault()), replaceMinRate)
                 }
             }
+            // The field's text when the fee sheet opened. A close that applies the same text is no change, so the network's estimate can still replace it (#3101).
+            val feeAtOpen = remember(feeSheet) { feeRate }
             if (sheetRate != null) {
                 SendFeeRateSheet(
                     visible = feeSheet,
@@ -607,8 +618,8 @@ internal fun BtcSendRoute(
                     networkFee = feeRow.text,
                     timing = TIMING,
                     onApply = { text ->
+                        if (text != feeAtOpen) feeEdited = true
                         feeRate = text
-                        feeEdited = true
                     },
                     onClose = { feeSheet = false },
                     pending = pendingRow,
