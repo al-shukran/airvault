@@ -41,9 +41,10 @@ data class ParserLimits(
 
         /**
          * The most bytes of an app request's body, the bytes an app reads back from the wire. A body holds the data to sign and the
-         * parsed copy of it, so typed data of the largest size needs about twice the data limit.
+         * parsed copy of it, so typed data of the largest size needs about twice the data limit. It also holds the cancel a request
+         * carries (#2806), so it grows by the cancel's cap, as the payload bound does.
          */
-        const val MAX_APP_BODY_BYTES = 2 * MAX_SIGN_DATA_BYTES + 4096
+        const val MAX_APP_BODY_BYTES = 2 * MAX_SIGN_DATA_BYTES + MAX_CANCEL_SIGN_DATA_BYTES + 4096
 
         /**
          * The most UTF-8 bytes of the origin a request names: the wallet's word for the app that asked. The review shows it, and the

@@ -89,6 +89,13 @@ class BitcoinRequestParserTest {
         assertEquals(ParseOutcome.Refused("payload exceeds 4 bytes"), parse(cbor = ByteArray(8), limits = limits))
     }
 
+    /** The core's payload cap grew for the EVM cancel (#2806); a Bitcoin request keeps its own cap, the one Lensly 1.3.0 reads with. */
+    @Test
+    fun aBitcoinPayloadKeepsTheReleasedCap() {
+        val released = ParserLimits.MAX_SIGN_DATA_BYTES + 4096
+        assertEquals(ParseOutcome.Refused("payload exceeds $released bytes"), parse(cbor = ByteArray(released + 1)))
+    }
+
     @Test
     fun aPsbtSpendingATestnet4OutputNamesTestnet4InItsHeader() {
         val request = assertIs<ParseOutcome.Parsed>(parseOf(psbtDerivedUnder(coinType = 1L))).request

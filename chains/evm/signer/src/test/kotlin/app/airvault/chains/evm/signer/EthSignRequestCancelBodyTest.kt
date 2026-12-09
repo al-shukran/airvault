@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.web3j.utils.Numeric
 
 /** The cancel of an eth-sign-request (key 8, #2806) on its way through the Parser Sandbox: the parser, the body, and the app reading it back. */
@@ -55,6 +56,46 @@ class EthSignRequestCancelBodyTest {
             val body = EvmRequestBody.encode(EvmRequestParser.parsedOf(request))
             assertFailsWith<WireException> { EvmRequestBody.decode(body) }
         }
+    }
+
+    /**
+     * The cancel crosses the sandbox inside the body, so the body bound grows with it as the payload bound does: a send whose body fits the
+     * bound a request without a cancel had still fits beside the largest cancel. An access list grows the body fastest, as each storage key
+     * crosses as text. The headroom pays the cancel's 4-byte length, as it pays every other small field.
+     */
+    @Test
+    fun theLargestCancelFitsBesideABodyThatFitsWithoutIt() {
+        val boundWithoutCancel = 2 * ParserLimits.MAX_SIGN_DATA_BYTES + 4096
+        var low = 1
+        var high = ParserLimits.MAX_RLP_ITEMS
+        while (low < high) {
+            val middle = (low + high + 1) / 2
+            if (bodySizeOf(accessListSend(middle), cancel = null) <= boundWithoutCancel - 4) low = middle else high = middle - 1
+        }
+        val send = accessListSend(low)
+        assertTrue(bodySizeOf(send, cancel = null) <= boundWithoutCancel, "the send fits without a cancel")
+
+        val withCancel = bodySizeOf(send, ByteArray(ParserLimits.MAX_CANCEL_SIGN_DATA_BYTES) { 1 })
+
+        assertTrue(withCancel <= ParserLimits.MAX_APP_BODY_BYTES, "a body of $withCancel bytes is over the bound")
+    }
+
+    /** An EIP-1559 send whose access list holds [keys] storage keys. */
+    private fun accessListSend(keys: Int): ByteArray = checkNotNull(
+        EvmTxFixtures.transaction(
+            type = TxType.EIP1559,
+            to = EvmTxFixtures.SPENDER,
+            accessList = listOf(AccessListEntry(EvmTxFixtures.SPENDER, List(keys) { EvmTxFixtures.STORAGE_KEY })),
+        ).encode(),
+    )
+
+    /** The size of the body the parser writes for [send] with [cancel], or Int.MAX_VALUE when the parser or the transaction reader refuses it. */
+    private fun bodySizeOf(send: ByteArray, cancel: ByteArray?): Int {
+        val request = ethRequestCbor(send, DataType.TYPED_TRANSACTION)
+        val payload = if (cancel == null) request else withCancel(request, cancel)
+        val parsed = EvmRequestParser.parse(EthSignRequest.UR_TYPE, payload, ParserLimits()) as? ParseOutcome.Parsed ?: return Int.MAX_VALUE
+        if (EvmRequestBody.decode(parsed.request.body).tx !is UnsignedTx.Result.Ok) return Int.MAX_VALUE
+        return parsed.request.body.size
     }
 
     private fun bodyRequestOf(payload: ByteArray): EthSignRequest {
