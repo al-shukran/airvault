@@ -129,7 +129,8 @@ class Vault constructor(
     private val authorize: suspend () -> Boolean = { false },
     /**
      * Runs after the vault erases itself, on the owner's last allowed wrong try or on an unverifiable file (see [unlock]), once the erase is
-     * recorded (see [eraseLocked]). An explicit [wipe] does not run it, since its caller already knows the vault is gone.
+     * recorded (see [eraseLocked]). An explicit [wipe] does not run it, since its caller already knows the vault is gone. An exception it
+     * throws is dropped: the erase is still reported.
      */
     private val onErased: () -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
@@ -1390,7 +1391,15 @@ class Vault constructor(
         }
         val recorded = layout.wipeMarker.exists() || !layout.vaultKey.exists()
         eraseOwed = !recorded
-        if (recorded) onErased()
+        if (recorded) {
+            // The erase is recorded, so it is the outcome whatever the app's own erase does: a hook that throws must not turn it into a
+            // throw, which a caller would report as a lock or a failure while the wallets are gone (#3106).
+            try {
+                onErased()
+            } catch (e: Exception) {
+                // What the hook could not remove stays behind; the vault is erased either way.
+            }
+        }
         return recorded
     }
 

@@ -245,6 +245,44 @@ class VaultDuressTest {
     }
 
     @Test
+    fun anEraseWhoseAppHookThrowsIsStillReportedAsTheErase() {
+        // As above, with an app erase hook that throws: the erase is recorded, so it stays the outcome (#3106).
+        var armed = false
+        val failing = object : VaultKeys by keys {
+            override fun createFailureMacKey(seq: Long): SecretKey {
+                if (armed) throw VaultException("The Keystore refused the key.")
+                return keys.createFailureMacKey(seq)
+            }
+        }
+        var hookCalls = 0
+        vault = Vault(layout, failing, clock, KDF, onErased = {
+            hookCalls++
+            throw IllegalStateException("hook")
+        })
+        createVault()
+        val real = unlocked(attempt(APP))
+        real.createWallet()
+        real.ensurePhotoKeyRecord().fill(0)
+        photoMarkHookForTesting = {
+            if (it != null) {
+                armed = true
+                throw IllegalStateException("forced")
+            }
+        }
+
+        val result = try {
+            runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } }
+        } finally {
+            photoMarkHookForTesting = null
+        }
+
+        assertEquals(DuressResult.Erased, result)
+        assertFalse(vault.exists())
+        assertEquals(1, hookCalls)
+        real.close()
+    }
+
+    @Test
     fun aClaimThatFailsWithAnyExceptionIsRolledBackLikeAnIoFailure() {
         // The claim is the first to ask for randomness after the decoy's commit, and its RuntimeException is neither an IOException nor a
         // VaultException.
