@@ -219,7 +219,7 @@ internal fun BtcSendRoute(
     var feeSheet by remember { mutableStateOf(DebugDemoData.flag("fee:bitcoin")) }
     var changeRecipient by remember { mutableStateOf(false) }
     // Whether the owner has changed the fee field. Once they have, no suggestion replaces what they typed.
-    var feeEdited by remember { mutableStateOf(false) }
+    var feeEdited by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var recipientStatus by remember { mutableStateOf(RECIPIENT_SCAN_HINT) }

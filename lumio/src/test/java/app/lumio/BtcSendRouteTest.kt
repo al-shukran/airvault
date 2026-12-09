@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -290,6 +292,25 @@ class BtcSendRouteTest {
         assertEquals("12", sheetRate(), "A close with no change kept the fallback rate over the estimate that arrived while the sheet was open.")
     }
 
+    @Test
+    fun aRateTypedInTheFeeSheetIsKeptAcrossARotation() {
+        val restoration = StateRestorationTester(compose)
+        openFeeSheetBeforeTheEstimate(restoration)
+        rateField().performTextClearance()
+        rateField().performTextInput("5")
+        closeFeeSheet()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+
+        openFeeSheet()
+        assertEquals("5", sheetRate(), "A rotation dropped that a rate was typed, so the network's estimate replaced it (#3114).")
+    }
+
     private fun openAmountPage(available: String) {
         showSend(openVaultWithBitcoinWallet())
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -299,8 +320,8 @@ class BtcSendRouteTest {
     }
 
     /** The Amount page planned at the fallback rate, with its fee sheet open, while the fee estimates are still being read. */
-    private fun openFeeSheetBeforeTheEstimate() {
-        showSend(openVaultWithBitcoinWallet())
+    private fun openFeeSheetBeforeTheEstimate(restoration: StateRestorationTester? = null) {
+        showSend(openVaultWithBitcoinWallet(), restoration)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
         continueToAmount()
@@ -341,9 +362,9 @@ class BtcSendRouteTest {
     private fun amountSats(): Long =
         BtcSendInput.amountSats(compose.onAllNodes(hasSetTextAction())[0].fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
 
-    private fun showSend(wallet: OpenWallet) {
+    private fun showSend(wallet: OpenWallet, restoration: StateRestorationTester? = null) {
         goOnline()
-        compose.setContent {
+        val content: @Composable () -> Unit = {
             LumenTheme {
                 ClearAirTheme {
                     BtcSendRoute(
@@ -359,6 +380,7 @@ class BtcSendRouteTest {
                 }
             }
         }
+        if (restoration == null) compose.setContent(content) else restoration.setContent(content)
     }
 
     /** One confirmed plain coin of [sats] at the account's receive address 0; with [heldByPendingSend], other coins are held by a pending send. */
