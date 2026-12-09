@@ -1,0 +1,1 @@
+In a Bitcoin send, Lumio's Network Fee row and its sheet now open also when the coins cannot pay the send: the row reads "Not covered", and the sheet lets the fee rate be changed and the coins of a pending send be picked or unpicked.
