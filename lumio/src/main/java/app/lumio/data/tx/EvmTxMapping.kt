@@ -13,8 +13,11 @@ private const val MAX_MEMO_CHARS = 1_000
  * native coin, as the registry names it. The direction follows the account: a row that the account sent is OUT, one that it received is IN, and one that
  * it sent to itself is SELF. The fee is the gas of a transaction the account sent. It is set on the normal transaction only, so a token transfer of that
  * transaction does not count the fee a second time. Rows must already name the account, as [involving][app.lumio.data.provider.explorer.involving] checks.
+ *
+ * [inItsBlock] says that the network reported the block the row names as the block at its number. Only then is the row confirmed (or failed): a row
+ * whose block was not checked so is pending, with no block and no confirmations, as the explorer alone does not show that it is in the chain (#3062).
  */
-fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset): List<LumioTx> {
+fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset, inItsBlock: (ExplorerTx) -> Boolean): List<LumioTx> {
     val me = account.lowercase()
     return map { row ->
         val direction = when {
@@ -22,6 +25,9 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
             row.from == me -> TxDirection.OUT
             else -> TxDirection.IN
         }
+        val checked = inItsBlock(row)
+        val confirmations = if (checked) row.confirmations else 0L
+        val blockNumber = row.blockNumber.takeIf { checked }
         when (row) {
             is ExplorerTx.Normal -> LumioTx(
                 id = txIdOf(net, row.hash),
@@ -34,9 +40,13 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 direction = direction,
                 fee = if (row.from == me) row.gasUsed * row.gasPrice else null,
                 counterparty = counterpartyOf(direction, row.from, row.to ?: row.createdContract),
-                status = if (row.failed) TxStatus.FAILED else TxStatus.CONFIRMED,
-                confirmations = row.confirmations,
-                blockNumber = row.blockNumber,
+                status = when {
+                    !checked -> TxStatus.PENDING
+                    row.failed -> TxStatus.FAILED
+                    else -> TxStatus.CONFIRMED
+                },
+                confirmations = confirmations,
+                blockNumber = blockNumber,
                 inputData = row.input.takeIf { it != EMPTY_INPUT },
                 memo = memoOf(row.input),
             )
@@ -51,9 +61,9 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 direction = direction,
                 fee = null,
                 counterparty = counterpartyOf(direction, row.from, row.to),
-                status = TxStatus.CONFIRMED,
-                confirmations = row.confirmations,
-                blockNumber = row.blockNumber,
+                status = if (checked) TxStatus.CONFIRMED else TxStatus.PENDING,
+                confirmations = confirmations,
+                blockNumber = blockNumber,
                 inputData = null,
                 memo = null,
             )

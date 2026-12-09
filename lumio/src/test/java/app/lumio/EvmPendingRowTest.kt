@@ -135,7 +135,7 @@ class EvmPendingRowTest {
             input = "0x", createdContract = null,
         )
         val native = TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)
-        store.put(listOf(mined).toLumioTxs(from, network, native))
+        store.put(listOf(mined).toLumioTxs(from, network, native) { true })
 
         val tx = assertNotNull(stored())
         assertEquals(TxStatus.CONFIRMED, tx.status)
@@ -164,7 +164,7 @@ class EvmPendingRowTest {
             valueWei = BigInteger.valueOf(4_850_000L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
             input = "0x", createdContract = null,
         )
-        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)))
+        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { true })
 
         assertEquals(TxStatus.CONFIRMED, stored()?.status)
         assertEquals(100L, stored()?.blockNumber)
@@ -195,7 +195,7 @@ class EvmPendingRowTest {
             valueWei = BigInteger.valueOf(4_850_000L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
             input = "0x", createdContract = null,
         )
-        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)))
+        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { true })
 
         store.recordEvmPending(send(), hash)
         assertEquals(TxStatus.CONFIRMED, stored()?.status)

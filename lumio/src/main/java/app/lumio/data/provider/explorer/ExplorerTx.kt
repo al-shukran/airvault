@@ -6,7 +6,8 @@ import java.math.BigInteger
  * One row of an EVM explorer's account list. [Normal] is a transaction from the `txlist` action, and [Token] is one ERC-20 transfer from the
  * `tokentx` action. The docs of Etherscan V2, Routescan and Blockscout name no log index in either list, so a [Token] is told apart by its contract,
  * its parties and its amount, and by [Token.ordinal] for identical transfers of one transaction. Addresses are lower case. [to] is null when a
- * transaction creates a contract.
+ * transaction creates a contract. [blockHash] is the block the explorer names, or null when the row names none: the history checks it against the
+ * block at [blockNumber] before it takes the row as confirmed (#3062).
  */
 sealed interface ExplorerTx {
     val hash: String
@@ -15,6 +16,7 @@ sealed interface ExplorerTx {
     val to: String?
     val confirmations: Long
     val blockNumber: Long
+    val blockHash: String?
 
     /** A transaction that the account sent or received, with the gas it used. [failed] is true when the transaction reverted. */
     data class Normal(
@@ -32,6 +34,7 @@ sealed interface ExplorerTx {
         val input: String,
         /** The contract that this transaction created, or null. */
         val createdContract: String?,
+        override val blockHash: String? = null,
     ) : ExplorerTx
 
     /** One ERC-20 transfer of [amount] base units of [contract]. [ordinal] counts the identical transfers of one transaction, from 0. */
@@ -48,5 +51,6 @@ sealed interface ExplorerTx {
         val decimals: Int,
         val amount: BigInteger,
         val ordinal: Int = 0,
+        override val blockHash: String? = null,
     ) : ExplorerTx
 }

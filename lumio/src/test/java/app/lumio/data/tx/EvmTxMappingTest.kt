@@ -54,7 +54,18 @@ class EvmTxMappingTest {
         ordinal = ordinal,
     )
 
-    private fun map(vararg rows: ExplorerTx, account: String = me): List<LumioTx> = rows.toList().toLumioTxs(account, ETH, native)
+    private fun map(vararg rows: ExplorerTx, account: String = me): List<LumioTx> = rows.toList().toLumioTxs(account, ETH, native) { true }
+
+    /** #3062: the explorer alone does not confirm a row. One whose block was not checked is pending, with no block and no confirmations. */
+    @Test
+    fun aRowWhoseBlockWasNotCheckedIsPendingWithNoBlockAndNoConfirmations() {
+        val rows = listOf(normal(from = me, to = other), normal(from = me, to = other, failed = true), token(from = other, to = me))
+        for (tx in rows.toLumioTxs(me, ETH, native) { false }) {
+            assertEquals(TxStatus.PENDING, tx.status)
+            assertEquals(0L, tx.confirmations)
+            assertNull(tx.blockNumber)
+        }
+    }
 
     @Test
     fun aTransactionAndATokenTransferCarryTheBlockTheyAreIn() {

@@ -72,12 +72,14 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     /**
      * Ends the pending transaction [txId] of [account] as its [receipt] shows: confirmed, or failed when it reverted, with the fee it paid and its block
      * when the receipt reads them. A row that is no longer pending, such as the explorer's row of the same transaction, is left as it is, and so is a
-     * transaction the store does not hold.
+     * transaction the store does not hold. The receipt's fee is the sender's, so it is kept only on the row of a transaction the account sent, not on a
+     * received one or on a token transfer row, which an explorer row whose block was not checked yet can be (#3062).
      */
     suspend fun endPending(account: String, txId: String, receipt: EvmReceipt) {
         val tx = tx(account, txId)?.takeIf { it.status == TxStatus.PENDING } ?: return
         val status = if (receipt.success) TxStatus.CONFIRMED else TxStatus.FAILED
-        put(listOf(tx.copy(status = status, fee = receipt.feeWei ?: tx.fee, blockNumber = receipt.blockNumber ?: tx.blockNumber)))
+        val paid = tx.direction != TxDirection.IN && tx.id == txIdOf(tx.network, tx.hash)
+        put(listOf(tx.copy(status = status, fee = if (paid) receipt.feeWei ?: tx.fee else tx.fee, blockNumber = receipt.blockNumber ?: tx.blockNumber)))
     }
 
     /** The pending transactions of [account] on [network]. A row that does not open is left out. */

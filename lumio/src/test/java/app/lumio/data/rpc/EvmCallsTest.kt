@@ -1,6 +1,7 @@
 package app.lumio.data.rpc
 
 import app.lumio.data.ETH
+import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmReceipt
@@ -95,6 +96,23 @@ class EvmCallsTest {
         // Without an effective gas price the fee is left out, not guessed.
         answers["eth_getTransactionReceipt"] = "{\"status\":\"0x1\",\"gasUsed\":\"0x5208\"}"
         assertEquals(EvmReceipt(success = true), run(TxReceipt(ETH, hash)))
+    }
+
+    @Test
+    fun aBlockHashIsTheHashOfTheBlockAtThatNumberInLowerCase() {
+        answers["eth_getBlockByNumber"] = """{"number":"0x112a880","hash":"0x${"CD".repeat(32)}"}"""
+
+        assertEquals(hash, run(BlockHashAt(ETH, 18_000_000L)))
+        assertTrue(bodies.single().contains("\"params\":[\"0x112a880\",false]"))
+    }
+
+    @Test
+    fun aBlockNumberWithNoBlockYetIsNotFoundAndABlockWithoutAHashIsMalformed() {
+        answers["eth_getBlockByNumber"] = "null"
+        assertThrows(ProviderError.NotFound::class.java) { run(BlockHashAt(ETH, 18_000_000L)) }
+
+        answers["eth_getBlockByNumber"] = """{"number":"0x112a880"}"""
+        assertThrows(ProviderError.Fatal::class.java) { run(BlockHashAt(ETH, 18_000_000L)) }
     }
 
     @Test
