@@ -1083,4 +1083,146 @@ class FailureStoreTest {
 
         assertTrue(FailureDelay.unverified(open(dir).load(clock)))
     }
+
+    // Lumio 1.1.0 wrote version 7 of the failure state, without the reboot flag. A Lumio store carries it across (#2229).
+
+    private fun lumio(dir: File, keystore: VaultKeys = keys, bootCount: () -> Int? = { null }) =
+        FailureStore(dir, keystore, bootCount, readsLumio110 = true)
+
+    @Test
+    fun aVersion7RecordOfLumio110IsCarriedAcross() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        lumio(dir).initialize(clock)
+        val written = Lumio110FailureState.rewrite(dir, keys, clock)
+
+        val loaded = lumio(dir).load(clock)
+        assertFalse(FailureDelay.unverified(loaded))
+        assertEquals(written, loaded)
+
+        // The next save writes the current version, which a store without the version 7 reader reads.
+        lumio(dir).recordSuccess(loaded, clock)
+        assertEquals(FailureStore.PAYLOAD_SIZE + 32, dir.primary().readBytes().size)
+        FailureStore.forget(dir)
+        assertFalse(FailureDelay.unverified(open(dir).load(clock)))
+    }
+
+    @Test
+    fun aVersion7RecordKeepsItsCountCapAndWait() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        val store = lumio(dir)
+        store.initialize(clock)
+        var state = store.recordLimits(store.load(clock), 60_000L, 10, clock)
+        repeat(3) { state = store.recordFailure(state, clock) }
+        clock.advance(5_000)
+        val waitBefore = store.remainingWaitMs(clock, FakeClock.START_WALL)
+
+        Lumio110FailureState.rewrite(dir, keys, clock)
+        val loaded = lumio(dir).load(clock)
+
+        assertEquals(3, loaded.failures)
+        assertEquals(60_000L, loaded.capMs)
+        assertEquals(10, loaded.wipeAfter)
+        assertTrue(waitBefore > 0)
+        assertEquals(waitBefore, lumio(dir).remainingWaitMs(clock, FakeClock.START_WALL))
+    }
+
+    @Test
+    fun aVersion7RecordWhoseTimesShowARebootSetsTheRebootLatch() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        var bootCount = 7
+        val store = lumio(dir) { bootCount }
+        store.initialize(clock)
+        store.recordFailure(store.load(clock), clock)
+        Lumio110FailureState.rewrite(dir, keys, clock)
+
+        // The device reboots: the monotonic clock restarts below the failure's reading, so FailureDelay.rebootLatch sees the reboot.
+        bootCount = 8
+        clock.elapsed = 2_000L
+        assertTrue(lumio(dir) { bootCount }.load(clock).rebootSeen)
+    }
+
+    @Test
+    fun aVersion7RecordWhoseTimesShowNoRebootLeavesTheLatchClear() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        var bootCount = 7
+        val store = lumio(dir) { bootCount }
+        store.initialize(clock)
+        store.recordFailure(store.load(clock), clock)
+        Lumio110FailureState.rewrite(dir, keys, clock)
+
+        // The latch is what FailureDelay.rebootLatch gives from the times, as for a version 8 record: a boot count that differs from the
+        // recorded one does not set it (decision on #2229).
+        bootCount = 8
+        clock.advance(600_000)
+        assertFalse(lumio(dir) { bootCount }.load(clock).rebootSeen)
+    }
+
+    @Test
+    fun aDamagedVersion7RecordIsTreatedAsADamagedRecord() {
+        // The state a Lumio store loads after [damage], from a record of the current version or from Lumio 1.1.0's version 7.
+        fun loadAfter(version7: Boolean, damage: (File) -> Unit): FailureState {
+            val dir = tmp.newFolder()
+            val keystore = MemoryKeystore()
+            val clock = FakeClock()
+            val store = lumio(dir, keystore)
+            store.initialize(clock)
+            store.recordFailure(store.load(clock), clock)
+            FailureStore.forget(dir)
+            if (version7) Lumio110FailureState.rewrite(dir, keystore, clock)
+            damage(dir)
+            return lumio(dir, keystore).load(clock)
+        }
+        val damages = mapOf<String, (File) -> Unit>(
+            "a wrong MAC" to { dir ->
+                for (file in listOf(dir.primary(), dir.backup())) {
+                    val bytes = file.readBytes()
+                    bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0x01).toByte()
+                    file.writeBytes(bytes)
+                }
+            },
+            "a wrong length" to { dir -> listOf(dir.primary(), dir.backup()).forEach { it.appendBytes(byteArrayOf(0)) } },
+            "one copy unreadable" to { dir -> dir.backup().writeBytes(byteArrayOf(1, 2, 3)) },
+        )
+        for ((name, damage) in damages) {
+            assertEquals(loadAfter(version7 = false, damage), loadAfter(version7 = true, damage), name)
+        }
+    }
+
+    @Test
+    fun anUnknownVersionIsStillRefused() {
+        // Lumio 1.1.0's record with the given version byte and a valid MAC under its own key, loaded by a Lumio store.
+        fun loadWithVersion(version: Byte): FailureState {
+            val dir = tmp.newFolder()
+            val keystore = MemoryKeystore()
+            val clock = FakeClock()
+            lumio(dir, keystore).initialize(clock)
+            Lumio110FailureState.rewrite(dir, keystore, clock)
+            val payload = dir.primary().readBytes().copyOfRange(0, Lumio110FailureState.PAYLOAD_SIZE)
+            payload[magic.size] = version
+            val seq = ByteBuffer.wrap(payload).getLong(magic.size + 1)
+            val bytes = payload + macOf(keystore.failureMacKey(seq)!!, payload)
+            dir.primary().writeBytes(bytes)
+            dir.backup().writeBytes(bytes)
+            return lumio(dir, keystore).load(clock)
+        }
+
+        // Control: version 7 is read, so the refusals below come from the version byte.
+        assertFalse(FailureDelay.unverified(loadWithVersion(7)))
+        assertTrue(FailureDelay.unverified(loadWithVersion(6)))
+        assertTrue(FailureDelay.unverified(loadWithVersion(9)))
+    }
+
+    @Test
+    fun lenslyDoesNotReadVersion7() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        open(dir).initialize(clock)
+        Lumio110FailureState.rewrite(dir, keys, clock)
+
+        assertTrue(FailureDelay.unverified(open(dir).load(clock)))
+    }
 }

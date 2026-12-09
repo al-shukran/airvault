@@ -169,6 +169,8 @@ dependencies {
     testImplementation(testFixtures(project(":shared")))
     // testVaultGate: the gate fixture. The tests build real vaults, so they name the vault itself.
     testImplementation(testFixtures(project(":vault-gate")))
+    // Lumio110FailureState: the failure-state records that Lumio 1.1.0 wrote (#2229).
+    testImplementation(testFixtures(project(":vault")))
     testImplementation(project(":vault"))
     // Keys on the JVM need the native secp256k1 that :shared's own unit tests load.
     testImplementation(libs.secp256k1.kmp.jni.jvm)

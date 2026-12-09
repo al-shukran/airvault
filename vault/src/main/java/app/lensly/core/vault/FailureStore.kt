@@ -51,6 +51,11 @@ internal class FailureStore(
     private val keys: VaultKeys,
     private val readBootCount: () -> Int? = { null },
     private val write: (File, ByteArray) -> Unit = ::writeAtomically,
+    /**
+     * True when a version 7 copy, as Lumio 1.1.0 writes it, is read too (#2229). Only Lumio sets it: Lensly is installed fresh, so it
+     * keeps refusing every version but the current one.
+     */
+    private val readsLumio110: Boolean = false,
 ) {
     private val primary = File(dir, PRIMARY_FILE_NAME)
     private val backup = File(dir, BACKUP_FILE_NAME)
@@ -74,8 +79,8 @@ internal class FailureStore(
      */
     private fun read(clock: Clock, mayWrite: Boolean): FailureState? {
         val written = WRITTEN[seenKey]
-        val p = readCopy(primary)
-        val b = readCopy(backup)
+        val p = readCopy(primary, clock)
+        val b = readCopy(backup, clock)
         // The newest Delay State key the Keystore holds, or the pair this process wrote last. A pair older than either was replaced by a
         // later save, even when a failed deletion left its key behind.
         val newest = maxOf(written?.state?.seq ?: 0L, keystoreOrNull { keys.failureMacKeySeqs() }?.maxOrNull() ?: 0L)
@@ -390,27 +395,37 @@ internal class FailureStore(
         )
     }
 
-    /** The copy at [file] if it verifies under its own key, or null. A missing or unreadable file is not a copy. */
-    private fun readCopy(file: File): FailureState? {
+    /**
+     * The copy at [file] if it verifies under its own key, or null. A missing or unreadable file is not a copy. A version 7 copy, read only
+     * with [readsLumio110], has no reboot latch: the latch is derived from its times with [FailureDelay.rebootLatch] at [clock]'s time.
+     * Every other field keeps its value, and the next save writes the current version.
+     */
+    private fun readCopy(file: File, clock: Clock): FailureState? {
         val bytes = try {
             file.readBytes()
         } catch (e: IOException) {
             return null
         }
-        if (bytes.size != PAYLOAD_SIZE + MAC_SIZE || !bytes.copyOf(MAGIC.size).contentEquals(MAGIC) || bytes[MAGIC.size] != VERSION) {
-            return null
+        val version = bytes.getOrNull(MAGIC.size)
+        val payloadSize = when {
+            version == VERSION -> PAYLOAD_SIZE
+            version == LUMIO_110_VERSION && readsLumio110 -> LUMIO_110_PAYLOAD_SIZE
+            else -> return null
         }
-        val payload = bytes.copyOfRange(0, PAYLOAD_SIZE)
-        val mac = bytes.copyOfRange(PAYLOAD_SIZE, bytes.size)
+        if (bytes.size != payloadSize + MAC_SIZE || !bytes.copyOf(MAGIC.size).contentEquals(MAGIC)) return null
+        val payload = bytes.copyOfRange(0, payloadSize)
+        val mac = bytes.copyOfRange(payloadSize, bytes.size)
         // A Keystore error reading the key, or making the MAC, leaves the copy unverified. It does not fail the load. The key is named by
         // its sequence number, which is read before the MAC is checked. A wrong number names no key, or another one, so the MAC fails.
         val key = keystoreOrNull { keys.failureMacKey(ByteBuffer.wrap(payload).getLong(MAGIC.size + 1)) } ?: return null
         val expected = keystoreOrNull { macOf(key, payload) } ?: return null
         if (!MessageDigest.isEqual(mac, expected)) return null
-        return parse(payload)
+        if (version == VERSION) return parse(payload, hasRebootFlag = true)
+        return parse(payload, hasRebootFlag = false)?.let { it.copy(rebootSeen = FailureDelay.rebootLatch(it, clock)) }
     }
 
-    private fun parse(payload: ByteArray): FailureState? {
+    /** The state in [payload]. A version 7 payload has no reboot flag ([hasRebootFlag] false), and its latch is left clear here. */
+    private fun parse(payload: ByteArray, hasRebootFlag: Boolean): FailureState? {
         val buffer = ByteBuffer.wrap(payload).apply { position(MAGIC.size + 1) }
         val seq = buffer.getLong()
         val failures = buffer.getInt()
@@ -439,10 +454,14 @@ internal class FailureStore(
             TRUE_ON_DISK -> true
             else -> return null
         }
-        val rebootSeen = when (buffer.get()) {
-            FALSE_ON_DISK -> false
-            TRUE_ON_DISK -> true
-            else -> return null
+        val rebootSeen = if (!hasRebootFlag) {
+            false
+        } else {
+            when (buffer.get()) {
+                FALSE_ON_DISK -> false
+                TRUE_ON_DISK -> true
+                else -> return null
+            }
         }
         val digest = ByteArray(DIGEST_BYTES).also { buffer.get(it) }
         val keyFileDigest = if (digest.all { it == 0.toByte() }) "" else digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -486,7 +505,10 @@ internal class FailureStore(
 
         private val MAGIC = "LNFS".toByteArray(Charsets.US_ASCII)
 
-        /** The layout of a copy that this build writes and reads. A copy of any other version is not a copy, and no older layout is read. */
+        /**
+         * The layout of a copy that this build writes and reads. A copy of any other version is not a copy, except Lumio 1.1.0's version 7
+         * where the store reads it ([readsLumio110]).
+         */
         private const val VERSION: Byte = 8
 
         /** The cap on disk when the owner chose Default. Zero is outside the offered range, so it cannot be a real cap. */
@@ -511,6 +533,10 @@ internal class FailureStore(
         // Internal so the tests build records with the production layout (#2044).
         internal const val PAYLOAD_SIZE = 4 + 1 + 8 + 4 + 8 + 8 + 8 + 4 + 8 + 4 + 8 + 4 + 1 + 1 + 1 + DIGEST_BYTES
         private const val MAC_SIZE = 32
+
+        /** Lumio 1.1.0's layout (tag lumio-v1.1.0): this layout without the reboot flag. */
+        private const val LUMIO_110_VERSION: Byte = 7
+        private const val LUMIO_110_PAYLOAD_SIZE = PAYLOAD_SIZE - 1
 
         private const val STATE_UNAVAILABLE = "The Failure Delay state could not be read or written through the Keystore."
 
