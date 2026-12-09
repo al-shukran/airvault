@@ -4,7 +4,9 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -80,6 +82,13 @@ class HoldToSignTest {
      * window, so the focus change is sent on its own.
      */
     private fun windowFocus(focused: Boolean) {
+        sendWindowFocus(focused)
+        // The next frame draws what the change did, as on a device.
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    /** Sends a focus change through the view root, as [windowFocus] does, and lets the window take it in without a new frame. */
+    private fun sendWindowFocus(focused: Boolean) {
         val decor = compose.activity.window.decorView
         compose.runOnUiThread {
             val root = decor.parent
@@ -87,8 +96,49 @@ class HoldToSignTest {
         }
         compose.waitForIdle()
         assertEquals(focused, compose.runOnUiThread { decor.hasWindowFocus() }, "the window reports the focus change")
-        // The control picks the change up on the next frame, as on a device.
-        compose.mainClock.advanceTimeByFrame()
+    }
+
+    /** Set by a test: Lensly's window loses focus right after the next frame, before the code that frame resumed goes on. */
+    private var loseFocusAfterNextFrame = false
+
+    /**
+     * Shows the control after a frame watcher that runs on every frame before the control's own code does. Once
+     * [loseFocusAfterNextFrame] is set, the watcher takes the window focus away after the next frame has run and before the hold
+     * that frame resumed goes on, as the view root does when another window takes focus between that frame and the sign call.
+     */
+    private fun showControlWithFocusWatcher() {
+        signed = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LaunchedEffect(Unit) {
+                while (true) {
+                    withFrameNanos {}
+                    if (loseFocusAfterNextFrame) {
+                        loseFocusAfterNextFrame = false
+                        // The view root's own handling of the focus change, run now instead of from its queued message.
+                        val root = compose.activity.window.decorView.parent
+                        root.javaClass.getMethod("windowFocusChanged", Boolean::class.javaPrimitiveType).invoke(root, false)
+                        root.javaClass.getDeclaredMethod("handleWindowFocusChanged").apply { isAccessible = true }.invoke(root)
+                    }
+                }
+            }
+            LumenTheme {
+                HoldToSignButton(enabled = true, onSign = { signed++ })
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** Advances the clock a frame at a time until a hold signs, and returns the number of frames it took. */
+    private fun framesUntilSigned(): Int {
+        val before = signed
+        var frames = 0
+        while (signed == before && frames < 1_000) {
+            compose.mainClock.advanceTimeByFrame()
+            frames++
+        }
+        assertEquals(before + 1, signed, "a hold with focus kept signs, so the test is not vacuous")
+        return frames
     }
 
     /** The long-press action TalkBack and switch access send for "double tap and hold". */
@@ -371,6 +421,93 @@ class HoldToSignTest {
         assertEquals(0, signed, "the long-press action does not sign before the full hold time")
         compose.mainClock.advanceTimeBy(400L)
         assertEquals(1, signed, "with focus kept, the long-press action signs once the fill is full")
+    }
+
+    @Test
+    fun focusLostRightAfterTheFrameThatFillsATouchHoldSignsNothing() {
+        showControlWithFocusWatcher()
+
+        press()
+        val frames = framesUntilSigned()
+        release()
+        compose.mainClock.advanceTimeBy(1_000L)
+
+        // The same hold again, with focus lost right after the frame that fills the bar and before the sign call.
+        press()
+        repeat(frames - 1) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, signed, "the second hold has not signed one frame before the bar is full")
+        loseFocusAfterNextFrame = true
+        compose.mainClock.advanceTimeByFrame()
+        assertFalse(compose.runOnUiThread { compose.activity.window.decorView.hasWindowFocus() }, "the watcher took focus away")
+        // Focus comes back before the next frame, so the frame never shows the loss.
+        sendWindowFocus(true)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+
+        assertEquals(1, signed, "a touch hold whose window lost focus after its last frame signs nothing")
+        assertEquals(0, fillWidth(), "the ended hold leaves no bar behind while the finger is still down")
+    }
+
+    @Test
+    fun focusLostRightAfterTheFrameThatFillsTheLongPressHoldSignsNothing() {
+        showControlWithFocusWatcher()
+
+        assistiveLongPress()
+        val frames = framesUntilSigned()
+        compose.mainClock.advanceTimeBy(1_000L)
+
+        // The same long press again, with focus lost right after the frame that fills the bar and before the sign call.
+        assistiveLongPress()
+        repeat(frames - 1) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, signed, "the second long press has not signed one frame before the bar is full")
+        loseFocusAfterNextFrame = true
+        compose.mainClock.advanceTimeByFrame()
+        assertFalse(compose.runOnUiThread { compose.activity.window.decorView.hasWindowFocus() }, "the watcher took focus away")
+        // Focus comes back before the next frame, so the frame never shows the loss.
+        sendWindowFocus(true)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+
+        assertEquals(1, signed, "a long-press hold whose window lost focus after its last frame signs nothing")
+        assertEquals(0, fillWidth(), "the ended hold leaves no bar behind")
+    }
+
+    @Test
+    fun aFocusLossThatEndsBeforeTheNextFrameStillEndsATouchHold() {
+        showControl(enabled = true)
+
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        // Another window takes focus and gives it back before Lensly draws its next frame.
+        sendWindowFocus(false)
+        sendWindowFocus(true)
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, fillWidth(), "the focus loss emptied the bar")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the focus loss ended the hold; the finger still down does not resume it")
+        release()
+        compose.mainClock.advanceTimeBy(1_000L)
+
+        press()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed, "a fresh hold signs, so the test is not vacuous")
+    }
+
+    @Test
+    fun aFocusLossThatEndsBeforeTheNextFrameStillEndsTheLongPressHold() {
+        showControl(enabled = true)
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        // Another window takes focus and gives it back before Lensly draws its next frame.
+        sendWindowFocus(false)
+        sendWindowFocus(true)
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(0, fillWidth(), "the focus loss emptied the bar")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the focus loss ended the long-press hold")
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed, "a fresh long press signs, so the test is not vacuous")
     }
 
     @Test

@@ -1,6 +1,7 @@
 package app.lensly.ui.sign
 
 import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -33,6 +34,7 @@ import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -73,8 +75,9 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * false the control takes no press at all, and it reads as disabled.
  *
  * On both routes below, a hold starts only while Lensly's window has focus, and the window losing focus (to a dialog, the
- * notification shade, or another app's window that takes focus, such as an opened bubble or a floating window) ends the hold and
- * leaves no bar behind. Focus coming back does not resume it: a fresh hold is needed (#3089).
+ * notification shade, or another app's window that takes focus, such as an opened bubble or a floating window) ends the hold at
+ * once and leaves no bar behind, also when focus comes back before the next frame. Focus coming back does not resume it: a fresh
+ * hold is needed (#3089).
  *
  * TalkBack and switch access reach the control through its long-press action, which [enabled] alone exposes; it has no click
  * action, so a double tap does nothing. The long-press action runs the same full fill over [HOLD_TO_SIGN_MILLIS] before [onSign].
@@ -98,17 +101,30 @@ internal fun HoldToSignButton(
     val currentOnSign by rememberUpdatedState(onSign)
     val currentEnabled by rememberUpdatedState(enabled)
     val scope = rememberCoroutineScope()
-    // The hold started by the long-press action, which has no finger to lift.
+    // The hold started by the long-press action, which has no finger to lift, and the hold started by a finger.
     var assistiveHold by remember { mutableStateOf<Job?>(null) }
-    // Lensly's window loses focus when another window takes it. Without focus no hold starts.
-    val windowInfo = LocalWindowInfo.current
-    val windowFocused = windowInfo.isWindowFocused
-    // A hold that is cut off by the control becoming disabled, or by the window losing focus, leaves no bar behind.
-    LaunchedEffect(enabled, windowFocused) {
-        if (!enabled || !windowFocused) {
+    var touchHold by remember { mutableStateOf<Job?>(null) }
+    // A hold that is cut off by the control becoming disabled leaves no bar behind.
+    LaunchedEffect(enabled) {
+        if (!enabled) {
             assistiveHold?.cancel()
             fill.snapTo(0f)
         }
+    }
+    // Lensly's window loses focus when another window takes it. Without focus no hold starts. Each loss ends a running hold at
+    // once, from the view root's own focus callback, so a loss that focus comes back from before the next frame ends it too.
+    val windowInfo = LocalWindowInfo.current
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val onFocusChange = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (!focused) {
+                assistiveHold?.cancel()
+                touchHold?.cancel()
+                scope.launch { fill.snapTo(0f) }
+            }
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(onFocusChange)
+        onDispose { view.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(onFocusChange) }
     }
     // Another app's activity over Lensly pauses it. A pause ends a long-press hold and leaves no bar behind.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -141,7 +157,6 @@ internal fun HoldToSignButton(
                         assistiveHold = scope.launch {
                             fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
                             if (!currentEnabled || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-                            if (!windowInfo.isWindowFocused) return@launch
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             currentOnSign()
                             fill.animateTo(0f, tween(RELEASE_MILLIS))
@@ -152,21 +167,22 @@ internal fun HoldToSignButton(
                     disabled()
                 }
             }
-            // A focus change restarts the press handling, so a finger already down when focus comes back starts no hold.
-            .pointerInput(enabled, windowFocused) {
-                if (!enabled || !windowFocused) return@pointerInput
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 // The pointer waits are their own restricted scopes, so the animation runs outside them, as a child job.
                 coroutineScope {
                     while (true) {
                         awaitPointerEventScope { awaitUnobscuredDown() }
+                        // A window without focus takes no press. Only a new press starts a hold, so a finger already down when
+                        // focus comes back, or when a hold ended on a focus loss, starts none.
+                        if (!windowInfo.isWindowFocused) continue
                         tick.tap()
                         val hold = launch {
                             fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
-                            // The restart above runs on the next frame; focus lost in the last frame of the fill still signs nothing.
-                            if (!windowInfo.isWindowFocused) return@launch
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             currentOnSign()
                         }
+                        touchHold = hold
                         awaitPointerEventScope { waitForUpUnlessObscured() }
                         hold.cancel()
                         fill.animateTo(0f, tween(RELEASE_MILLIS))
