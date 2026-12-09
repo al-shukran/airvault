@@ -171,7 +171,8 @@ private sealed interface BtcSendLoad {
  * A Bitcoin send from the paired [account] of the wallet [walletId], which is fixed. The send runs on the shared Clear Air pages: the recipient, the
  * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no key.
  * It builds the unsigned transaction from public reads, and it broadcasts only a signed answer that carries the same transaction, with every input signed.
- * The coins are read through [readCoins] and the fee estimates through [readFeeEstimates] when they are given (tests give them), else from the network.
+ * The coins are read through [readCoins], the account's send attempts through [readStoredAttempts] and the fee estimates through [readFeeEstimates] when
+ * they are given (tests give them), else from the network and the vault.
  */
 @Composable
 internal fun BtcSendRoute(
@@ -183,6 +184,7 @@ internal fun BtcSendRoute(
     onLock: () -> Unit,
     readCoins: (suspend () -> BtcSpendable)? = null,
     readFeeEstimates: (suspend () -> Map<Int, Double>?)? = null,
+    readStoredAttempts: (suspend () -> List<SendAttempt>)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -268,7 +270,7 @@ internal fun BtcSendRoute(
 
     // The attempts this vault stored for the account; none when no vault is open or they cannot be read, so no pending send's coins are offered.
     suspend fun readAttempts(): List<SendAttempt> =
-        runCatching { vault?.attempts?.attemptsOf(selected.account.receiveAddress(0)) }.getOrNull().orEmpty()
+        runCatching { readStoredAttempts?.invoke() ?: vault?.attempts?.attemptsOf(selected.account.receiveAddress(0)) }.getOrNull().orEmpty()
 
     // The pending send whose coins the fee sheet offers, and the one this send replaces: that send, once the owner picked its coins.
     val replaceable = spendable?.let { BtcSend.replaceableAttempt(it, attempts) }
@@ -379,7 +381,7 @@ internal fun BtcSendRoute(
     fun useMax() {
         val pool = spendable ?: return
         runCatching {
-            BtcSend.maxAmountSats(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.feeRate(feeRate))
+            BtcSend.maxAmountSats(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.feeRate(feeRate), attempts)
         }
             .onSuccess { max ->
                 max?.let { amount = BtcSend.formatAmount(it) }

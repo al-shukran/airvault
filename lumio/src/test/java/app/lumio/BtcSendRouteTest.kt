@@ -46,7 +46,13 @@ import app.lumio.btc.OrdState
 import app.lumio.btc.PENDING_SPEND_WORDS
 import app.lumio.btc.SHORT_CHOICE_WORDS
 import app.lumio.btc.btcText
+import app.lumio.btc.outpointOf
 import app.lumio.btc.scriptOf
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.SendAttempt
 import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
@@ -63,6 +69,7 @@ import fr.acinq.bitcoin.TxIn
 import fr.acinq.bitcoin.TxOut
 import java.io.File
 import java.io.IOException
+import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -91,6 +98,10 @@ class BtcSendRouteTest {
     /** The coins the next read gives. */
     @Volatile
     private var coins: BtcSpendable = poolOf(100_000L)
+
+    /** The send attempts the next read of the vault gives. */
+    @Volatile
+    private var stored: List<SendAttempt> = emptyList()
 
     /** Whether the next read of the coins fails. */
     @Volatile
@@ -243,6 +254,33 @@ class BtcSendRouteTest {
     }
 
     @Test
+    fun useMaxDoesNotNameAPendingSendLumioHasNoAttemptFor() {
+        // #3117: one plain coin of 700 sat, which the fee takes down to less than the dust limit; the other coins are held by a pending send that Lumio
+        // has no attempt for, so Pending Send cannot replace or cancel it.
+        coins = poolOf(700L, heldByPendingSend = true)
+        openAmountPage("${btcText(700L)} available")
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(AUTO_CHOICE_SHORT_WORDS) || shownPart(PENDING_SPEND_WORDS) }
+
+        assertFalse(shownPart(PENDING_SPEND_WORDS), "Use Max names a Pending Send that Lumio has no attempt for.")
+        assertTrue(shownPart(AUTO_CHOICE_SHORT_WORDS), "Use Max says why it cannot fill the amount.")
+    }
+
+    @Test
+    fun useMaxNamesThePendingSendLumioCanReplace() {
+        // The same coins, but the pending send that holds the other coin is an attempt Lumio stored, so Pending Send can replace or cancel it.
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held))
+        openAmountPage("${btcText(700L)} available")
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(AUTO_CHOICE_SHORT_WORDS) || shownPart(PENDING_SPEND_WORDS) }
+
+        assertTrue(shownPart(PENDING_SPEND_WORDS), "Use Max does not point to the Pending Send that can replace or cancel the send holding the coins.")
+        assertFalse(shownPart(AUTO_CHOICE_SHORT_WORDS), "Use Max shows the automatic choice's words for a send Lumio can replace.")
+    }
+
+    @Test
     fun closingTheFeeSheetWithNoChangeLetsTheEstimateReplaceTheFallbackRate() {
         openFeeSheetBeforeTheEstimate()
         closeFeeSheet()
@@ -376,6 +414,7 @@ class BtcSendRouteTest {
                         onLock = {},
                         readCoins = { if (readFails) throw IOException("unreachable") else coins },
                         readFeeEstimates = { estimates.await() },
+                        readStoredAttempts = { stored },
                     )
                 }
             }
@@ -383,8 +422,11 @@ class BtcSendRouteTest {
         if (restoration == null) compose.setContent(content) else restoration.setContent(content)
     }
 
-    /** One confirmed plain coin of [sats] at the account's receive address 0; with [heldByPendingSend], other coins are held by a pending send. */
-    private fun poolOf(sats: Long, heldByPendingSend: Boolean = false): BtcSpendable {
+    /**
+     * One confirmed plain coin of [sats] at the account's receive address 0; with [heldByPendingSend], other coins are held by a pending send, and
+     * [pendingCoins] are the coins each pending transaction holds, by its txid.
+     */
+    private fun poolOf(sats: Long, heldByPendingSend: Boolean = false, pendingCoins: Map<String, List<BtcCoin>> = emptyMap()): BtcSpendable {
         val funding = Transaction(
             version = 2,
             txIn = listOf(TxIn(OutPoint(TxHash(ByteVector32(ByteArray(32) { sats.toByte() })), 0L), ByteVector.empty, 0xFFFFFFFFL)),
@@ -395,9 +437,35 @@ class BtcSendRouteTest {
             listOf(BtcCoin(funding, 0, 0, 0)),
             nextChangeIndex = 0,
             heldByPendingSend = heldByPendingSend,
+            pendingCoins = pendingCoins,
             states = mapOf((funding.txid.toString() to 0) to OrdState.PLAIN),
         )
     }
+
+    /** A coin of [sats] at the account's receive address 0 that a pending send spends. */
+    private fun pendingCoin(sats: Long): BtcCoin {
+        val funding = Transaction(
+            version = 2,
+            txIn = listOf(TxIn(OutPoint(TxHash(ByteVector32(ByteArray(32) { 0x5A })), 0L), ByteVector.empty, 0xFFFFFFFFL)),
+            txOut = listOf(TxOut(Satoshi(sats), ByteVector(scriptOf(BtcNetwork.TESTNET4, account.receiveAddress(0))))),
+            lockTime = 0L,
+        )
+        return BtcCoin(funding, 0, 0, 0)
+    }
+
+    /** The attempt Lumio stored for the pending send [PENDING_TXID], which spends [coin]. */
+    private fun attemptSpending(coin: BtcCoin) = SendAttempt(
+        index = 0,
+        kind = AttemptKind.SEND,
+        txid = PENDING_TXID,
+        plannedFee = BigInteger.valueOf(282),
+        sentAtMs = 0L,
+        status = AttemptStatus.PENDING,
+        chain = "bitcoin:testnet4",
+        slot = AttemptSlot.Bitcoin(listOf(outpointOf(coin))),
+        feeDetail = AttemptFeeDetail.Bitcoin(141),
+        sendId = "pending-send",
+    )
 
     /** The send pages need a connection to review, so the test reports one: Robolectric starts with no network. */
     private fun goOnline() {
@@ -440,6 +508,7 @@ class BtcSendRouteTest {
         const val READ_FAILED = "The Bitcoin network could not be read. Try again."
         const val SHEET_LINE = "Changes apply when you close this sheet."
         const val USE_MAX_SHORT = "The confirmed balance does not cover the fee."
+        val PENDING_TXID = "b".repeat(64)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
