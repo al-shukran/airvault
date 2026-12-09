@@ -16,14 +16,13 @@ import java.math.BigInteger
  * its slot. Each is planned under the send's ID, so its broadcast is stored as the next attempt of the send.
  *
  * A transaction is placed in a slot only when the slot is the send's beyond doubt: every attempt is of the same send, on the account's network, and
- * holds the same lease and rounds; the lease is there; the signing account is the account the attempts were read under; the network has not passed
+ * holds the same lease and rounds; the lease is there; the signing account is the account that broadcast every attempt; the network has not passed
  * the last valid round; and the fee is above the fee of every attempt.
  */
 object AlgorandSlot {
     /**
-     * The account that signs a transaction placed in a slot. [address] is the account the attempts were read under (TxAttemptStore.attemptsOf), whose
-     * seal binds each attempt to it; [signer] is its 32-byte public key, [fingerprint] the wallet's master fingerprint and [accountIndex] the N of
-     * m/44'/283'/N'/0/0.
+     * The account that signs a transaction placed in a slot. [address] is the account that broadcast every attempt of the send ([SendAttempt.account]);
+     * [signer] is its 32-byte public key, [fingerprint] the wallet's master fingerprint and [accountIndex] the N of m/44'/283'/N'/0/0.
      */
     class Account(val network: NetworkId, val address: String, val signer: ByteArray, val fingerprint: Long, val accountIndex: Int)
 
@@ -175,7 +174,10 @@ object AlgorandSlot {
         val sendId = requireNotNull(attempts.first().sendId) { "These attempts are not this send's." }
         val network = TxStore.networkKey(account.network)
         require(attempts.all { it.chain == network && it.sendId == sendId }) { "These attempts are not this send's." }
-        require(account.signer.size == AlgoAddress.PUBLIC_KEY_BYTES && AlgoAddress.encode(account.signer) == account.address) {
+        require(
+            account.signer.size == AlgoAddress.PUBLIC_KEY_BYTES && AlgoAddress.encode(account.signer) == account.address &&
+                attempts.all { it.account == account.address },
+        ) {
             "The signing key is not the key of the account that made this send."
         }
         val slots = attempts.map { it.slot as? AttemptSlot.Algorand }.toSet()

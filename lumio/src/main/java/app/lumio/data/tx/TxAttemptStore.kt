@@ -75,7 +75,7 @@ sealed interface AttemptFeeDetail {
 
 /**
  * One broadcast of a send as the store reads it: its place among the send's attempts, and what the attempt holds. [amount] is in base units of [asset],
- * which [recipient] receives. [amount], [asset], [recipient], [feeDetail] and [sendId] are null for an attempt stored before they were kept.
+ * which [recipient] receives. [amount], [asset], [recipient], [feeDetail], [sendId] and [account] are null for an attempt stored before they were kept.
  */
 data class SendAttempt(
     val index: Int,
@@ -94,6 +94,8 @@ data class SendAttempt(
     val maxFeePerGas: BigInteger? = null,
     /** The ID of the send the attempt belongs to, so that a transaction placed in its slot is stored as its next attempt. */
     val sendId: String? = null,
+    /** The address of the account that broadcast the attempt, so that only that account places a transaction in the attempt's slot. */
+    val account: String? = null,
 )
 
 /** The attempt that broadcast a transaction, and how many attempts its send has. */
@@ -119,6 +121,7 @@ private class AttemptPayload(
     val feeDetail: AttemptFeeDetail? = null,
     val maxFeePerGas: String? = null,
     val sendId: String? = null,
+    val account: String? = null,
 )
 
 /**
@@ -159,6 +162,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             feeDetail = feeDetail,
             maxFeePerGas = maxFeePerGas?.toString(),
             sendId = sendId,
+            account = account,
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
@@ -235,6 +239,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             feeDetail = payload.feeDetail,
             maxFeePerGas = payload.maxFeePerGas?.let { BigInteger(it) },
             sendId = payload.sendId,
+            account = payload.account,
         )
     } catch (e: GeneralSecurityException) {
         null

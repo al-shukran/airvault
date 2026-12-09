@@ -54,6 +54,7 @@ class AlgorandSlotTest {
         chain: String = TxStore.networkKey(ALGORAND_TESTNET),
         plannedFee: BigInteger = send.fee,
         txid: String = "TX$index",
+        account: String? = AlgoAddress.encode(signer),
     ) = SendAttempt(
         index = index,
         kind = if (index == 0) AttemptKind.SEND else AttemptKind.CANCEL,
@@ -64,6 +65,7 @@ class AlgorandSlotTest {
         chain = chain,
         slot = slot,
         sendId = sendId,
+        account = account,
     )
 
     private fun leaseHex(): String = (AlgorandSend.attemptSlot(send).lease)!!
@@ -158,10 +160,14 @@ class AlgorandSlotTest {
     fun aKeyThatIsNotTheSendersIsRefused() {
         val wrongKey = AlgorandSlot.Account(ALGORAND_TESTNET, AlgoAddress.encode(signer), other, 1L, 0)
         val wrongAddress = AlgorandSlot.Account(ALGORAND_TESTNET, AlgoAddress.encode(other), signer, 1L, 0)
-        for (wrong in listOf(wrongKey, wrongAddress)) {
+        // A key that matches its own address, of an account that did not broadcast the send.
+        val anotherAccount = AlgorandSlot.Account(ALGORAND_TESTNET, AlgoAddress.encode(other), other, 1L, 0)
+        for (wrong in listOf(wrongKey, wrongAddress, anotherAccount)) {
             assertFailsWith<IllegalArgumentException> { AlgorandSlot.cancelOf(listOf(attempt()), wrong, funds, fee) }
             assertFailsWith<IllegalArgumentException> { AlgorandSlot.replaceOf(listOf(attempt()), wrong, funds, other, BigInteger.ONE, null, fee) }
         }
+        // An attempt that does not name the account that broadcast it, among attempts that do.
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.cancelOf(listOf(attempt(), attempt(index = 1, account = null)), account, funds, fee) }
     }
 
     @Test
