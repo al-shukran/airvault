@@ -10,6 +10,7 @@ import app.lumio.data.tx.TxStore
 import app.lumio.send.cancel.EvmFee
 import app.lumio.send.cancel.ReplacementFee
 import java.math.BigInteger
+import java.util.Locale
 
 /**
  * The cancel of a pending EVM send (#2805): a transaction from the sending account to itself, of 0 in the native coin with no data, in the send's
@@ -19,6 +20,11 @@ import java.math.BigInteger
 object EvmCancel {
     private val TRANSFER = BigInteger.valueOf(EvmSend.TRANSFER_GAS)
     private val TWO = BigInteger.valueOf(2)
+    private val MAX_ESTIMATE = BigInteger.valueOf(EvmSend.MAX_TRANSFER_ESTIMATE)
+
+    /** The cancel page's words when the endpoint estimates the cancel above [EvmSend.MAX_TRANSFER_ESTIMATE] (#3069). */
+    private val ESTIMATE_TOO_HIGH = "The endpoint estimated more than %,d gas for this cancel, far more than a plain transfer costs. Lumio did not build the cancel."
+        .format(Locale.US, EvmSend.MAX_TRANSFER_ESTIMATE)
 
     /**
      * The cancel of the send [sendId] from [from], the account [index] of its wallet, on [chain], whose broadcasts are [attempts]. Its nonce is the
@@ -94,14 +100,17 @@ object EvmCancel {
 
     /**
      * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
-     * starts the fee, and the gas of a 0 transfer to [from]. It reads through the RPC scheduler, so the caller runs it off the main thread.
+     * starts the fee, and the gas of a 0 transfer to [from]. An estimate above the send's ceiling ([EvmSend.MAX_TRANSFER_ESTIMATE]) builds no cancel:
+     * it throws [RpcFailure] with the words the cancel page shows (#3069). It reads through the RPC scheduler, so the caller runs it off the main thread.
      */
     suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, sendId: String, attempts: List<SendAttempt>): PreparedSend {
         // Debug builds only: a funded balance, as the send has. Release builds read the network.
         val balance = DebugEvmFunds.balance() ?: reads.balance(chain, from, Priority.FOREGROUND)
         val quote = reads.fees(chain, Priority.FOREGROUND)
         val fast = ReplacementFee.evmFast(EvmFee(quote.baseFee * TWO + quote.priorityFee, quote.priorityFee))
-        val gas = gasLimitOf(reads.estimateGas(chain, from, from, BigInteger.ZERO, "0x", Priority.FOREGROUND))
+        val estimate = reads.estimateGas(chain, from, from, BigInteger.ZERO, "0x", Priority.FOREGROUND)
+        if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
+        val gas = gasLimitOf(estimate)
         return build(chain, index, from, sendId, attempts, fast, gas, balance)
     }
 }
