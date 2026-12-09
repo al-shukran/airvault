@@ -43,6 +43,7 @@ import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirField
+import app.lumio.ui.kit.ClearAirLineBox
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStopSlider
@@ -219,9 +220,9 @@ private fun NoncesInUseSection(inUse: NoncesInUse, next: Long, typed: String, wa
     warning?.let {
         // The mark hangs: a second line of the sentence starts under its first word, not under the mark.
         Row(modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter).fillMaxWidth().semantics(mergeDescendants = true) {}) {
-            Text(text = "!", style = ClearAirType.label, color = palette.sparkText)
+            Text(text = "!", style = NONCE_WARNING, color = palette.sparkText)
             Spacer(Modifier.width(ClearAirSpacing.xxs))
-            Text(text = it, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
+            Text(text = it, style = NONCE_WARNING, color = palette.sparkText, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -231,25 +232,32 @@ private fun NoncesInUseSection(inUse: NoncesInUse, next: Long, typed: String, wa
 private fun NonceChoice(title: String, line: String, selected: Boolean, onClick: () -> Unit) {
     val palette = LocalClearAirPalette.current
     val shape = RoundedCornerShape(18.dp)
+    // The edge sits outside the padding, as the frame's box draws it: 69 dp tall with the hairline, 71 dp selected.
+    val edge = if (selected) 2.dp else 1.dp
     Row(
         modifier = Modifier
             .padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter)
             .fillMaxWidth()
             .clip(shape)
-            .border(if (selected) 2.dp else 1.dp, if (selected) palette.ink else palette.hairline, shape)
+            .border(edge, if (selected) palette.ink else palette.hairline, shape)
             .background(palette.sheet)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = ClearAirSpacing.md, vertical = 14.dp),
+            .padding(horizontal = ClearAirSpacing.md + edge, vertical = 14.dp + edge),
         verticalAlignment = Alignment.Top,
     ) {
         ClearAirRadio(selected = selected)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink)
-            Text(text = line, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
+            Text(text = title, style = CHOICE_TITLE, color = palette.ink)
+            Text(text = line, style = CHOICE_LINE, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
+
+// Whole line boxes, as the frame's lines are: a trimmed single line would leave each row about 8 dp shorter than drawn.
+private val CHOICE_TITLE = ClearAirType.rowTitle.copy(lineHeightStyle = ClearAirLineBox)
+private val CHOICE_LINE = ClearAirType.caption.copy(lineHeightStyle = ClearAirLineBox)
+private val NONCE_WARNING = ClearAirType.label.copy(lineHeightStyle = ClearAirLineBox)
 
 /** The stop of the slider that [fields] sit nearest to, by the priority fee against the suggested one. Off the stops, it is the nearest one. */
 internal fun stopOf(suggested: PreparedSend, fields: EvmAdvancedFields): FeeStop {
