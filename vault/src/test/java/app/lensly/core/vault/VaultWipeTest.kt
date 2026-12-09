@@ -7,6 +7,7 @@ import java.util.concurrent.RejectedExecutionException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +39,33 @@ class VaultWipeTest {
         layout.photoDir(1).mkdirs()
         File(layout.photoDir(1), "IMG_2.jpg").writeBytes(byteArrayOf(13))
         return layout
+    }
+
+    @Test
+    fun anErrorInEveryOverwriteStillTriesAndDeletesEveryFileAndKeepsTheMarker() {
+        // #2956: the first shred whose overwrite threw an Error ended the erase, so the key file and every file after it stayed.
+        val layout = populated()
+        val files = (layout.root.walkTopDown() + layout.photos.walkTopDown()).filter { it.isFile }.toList()
+        val tried = mutableSetOf<File>()
+        val error = InternalError("vm")
+        shredOverwriteForTesting = {
+            tried += it
+            throw error
+        }
+
+        val thrown = try {
+            assertFailsWith<InternalError> { wipeVault(layout) {} }
+        } finally {
+            shredOverwriteForTesting = null
+        }
+
+        assertSame(error, thrown)
+        assertEquals(emptyList(), files.filterNot { it in tried }, "every file is handed to the overwrite")
+        assertFalse(layout.exists())
+        assertEquals(listOf(layout.wipeMarker), layout.root.listFiles().orEmpty().toList(), "only the marker is left")
+        assertFalse(layout.photos.exists())
+        // The erase did not end as it should, so the marker stays and the next gate runs it again.
+        assertTrue(layout.isPartial())
     }
 
     @Test

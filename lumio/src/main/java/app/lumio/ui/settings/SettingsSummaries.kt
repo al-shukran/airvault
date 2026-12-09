@@ -16,7 +16,7 @@ fun displaySummary(settings: DisplaySettings): String =
 /** The one-line state under the Transactions row: whether spam is hidden, and the Last Chance pause before a send. */
 fun transactionsSummary(settings: TransactionSettings): String {
     val spam = if (settings.hideSpam) "Spam hidden" else "Spam shown"
-    val pause = if (settings.lastChanceSeconds == 0) "sends at once" else "${settings.lastChanceSeconds} s last chance before sending"
+    val pause = if (settings.lastChanceSeconds == 0) "waits for Send Now" else "${settings.lastChanceSeconds} s last chance before sending"
     return "$spam · $pause"
 }
 

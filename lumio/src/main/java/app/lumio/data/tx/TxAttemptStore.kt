@@ -1,8 +1,11 @@
 package app.lumio.data.tx
 
+import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
+import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.TxAttemptDao
 import app.lumio.data.db.TxAttemptRow
+import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
 import java.math.BigInteger
 import java.security.GeneralSecurityException
@@ -161,9 +164,16 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
     }
 
-    /** Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. */
+    /**
+     * Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. The log is then truncated
+     * when an attempt was deleted, so it holds no copy of the deleted attempts.
+     */
     suspend fun removeAccounts(accounts: Collection<String>) {
-        for (account in accounts) dao.deleteAccount(keys.accountKey(account))
+        var removed = 0
+        for (account in accounts) {
+            removed += dao.deleteAccount(keys.accountKey(account))
+        }
+        if (removed > 0) truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
     }
 
     /** The attempts of the send [sendId], in the order they were broadcast. An attempt that does not open under the key is left out. */
@@ -197,10 +207,14 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 
     /**
      * Deletes every attempt that does not open under the key: those of a vault that a Duress Password unlock replaced, whose key no session holds.
-     * The caller truncates the log after it, as TxStore.purgeUnreadable does.
+     * The log is truncated when an attempt was deleted.
      */
     suspend fun purgeUnreadable() {
-        for (row in dao.all()) if (open(row) == null) dao.delete(row.sendKey, row.attemptIndex)
+        var removed = 0
+        for (row in dao.all()) {
+            if (open(row) == null) removed += dao.delete(row.sendKey, row.attemptIndex)
+        }
+        if (removed > 0) truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
     }
 
     private fun open(row: TxAttemptRow): SendAttempt? = try {

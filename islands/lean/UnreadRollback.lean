@@ -660,7 +660,7 @@ def reviewDecl : String := "\n".intercalate [
   "        val origin = request.origin",
   "        if (origin != null && !isSingleLinePrintable(origin)) throw Refusal(UNREADABLE_ORIGIN)",
   "        // Typed data is reviewed on the chain its domain names (see reviewChainId). A request that names no chain is refused.",
-  "        val chainId = reviewChainId(parsed) ?: throw Refusal(NO_NETWORK)",
+  "        val chainId = reviewChainId(parsed) ?: throw Refusal(noChainRefusal(parsed))",
   "        EvmReviewResult.Ok(Build(parsed, sender, derivationPath, chainId).build().checked())",
   "    } catch (refusal: Refusal) {",
   "        EvmReviewResult.Refused(refusal.reason, refusal.rows)",

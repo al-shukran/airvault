@@ -1,8 +1,12 @@
 package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -28,9 +32,11 @@ import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.btc.EsploraServers
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
+import app.lumio.ui.settings.BitcoinServersSettings
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,8 +51,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The send screens at a font scale of 1.3 (#1972). At 360 dp the fee sheet's title breaks only between words and its last line is inside the
  * compose root. At 360 dp and 412 dp each group of the recipient address stays on one line and the next line starts under the first. The
- * recipient is the one the signed payload names, read back from it; a Bitcoin address is measured at 360 dp as well. Other widths and font
- * scales are not measured here.
+ * recipient is the one the signed payload names, read back from it; a Bitcoin address is measured at 360 dp as well. Each status mark ("! ..."),
+ * on the Review, amount, Coin control and Bitcoin fee pages and under the Bitcoin servers in Settings, is shown whole over as many lines as it
+ * takes (#2934). Other widths and font scales are not measured here.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -137,7 +144,7 @@ class SendTextWrappingTest {
     }
 
     @Composable
-    private fun amountPage() {
+    private fun amountPage(amountError: String? = null) {
         SendAmountPage(
             symbol = "ETH",
             toTitle = "Long Term Savings for the Family",
@@ -149,7 +156,7 @@ class SendTextWrappingTest {
             onAsset = null,
             amount = "0.25",
             onAmount = {},
-            amountError = null,
+            amountError = amountError,
             leaves = "Leaves 12.2466001 ETH after the fee",
             onUseMax = {},
             networkName = "Ethereum",
@@ -248,18 +255,142 @@ class SendTextWrappingTest {
         )
     }
 
+    /**
+     * Each warning on the Review page is shown whole (#2934): its last line ends at the end of the warning, no line is wider than its box and no
+     * line is cut off at the bottom. The warnings are the nonce warning of EvmAdvanced and a lookalike warning that ends in a grouped address.
+     */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun eachReviewWarningIsShownWhole() {
+        val warnings = listOf(
+            "Nonce 5 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee.",
+            "Looks like FelixStone but differs. FelixStone is saved as ${groupAddress(BOOK_ADDRESS)}.",
+        )
+        setAtFontScale { Review(rows = listOf(SummaryRow("Amount", "0.01 MON")), toAddress = to, warnings = warnings) }
+
+        warnings.forEach(::assertStatusShownWhole)
+    }
+
+    /** The first-time line and the notice of the Review page are shown whole, as its warnings are (#2934). */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theReviewFirstTimeLineAndNoticeAreShownWhole() {
+        val firstTime = "First time sending here. Compare every group with where you got it."
+        val notice = "The sign request could not be made. Try again."
+        setAtFontScale { Review(rows = listOf(SummaryRow("Amount", "0.01 MON")), toAddress = to, firstTime = firstTime, notice = notice) }
+
+        assertStatusShownWhole(firstTime)
+        assertStatusShownWhole(notice)
+    }
+
+    /** The amount error under the amount is shown whole (#2934). */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theAmountErrorIsShownWhole() {
+        val error = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
+        setAtFontScale { amountPage(amountError = error) }
+
+        assertStatusShownWhole(error)
+    }
+
+    /** The fee rate warning of the Bitcoin fee sheet is shown whole (#2934). */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theBitcoinFeeRateWarningIsShownWhole() {
+        setAtFontScale {
+            SendFeeRateSheet(
+                visible = true,
+                suggestedRate = 2.0,
+                rate = 10.0,
+                networkFee = "0.0000141 BTC",
+                timing = "Arrives in about 10 minutes",
+                onApply = {},
+                onClose = {},
+            )
+        }
+
+        assertStatusShownWhole("The fee rate is more than 3 times the suggested rate.")
+    }
+
+    /** The refusal on the Coin control page is shown whole (#2934). */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theCoinControlRefusalIsShownWhole() {
+        val refusal = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
+        setAtFontScale {
+            SendCoinControlPage(
+                amount = "0.001 BTC",
+                coins = listOf(SendCoin(value = "0.0005 BTC", address = BITCOIN, ticked = true)),
+                onToggle = {},
+                change = "0 BTC",
+                fee = "0.0000141 BTC",
+                refusal = refusal,
+                canReview = false,
+                onReview = {},
+                backLabel = "Amount",
+                offline = null,
+                onBack = {},
+                onLock = {},
+            )
+        }
+
+        assertStatusShownWhole(refusal)
+    }
+
+    /** An error under the Bitcoin servers in Settings is shown whole (#2934). */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun aSettingsErrorIsShownWhole() {
+        val error = "The Bitcoin servers could not be saved. Check the addresses and try again."
+        setAtFontScale {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                BitcoinServersSettings(
+                    mainnet = EsploraServers.MAINNET_DEFAULT,
+                    testnet4 = EsploraServers.TESTNET4_DEFAULT,
+                    indexer = "",
+                    error = error,
+                    onApply = { _, _ -> },
+                    onIndexer = {},
+                    onReset = {},
+                )
+            }
+        }
+
+        assertStatusShownWhole(error)
+    }
+
+    /**
+     * The status mark "! [text]" is shown whole: its last line ends at the end of the text, no line is cut off at the bottom or wider than its box,
+     * and it takes more than one line, so the check shows the wrapping.
+     */
+    private fun assertStatusShownWhole(text: String) {
+        val shown = "! $text"
+        val node = compose.onNodeWithText(shown, useUnmergedTree = true).fetchSemanticsNode()
+        val layout = layoutOf(node)
+        assertEquals(shown.length, layout.getLineEnd(layout.lineCount - 1), "the status is cut after \"${shown.take(layout.getLineEnd(layout.lineCount - 1))}\"")
+        assertFalse(layout.didOverflowHeight, "the last line of \"$text\" is cut off at the bottom")
+        assertFitsItsBox(node, layout, "\"$text\"")
+        assertTrue(layout.lineCount > 1, "\"$text\" fits on one line, so this test shows nothing about wrapping")
+    }
+
     @Composable
-    private fun Review(rows: List<SummaryRow>, toAddress: String) {
+    private fun Review(
+        rows: List<SummaryRow>,
+        toAddress: String,
+        warnings: List<String> = emptyList(),
+        firstTime: String? = null,
+        notice: String? = null,
+    ) {
         SendReviewPage(
             heading = AnnotatedString("Send 0.01 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
             toDetail = "Your account",
             toAddress = toAddress,
             validLine = "Address is valid on Monad Testnet",
-            firstTime = null,
+            firstTime = firstTime,
             rows = rows,
-            warnings = emptyList(),
-            notice = null,
+            warnings = warnings,
+            notice = notice,
             onShow = {},
             onEdit = {},
             backLabel = "Amount",
@@ -291,6 +422,9 @@ class SendTextWrappingTest {
 
         /** A testnet Bitcoin address, which has no 0x prefix. */
         const val BITCOIN = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+
+        /** The address book's address for the name the recipient looks like. */
+        const val BOOK_ADDRESS = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeA00"
     }
 
     /** Every line of the text is whole words: the lines, joined by one space, are the text. */

@@ -66,7 +66,8 @@ data class PairedWallet(
     /**
      * The address keys of each Bitcoin account, from [BtcAddressKeys]: its addresses out to the window of its [bitcoinUsed]. They are read when the wallet
      * is built, on the thread that reads it, so no screen derives them. A copy with other accounts gives their [bitcoinUsed] too, and an account derived
-     * before is read from the cache, not derived again.
+     * before is read from the cache, not derived again. Build a wallet or a copy only inside a wallet read ([BtcAddressKeys.inOneRead]): one built
+     * outside it after a lock keeps what it derives (#2927).
      */
     val bitcoinKeys: List<List<String>> = bitcoin.mapIndexed { index, account ->
         BtcAddressKeys.of(id, account, bitcoinUsed.getOrElse(index) { BtcUsed.NONE }.window)

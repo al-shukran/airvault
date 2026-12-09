@@ -92,4 +92,24 @@ class ScanQueueTest {
         assertEquals(ScanEvent.Progress(jobId = 3L, checked = 2), received.await())
         database.close()
     }
+
+    /** Issue #2938: a job that [ScanQueue.complete] removes leaves none of its sealed payload in the database file or its log when complete returns. */
+    @Test
+    fun completeLeavesNoDeletedJobInTheDatabaseOrItsLog() = runBlocking {
+        val file = File(tmp.root, "complete.db")
+        val database = LumioDatabase.open(context, file)
+        val queue = queueOn(database)
+        val id = queue.enqueue(job("wallet-a", Priority.BACKGROUND))
+        val sealed = database.scanJobs().all().single().payload
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        val files = { listOf(file, File(tmp.root, "complete.db-wal")).filter { it.exists() } }
+        assertTrue("the fixture holds the job before the delete", files().any { it.readBytes().containsBytes(sealed) })
+
+        assertTrue(queue.complete(id))
+
+        assertEquals(0, database.scanJobs().all().size)
+        files().forEach { assertFalse("${it.name} holds a deleted job", it.readBytes().containsBytes(sealed)) }
+        database.close()
+    }
+
 }

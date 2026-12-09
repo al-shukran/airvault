@@ -1,6 +1,7 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -29,6 +30,22 @@ class ReviewPoolTest {
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
         vault = Vault(layout, keys, clock, KDF)
+    }
+
+    @Test
+    fun shredExceptTriesEveryFileAndRethrowsTheFirstFailureWithTheLaterOnesSuppressed() {
+        // #2956: the first file whose overwrite failed ended the shred, so the later files kept their bytes.
+        val dir = File(tmp.root, "pool").apply { mkdirs() }
+        listOf("a.bin", "b.bin").forEach { name ->
+            File(dir, name).apply {
+                writeBytes(ByteArray(16))
+                assertTrue(setWritable(false))
+            }
+        }
+
+        val thrown = assertFailsWith<IOException> { ReviewPool.shredExcept(dir, emptySet()) }
+
+        assertEquals(1, thrown.suppressed.size, "the second file was tried")
     }
 
     @Test

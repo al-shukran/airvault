@@ -152,4 +152,69 @@ class CacheTest {
 
         override fun decode(bytes: ByteArray): Long = bytes.decodeToString().toLong()
     }
+
+    /** The database file and its log of [name], as a copy of the database taken now would hold them. */
+    private fun databaseFiles(name: String): List<File> = listOf(File(tmp.root, name), File(tmp.root, "$name-wal")).filter { it.exists() }
+
+    /** Truncates the log, so the writes so far are in the file, as they are after a checkpoint. */
+    private fun checkpoint(database: LumioDatabase) {
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+    }
+
+    /** Issue #2938: a deleted value leaves none of its sealed bytes in the database file or its log when the delete returns. */
+    @Test
+    fun deleteLeavesNoDeletedValueInTheDatabaseOrItsLog() = runBlocking {
+        val database = LumioDatabase.open(context, File(tmp.root, "delete.db"))
+        val cache = Cache(database.kv(), keys(), FakeClock(1L))
+        cache.put(CachePolicy.Immutable, "block:7", "value-to-delete".toByteArray())
+        val sealed = database.kv().all().single().v
+        checkpoint(database)
+        assertTrue("the fixture holds the value before the delete", databaseFiles("delete.db").any { it.readBytes().containsBytes(sealed) })
+
+        cache.delete(CachePolicy.Immutable, "block:7")
+
+        assertEquals(0, database.kv().all().size)
+        databaseFiles("delete.db").forEach { assertFalse("${it.name} holds a deleted value", it.readBytes().containsBytes(sealed)) }
+        database.close()
+    }
+
+    /** Issue #2938: a value that [Cache.retainStored] removes leaves none of its sealed bytes in the database file or its log. */
+    @Test
+    fun retainStoredLeavesNoRemovedValueInTheDatabaseOrItsLog() = runBlocking {
+        val database = LumioDatabase.open(context, File(tmp.root, "retain.db"))
+        val cache = Cache(database.kv(), keys(), FakeClock(1L))
+        cache.put(CachePolicy.LastKnown, "wallet-1|eth|0xabc", "1 ETH".toByteArray())
+        val sealed = database.kv().all().single().v
+        checkpoint(database)
+        assertTrue("the fixture holds the value before the removal", databaseFiles("retain.db").any { it.readBytes().containsBytes(sealed) })
+
+        cache.retainStored(CachePolicy.LastKnown) { false }
+
+        assertEquals(0, database.kv().all().size)
+        databaseFiles("retain.db").forEach { assertFalse("${it.name} holds a removed value", it.readBytes().containsBytes(sealed)) }
+        database.close()
+    }
+
+    /** Issue #2938: an evicted value leaves none of its sealed bytes in the database file or its log when the eviction returns. */
+    @Test
+    fun evictionLeavesNoEvictedValueInTheDatabaseOrItsLog() = runBlocking {
+        val clock = FakeClock(0L)
+        val database = LumioDatabase.open(context, File(tmp.root, "evict.db"))
+        val cache = Cache(database.kv(), keys(), clock, immutableCapBytes = 300L)
+        val value = ByteArray(100) { 1 }
+        cache.put(CachePolicy.Immutable, "a", value)
+        clock.now = 1L
+        cache.put(CachePolicy.Immutable, "b", value)
+        val sealed = database.kv().all().single { it.atMs == 0L }.v
+        checkpoint(database)
+        assertTrue("the fixture holds the evicted value before the eviction", databaseFiles("evict.db").any { it.readBytes().containsBytes(sealed) })
+
+        clock.now = 2L
+        cache.put(CachePolicy.Immutable, "c", value)
+
+        assertNull(cache.get(CachePolicy.Immutable, "a"))
+        databaseFiles("evict.db").forEach { assertFalse("${it.name} holds an evicted value", it.readBytes().containsBytes(sealed)) }
+        database.close()
+    }
+
 }

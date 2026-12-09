@@ -25,6 +25,14 @@ import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
+import app.airvault.core.model.Curve
+import app.airvault.core.signer.EcdsaSignature
+import app.airvault.core.signer.KeyAccess
+import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKey
+
+/** The refusal of scripts that are not the request's own (BtcParsedScripts.kt, internal to the signer module). */
+private const val NOT_THIS_REQUEST = "The scripts read before the keys were opened are not this request's."
 
 class BtcSignerRefusalTest {
     private val seed = BitcoinVectors.seed()
@@ -327,6 +335,234 @@ class BtcSignerRefusalTest {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(legacy, 0, 0, 100_000L), legacy, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(legacy, 90_000L))
         assertTrue(BtcFixtures.signerOf(legacy, seed).sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(seed)).psbt.inputs[0].partialSigs.isNotEmpty())
+    }
+
+
+    /**
+     * Each refusal that the request gives alone runs before the signer reads or derives any key, so a request it refuses for such a reason reads
+     * no key (Refs #2955). Every case but the first two has an input of this Account before the refused part, so a signer that checks inputs in
+     * order would read that input's key first. A key that the review needs (the owner check of an input and the own Change Output) is read only
+     * after every such refusal.
+     */
+    @Test
+    fun aRefusalThatNeedsNoKeyReadsNoKey() {
+        val owned = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, 100_000L), native, 0, 0)
+        val second = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 1, 50_000L, salt = 2), native, 0, 1)
+        val pays = outputs(native, 90_000L)
+        val two = BtcFixtures.psbt(listOf(owned, second), pays)
+        val otherOutputs = BtcFixtures.psbt(listOf(owned), listOf(TxOut(Satoshi(90_000L), ByteVector(native.scriptPubKey(0, 6)))))
+        val legacy = BtcAccount.fromSeed(seed, testnet4, ScriptType.LEGACY)
+        val taproot = BtcAccount.fromSeed(seed, testnet4, ScriptType.TAPROOT)
+        val otherAccount = BtcAccount.fromSeed(seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1)
+        val foreign = BtcAccount.fromSeed(ByteArray(16) { 9 }, testnet4, ScriptType.NATIVE_SEGWIT)
+        val twoClaims = (two.inputs[1] as Input.WitnessInput.PartiallySignedWitnessInput).let {
+            val third = BtcFixtures.psbt(listOf(BtcFixtures.Spend(BtcFixtures.funding(native, 0, 2, 1L, salt = 3), native, 0, 2)), pays)
+            it.copy(derivationPaths = it.derivationPaths + third.inputs[0].derivationPaths)
+        }
+        val unsigned = BtcFixtures.psbt(listOf(owned), pays)
+        val withScriptSig = unsigned.copy(
+            global = unsigned.global.copy(
+                tx = unsigned.global.tx.copy(txIn = unsigned.global.tx.txIn.map { it.copy(signatureScript = ByteVector("00")) }),
+            ),
+        )
+        val taprootSpend = BtcFixtures.Spend(BtcFixtures.funding(taproot, 0, 0, 100_000L), taproot, 0, 0)
+        val taprootPsbt = BtcFixtures.psbt(listOf(taprootSpend), outputs(taproot, 90_000L))
+        val taprootInput = taprootPsbt.inputs[0] as Input.WitnessInput.PartiallySignedWitnessInput
+        val legacySpend = BtcFixtures.Spend(BtcFixtures.funding(legacy, 0, 0, 100_000L), legacy, 0, 0)
+        val legacyPsbt = BtcFixtures.psbt(listOf(legacySpend), outputs(legacy, 90_000L))
+        val legacyInput = legacyPsbt.inputs[0] as Input.NonWitnessInput.PartiallySignedNonWitnessInput
+        val legacyAsWitness = Input.WitnessInput.PartiallySignedWitnessInput(
+            txOut = legacySpend.funding.txOut[0],
+            nonWitnessUtxo = legacySpend.funding,
+            sighashType = null,
+            partialSigs = emptyMap(),
+            derivationPaths = legacyInput.derivationPaths,
+            redeemScript = null,
+            witnessScript = null,
+            ripemd160 = emptySet(),
+            sha256 = emptySet(),
+            hash160 = emptySet(),
+            hash256 = emptySet(),
+            taprootKeySignature = null,
+            taprootDerivationPaths = emptyMap(),
+            taprootInternalKey = null,
+            unknown = emptyList(),
+        )
+        val strict = InputVerificationPolicy.STRICT
+        val cases = listOf(
+            KeyFreeCase("Lumio's mark missing", native, unsigned, BtcRefusal.SourceExcluded, sourcePolicy = SigningSourcePolicy.COMPANION_ONLY),
+            KeyFreeCase(
+                "one output spent by two inputs",
+                native,
+                Psbt(unsigned.global.tx.copy(txIn = unsigned.global.tx.txIn + unsigned.global.tx.txIn)),
+                BtcRefusal.DuplicateInput(1),
+            ),
+            KeyFreeCase(
+                "input 1 without its previous transaction",
+                native,
+                two.copy(inputs = listOf(two.inputs[0], BtcFixtures.psbt(listOf(owned, second), pays, withPreviousTransaction = false).inputs[1])),
+                BtcRefusal.MissingPreviousTransaction(1),
+            ),
+            KeyFreeCase(
+                "input 1 with the previous transaction of another output",
+                native,
+                two.copy(inputs = listOf(two.inputs[0], legacyInput(BtcFixtures.funding(native, 0, 1, 50_000L, salt = 9)))),
+                BtcRefusal.PreviousTransactionMismatch(1),
+            ),
+            KeyFreeCase(
+                "input 1 of another script type",
+                native,
+                BtcFixtures.psbt(listOf(owned, BtcFixtures.Spend(BtcFixtures.funding(legacy, 0, 0, 50_000L, salt = 2), legacy, 0, 0)), pays),
+                BtcRefusal.ScriptTypeNotUsed(1),
+            ),
+            KeyFreeCase(
+                "input 1 under another account",
+                native,
+                BtcFixtures.psbt(listOf(owned, BtcFixtures.Spend(BtcFixtures.funding(otherAccount, 0, 0, 5L, salt = 2), otherAccount, 0, 0)), pays),
+                BtcRefusal.InputOutsideAccount(1),
+            ),
+            KeyFreeCase(
+                "input 1 claiming two keys",
+                native,
+                two.copy(inputs = listOf(two.inputs[0], twoClaims)),
+                BtcRefusal.InconsistentOwnership(1),
+            ),
+            KeyFreeCase(
+                "a segwit input with only its previous transaction",
+                native,
+                BtcFixtures.previousTransactionOnly(owned, pays),
+                BtcRefusal.SegwitWithoutWitness(0),
+            ),
+            KeyFreeCase(
+                "a sighash other than ALL",
+                native,
+                BtcFixtures.psbt(listOf(owned), pays, sighash = SigHash.SIGHASH_NONE),
+                BtcRefusal.SighashNotAll(0),
+            ),
+            KeyFreeCase(
+                "an amount beyond the supply",
+                native,
+                BtcFixtures.psbt(listOf(owned), outputs(native, 1L shl 62)),
+                BtcRefusal.AmountOutOfRange,
+            ),
+            KeyFreeCase(
+                "outputs worth more than the inputs",
+                native,
+                BtcFixtures.psbt(listOf(owned), outputs(native, 200_000L)),
+                BtcRefusal.OutputsExceedInputs,
+            ),
+            KeyFreeCase(
+                "spent scripts read from another order of inputs",
+                native,
+                two,
+                NOT_THIS_REQUEST,
+                scripts = BtcParsedScripts.of(BtcFixtures.psbt(listOf(second, owned), pays)),
+            ),
+            KeyFreeCase("output scripts read from another request", native, unsigned, NOT_THIS_REQUEST, scripts = BtcParsedScripts.of(otherOutputs)),
+            KeyFreeCase(
+                "unverified amounts not confirmed",
+                native,
+                BtcFixtures.psbt(listOf(owned), pays, withPreviousTransaction = false),
+                BtcRefusal.ConfirmationRequired,
+                inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING,
+                signOnly = true,
+            ),
+            KeyFreeCase(
+                "no input of this Account",
+                native,
+                BtcFixtures.psbt(listOf(BtcFixtures.Spend(BtcFixtures.funding(foreign, 0, 0, 100_000L), foreign, 0, 0)), pays),
+                BtcRefusal.NothingToSign,
+                signOnly = true,
+            ),
+            KeyFreeCase(
+                "reviewed fields that do not rebuild the transaction",
+                native,
+                withScriptSig,
+                BtcRefusal.SigningFailed(0, "the reviewed fields do not rebuild the transaction"),
+                signOnly = true,
+            ),
+            KeyFreeCase(
+                "a taproot input without its internal key",
+                taproot,
+                taprootPsbt.copy(inputs = listOf(taprootInput.copy(taprootInternalKey = null))),
+                BtcRefusal.SigningFailed(0, "the taproot input has no internal key"),
+                signOnly = true,
+            ),
+            KeyFreeCase(
+                "a legacy input with a redeem script that is not its output's",
+                legacy,
+                legacyPsbt.copy(inputs = listOf(legacyInput.copy(redeemScript = Script.pay2wpkh(legacy.publicKey(0, 0))))),
+                BtcRefusal.SigningFailed(0, "the redeem script does not match the output"),
+                signOnly = true,
+            ),
+            KeyFreeCase(
+                "a witness input that spends a legacy output",
+                legacy,
+                legacyPsbt.copy(inputs = listOf(legacyAsWitness)),
+                BtcRefusal.SigningFailed(0, "the output's script is not one this signer signs"),
+                signOnly = true,
+            ),
+        )
+        val keyReads = mutableListOf<String>()
+        for (case in cases) {
+            val keys = CountingKeys(WalletKeyAccess(seed))
+            val signer = BtcSigner(
+                case.account.network,
+                case.account.scriptType,
+                case.account.accountIndex,
+                case.account.masterFingerprint,
+                keys,
+                case.inputPolicy,
+                case.sourcePolicy,
+            )
+            val scripts = case.scripts ?: BtcParsedScripts.of(case.psbt)
+            val calls = buildList<Pair<String, () -> Unit>> {
+                if (!case.signOnly) add("review" to { signer.review(case.psbt, scripts) })
+                add("sign" to { signer.sign(case.psbt, scripts, keys) })
+            }
+            for ((call, block) in calls) {
+                val name = "${case.name} ($call)"
+                val thrown = assertFailsWith<Exception>(name) { block() }
+                val reason = (thrown as? BtcRefusedException)?.refusal ?: thrown.message
+                assertEquals(case.refusal, reason, name)
+                if (keys.reads > 0) keyReads += "$name: ${keys.reads} key reads"
+                keys.reads = 0
+            }
+        }
+        assertEquals(emptyList<String>(), keyReads, "A refusal that needs no key reads none")
+    }
+
+    /** A request [psbt] that [account]'s signer refuses with [refusal] (a BtcRefusal, or the message of any other refusal) before any key. */
+    private class KeyFreeCase(
+        val name: String,
+        val account: BtcAccount,
+        val psbt: Psbt,
+        val refusal: Any,
+        val scripts: BtcParsedScripts? = null,
+        val inputPolicy: InputVerificationPolicy = InputVerificationPolicy.STRICT,
+        val sourcePolicy: SigningSourcePolicy = SigningSourcePolicy.ANY,
+        /** True for a refusal that only signing makes: the review alone accepts the request. */
+        val signOnly: Boolean = false,
+    )
+
+    /** Keys that count every public key read and every signature, the two ways a signer uses a key. */
+    private class CountingKeys(private val inner: KeyAccess) : KeyAccess by inner {
+        var reads = 0
+
+        override fun publicKey(curve: Curve, path: Path): PublicKey {
+            reads++
+            return inner.publicKey(curve, path)
+        }
+
+        override fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature {
+            reads++
+            return inner.signEcdsaSecp256k1(path, digest32)
+        }
+
+        override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray {
+            reads++
+            return inner.signSchnorrBip340(path, digest32, tweak)
+        }
     }
 
     /**
