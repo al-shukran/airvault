@@ -14,8 +14,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,12 +34,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.theme.LenslyPillShape
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -58,6 +63,10 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * while the finger is still down, with a Confirm haptic. A tick plays when a press starts. A press that reaches the window
  * through a covering window starts no hold, and a covering window that appears mid-press cancels the hold. While [enabled] is
  * false the control takes no press at all, and it reads as disabled.
+ *
+ * TalkBack and switch access reach the control through its long-press action, which [enabled] alone exposes; it has no click
+ * action, so a double tap does nothing. The long-press action runs the same full fill over [HOLD_TO_SIGN_MILLIS] before [onSign].
+ * The control becoming disabled during that fill cancels it, and a touch press that starts takes the bar over and cancels it too.
  */
 @Composable
 internal fun HoldToSignButton(
@@ -70,9 +79,16 @@ internal fun HoldToSignButton(
     val haptics = LocalHapticFeedback.current
     val fill = remember { Animatable(0f) }
     val currentOnSign by rememberUpdatedState(onSign)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val scope = rememberCoroutineScope()
+    // The hold started by the long-press action, which has no finger to lift.
+    var assistiveHold by remember { mutableStateOf<Job?>(null) }
     // A hold that is cut off by the control becoming disabled leaves no bar behind.
     LaunchedEffect(enabled) {
-        if (!enabled) fill.snapTo(0f)
+        if (!enabled) {
+            assistiveHold?.cancel()
+            fill.snapTo(0f)
+        }
     }
     Box(
         modifier = modifier
@@ -82,7 +98,22 @@ internal fun HoldToSignButton(
             .background(if (enabled) MaterialTheme.colorScheme.onSurface else colors.surfaceVariant)
             .semantics {
                 role = Role.Button
-                if (!enabled) disabled()
+                if (enabled) {
+                    onLongClick {
+                        assistiveHold?.cancel()
+                        tick.tap()
+                        assistiveHold = scope.launch {
+                            fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
+                            if (!currentEnabled) return@launch
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            currentOnSign()
+                            fill.animateTo(0f, tween(RELEASE_MILLIS))
+                        }
+                        true
+                    }
+                } else {
+                    disabled()
+                }
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
