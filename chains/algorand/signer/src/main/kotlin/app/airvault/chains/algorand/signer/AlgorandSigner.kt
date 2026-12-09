@@ -33,13 +33,17 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
     /**
      * Reads the request before any key is opened: its sign request, and the transaction its sign data reads to. A request to sign a message is
      * refused here, since Lensly signs only transactions. A transaction that a rule of the check refuses from the transaction alone
-     * ([AlgorandRequestCheck.requestOnlyRefusal]) is [AlgorandDecoded.Rejected] with that rule's reason, so no key is opened for it (#2887).
+     * ([AlgorandRequestCheck.requestOnlyRefusal]) is [AlgorandDecoded.Rejected] with that rule's reason, so no key is opened for it (#2887). So is
+     * a request whose header does not name exactly one signer on the request's own path, which [sign] refuses from the request and its header
+     * alone (#3060). A path that is not m/44'/283'/N'/0/0 is already refused by [AlgoSignRequest.decode].
      */
     override fun decode(request: AppRequest): AlgorandDecoded {
         val algo = when (val decoded = AlgoSignRequest.decode(request.body)) {
             is AlgoSignRequest.Result.Ok -> decoded.request
             is AlgoSignRequest.Result.Rejected -> return AlgorandDecoded.Rejected(AlgorandRefusals.shown(decoded.reason))
         }
+        val path = request.header.signers.singleOrNull()?.path
+        if (path != algo.derivationPath) return AlgorandDecoded.Rejected(AlgorandRequestCheck.PATH_REFUSED)
         if (algo.signType != AlgoSignType.TRANSACTION) return AlgorandDecoded.Rejected(AlgorandRequestCheck.NOT_A_TRANSACTION)
         val txn = try {
             AlgoTxnDecoder.decode(algo.signData)
