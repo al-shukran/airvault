@@ -167,7 +167,7 @@ class EvmCancelTest {
             fun prepareAt(gas: Long): PreparedSend {
                 estimate.set(gas)
                 val reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString()))))
-                return runBlocking { EvmCancel.prepare(reads, mainnet, from, 0, SEND, attempts) }
+                return runBlocking { EvmCancel.load(reads, mainnet, from, 0, SEND, attempts).fresh }
             }
 
             assertEquals(BigInteger.valueOf(1_500_000L), prepareAt(1_000_000L).gasLimit)

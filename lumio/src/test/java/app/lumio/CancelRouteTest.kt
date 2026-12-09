@@ -34,6 +34,14 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.evm.EvmCancel
+import app.lumio.evm.EvmSignedCancel
+import app.lumio.evm.RpcFailure
+import app.lumio.evm.StoredCancel
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.clockOf
+import app.lensly.core.wallet.toHex
+import org.web3j.crypto.Hash
+import kotlin.test.assertContentEquals
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.send.cancel.EvmFee
@@ -71,6 +79,7 @@ class CancelRouteTest {
     private val from = AccountAddresses.addressAt(HdWallet(Mnemonic.toSeed(EvmFixtures.artMnemonic)).accountXpub(), 0)
     private val requestId = ByteArray(16) { 7 }
     private val txid = "0x" + "ab".repeat(32)
+    private val signedAtMs = 1_765_000_000_000L
     private lateinit var database: LumioDatabase
     private lateinit var store: TxAttemptStore
 
@@ -121,6 +130,9 @@ class CancelRouteTest {
         broadcasts: AtomicInteger,
         network: () -> String = { txid },
         onLeave: () -> Unit = {},
+        stored: StoredCancel? = null,
+        storedCopy: EvmCancelCopy? = null,
+        broadcastStored: suspend (StoredCancel) -> String = { error("No stored cancel.") },
     ) {
         compose.setContent {
             LumenTheme {
@@ -141,6 +153,9 @@ class CancelRouteTest {
                         offline = null,
                         onLock = {},
                         newRequestId = { requestId.copyOf() },
+                        stored = stored,
+                        storedCopy = storedCopy,
+                        broadcastStored = broadcastStored,
                     )
                 }
             }
@@ -148,6 +163,153 @@ class CancelRouteTest {
     }
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** The cancel Lensly signed with the send: nonce 41 at 14 gwei and a 2 gwei tip, 21,000 gas, read at [signedAtMs]. */
+    private val presigned = PreparedSend(
+        sepolia, 0, from, from, BigInteger.ZERO, 41, BigInteger.valueOf(21_000), BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L),
+        BigInteger.TEN.pow(18), sendId = send.sendId,
+    )
+
+    /** The send stored as its only attempt with the cancel Lensly signed with it, and that cancel as Lumio reads it back from the store. */
+    private fun storedSendWithItsCancel(): Pair<SendAttempt, StoredCancel> {
+        val signature = TxSigner.signatureOf(presigned.payload, EvmSigned(presigned.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+        val signed = EvmSignedCancel(presigned, signature, checkNotNull(presigned.tx.encodeSigned(signature)), signedAtMs)
+        runBlocking { store.recordEvmBroadcast(send, "0x" + "11".repeat(32), cancel = signed) }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        return attempts.single() to checkNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+    }
+
+    /**
+     * Shows the flow of the send with its stored cancel, whose fee is low when blocks take [blocksTake] per gas, and sends it through
+     * [EvmCancel.sendStored] with the account's confirmed transaction count [confirmed] and the endpoint [network]. It returns the bytes sent.
+     */
+    private fun showStoredFlow(
+        broadcasts: AtomicInteger,
+        confirmed: Long = 41,
+        blocksTake: BigInteger = BigInteger.valueOf(10_000_000_000L),
+        network: (ByteArray) -> String = { raw -> "0x" + Hash.sha3(raw).toHex() },
+    ): Pair<StoredCancel, MutableList<ByteArray>> {
+        val (first, stored) = storedSendWithItsCancel()
+        val fresh = EvmCancel.build(
+            sepolia, 0, from, send.sendId, listOf(first), EvmFee(BigInteger.valueOf(15_000_000_000L), BigInteger.valueOf(2_000_000_000L)),
+            BigInteger.valueOf(21_000), BigInteger.TEN.pow(18),
+        )
+        val sent = mutableListOf<ByteArray>()
+        showFlow(
+            fresh, first, broadcasts,
+            stored = stored,
+            storedCopy = evmCancelCopyOf(stored.cancel, first, "PulsarNova", "PulsarNova #5", null, stored.signedAtMs, blocksTake),
+            broadcastStored = { kept ->
+                EvmCancel.sendStored(kept, confirmedNonce = { confirmed }) { raw ->
+                    broadcasts.incrementAndGet()
+                    sent += raw
+                    network(raw)
+                }
+            },
+        )
+        return stored to sent
+    }
+
+    /** #2806 T5: Cancel This Send on a stuck send sends the cancel Lensly signed with it at once, as it is, with no trip to Lensly. */
+    @Test
+    fun aStuckSendsStoredCancelIsSentAtOnceAndStoredAsItsCancel() {
+        val broadcasts = AtomicInteger()
+        val (stored, sent) = showStoredFlow(broadcasts)
+        val at = clockOf(signedAtMs)
+
+        compose.onNodeWithText("Lensly signed this cancel with your send at $at. Lumio sends it the moment you tap.").assertExists()
+        compose.onNodeWithText("Set at $at, when Lensly signed it").assertExists()
+        compose.onAllNodesWithText("Change Fee").assertCountEquals(0)
+        compose.onAllNodesWithText(EvmCancelCopy.LOW_TITLE).assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, broadcasts.get())
+        assertContentEquals(stored.raw, sent.single())
+        compose.onAllNodesWithText("Show This Cancel to Lensly").assertCountEquals(0)
+
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+        val stop = attempts.last()
+        assertEquals("0x" + Hash.sha3(stored.raw).toHex(), stop.txid)
+        assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
+        assertEquals(from, stop.recipient)
+        assertEquals(BigInteger.ZERO, stop.amount)
+        assertEquals(BigInteger.valueOf(14_000_000_000L), stop.maxFeePerGas)
+    }
+
+    /** A send whose nonce a confirmed transaction already uses is not cancelled: the stored cancel is never broadcast, and nothing is stored. */
+    @Test
+    fun aConfirmedSendsStoredCancelIsNeverSent() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, confirmed = 42)
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Nothing Left Your Account") }
+        assertEquals(0, broadcasts.get())
+        compose.onNodeWithText("Nonce 41 is already used by a confirmed transaction.").assertExists()
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3162: an endpoint that refuses the stored cancel's fixed gas limit says so in its own words, through the failure page. The same bytes are never
+     * sent again: Try Again opens the review of a new cancel, signed on Lensly at a gas limit the network takes.
+     */
+    @Test
+    fun aStoredCancelTheEndpointRefusesForItsGasOffersANewCancelOnLensly() {
+        val broadcasts = AtomicInteger()
+        val refusal = "intrinsic gas too low: gas 21000, minimum needed 21531"
+        showStoredFlow(broadcasts, network = { throw RpcFailure(RpcFailure.Reason.ERROR, refusal) })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Nothing Left Your Account") }
+        compose.onNodeWithText(refusal).assertExists()
+        compose.onNodeWithText("The cancel was not sent. Your pending send is unchanged.").assertExists()
+        compose.onNodeWithText("This signed transaction can no longer be sent.", substring = true).assertExists()
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Change Fee") }
+        assertEquals(1, broadcasts.get())
+        compose.onNodeWithText(EvmCancelCopy.NEXT).assertExists()
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
+        assertEquals(1, broadcasts.get())
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** Decision 2026-12-07 (frame presign-low): blocks take more than the stored cap, so the review offers a new cancel signed on Lensly first. */
+    @Test
+    fun aStoredCancelWhoseFeeIsLowNowOffersANewCancelFirst() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, blocksTake = BigInteger.valueOf(16_000_000_000L))
+        val at = clockOf(signedAtMs)
+
+        compose.onNodeWithText(EvmCancelCopy.LOW_TITLE).assertExists()
+        compose.onNodeWithText(
+            "Fees rose since $at. Blocks take about 16 gwei now, above this cancel's 14 gwei, so it can wait too. A new cancel signed on Lensly can pay more.",
+        ).assertExists()
+        compose.onNodeWithText("Lensly signs a new cancel at today's fee.").assertExists()
+        compose.onNodeWithText("Send the Signed Cancel Now").assertExists()
+        compose.onNodeWithText("Sign a New Cancel on Lensly").performClick()
+
+        compose.onNodeWithText("Change Fee").assertExists()
+        compose.onNodeWithText(EvmCancelCopy.NEXT).assertExists()
+        assertEquals(0, broadcasts.get())
+    }
+
+    @Test
+    fun sendTheSignedCancelNowSendsTheStoredCancelWhoseFeeIsLow() {
+        val broadcasts = AtomicInteger()
+        val (stored, sent) = showStoredFlow(broadcasts, blocksTake = BigInteger.valueOf(16_000_000_000L))
+
+        compose.onNodeWithText("Send the Signed Cancel Now").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertContentEquals(stored.raw, sent.single())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
 
     @Test
     fun readingTheReplySendsTheCancelAtOnceAndStoresItAsTheSendsCancel() {
