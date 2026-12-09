@@ -4,6 +4,7 @@ import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.solana.SolanaAccount
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import kotlin.test.assertEquals
@@ -28,14 +29,16 @@ class TransactionOwnershipTest {
         evmAccounts = PairFixtures.evmAccounts(1),
         solana = listOf(SolanaAccount.publicKey(PairFixtures.seed, 0)),
     )
-    private val beta = PairedWallet(
-        id = "beta",
-        name = "Beta",
-        fingerprint = PairFixtures.fingerprint(PairFixtures.otherSeed).toLong(),
-        createdAtMs = 2L,
-        bitcoin = listOf(PairFixtures.account(PairFixtures.otherSeed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)),
-        algorand = listOf(AlgorandAccount.publicKey(PairFixtures.otherSeed, 0)),
-    )
+    private val beta = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = "beta",
+            name = "Beta",
+            fingerprint = PairFixtures.fingerprint(PairFixtures.otherSeed).toLong(),
+            createdAtMs = 2L,
+            bitcoin = listOf(PairFixtures.account(PairFixtures.otherSeed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)),
+            algorand = listOf(AlgorandAccount.publicKey(PairFixtures.otherSeed, 0)),
+        )
+    }
 
     @Test
     fun eachChainsTransactionMapsToItsOwnerWallet() {

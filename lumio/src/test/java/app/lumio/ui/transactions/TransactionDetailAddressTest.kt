@@ -25,6 +25,7 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedAccount
 import app.lumio.pair.PairedWallet
@@ -222,7 +223,7 @@ class TransactionDetailAddressTest {
     fun aBitcoinTransactionUnderALaterReceiveOrAChangeAddressIsStillItsAccount() {
         val first = PairFixtures.account(PairFixtures.seed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT)
         val second = PairFixtures.account(PairFixtures.seed, BtcNetwork.TESTNET4, ScriptType.TAPROOT)
-        val wallet = walletOf().copy(bitcoin = listOf(first, second))
+        val wallet = BtcAddressKeys.inOneRead { walletOf().copy(bitcoin = listOf(first, second)) }
         val face = AccountFace(title = "Account 2", monogram = "B2")
 
         assertEquals(face, unnamedFaceOf(wallet, second.receiveAddress(0)))

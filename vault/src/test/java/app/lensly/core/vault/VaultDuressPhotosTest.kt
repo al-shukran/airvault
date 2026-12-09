@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -477,6 +478,25 @@ class VaultDuressPhotosTest {
         val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
         assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
         unlocked(APP).close()
+    }
+
+    @Test
+    fun aMarkStepThatThrowsAnyExceptionStillZeroesTheRealPhotoKey() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        // A failure that the setup does not turn into Failed leaves the setup before any copy run, with the real photo key already copied.
+        photoMarkHookForTesting = { throw IllegalStateException("forced") }
+        val keys = trackKeyCopies()
+        try {
+            assertFailsWith<IllegalStateException> { runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } } }
+        } finally {
+            photoMarkHookForTesting = null
+            keyCopyForTesting = null
+        }
+        awaitSealer()
+        session.close()
+        assertAllZero(keys, atLeast = 1)
     }
 
     @Test

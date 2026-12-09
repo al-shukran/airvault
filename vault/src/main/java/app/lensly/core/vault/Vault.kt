@@ -1549,33 +1549,39 @@ class Vault constructor(
             // one is cleared first, and when it cannot be cleared the setup fails. A real photo key that cannot be read, whatever the
             // failure, fails the setup too: the copies could not be made. The mark step runs after the read for every outcome of it.
             var marked = false
-            val realPhotoKey = try {
-                val key = try {
-                    realSession.photoPrivateKey()?.tracked()
-                } catch (e: Exception) {
-                    setupFails = true
-                    null
-                }
-                marked = key != null && photoKey != null && setPhotoCopiesMark(realSession, photoKey)
-                if (!marked && hasPhotoCopiesMark(realSession) && !setPhotoCopiesMark(realSession, null)) setupFails = true
-                key
-            } finally {
-                realSession.close()
-            }
-            // No copy is queued when the setup fails: the decoy is dropped below.
-            if (photoKey == null || setupFails) {
-                setupFails = true
-                realPhotoKey?.fill(0)
-                return@bestEffort
-            }
+            // The copy of the real photo key is zeroed on every exit of this step, whatever it throws, unless [dropSidePhotos] has taken it over.
+            var realPhotoKey: ByteArray? = null
             try {
-                dropSidePhotos(layout, decoySide, photoKey, realPhotoKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
-            } catch (e: RejectedExecutionException) {
-                // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
-                // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
-                if (!marked) setupFails = true
+                try {
+                    realPhotoKey = try {
+                        realSession.photoPrivateKey()?.tracked()
+                    } catch (e: Exception) {
+                        setupFails = true
+                        null
+                    }
+                    marked = realPhotoKey != null && photoKey != null && setPhotoCopiesMark(realSession, photoKey)
+                    if (!marked && hasPhotoCopiesMark(realSession) && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                } finally {
+                    realSession.close()
+                }
+                // No copy is queued when the setup fails: the decoy is dropped below.
+                if (photoKey == null || setupFails) {
+                    setupFails = true
+                    return@bestEffort
+                }
+                val copyKey = realPhotoKey
+                realPhotoKey = null
+                try {
+                    dropSidePhotos(layout, decoySide, photoKey, copyKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
+                } catch (e: RejectedExecutionException) {
+                    // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
+                    // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
+                    if (!marked) setupFails = true
+                }
+                if (copyKey != null && !marked) while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {}
+            } finally {
+                realPhotoKey?.fill(0)
             }
-            if (realPhotoKey != null && !marked) while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {}
         }
         if (setupFails) return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
         return DuressResult.Enabled
