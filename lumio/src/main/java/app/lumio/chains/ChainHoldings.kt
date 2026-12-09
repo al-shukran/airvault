@@ -12,6 +12,7 @@ import app.lumio.data.provider.SplBalance
 import app.lumio.data.provider.SplTokenBalances
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.send.algorand.AlgorandAssets
 import app.lumio.ui.kit.addressLineText
 import java.math.BigInteger
 import java.util.concurrent.ConcurrentHashMap
@@ -63,11 +64,11 @@ object ChainHoldings {
         return algorandRows(held, params, network, networkName)
     }
 
-    /** The rows of [held], each with the params of its asset in [params]. An asset whose creator left the unit name empty is named by its ID. */
+    /** The rows of [held], each with the params of its asset in [params], named as [AlgorandAssets.symbolOf] names it. */
     fun algorandRows(held: List<AsaHolding>, params: Map<ULong, AsaInfo>, network: NetworkId, networkName: String): List<ChainHolding> = held.map { asset ->
         val info = checkNotNull(params[asset.assetId]) { "No params for asset ${asset.assetId}." }
         ChainHolding(
-            symbol = info.unitName.ifEmpty { "ASA ${asset.assetId}" },
+            symbol = AlgorandAssets.symbolOf(asset.assetId, info.unitName),
             network = networkName,
             amount = asset.amount,
             decimals = info.decimals,

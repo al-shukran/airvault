@@ -22,6 +22,7 @@ import androidx.navigation.NavHostController
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.lensly.app.ALGORAND_FAMILY
+import app.lensly.app.AddressNotes
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
@@ -329,7 +330,7 @@ internal fun AlgorandSendRoute(
             withContext(Dispatchers.IO) {
                 val read = AlgorandSend.funds(scheduler, network, address)
                 val info = ChainHoldings.info(scheduler, network, id)
-                val asset = AlgorandAsset(id, info.unitName.ifEmpty { "ASA $id" }, info.decimals, held = null)
+                val asset = AlgorandAssets.asset(id, info)
                 val plan = AlgorandAssets.plan(asset, network, read, wallet.fingerprint, accountIndex, signer, signer, BigInteger.ZERO, recipientOptedIn = false)
                 Triple(read, asset, plan)
             }
@@ -615,11 +616,7 @@ internal fun AlgorandSendRoute(
             val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
             val canShow = balance != null && feeRow?.ticked != false
             SendReviewPage(
-                heading = if (optIn) {
-                    AnnotatedString("Opt In to ${selected.symbol} (ASA ${selected.assetId})?")
-                } else {
-                    headingWithRecipient("Send ${AlgorandAssets.amountText(current.plan, selected.symbol, selected.decimals)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.toAddress))
-                },
+                heading = algorandReviewHeading(current.plan, selected, fromName, notes),
                 toTitle = toName,
                 toIndex = if (optIn) null else notes?.internal?.placeMark(),
                 toDetail = if (optIn) "Your account" else notes?.let(::notesDetail).orEmpty(),
@@ -857,3 +854,11 @@ internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendP
         )
     }
 }
+
+/** The heading of an Algorand review: the opt-in question for [asset], or the send of its amount from [fromName] to the recipient [notes] name. */
+internal fun algorandReviewHeading(plan: AlgorandSendPlan, asset: AlgorandAsset, fromName: String, notes: AddressNotes?): AnnotatedString =
+    if (plan is AsaSendPlan && plan.isOptIn) {
+        AnnotatedString("Opt In to ${asset.symbol} (ASA ${asset.assetId})?")
+    } else {
+        headingWithRecipient("Send ${AlgorandAssets.amountText(plan, asset.symbol, asset.decimals)} from ${isolated(fromName)} to ", nameWithEnds(notes, plan.toAddress))
+    }
