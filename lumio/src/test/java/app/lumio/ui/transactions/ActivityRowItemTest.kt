@@ -182,6 +182,23 @@ class ActivityRowItemTest {
         }
     }
 
+    /**
+     * A pending row's spark sits inside its line, as frame p2-08 draws it (#1428): the line starts where the title starts, its first line begins after
+     * the spark's 14 dp, and a second line starts under the spark, not under the first word.
+     */
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-420dpi")
+    fun aPendingRowsSecondLineStartsUnderTheSpark() {
+        val (detail, layout) = detailLayoutAt(fontScale = 1f)
+        val line = compose.onNodeWithText(detail, useUnmergedTree = true).getBoundsInRoot().left
+        val title = compose.onNodeWithText("Received", useUnmergedTree = true).getBoundsInRoot().left
+        assertEquals(title.value, line.value, 0.5f, "the line starts where the title starts")
+        assertTrue(layout.lineCount >= 2, "\"$detail\" wraps in a 360 dp row")
+        val perDp = compose.density.density
+        assertEquals(14f, layout.getBoundingBox(0).left / perDp, 0.5f, "the first line starts after the spark")
+        assertEquals(0f, layout.getBoundingBox(layout.getLineStart(1)).left / perDp, 0.5f, "the second line starts under the spark")
+    }
+
     @Test
     @Config(qualifiers = "w360dp-h800dp-port-420dpi")
     fun aLongDetailLineIsNotCutAtTheLargestText() {
