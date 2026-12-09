@@ -48,6 +48,7 @@ import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSettings
 import app.lumio.home.TokenAsset
 import app.lumio.pair.ADDRESS_BOOK_ALICE
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import app.lumio.network.NetworkMode
@@ -161,17 +162,19 @@ class LumioScreenshotTest {
     private val paired18Nov = 1_795_003_200_000L
 
     /** Air 1 of the Wallets frames: 30 accounts in 4 Lensly apps (10 Ethereum, 2 Bitcoin, 12 Solana, 6 Algorand), and 14 Address Book entries. */
-    private fun airOne(): PairedWallet = PairedWallet(
-        id = "wallet-Demo",
-        name = "Air 1",
-        fingerprint = 0x1a2b3c4dL,
-        createdAtMs = paired21Nov,
-        evmAccounts = PairFixtures.evmAccounts(10),
-        bitcoin = PairFixtures.allAccounts(PairFixtures.seed).take(2),
-        solana = List(12) { index -> ByteArray(32) { index.toByte() } },
-        algorand = List(6) { index -> ByteArray(32) { index.toByte() } },
-        addressBook = List(14) { ADDRESS_BOOK_ALICE.copy(id = "entry-$it") },
-    )
+    private fun airOne(): PairedWallet = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = "wallet-Demo",
+            name = "Air 1",
+            fingerprint = 0x1a2b3c4dL,
+            createdAtMs = paired21Nov,
+            evmAccounts = PairFixtures.evmAccounts(10),
+            bitcoin = PairFixtures.allAccounts(PairFixtures.seed).take(2),
+            solana = List(12) { index -> ByteArray(32) { index.toByte() } },
+            algorand = List(6) { index -> ByteArray(32) { index.toByte() } },
+            addressBook = List(14) { ADDRESS_BOOK_ALICE.copy(id = "entry-$it") },
+        )
+    }
 
     private val settingsScreen: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {

@@ -100,18 +100,20 @@ class OwnAccountsTest {
         solanaNames: List<String?> = emptyList(),
         algorand: List<ByteArray> = emptyList(),
         algorandNames: List<String?> = emptyList(),
-    ) = PairedWallet(
-        id = name,
-        name = name,
-        fingerprint = 0x5436d724L,
-        createdAtMs = 1L,
-        bitcoin = bitcoinAccounts,
-        solana = solana,
-        algorand = algorand,
-        bitcoinNames = bitcoinNames,
-        solanaNames = solanaNames,
-        algorandNames = algorandNames,
-    )
+    ) = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = name,
+            name = name,
+            fingerprint = 0x5436d724L,
+            createdAtMs = 1L,
+            bitcoin = bitcoinAccounts,
+            solana = solana,
+            algorand = algorand,
+            bitcoinNames = bitcoinNames,
+            solanaNames = solanaNames,
+            algorandNames = algorandNames,
+        )
+    }
 
     @Test
     fun aSolanaAccountIsNamedByItsAddress() {

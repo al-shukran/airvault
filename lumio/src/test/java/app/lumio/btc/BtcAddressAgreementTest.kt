@@ -5,6 +5,7 @@ import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
 import app.lumio.network.NetworkMode
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairRecords
 import app.lumio.pair.PairedWallet
 import app.lumio.data.net.Networks
@@ -70,13 +71,15 @@ class BtcAddressAgreementTest {
             val path = listOf(84L, network.coinType.toLong(), accountNumbers[position].toLong()).map { DeterministicWallet.hardened(it) }
             assertEquals(path, paired[position].path.path)
         }
-        val wallet = PairedWallet(
-            id = "wallet-1",
-            name = "Demo",
-            fingerprint = lensly.first().masterFingerprint,
-            createdAtMs = 1L,
-            bitcoin = paired,
-        )
+        val wallet = BtcAddressKeys.inOneRead {
+            PairedWallet(
+                id = "wallet-1",
+                name = "Demo",
+                fingerprint = lensly.first().masterFingerprint,
+                createdAtMs = 1L,
+                bitcoin = paired,
+            )
+        }
         val refs = wallet.bitcoin.map { BtcAccountRef(wallet.id, it) }
 
         // The list before any scan, and after a scan that found receive addresses 0 to 4 in use, so the next unused one is 5.
