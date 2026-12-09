@@ -3,6 +3,7 @@ package app.lensly.app
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.BulkCap
 import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
@@ -73,13 +74,17 @@ class WalletStoreKindTest {
         secret.privateKey.fill(0)
     }
 
-    /** The metadata of a Single Key wallet stores the address of its key, so its address is read without its key (#2661). */
+    /**
+     * The metadata of a Single Key wallet stores the public key of its key, and its address is derived from that key, so its address is read
+     * without its private key (#2661, #3142).
+     */
     @Test
     fun aSingleKeyWalletStoresTheAddressOfItsKey() {
         val id = newSingleKey()
 
         val stored = WalletRecords.decodeMeta(id, assertNotNull(session.getRecord(id, WalletRecords.META)))
 
+        assertContentEquals(AccountAddresses.publicKeyOfPrivateKey(key), stored.singleKeyPublicKey)
         assertEquals(KEY_ADDRESS, stored.singleKeyAddress)
         assertEquals(listOf(KEY_ADDRESS), WalletStore(session, secretSeam = { error("addresses read the key") }).addresses(id, 1))
     }

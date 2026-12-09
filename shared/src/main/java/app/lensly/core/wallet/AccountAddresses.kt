@@ -13,8 +13,8 @@ import org.web3j.crypto.Keys
  * Ethereum addresses from public data.
  *
  * Account N has one address, m/44'/60'/N'/0/0. [addressAt] derives it from the account key m/44'/60'/N' with BIP32 public derivation, so an
- * address can be shown without the seed. [addressOfKey] gives the address that an address key controls, with no derivation. [addressOfPrivateKey]
- * gives the address that a private key controls. The sign flow uses it to check that the key it loaded belongs to the account on the review.
+ * address can be shown without the seed. [addressOfKey] gives the address that an address key controls, with no derivation, and
+ * [addressOfPublicKey] the address that a compressed public key controls. [addressOfPrivateKey] gives the address that a private key controls. The sign flow uses it to check that the key it loaded belongs to the account on the review.
  */
 object AccountAddresses {
     private val curve = SECNamedCurves.getByName("secp256k1")
@@ -45,10 +45,23 @@ object AccountAddresses {
     }
 
     /** EIP-55 address that the public key of [xpub] controls. [xpub] is an address key, such as the one [addressXpub] gives. */
-    fun addressOfKey(xpub: AccountXpub): String {
-        require(xpub.publicKey.size == COMPRESSED_KEY_BYTES) { "compressed public key must be 33 bytes" }
-        return addressOf(curve.curve.decodePoint(xpub.publicKey))
+    fun addressOfKey(xpub: AccountXpub): String = addressOfPublicKey(xpub.publicKey)
+
+    /**
+     * EIP-55 address that [publicKey] controls. [publicKey] is a compressed secp256k1 public key: 33 bytes, 02 or 03 and then an x on the curve.
+     *
+     * @throws IllegalArgumentException for anything else.
+     */
+    fun addressOfPublicKey(publicKey: ByteArray): String {
+        require(publicKey.size == COMPRESSED_KEY_BYTES && (publicKey[0] == EVEN_Y || publicKey[0] == ODD_Y)) {
+            "compressed public key must be 33 bytes and start with 02 or 03"
+        }
+        // decodePoint refuses an x past the field size and an x with no point on the curve with IllegalArgumentException.
+        return addressOf(curve.curve.decodePoint(publicKey))
     }
+
+    /** The compressed public key (33 bytes) of [privateKey], a 32-byte secp256k1 key. The caller still owns [privateKey]. */
+    fun publicKeyOfPrivateKey(privateKey: ByteArray): ByteArray = pointOf(privateKey).getEncoded(true)
 
     /** The external chain m/44'/60'/N'/0 of the account, checked before it is derived. */
     private fun externalChain(xpub: AccountXpub): Node {
@@ -58,11 +71,13 @@ object AccountAddresses {
     }
 
     /** EIP-55 address that controls [privateKey], a 32-byte secp256k1 key. The caller still owns the array. */
-    fun addressOfPrivateKey(privateKey: ByteArray): String {
+    fun addressOfPrivateKey(privateKey: ByteArray): String = addressOf(pointOf(privateKey))
+
+    private fun pointOf(privateKey: ByteArray): ECPoint {
         require(privateKey.size == PRIVATE_KEY_BYTES) { "private key must be 32 bytes" }
         val key = BigInteger(1, privateKey)
         require(key.signum() > 0 && key < curveOrder) { "private key is out of range" }
-        return addressOf(curve.g.multiply(key).normalize())
+        return curve.g.multiply(key).normalize()
     }
 
     private class Node(val point: ECPoint, val chainCode: ByteArray)
@@ -88,4 +103,6 @@ object AccountAddresses {
     private const val COMPRESSED_KEY_BYTES = 33
     private const val CHAIN_CODE_BYTES = 32
     private const val PRIVATE_KEY_BYTES = 32
+    private const val EVEN_Y: Byte = 2
+    private const val ODD_Y: Byte = 3
 }
