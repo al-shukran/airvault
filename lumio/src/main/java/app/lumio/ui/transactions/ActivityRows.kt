@@ -3,24 +3,31 @@ package app.lumio.ui.transactions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -45,9 +52,14 @@ import java.time.ZoneId
 private val DISC = 36.dp
 private val MARK = 18.dp
 
-/** The side of a pending row's spark, and how far it sits down from the top of the line it leads. */
-private val SPARK = 5.dp
-private val SPARK_TOP = 7.dp
+/**
+ * The spark that leads a pending row's line, as the design system's inline spark: a 7 dp square turned to a diamond, 1 dp after the line's start and
+ * 6 dp before its first word, its square ending 1 dp above the first line's baseline. It sits in the text, so a second line starts under it.
+ */
+private val SPARK = 7.dp
+private val SPARK_BEFORE = 1.dp
+private val SPARK_AFTER = 6.dp
+private val SPARK_RAISE = 1.dp
 
 /** The value in dollars under an amount: the mono face at 12 sp, regular and a little tight, as the mock sets it. */
 private val USD_STYLE = ClearAirType.time.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.02).em).inLineBox()
@@ -95,18 +107,12 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(modifier = Modifier.weight(1f).then(if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier)) {
             Text(text = line.title, style = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.Top) {
-                if (tx.status == TxStatus.PENDING) {
-                    SparkMark(side = SPARK, modifier = Modifier.padding(top = SPARK_TOP))
-                    Spacer(Modifier.width(ClearAirSpacing.xs))
-                }
-                Text(
-                    text = line.detail,
-                    style = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body,
-                    color = palette.ink2,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            DetailLine(
+                text = line.detail,
+                style = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body,
+                color = palette.ink2,
+                spark = tx.status == TxStatus.PENDING,
+            )
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(modifier = if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier, horizontalAlignment = Alignment.End) {
@@ -125,4 +131,28 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
             }
         }
     }
+}
+
+/** A row's line under its title, led by the inline spark when [spark] is set: the first line starts after the spark, and the lines after it under it. */
+@Composable
+private fun DetailLine(text: String, style: TextStyle, color: Color, spark: Boolean) {
+    if (!spark) {
+        Text(text = text, style = style, color = color)
+        return
+    }
+    val sparkColor = LocalClearAirPalette.current.spark
+    val indent = with(LocalDensity.current) { (SPARK_BEFORE + SPARK + SPARK_AFTER).toSp() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = text,
+        style = style.copy(textIndent = TextIndent(firstLine = indent)),
+        color = color,
+        onTextLayout = { layout = it },
+        modifier = Modifier.drawBehind {
+            val baseline = layout?.firstBaseline ?: return@drawBehind
+            val side = SPARK.toPx()
+            val centre = Offset(SPARK_BEFORE.toPx() + side / 2, baseline - SPARK_RAISE.toPx() - side / 2)
+            rotate(degrees = 45f, pivot = centre) { drawRect(sparkColor, topLeft = centre - Offset(side / 2, side / 2), size = Size(side, side)) }
+        },
+    )
 }
