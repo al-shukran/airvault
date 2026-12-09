@@ -134,6 +134,10 @@ internal class EvmCancelCopy(
         const val LOW_NEXT = "Lensly signs a new cancel at today's fee."
         const val SIGN_NEW = "Sign a New Cancel on Lensly"
         const val SEND_SIGNED = "Send the Signed Cancel Now"
+        const val USED_HEADING = "Your Send Is No Longer Pending"
+        const val USED_BODY = "The cancel was not sent. Your send, or another transaction in its place, already confirmed, so nothing is left to cancel."
+        const val USED_NEXT = "Check the account's activity to see which one confirmed before you send again."
+        const val START_NEW = "Try Again opens a new cancel for Lensly to sign."
         const val QR_HEADING = "Show This Cancel to Lensly"
         const val SENT_HEADING = "Your Cancel Is on Its Way"
         const val CONFIRMING = "Only one can confirm: your send or this cancel."
@@ -233,6 +237,27 @@ internal fun CancelReviewPage(
         CancelOutcomes(cancelWins = copy.cancelWins, sendWins = sentenceWithAddress(copy.sendWins, copy.recipient))
         Spacer(Modifier.height(20.dp))
     }
+}
+
+/**
+ * The page of the cancel Lensly signed with the send when a confirmed transaction already uses the send's nonce: nothing was sent, the send is no longer
+ * pending, and nothing is left to cancel, so it offers no new cancel. [words] say what happened, and [fromName] names the sending account.
+ */
+@Composable
+internal fun CancelNonceUsedPage(words: String, fromName: String, onDone: () -> Unit, backLabel: String, onLock: () -> Unit) {
+    SendOutcomePage(
+        heading = EvmCancelCopy.USED_HEADING,
+        body = EvmCancelCopy.USED_BODY,
+        notes = listOf("What Happened" to words, "What You Can Do" to EvmCancelCopy.USED_NEXT),
+        detail = null,
+        primary = "Back to ${isolated(fromName)}",
+        onPrimary = onDone,
+        secondary = null,
+        onSecondary = null,
+        backLabel = backLabel,
+        onBack = onDone,
+        onLock = onLock,
+    )
 }
 
 /** The note of a stored cancel whose fee is low now (frame presign-low): a clock in the spark colour, its title, and [body]. */

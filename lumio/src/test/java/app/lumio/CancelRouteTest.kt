@@ -238,7 +238,10 @@ class CancelRouteTest {
         assertEquals(BigInteger.valueOf(14_000_000_000L), stop.maxFeePerGas)
     }
 
-    /** A send whose nonce a confirmed transaction already uses is not cancelled: the stored cancel is never broadcast, and nothing is stored. */
+    /**
+     * A send whose nonce a confirmed transaction already uses is not cancelled: the stored cancel is never broadcast, and nothing is stored. The send is
+     * no longer pending, so the page never says it is unchanged or that nothing left the account, and offers no new cancel at that nonce.
+     */
     @Test
     fun aConfirmedSendsStoredCancelIsNeverSent() {
         val broadcasts = AtomicInteger()
@@ -246,9 +249,16 @@ class CancelRouteTest {
 
         compose.onNodeWithText("Cancel This Send").performClick()
 
-        compose.waitUntil(timeoutMillis = 10_000) { shown("Nothing Left Your Account") }
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") }
         assertEquals(0, broadcasts.get())
         compose.onNodeWithText("Nonce 41 is already used by a confirmed transaction.").assertExists()
+        compose.onNodeWithText(
+            "The cancel was not sent. Your send, or another transaction in its place, already confirmed, so nothing is left to cancel.",
+        ).assertExists()
+        compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Start the send again", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }
 
@@ -267,7 +277,8 @@ class CancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Nothing Left Your Account") }
         compose.onNodeWithText(refusal).assertExists()
         compose.onNodeWithText("The cancel was not sent. Your pending send is unchanged.").assertExists()
-        compose.onNodeWithText("This signed transaction can no longer be sent.", substring = true).assertExists()
+        compose.onNodeWithText("This signed transaction can no longer be sent. Try Again opens a new cancel for Lensly to sign.").assertExists()
+        compose.onAllNodesWithText("Start the send again", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Try Again").performClick()
 
         compose.waitUntil(timeoutMillis = 10_000) { shown("Change Fee") }

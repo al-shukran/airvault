@@ -227,12 +227,13 @@ object EvmCancel {
 
     /**
      * Sends [stored] as Lensly signed it, and returns its hash (#2806 T5). It is sent only while the send's nonce is unused: [confirmedNonce] reads the
-     * account's confirmed transaction count, and a count above the nonce means a transaction in that slot confirmed, so nothing is sent. The endpoint
-     * must report the hash of the bytes ([EvmSend.reportedHashOf]). It never changes or signs anything: a refusal leaves the stored bytes as they are.
+     * account's confirmed transaction count, and a count above the nonce means a transaction in that slot confirmed, so nothing is sent: it throws
+     * [NonceUsed]. The endpoint must report the hash of the bytes ([EvmSend.reportedHashOf]). It never changes or signs anything: a refusal leaves the
+     * stored bytes as they are.
      */
     suspend fun sendStored(stored: StoredCancel, confirmedNonce: suspend () -> Long, broadcast: suspend (ByteArray) -> String): String {
         val nonce = stored.cancel.nonce
-        if (confirmedNonce() > nonce) throw RpcFailure(RpcFailure.Reason.ERROR, "Nonce $nonce is already used by a confirmed transaction.")
+        if (confirmedNonce() > nonce) throw NonceUsed(nonce)
         return EvmSend.reportedHashOf(stored.raw, broadcast(stored.raw))
     }
 
@@ -246,3 +247,9 @@ object EvmCancel {
  * transaction, [raw] the signed bytes, whose signature recovers to the sending account, and [signedAtMs] the time Lumio read Lensly's reply.
  */
 class StoredCancel internal constructor(val cancel: PreparedSend, val raw: ByteArray, val signedAtMs: Long)
+
+/**
+ * The send's nonce [nonce] is already used by a confirmed transaction, the send's or another in its place ([EvmCancel.sendStored]): nothing was sent,
+ * and the send is no longer pending, so nothing is left to cancel.
+ */
+class NonceUsed internal constructor(val nonce: Long) : Exception("Nonce $nonce is already used by a confirmed transaction.")

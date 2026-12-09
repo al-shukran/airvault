@@ -149,7 +149,7 @@ class EvmCancelStoredTest {
             EvmCancel.sendStored(stored, confirmedNonce = { confirmed }, broadcast = { raw -> sent += raw; hash })
         }
 
-        val used = assertFailsWith<RpcFailure> { sendWith(confirmed = 42) }
+        val used = assertFailsWith<NonceUsed> { sendWith(confirmed = 42) }
         assertEquals("Nonce 41 is already used by a confirmed transaction.", used.message)
         assertTrue(sent.isEmpty())
 
