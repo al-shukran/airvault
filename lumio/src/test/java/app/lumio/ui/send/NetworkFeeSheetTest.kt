@@ -250,6 +250,23 @@ class NetworkFeeSheetTest {
         assertEquals(listOf(6L), applied.map { it.nonce })
     }
 
+    /**
+     * Advanced closed after a pending send's nonce was picked: the list is not drawn, so the nonce's warning shows once with the fee warnings and is not
+     * lost with the list.
+     */
+    @Test
+    fun withAdvancedClosedThePickedPendingNonceStillWarnsOnce() {
+        showSheet(inUse = inUse)
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+
+        compose.onNodeWithText("Advanced").performClick()
+
+        compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").assertDoesNotExist()
+        compose.onNodeWithText(pendingNonceTitle(6)).assertDoesNotExist()
+        val warning = "Nonce 6 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."
+        compose.onAllNodesWithText(warning).assertCountEquals(1)
+    }
+
     /** With no pending send of the account the sheet lists no nonces in use: the Nonce field alone, as before. */
     @Test
     fun withNoPendingSendTheSheetListsNoNoncesInUse() {

@@ -375,13 +375,8 @@ internal fun SendRoute(
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
-                                // The nonce is recorded once the network accepted the send, or may hold it, so a later send with it warns (#1894).
-                                EvmOwnPending.recordingBroadcast(record = { EvmSentNonces.add(session, walletId, chain.chainId, send.from, send.nonce) }) {
-                                    EvmSend.broadcast(reads, sent)
-                                }.also { txid ->
-                                    vault?.attempts.recordEvmBroadcast(send, txid)
-                                    vault?.txs.recordEvmPending(send, txid)
-                                }
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), vault?.attempts) { EvmSend.broadcast(reads, sent) }
+                                    .also { txid -> vault?.txs.recordEvmPending(send, txid) }
                             }
                         },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
@@ -919,10 +914,11 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 /**
  * Stores the broadcast of an EVM send: its nonce as the slot, what it moves and to whom, and its fee terms. A token send's asset is the token, its contract in
  * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
- * fee fields.
+ * fee fields. A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one.
  */
 internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String) {
     afterBroadcast {
+        if (this?.attempts(send.sendId)?.any { it.txid == txid } == true) return@afterBroadcast
         val chain = send.chain
         val asset = evmAssetOf(send)
         val gasPrice = send.tx.gasPrice
@@ -938,6 +934,26 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
         )
     }
 }
+
+/**
+ * Runs [broadcast] of [send], whose transaction hash is [txid], and records the send once the network accepted it, or may hold it: its nonce, so a later
+ * send with it warns (#1894), and its attempt with what Lumio sent, so the fee sheet lists its nonce in use (#3036). A refusal records neither.
+ */
+internal suspend fun recordedEvmBroadcast(
+    session: VaultSession,
+    walletId: String,
+    send: PreparedSend,
+    txid: String,
+    attempts: TxAttemptStore?,
+    broadcast: suspend () -> String,
+): String =
+    EvmOwnPending.recordingBroadcast(
+        record = {
+            attempts.recordEvmBroadcast(send, txid)
+            EvmSentNonces.add(session, walletId, send.chain.chainId, send.from, send.nonce)
+        },
+        broadcast = broadcast,
+    )
 
 /** The asset of an EVM send as the history holds it: the token, its contract in lower case, or the chain's native coin. */
 private fun evmAssetOf(send: PreparedSend): TxAsset =

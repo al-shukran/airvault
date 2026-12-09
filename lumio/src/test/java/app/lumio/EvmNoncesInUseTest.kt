@@ -41,7 +41,7 @@ class EvmNoncesInUseTest {
 
     /**
      * With confirmed count 5 and pending count 7, nonces 5 and 6 are in use: nonce 4 is in a block, 7 is the next one, an attempt on another chain holds
-     * another account nonce, and a Solana attempt holds none. Of two attempts at nonce 5 the one sent last stands for it. Highest nonce first.
+     * another account nonce (sent later, so it would stand for nonce 6 if the chain were not checked), and a Solana attempt holds none. Of two attempts at nonce 5 the one sent last stands for it. Highest nonce first.
      */
     @Test
     fun onlyTheNoncesFromTheConfirmedCountToBelowThePendingCountOnThisChainAreListedOneAttemptEachHighestFirst() {
@@ -49,7 +49,7 @@ class EvmNoncesInUseTest {
         val replacement = attempt(5, sentAtMs = at1402 + 60_000)
         val six = attempt(6)
         val attempts = listOf(
-            attempt(4), first, six, replacement, attempt(7), attempt(6, chain = base, txid = "0xbase"),
+            attempt(4), first, six, replacement, attempt(7), attempt(6, sentAtMs = at1402 + 120_000, chain = base, txid = "0xbase"),
             attempt(6).copy(slot = AttemptSlot.Solana("ab"), txid = "sol"),
         )
 
