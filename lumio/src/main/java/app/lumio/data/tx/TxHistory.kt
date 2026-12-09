@@ -118,10 +118,13 @@ class TxHistory(
             return Inclusion(confirmations = (top - block).coerceAtLeast(0L), failed = !receipt.success)
         }
 
-        /** True when the endpoint's transaction of [row] has the row's sender, recipient and value, and [receipt] the contract a creation row names. */
+        /**
+         * True when the endpoint's transaction of [row] has the row's sender, recipient and value, and [receipt] the contract a creation row names. A
+         * creation row that names no contract is not shown, whatever the receipt names.
+         */
         private suspend fun shows(row: ExplorerTx.Normal, receipt: EvmReceipt): Boolean {
             val tx = txs.getOrElse(row.hash) { read(TxByHash(net, row.hash)).also { txs[row.hash] = it } } ?: return false
-            val created = row.to != null || receipt.contractAddress.equals(row.createdContract, ignoreCase = true)
+            val created = row.to != null || (row.createdContract != null && receipt.contractAddress.equals(row.createdContract, ignoreCase = true))
             return tx.from.equals(row.from, ignoreCase = true) && tx.to.equals(row.to, ignoreCase = true) && tx.valueWei == row.valueWei && created
         }
 
@@ -199,6 +202,8 @@ class TxHistory(
             TxDirection.OUT -> row.account to row.counterparty
             TxDirection.SELF -> row.account to row.account
         }
+        // A row that names no other party (a creation that names no contract) is no transfer that this transaction can show.
+        if (sender == null || recipient == null) return false
         return valueWei == row.amount && from.equals(sender, ignoreCase = true) && to.equals(recipient, ignoreCase = true)
     }
 

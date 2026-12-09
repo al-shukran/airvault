@@ -498,6 +498,13 @@ class TxHistoryTest {
         assertEquals(TxStatus.CONFIRMED, statusOf(hash1))
         assertEquals(100L, store.tx(me, txIdOf(ETH, hash1))?.confirmations)
 
+        // A creation row that names no contract is not shown by a receipt that names none either: no contract is no match.
+        rpc.txs[hash2] = EvmTx(me, null, BigInteger.ZERO)
+        rpc.receipts[hash2] = receipt()
+        explorer.outcomes.add(explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash2, me, "", value = "0") + "]")))
+        history.refresh(ETH, me)
+        assertEquals(TxStatus.PENDING, statusOf(hash2), "a creation that names no contract")
+
         // A contract creation has no recipient: the receipt's contract must be the one the row names.
         val created = "0x" + "c0".repeat(20)
         val creation = explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash2, me, "", value = "0", contractAddress = created) + "]"))
@@ -553,6 +560,15 @@ class TxHistoryTest {
         reads.failing.clear()
         settle()
         assertEquals(TxStatus.CONFIRMED, statusOf(hash1))
+
+        // A creation row that names no contract has no recipient to compare, so its receipt and transaction leave it pending too.
+        explorer.outcomes.add(explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash2, me, "", value = "0") + "]")))
+        history(scheduler(this, explorer, Endpoint())).refresh(ETH, me)
+        assertEquals(TxStatus.PENDING, statusOf(hash2))
+        reads.receipts[hash2] = EvmReceipt(success = true, blockNumber = 18_000_000L)
+        reads.txs[hash2] = EvmTx(me, null, BigInteger.ZERO)
+        settle()
+        assertEquals(TxStatus.PENDING, statusOf(hash2), "a creation that names no contract")
     }
 
     /** One normal transaction of [me] to [friend] for each index in [range], with a hash that is distinct for each index. */
