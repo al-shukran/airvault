@@ -112,6 +112,7 @@ private val ADDRESS_ROW_MIN_HEIGHT = 54.dp
  * The transaction page: its status, its two sides, its details and its hash. The page is titled by the transaction itself, such as "Sent 0.25 MON".
  * Every address on the page is tappable and opens its address-book sheet, so a counterparty is named the same way everywhere. [accountNames] names the
  * wallet's own accounts, and [book] is the wallet's address book, both by the address key. The page is read only: names are made on Lensly.
+ * [onCancelSend] opens the cancel of a pending send by its send's ID, from the Pending Send card.
  */
 @Composable
 fun TransactionDetailScreen(
@@ -126,6 +127,7 @@ fun TransactionDetailScreen(
     onLock: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
     unnamedAccount: AccountFace = AccountFace.UNKNOWN,
+    onCancelSend: (sendId: String) -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
     val tx = detail.tx
@@ -136,8 +138,7 @@ fun TransactionDetailScreen(
             if (tx.network.testnet) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
             StatusHero(detail = detail, title = title, zone = zone, shown = showBalance)
             detail.attempt?.takeIf { tx.status == TxStatus.PENDING }?.let { attempt ->
-                // TODO(#2805): the Cancel This Send review opens here. Until then the row takes no action.
-                PendingSendCard(summary = pendingSummaryOf(attempt), onCancel = {})
+                PendingSendCard(summary = pendingSummaryOf(attempt), onCancel = { attempt.sendId?.let(onCancelSend) })
             }
             val counterparty = tx.counterparty
             val incoming = tx.direction == TxDirection.IN

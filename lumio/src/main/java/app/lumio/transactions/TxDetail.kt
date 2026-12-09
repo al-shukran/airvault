@@ -37,9 +37,9 @@ data class TxDetail(
 
 /**
  * The attempt of a pending transaction as the detail screen shows it: its number among its send's attempts, the attempts its send has, its max fee as text such
- * as "0.0000504 ETH", and its max fee per gas in gwei, such as "2.4", when the attempt holds it.
+ * as "0.0000504 ETH", and its max fee per gas in gwei, such as "2.4", when the attempt holds it. [sendId] is its send's ID, which the cancel opens with.
  */
-data class PendingAttempt(val number: Int, val attempts: Int, val maxFee: String, val gwei: String?)
+data class PendingAttempt(val number: Int, val attempts: Int, val maxFee: String, val gwei: String?, val sendId: String? = null)
 
 /** The detail of the transaction [txId] of [account] in [vault], or null when the store does not hold it. */
 internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: String, txId: String): TxDetail? {
@@ -80,6 +80,7 @@ internal fun pendingAttemptOf(found: AttemptOfTx, network: NetworkId, chain: Evm
     attempts = found.attempts,
     maxFee = EvmFormat.amount(found.attempt.plannedFee, TxStore.feeDecimals(network), chain.symbol),
     gwei = found.attempt.maxFeePerGas?.let { EvmAdvanced.gwei(it) },
+    sendId = found.attempt.sendId,
 )
 
 /** The explorer page of [tx], or null when no explorer is on file for its chain. */

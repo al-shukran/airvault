@@ -29,8 +29,8 @@ fun RecipientScanScreen(status: String, onText: (String) -> Unit, onCancel: () -
 
 /**
  * The camera scan of Lensly's reply (F6), the fourth step of the send. [reading] says how many parts are read, and [notice] says what the last scan did,
- * such as a code that could not be used, under the words that tell the owner what to do. Back returns to the code on Show to Lensly, and Cancel Send ends
- * the send.
+ * such as a code that could not be used, under the words that tell the owner what to do. Back returns to the code on Show to Lensly, and [leaveLabel] ends
+ * the send. A cancel (#2805) passes its own [body], its [steps] with the [step] it is on, and "Go Back" as [leaveLabel].
  */
 @Composable
 fun SignatureScanScreen(
@@ -41,6 +41,10 @@ fun SignatureScanScreen(
     onCancel: () -> Unit,
     backLabel: String,
     onLock: () -> Unit,
+    body: String = "Take your time. Lensly shows every detail before it signs, so read it there. Nothing is sent until this reply is scanned.",
+    step: Int = STEP_SEND - 1,
+    steps: Int = SEND_STEPS,
+    leaveLabel: String = "Cancel Send",
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -57,10 +61,10 @@ fun SignatureScanScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
             )
-            ClearAirTextAction(text = "Cancel Send", onClick = onCancel)
+            ClearAirTextAction(text = leaveLabel, onClick = onCancel)
         },
     ) {
-        SendStepper(current = STEP_SEND - 1)
+        SendStepper(current = step, steps = steps)
         ReplyScanCard(reading = reading, onText = onText, modifier = Modifier.padding(top = 14.dp))
         Text(
             text = "Point at Lensly's Reply",
@@ -69,7 +73,7 @@ fun SignatureScanScreen(
             modifier = Modifier.padding(top = 16.dp),
         )
         Text(
-            text = "Take your time. Lensly shows every detail before it signs, so read it there. Nothing is sent until this reply is scanned.",
+            text = body,
             style = ClearAirType.body,
             color = palette.ink2,
             modifier = Modifier.padding(top = 6.dp),

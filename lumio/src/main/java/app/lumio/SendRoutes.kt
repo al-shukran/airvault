@@ -53,6 +53,7 @@ import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.tx.LumioTx
@@ -676,6 +677,7 @@ internal fun SendRoute(
             onStop = { navController.popBackStack() },
             onDone = { navController.popBackStack() },
             onReview = { step = SendStep.Review(now.send) },
+            onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, now.send.chain.chainId, now.send.sendId)) },
             lastChanceSeconds = DebugDemoData.lastChanceSeconds(transactions.lastChanceSeconds, demoStage),
             backLabel = backLabel,
             offline = offline,
@@ -698,7 +700,7 @@ private fun notesFor(address: String, accounts: Map<String, InternalAccount>, ad
 private fun accountName(account: InternalAccount?): String = account?.plainName().orEmpty()
 
 /** The name of the account the send is from, or "Account" with its place when the account has no name. */
-private fun fromNameOf(ready: SendContext): String = accountName(ready.accounts[addressKeyOf(ready.from)]).ifBlank { "Account ${ready.index + 1}" }
+internal fun fromNameOf(ready: SendContext): String = accountName(ready.accounts[addressKeyOf(ready.from)]).ifBlank { "Account ${ready.index + 1}" }
 
 /** The name of an address as a title: its Address Book name, else its account's name, as plain text. Empty when neither gives one. */
 internal fun notesName(notes: AddressNotes): String =
@@ -855,9 +857,9 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 /**
  * Stores the broadcast of an EVM send: its nonce as the slot, what it moves and to whom, and its fee terms. A token send's asset is the token, its contract in
  * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
- * fee fields.
+ * fee fields. A cancel is stored as [AttemptKind.CANCEL] under the ID of the send it cancels.
  */
-internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String) {
+internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String, kind: AttemptKind = AttemptKind.SEND) {
     afterBroadcast {
         val chain = send.chain
         val asset = evmAssetOf(send)
@@ -869,7 +871,7 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
         )
         val network = NetworkId(Networks.evm(chain.chainId), chain.testnet)
         recordBroadcast(
-            send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce),
+            send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), kind,
             amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
         )
     }

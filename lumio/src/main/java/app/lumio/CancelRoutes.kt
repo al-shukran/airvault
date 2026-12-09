@@ -1,0 +1,400 @@
+package app.lumio
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavHostController
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.model.AccountId
+import app.lensly.DebugBtcFixture
+import app.lensly.app.EVM_FAMILY
+import app.lensly.app.VaultGate
+import app.lensly.app.addressKeyOf
+import app.lensly.app.addressNotesOf
+import app.lensly.app.export.partsOf
+import app.lensly.app.placeMark
+import app.lensly.core.ur.EthSignRequestEncoder
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.evm.EvmAdvanced
+import app.lumio.evm.EvmCancel
+import app.lumio.evm.EvmFormat
+import app.lumio.evm.EvmSend
+import app.lumio.evm.EvmSignedSend
+import app.lumio.evm.PreparedSend
+import app.lumio.evm.RpcFailure
+import app.lumio.evm.SignatureScan
+import app.lumio.evm.SignatureStep
+import app.lumio.network.NetworkMode
+import app.lumio.send.SubmitFailure
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import app.lumio.ui.scan.ReplyReading
+import app.lumio.ui.send.CANCEL_SCAN_BODY
+import app.lumio.ui.send.CANCEL_STEPS
+import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelReviewPage
+import app.lumio.ui.send.CancelSentPage
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.SendFailedPage
+import app.lumio.ui.send.SendFeeSheet
+import app.lumio.ui.send.SendReadingPage
+import app.lumio.ui.send.SendShowPage
+import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.rememberSendOffline
+import app.lensly.core.registry.Amounts
+import java.math.BigInteger
+import java.security.SecureRandom
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val PREPARE_FAILED = "The send could not be prepared. Try again."
+private const val REQUEST_FAILED = "The sign request could not be made. Try again."
+private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
+private const val BROADCAST_FAILED = "The transaction could not be sent. Check the balance, then try again."
+private const val NO_BROWSER = "No browser can open the explorer."
+private const val REQUEST_ID_BYTES = 16
+
+/** What the cancel route reads before its review opens: the cancel and its words, or why it could not be built. */
+private sealed interface CancelLoad {
+    class Ready(val cancel: PreparedSend, val fingerprint: Long, val copyOf: (PreparedSend) -> EvmCancelCopy) : CancelLoad
+
+    class Failed(val notice: String) : CancelLoad
+}
+
+/**
+ * The cancel of the pending EVM send [sendId] from [account] of the wallet [walletId], on the network [chainId] (#2805, flow A): the cancel review, Show
+ * This Cancel to Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the
+ * open vault and the network's fee, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends only a signature
+ * that answers its own request from the account that sends.
+ */
+@Composable
+internal fun CancelRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    walletId: String,
+    account: AccountId,
+    mode: NetworkMode,
+    chainId: Long,
+    sendId: String,
+    onLock: () -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val context = LocalContext.current
+    val offline = rememberSendOffline(app)
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    // A lock closes the session while this route is still composed for its exit transition; nothing below may read it.
+    if (session == null) return
+    val backLabel = navController.backLabel()
+    val load by produceState<CancelLoad?>(initialValue = null, session, walletId, account, chainId, sendId) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val ready = (loadSend(app, session, walletId, account, mode) as? SendLoad.Ready)?.context ?: error("No such account.")
+                val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
+                val vault = checkNotNull(app.lumioVault()?.takeIf { it.session === session })
+                val attempts = vault.attempts.attempts(sendId)
+                val cancel = EvmCancel.prepare(app.evmReadsFor(session), chain, ready.from, ready.index, sendId, attempts)
+                val fromName = fromNameOf(ready)
+                val ownLine = ready.accounts[addressKeyOf(ready.from)]?.placeMark()?.let { "$fromName $it" } ?: fromName
+                val send = attempts.first { it.kind == AttemptKind.SEND }
+                val notes = addressNotesOf(send.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook)
+                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, recipientName) }
+                copyOf(cancel)
+                CancelLoad.Ready(cancel, ready.wallet.fingerprint, copyOf)
+            }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
+        }
+    }
+    fun openExplorer(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, NO_BROWSER, Toast.LENGTH_SHORT).show()
+        }
+    }
+    when (val now = load) {
+        null, is CancelLoad.Failed -> {
+            BackHandler { navController.popBackStack() }
+            SendReadingPage(
+                title = EvmCancelCopy.TITLE,
+                notice = (now as? CancelLoad.Failed)?.notice,
+                backLabel = backLabel,
+                onBack = { navController.popBackStack() },
+                onLock = onLock,
+            )
+        }
+        is CancelLoad.Ready -> EvmCancelFlow(
+            start = now.cancel,
+            copyOf = now.copyOf,
+            fingerprint = now.fingerprint,
+            broadcast = { signed -> withContext(Dispatchers.IO) { EvmSend.broadcast(app.evmReadsFor(session), signed) } },
+            attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts,
+            explorerUrl = { hash -> EvmSend.explorerLink(now.cancel.chain, hash) },
+            onExplorer = { hash -> EvmSend.explorerLink(now.cancel.chain, hash)?.let(::openExplorer) },
+            onLeave = { navController.popBackStack() },
+            backLabel = backLabel,
+            offline = offline,
+            onLock = onLock,
+        )
+    }
+}
+
+/**
+ * The words of the cancel [cancel] of the send whose first attempt is [send]: the send's amount, recipient and fee, and the cancel's fee, against the
+ * send's. [fromName] names the sending account, and [ownLine] adds its place. [recipientName] names the recipient, null when nothing names it. Throws
+ * IllegalArgumentException when the attempt does not hold what the review shows (an attempt stored before it was kept).
+ */
+internal fun evmCancelCopyOf(cancel: PreparedSend, send: SendAttempt, fromName: String, ownLine: String, recipientName: String?): EvmCancelCopy {
+    val chain = cancel.chain
+    val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
+    val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
+    val sendCap = requireNotNull(send.maxFeePerGas) { "The send does not hold its fee." }
+    return EvmCancelCopy(
+        amount = "${groupedAmount(amount, asset.decimals)} ${asset.symbol}",
+        token = asset.contract?.let { asset.symbol },
+        native = chain.symbol,
+        attempt = send.index + 1,
+        sendMaxFee = EvmFormat.amount(send.plannedFee, chain.decimals, chain.symbol),
+        sendGwei = EvmAdvanced.gwei(sendCap),
+        recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
+        recipientName = recipientName,
+        nonce = cancel.nonce,
+        ownName = fromName,
+        ownLine = ownLine,
+        cancelFee = EvmFormat.amount(cancel.maxFeeWei, chain.decimals, chain.symbol),
+        cancelGwei = EvmAdvanced.gwei(cancel.maxFeePerGas),
+        above = cancel.maxFeePerGas > sendCap,
+        network = chain.name,
+    )
+}
+
+/** [amount] in units of [decimals] decimal places, exact, with its whole part in groups of three, as the frames write it: "25,000". */
+private fun groupedAmount(amount: BigInteger, decimals: Int): String {
+    val plain = Amounts.format(amount, decimals)
+    val whole = plain.substringBefore('.')
+    return whole.reversed().chunked(3).joinToString(",").reversed() + plain.substring(whole.length)
+}
+
+/** Where the cancel stands: its review, its code for Lensly, the scan of Lensly's reply, and its broadcast, which starts the moment the reply is read. */
+private sealed interface CancelStep {
+    data object Review : CancelStep
+
+    class Show(val requestId: ByteArray, val parts: List<String>) : CancelStep
+
+    class Scanning(val requestId: ByteArray, val parts: List<String>) : CancelStep
+
+    class Sending(val cancel: PreparedSend, val machine: SubmitMachine<PairedSignature<EvmSignedSend>, String>) : CancelStep
+}
+
+/**
+ * The pages of an EVM cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet changes only its fees. [copyOf]
+ * gives the words of a cancel, [fingerprint] is the wallet's for the sign request, and [newRequestId] makes the request's ID. When the whole reply is
+ * read and it is a signature of the cancel from the account that sends, [broadcast] runs at once, once: there is no Last Chance and nothing to tap.
+ * Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. [onLeave] leaves the flow.
+ */
+@Composable
+internal fun EvmCancelFlow(
+    start: PreparedSend,
+    copyOf: (PreparedSend) -> EvmCancelCopy,
+    fingerprint: Long,
+    broadcast: suspend (PairedSignature<EvmSignedSend>) -> String,
+    attempts: TxAttemptStore?,
+    explorerUrl: (String) -> String?,
+    onExplorer: (String) -> Unit,
+    onLeave: () -> Unit,
+    backLabel: String,
+    offline: String?,
+    onLock: () -> Unit,
+    newRequestId: () -> ByteArray = { ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) } },
+) {
+    val scope = rememberCoroutineScope()
+    var cancel by remember { mutableStateOf(start) }
+    var step by remember { mutableStateOf<CancelStep>(CancelStep.Review) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var scan by remember { mutableStateOf(SignatureScan()) }
+    var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
+    var scanBusy by remember { mutableStateOf(false) }
+
+    fun startScan(requestId: ByteArray, parts: List<String>) {
+        scan = SignatureScan()
+        scanReading = null
+        notice = null
+        step = CancelStep.Scanning(requestId, parts)
+    }
+
+    /** Checks Lensly's reply against the cancel and, when it is the cancel's signature, sends it at once. */
+    fun applySignature(scanning: CancelStep.Scanning, ur: com.sparrowwallet.hummingbird.UR) {
+        scanBusy = true
+        val signing = cancel
+        scope.launch {
+            val checked = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(signing, scanning.requestId, ur) } }
+            scanBusy = false
+            checked.fold(
+                onFailure = { error ->
+                    scan = SignatureScan()
+                    scanReading = null
+                    notice = if (error is IllegalArgumentException) error.message ?: SIGNATURE_FAILED else SIGNATURE_FAILED
+                },
+                onSuccess = { paired ->
+                    val machine = SubmitMachine(
+                        signed = paired,
+                        broadcast = { signed ->
+                            broadcast(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, txid, AttemptKind.CANCEL) } }
+                        },
+                        describe = { error -> SubmitFailure(if (error is IllegalArgumentException || error is RpcFailure) error.message ?: BROADCAST_FAILED else BROADCAST_FAILED) },
+                    )
+                    step = CancelStep.Sending(signing, machine)
+                    machine.submit()
+                },
+            )
+        }
+    }
+
+    fun onSignatureText(scanning: CancelStep.Scanning, text: String) {
+        if (scanBusy) return
+        when (val result = scan.onText(text)) {
+            is SignatureStep.Reading -> scanReading = ReplyReading(result.received, result.expected)
+            is SignatureStep.Complete -> {
+                scanReading = scanReading?.let { ReplyReading(it.expected, it.expected) }
+                applySignature(scanning, result.ur)
+            }
+            SignatureStep.Refused -> {
+                scan = SignatureScan()
+                scanReading = null
+                notice = SIGNATURE_FAILED
+            }
+            SignatureStep.Ignored -> Unit
+        }
+    }
+
+    // A debug build can read a fixture in place of the camera, as the send does. Release builds have no fixture.
+    LaunchedEffect(step) {
+        val now = step
+        if (now is CancelStep.Scanning) DebugBtcFixture.take()?.split(' ')?.forEach { onSignatureText(now, it) }
+    }
+
+    BackHandler {
+        when (val now = step) {
+            CancelStep.Review -> onLeave()
+            is CancelStep.Show -> step = CancelStep.Review
+            is CancelStep.Scanning -> step = CancelStep.Show(now.requestId, now.parts)
+            is CancelStep.Sending -> if (now.machine.state.value !is SubmitState.Submitting) onLeave()
+        }
+    }
+
+    when (val now = step) {
+        CancelStep.Review -> {
+            CancelReviewPage(
+                copy = copyOf(cancel),
+                onCancel = {
+                    val requestId = newRequestId()
+                    runCatching { partsOf(EthSignRequestEncoder.encode(EvmSend.request(cancel, fingerprint, requestId))) }
+                        .onSuccess { parts ->
+                            notice = null
+                            step = CancelStep.Show(requestId, parts)
+                        }
+                        .onFailure { notice = REQUEST_FAILED }
+                },
+                onChangeFee = { sheetOpen = true },
+                backLabel = backLabel,
+                offline = offline,
+                onBack = onLeave,
+                onLock = onLock,
+            )
+            SendFeeSheet(
+                visible = sheetOpen,
+                suggested = start,
+                current = cancel,
+                timing = EVM_FEE_TIMING,
+                onApply = { edited -> cancel = EvmCancel.withFees(cancel, edited) },
+                onClose = { sheetOpen = false },
+            )
+        }
+        is CancelStep.Show -> SendShowPage(
+            parts = now.parts,
+            onNext = { startScan(now.requestId, now.parts) },
+            onCancel = { step = CancelStep.Review },
+            backLabel = backLabel,
+            offline = offline,
+            onBack = { step = CancelStep.Review },
+            onLock = onLock,
+            heading = EvmCancelCopy.QR_HEADING,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            shows = copyOf(cancel).lenslyShows,
+            leaveLabel = GO_BACK,
+        )
+        is CancelStep.Scanning -> SignatureScanScreen(
+            reading = scanReading,
+            notice = notice,
+            onText = { text -> onSignatureText(now, text) },
+            onBack = { step = CancelStep.Show(now.requestId, now.parts) },
+            onCancel = { step = CancelStep.Show(now.requestId, now.parts) },
+            backLabel = backLabel,
+            onLock = onLock,
+            body = CANCEL_SCAN_BODY,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            leaveLabel = GO_BACK,
+        )
+        is CancelStep.Sending -> {
+            val state by now.machine.state.collectAsState()
+            val copy = copyOf(now.cancel)
+            when (val sent = state) {
+                SubmitState.Idle, SubmitState.Submitting -> SignatureScanScreen(
+                    reading = scanReading,
+                    notice = null,
+                    onText = {},
+                    onBack = {},
+                    onCancel = {},
+                    backLabel = backLabel,
+                    onLock = onLock,
+                    body = CANCEL_SCAN_BODY,
+                    step = CANCEL_STEP_SIGN,
+                    steps = CANCEL_STEPS,
+                    leaveLabel = GO_BACK,
+                )
+                is SubmitState.Sent -> CancelSentPage(
+                    copy = copy,
+                    signedAtMs = now.machine.signedAtMs,
+                    sentAtMs = sent.sentAtMs,
+                    explorerLabel = explorerUrl(sent.id)?.let { "View on Explorer" },
+                    onExplorer = { onExplorer(sent.id) },
+                    onDone = onLeave,
+                    backLabel = backLabel,
+                    onLock = onLock,
+                )
+                is SubmitState.Failed -> SendFailedPage(
+                    failed = sent,
+                    amount = copy.cancelValue,
+                    fromName = copy.ownName,
+                    onTryAgain = { if (sent.retryable) scope.launch { now.machine.submit() } else step = CancelStep.Review },
+                    onDone = onLeave,
+                    backLabel = backLabel,
+                    onLock = onLock,
+                )
+            }
+        }
+    }
+}

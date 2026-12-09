@@ -1,0 +1,217 @@
+package app.lumio.ui.screenshot
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import app.lensly.app.export.partsOf
+import app.lensly.core.ur.EthSignRequestEncoder
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAsset
+import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSend
+import app.lumio.evm.PreparedSend
+import app.lumio.evmCancelCopyOf
+import app.lumio.ui.scan.ReplyReading
+import app.lumio.ui.send.CANCEL_SCAN_BODY
+import app.lumio.ui.send.CANCEL_STEPS
+import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelReviewPage
+import app.lumio.ui.send.CancelSentPage
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.SendShowPage
+import app.lumio.ui.send.SignatureScanScreen
+import java.math.BigInteger
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The goldens of the EVM cancel flow (#2805), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme
+ * and the light one: the cancel review of an ETH send and of a USDC send (cancel-eth, cancel-usdc), Show This Cancel to Lensly (cancel-qr), the scan
+ * of Lensly's reply (cancel-scan) and Your Cancel Is on Its Way (csent-eth). Recorded with `record-goldens.yml`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CancelScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
+    private val me = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+    private val friend = "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2"
+
+    /** The frames' 360 dp phone, at 130 % font. */
+    private val SMALL = DpSize(360.dp, 800.dp)
+
+    private val cancel = PreparedSend(
+        ethereum, 4, me, me, BigInteger.ZERO, 41, BigInteger.valueOf(21_000), BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L),
+        BigInteger.TEN.pow(18), sendId = "golden-send",
+    )
+
+    private fun send(asset: TxAsset, amount: BigInteger): SendAttempt = SendAttempt(
+        index = 0,
+        kind = AttemptKind.SEND,
+        txid = "0x9c689365" + "0".repeat(48) + "dba9957f",
+        plannedFee = BigInteger.valueOf(21_000L * 2_400_000_000L),
+        sentAtMs = GOLDEN_CLOCK_MS,
+        status = AttemptStatus.PENDING,
+        chain = "EVM:1",
+        slot = AttemptSlot.Evm(41),
+        amount = amount,
+        asset = asset,
+        recipient = friend,
+        feeDetail = AttemptFeeDetail.Evm(BigInteger.valueOf(1_000_000_000L), BigInteger.valueOf(21_000), legacy = false),
+        maxFeePerGas = BigInteger.valueOf(2_400_000_000L),
+        sendId = "golden-send",
+    )
+
+    private fun eth(): EvmCancelCopy =
+        evmCancelCopyOf(cancel, send(TxAsset(null, "ETH", "Ether", 18), BigInteger("4850000000000000000")), "PulsarNova", "PulsarNova #5", null)
+
+    private fun usdc(): EvmCancelCopy = evmCancelCopyOf(
+        cancel,
+        send(TxAsset("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6), BigInteger.valueOf(25_000_000_000L)),
+        "PulsarNova",
+        "PulsarNova #5",
+        null,
+    )
+
+    @Composable
+    private fun CancelReview(copy: EvmCancelCopy) = CancelReviewPage(
+        copy = copy,
+        onCancel = {},
+        onChangeFee = {},
+        backLabel = "",
+        offline = null,
+        onBack = {},
+        onLock = {},
+    )
+
+    @Composable
+    private fun CancelQr() = SendShowPage(
+        parts = partsOf(EthSignRequestEncoder.encode(EvmSend.request(cancel, 0x12345678L, ByteArray(16) { 7 }))),
+        onNext = {},
+        onCancel = {},
+        backLabel = "",
+        offline = null,
+        onBack = {},
+        onLock = {},
+        heading = EvmCancelCopy.QR_HEADING,
+        step = CANCEL_STEP_SIGN,
+        steps = CANCEL_STEPS,
+        shows = eth().lenslyShows,
+        leaveLabel = GO_BACK,
+    )
+
+    @Composable
+    private fun CancelScan() = SignatureScanScreen(
+        reading = ReplyReading(6, 9),
+        notice = null,
+        onText = {},
+        onBack = {},
+        onCancel = {},
+        backLabel = "",
+        onLock = {},
+        body = CANCEL_SCAN_BODY,
+        step = CANCEL_STEP_SIGN,
+        steps = CANCEL_STEPS,
+        leaveLabel = GO_BACK,
+    )
+
+    @Composable
+    private fun CancelSent() = CancelSentPage(
+        copy = eth(),
+        signedAtMs = GOLDEN_CLOCK_MS + NINE_MINUTES_MS,
+        sentAtMs = GOLDEN_CLOCK_MS + NINE_MINUTES_MS,
+        explorerLabel = "View on Explorer",
+        onExplorer = {},
+        onDone = {},
+        backLabel = "",
+        onLock = {},
+    )
+
+    @Test
+    fun cancelEth() = compose.lumioSnapshot("cancel_eth") { CancelReview(eth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelEthLight() = compose.lumioSnapshot("cancel_eth_light") { CancelReview(eth()) }
+
+    @Test
+    fun cancelEthLargeFont() = compose.lumioSnapshot("cancel_eth_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelReview(eth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelEthLargeFontLight() = compose.lumioSnapshot("cancel_eth_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelReview(eth()) }
+
+    @Test
+    fun cancelUsdc() = compose.lumioSnapshot("cancel_usdc") { CancelReview(usdc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelUsdcLight() = compose.lumioSnapshot("cancel_usdc_light") { CancelReview(usdc()) }
+
+    @Test
+    fun cancelUsdcLargeFont() = compose.lumioSnapshot("cancel_usdc_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelReview(usdc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelUsdcLargeFontLight() = compose.lumioSnapshot("cancel_usdc_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelReview(usdc()) }
+
+    @Test
+    fun cancelQr() = compose.lumioSnapshot("cancel_qr") { CancelQr() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelQrLight() = compose.lumioSnapshot("cancel_qr_light") { CancelQr() }
+
+    @Test
+    fun cancelQrLargeFont() = compose.lumioSnapshot("cancel_qr_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelQr() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelQrLargeFontLight() = compose.lumioSnapshot("cancel_qr_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelQr() }
+
+    @Test
+    fun cancelScan() = compose.lumioSnapshot("cancel_scan") { CancelScan() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelScanLight() = compose.lumioSnapshot("cancel_scan_light") { CancelScan() }
+
+    @Test
+    fun cancelScanLargeFont() = compose.lumioSnapshot("cancel_scan_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelScan() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelScanLargeFontLight() = compose.lumioSnapshot("cancel_scan_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelScan() }
+
+    @Test
+    fun csentEth() = compose.lumioSnapshot("csent_eth") { CancelSent() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun csentEthLight() = compose.lumioSnapshot("csent_eth_light") { CancelSent() }
+
+    @Test
+    fun csentEthLargeFont() = compose.lumioSnapshot("csent_eth_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelSent() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun csentEthLargeFontLight() = compose.lumioSnapshot("csent_eth_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelSent() }
+
+    private companion object {
+        /** The frames' cancel is signed and sent at 14:11, nine minutes after the golden clock's 14:02. */
+        const val NINE_MINUTES_MS = 9 * 60_000L
+    }
+}

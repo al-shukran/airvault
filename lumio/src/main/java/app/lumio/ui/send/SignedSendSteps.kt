@@ -31,7 +31,8 @@ private const val COUNT_STEP_MS = 1_000L
  * [arrival] watches the sent transaction until it lands, and then the page says so, or until the network refuses it, and then the page says that instead.
  * Null watches nothing, and the page stays on its way.
  * [onStop] ends the send before anything is sent, [onDone] leaves the sent or failed transaction, and [onReview] is where a failure that cannot be
- * retried goes, so the owner can start the send again.
+ * retried goes, so the owner can start the send again. [onCancel] opens the cancel of the send from its Pending Send card; a chain whose cancel is not
+ * built yet leaves the row with no action (#2805).
  */
 @Composable
 internal fun SignedSendSteps(
@@ -55,6 +56,7 @@ internal fun SignedSendSteps(
     offline: String?,
     onLock: () -> Unit,
     summary: String = "$amount to $recipient",
+    onCancel: () -> Unit = {},
 ) {
     val state by machine.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -124,8 +126,7 @@ internal fun SignedSendSteps(
                     explorerLabel = explorerUrl(now.id)?.let { "View on Explorer" },
                     onExplorer = { onExplorer(now.id) },
                     onDone = onDone,
-                    // TODO(#2805): the Cancel This Send review opens here. Until then the row takes no action.
-                    onCancel = {},
+                    onCancel = onCancel,
                     backLabel = backLabel,
                     onBack = onDone,
                     onLock = onLock,
@@ -134,44 +135,67 @@ internal fun SignedSendSteps(
         }
         is SubmitState.Failed -> {
             LaunchedEffect(Unit) { haptics.failure() }
-            SendOutcomePage(
-                heading = if (now.unknown) "We Couldn't Confirm It Was Sent" else "Nothing Left Your Account",
-                body = if (now.unknown) {
-                    "Your $amount may have left ${isolated(fromName)}. Check its activity before you try again."
-                } else {
-                    "Your $amount is still in ${isolated(fromName)}. The network did not take this send."
-                },
-                notes = listOf(
-                    "What Happened" to now.message,
-                    "What You Can Do" to if (now.retryable) {
-                        if (now.unknown) {
-                            "The network may have taken the transaction. Check the account's activity before you try again. " +
-                                "Try again sends the same signed transaction, and the network may answer that it already has it."
-                        } else {
-                            "Try Again sends the same signed transaction. Lensly does not need to sign it again."
-                        }
-                    } else if (now.unknown) {
-                        "The network may have taken the transaction. Check the account's activity before you try again. " +
-                            "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh."
-                    } else {
-                        "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh."
-                    },
-                ),
-                detail = now.detail,
-                bodyMinHeight = 62.dp,
-                noteMinHeights = listOf(104.dp, 96.dp),
-                primary = "Try Again",
-                onPrimary = {
-                    if (now.retryable) scope.launch { machine.submit() } else onReview()
-                },
-                secondary = "Back to ${isolated(fromName)}",
-                onSecondary = onDone,
+            SendFailedPage(
+                failed = now,
+                amount = amount,
+                fromName = fromName,
+                onTryAgain = { if (now.retryable) scope.launch { machine.submit() } else onReview() },
+                onDone = onDone,
                 backLabel = backLabel,
-                onBack = onDone,
                 onLock = onLock,
             )
         }
     }
+}
+
+/**
+ * The page of a signed transaction the network did not take, or may not have taken: where the [amount] is, what happened as [failed] says, and what
+ * the owner can do. Try Again calls [onTryAgain], which sends the same signed bytes again when the failure is retryable and otherwise starts over.
+ */
+@Composable
+internal fun SendFailedPage(
+    failed: SubmitState.Failed,
+    amount: String,
+    fromName: String,
+    onTryAgain: () -> Unit,
+    onDone: () -> Unit,
+    backLabel: String,
+    onLock: () -> Unit,
+) {
+    SendOutcomePage(
+        heading = if (failed.unknown) "We Couldn't Confirm It Was Sent" else "Nothing Left Your Account",
+        body = if (failed.unknown) {
+            "Your $amount may have left ${isolated(fromName)}. Check its activity before you try again."
+        } else {
+            "Your $amount is still in ${isolated(fromName)}. The network did not take this send."
+        },
+        notes = listOf(
+            "What Happened" to failed.message,
+            "What You Can Do" to if (failed.retryable) {
+                if (failed.unknown) {
+                    "The network may have taken the transaction. Check the account's activity before you try again. " +
+                        "Try again sends the same signed transaction, and the network may answer that it already has it."
+                } else {
+                    "Try Again sends the same signed transaction. Lensly does not need to sign it again."
+                }
+            } else if (failed.unknown) {
+                "The network may have taken the transaction. Check the account's activity before you try again. " +
+                    "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh."
+            } else {
+                "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh."
+            },
+        ),
+        detail = failed.detail,
+        bodyMinHeight = 62.dp,
+        noteMinHeights = listOf(104.dp, 96.dp),
+        primary = "Try Again",
+        onPrimary = onTryAgain,
+        secondary = "Back to ${isolated(fromName)}",
+        onSecondary = onDone,
+        backLabel = backLabel,
+        onBack = onDone,
+        onLock = onLock,
+    )
 }
 
 /**

@@ -317,14 +317,17 @@ private val NAMED_RECIPIENT = Regex("""^(\u2068?.+?\u2069?) \([^()]+\)$""")
 internal fun recipientStep(recipient: String): AnnotatedString =
     NAMED_RECIPIENT.find(recipient)?.let { AnnotatedString("In ${it.groupValues[1]}") } ?: withMonoAddress("In $recipient", 12.sp)
 
-/** The disc above the heading: the send arrow with an amber diamond at its corner while the transfer is on its way, and a blue check once it has landed. */
+/**
+ * The disc above the heading: the send arrow with an amber diamond at its corner while the transfer is on its way, and a blue check once it has landed.
+ * A cancel on its way (#2805) draws its own [glyph], the cross, at its frame's [size].
+ */
 @Composable
-private fun TransferMark(arrived: Boolean, modifier: Modifier = Modifier) {
+internal fun TransferMark(arrived: Boolean, modifier: Modifier = Modifier, glyph: ClearAirGlyph = ClearAirGlyph.SEND, size: Dp = TRANSFER_MARK_DP) {
     val palette = LocalClearAirPalette.current
-    Box(modifier = modifier.size(TRANSFER_MARK_DP)) {
+    Box(modifier = modifier.size(size)) {
         Box(modifier = Modifier.fillMaxSize().clip(CircleShape).background(palette.raised), contentAlignment = Alignment.Center) {
             ClearAirIcon(
-                glyph = if (arrived) ClearAirGlyph.CHECK else ClearAirGlyph.SEND,
+                glyph = if (arrived) ClearAirGlyph.CHECK else glyph,
                 color = if (arrived) palette.vaultBlue else palette.ink,
                 size = 30.dp,
             )
