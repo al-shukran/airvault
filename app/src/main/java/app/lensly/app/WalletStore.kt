@@ -272,14 +272,16 @@ class WalletStore(
     }
 
     /**
-     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin record cannot be read cannot be read
-     * either, so it is never shown as a wallet without Bitcoin accounts (#2995).
+     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin, Solana or Algorand record cannot be
+     * read cannot be read either, so it is never shown as a wallet without those accounts, and no write replaces the record (#2995, #3033).
      */
     fun meta(id: String): WalletMeta? {
         val bytes = session.getRecord(id, WalletRecords.META) ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
             readBitcoinRecord(id) ?: return null
+            readSolanaKeys(id) ?: return null
+            readAlgorandKeys(id) ?: return null
             meta.copy(autoNameBase = storedBaseName(id) ?: return null)
         } catch (e: IOException) {
             null
@@ -603,16 +605,28 @@ class WalletStore(
 
     /**
      * The public keys of the Solana accounts of wallet [id], in account order: account N is the key at position N. A wallet with none, or
-     * with a record that cannot be read, has an empty list. The record holds no secret.
+     * with a record that cannot be read, has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]). The
+     * record holds no secret.
      */
-    fun solanaKeys(id: String): List<ByteArray> {
+    fun solanaKeys(id: String): List<ByteArray> = readSolanaKeys(id).orEmpty()
+
+    /**
+     * The Solana keys of wallet [id] for a write of its record. A missing record is empty.
+     *
+     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts.
+     */
+    private fun storedSolanaKeys(id: String): List<ByteArray> =
+        requireNotNull(readSolanaKeys(id)) { "The Solana record of wallet $id cannot be read." }
+
+    /** The Solana keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
+    private fun readSolanaKeys(id: String): List<ByteArray>? {
         val bytes = session.getRecord(id, WalletRecordNames.SOLANA) ?: return emptyList()
         return try {
             WalletRecords.decodeSolanaKeys(bytes)
         } catch (e: IOException) {
-            emptyList()
+            null
         } catch (e: IllegalArgumentException) {
-            emptyList()
+            null
         }
     }
 
@@ -623,7 +637,8 @@ class WalletStore(
      * while the run derived, nothing is saved and the result is null. [onProgress] receives the number of accounts derived so far.
      *
      * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, it is a Single Key wallet, which has no
-     * seed, or it would keep more than [WalletRecords.SOLANA_MAX_ACCOUNTS] Solana accounts. Nothing is saved then.
+     * seed, its Solana record cannot be read, or it would keep more than [WalletRecords.SOLANA_MAX_ACCOUNTS] Solana accounts. Nothing is saved
+     * then.
      */
     fun addSolanaAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): List<ByteArray>? {
         require(BulkPolicy.checkCount(count, cap) is BulkPolicy.CountCheck.Valid) {
@@ -631,7 +646,7 @@ class WalletStore(
         }
         val current = requireNotNull(meta(id)) { "No wallet $id." }
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_SOLANA }
-        val start = solanaKeys(id).size
+        val start = storedSolanaKeys(id).size
         if (start + count > WalletRecords.SOLANA_MAX_ACCOUNTS) throw SolanaCapReached()
         val seed = seedOf(id)
         val derived = try {
@@ -642,7 +657,7 @@ class WalletStore(
             seed.fill(0)
         }
         return synchronized(session) {
-            val now = solanaKeys(id)
+            val now = storedSolanaKeys(id)
             if (now.size != start) {
                 null
             } else {
@@ -664,16 +679,28 @@ class WalletStore(
 
     /**
      * The public keys of the Algorand accounts of wallet [id], in account order: account N is the key at position N. A wallet with none, or
-     * with a record that cannot be read, has an empty list. The record holds no secret.
+     * with a record that cannot be read, has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]). The
+     * record holds no secret.
      */
-    fun algorandKeys(id: String): List<ByteArray> {
+    fun algorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id).orEmpty()
+
+    /**
+     * The Algorand keys of wallet [id] for a write of its record. A missing record is empty.
+     *
+     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts.
+     */
+    private fun storedAlgorandKeys(id: String): List<ByteArray> =
+        requireNotNull(readAlgorandKeys(id)) { "The Algorand record of wallet $id cannot be read." }
+
+    /** The Algorand keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
+    private fun readAlgorandKeys(id: String): List<ByteArray>? {
         val bytes = session.getRecord(id, WalletRecordNames.ALGORAND) ?: return emptyList()
         return try {
             WalletRecords.decodeAlgorandKeys(bytes)
         } catch (e: IOException) {
-            emptyList()
+            null
         } catch (e: IllegalArgumentException) {
-            emptyList()
+            null
         }
     }
 
@@ -684,7 +711,8 @@ class WalletStore(
      * wallet's Algorand accounts changed while the run derived, nothing is saved and the result is null. [onProgress] receives the number of
      * accounts derived so far.
      *
-     * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, or it is a Single Key wallet, which has no seed.
+     * @throws IllegalArgumentException if [count] is outside 1 to [cap], the wallet is missing, it is a Single Key wallet, which has no seed, or
+     * its Algorand record cannot be read.
      * @throws AlgorandCapReached if it would keep more than [WalletRecords.ALGORAND_MAX_ACCOUNTS] Algorand accounts. Nothing is saved then.
      */
     fun addAlgorandAccounts(id: String, count: Int, cap: Int, onProgress: (Int) -> Unit = {}): List<ByteArray>? {
@@ -693,7 +721,7 @@ class WalletStore(
         }
         val current = requireNotNull(meta(id)) { "No wallet $id." }
         require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_ALGORAND }
-        val start = algorandKeys(id).size
+        val start = storedAlgorandKeys(id).size
         if (start + count > WalletRecords.ALGORAND_MAX_ACCOUNTS) throw AlgorandCapReached()
         val seed = seedOf(id)
         val derived = try {
@@ -704,7 +732,7 @@ class WalletStore(
             seed.fill(0)
         }
         return synchronized(session) {
-            val now = algorandKeys(id)
+            val now = storedAlgorandKeys(id)
             if (now.size != start) {
                 null
             } else {
