@@ -50,11 +50,14 @@ import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -85,6 +88,11 @@ class SolanaSendRouteTest {
     private val server = MockWebServer()
     private val blockhashReads = AtomicInteger()
     private val balanceLamports = AtomicLong(5_000_000_000L)
+    private val rentReads = AtomicInteger()
+
+    /** While set, the server holds each token read until it is counted down. */
+    @Volatile
+    private var tokenReadHeld: CountDownLatch? = null
 
     /** Whether the server fails each balance read. */
     @Volatile
@@ -176,16 +184,20 @@ class SolanaSendRouteTest {
     fun theAmountPageReadsTheBalanceAgainWhenItOpens() {
         val wallet = openVaultWithSolanaWallet()
         goOnline()
+        // The account's first read (5 SOL) is held at its token read, so the Amount page opens before it lands.
+        val tokenRead = CountDownLatch(1).also { tokenReadHeld = it }
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
         compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         balanceLamports.set(3_000_000_000L)
         compose.onNodeWithText("Continue").performClick()
-        // The read runs off the main thread, so waitForIdle does not wait for it: wait until the page shows a balance.
-        compose.waitUntil(timeoutMillis = 10_000) {
-            listOf("3 SOL available", "5 SOL available").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
-        }
+        val read = runCatching { compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("3 SOL available").fetchSemanticsNodes().isNotEmpty() } }
+        // The first read then lands: it reads the setup's rent after it has stored what it read, so a second rent read means it has stored it.
+        tokenRead.countDown()
+        compose.waitUntil(timeoutMillis = 10_000) { rentReads.get() >= 2 }
+        compose.waitForIdle()
 
+        assertTrue(read.isSuccess, "The Amount page shows no balance read when it opened.")
         assertEquals(1, compose.onAllNodesWithText("3 SOL available").fetchSemanticsNodes().size, "The Amount page shows the balance read before it opened.")
         assertEquals(0, compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().size)
     }
@@ -300,8 +312,12 @@ class SolanaSendRouteTest {
                 body.contains("\"getBalance\"") && balanceFails -> MockResponse.Builder().code(500).build()
                 body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":${balanceLamports.get()}}""")
                 body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${nonceAuthority?.let(::nonceAccountValue)}}""")
-                body.contains("\"getMinimumBalanceForRentExemption\"") -> answer("1447680")
+                body.contains("\"getMinimumBalanceForRentExemption\"") -> {
+                    rentReads.incrementAndGet()
+                    answer("1447680")
+                }
                 body.contains("\"getTokenAccountsByOwner\"") -> {
+                    tokenReadHeld?.await(20, TimeUnit.SECONDS)
                     val held = tokenAccounts.filterKeys { body.contains("\"$it\"") }.values
                     answer("""{"context":{"slot":1},"value":[${held.joinToString(",")}]}""")
                 }

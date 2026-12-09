@@ -274,9 +274,11 @@ internal fun SolanaSendRoute(
             Triple(sol, SolanaAssets.choices(tokens, ChainHoldings.solanaNames(app)), noncePathOf(from))
         }
         val path = read.third
-        balance = read.first
+        // Once the Amount page has opened, its read (or a review's) holds the balance and the setup's rent, and this older read does not replace them.
+        if (amountOpens == 0) balance = read.first
         assets = read.second
-        setupRent = withContext(io) { setupRentOf(path) }
+        val rent = withContext(io) { setupRentOf(path) }
+        if (amountOpens == 0) setupRent = rent
         reused = withContext(io) {
             runCatching { attempts?.attemptsOf(from.address) }.getOrNull()?.let { reusedNonceAttempt(it, (path as? SolanaNoncePath.Durable)?.nonceValue) }
         }
