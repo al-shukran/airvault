@@ -12,7 +12,7 @@
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
-#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps, release-needs-rebuild with its CMake flags and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps, release-needs-rebuild with its CMake flags, the always-run pr-ok and the nightly reproducible-build job (#1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
@@ -431,6 +431,15 @@ expect_fail "a ci.yml push group that another push shares" guard_with
 # nightly.yml: screenshots runs beside build, so it does not need build.
 mutate nightly.yml '.jobs.screenshots.needs = "build"'
 expect_fail "a nightly screenshots job that needs build" guard_with
+# nightly.yml: a job runs check-reproducible-build.sh on the schedule only, and report needs it (#1944).
+mutate nightly.yml 'del(.jobs.reproducible)'
+expect_fail "a nightly.yml with no job that runs check-reproducible-build.sh" guard_with
+mutate nightly.yml '(.jobs.reproducible.steps[] | select(.run == "scripts/ci/check-reproducible-build.sh") | .run) = "# scripts/ci/check-reproducible-build.sh"'
+expect_fail "a reproducible step whose call is a comment" guard_with
+mutate nightly.yml '.jobs.reproducible.if = "${{ !cancelled() }}"'
+expect_fail "a reproducible job that also runs on a master push" guard_with
+mutate nightly.yml 'del(.jobs.report.needs[] | select(. == "reproducible"))'
+expect_fail "a report job that does not need the reproducible job" guard_with
 # A secret read before the refusal, in any form the old text match and an env/with scan would miss.
 for read in 'echo ${{ secrets.LENSLY_KEYSTORE_PASS }}' "echo \${{ secrets['LENSLY_KEYSTORE_PASS'] }}" 'echo ${{ secrets.lensly_keystore_pass }}' \
     'echo # ${{ secrets.LENSLY_KEYSTORE_PASS }}' 'echo ${{ toJSON(secrets) }}'; do
