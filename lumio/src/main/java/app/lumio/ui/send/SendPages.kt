@@ -633,7 +633,8 @@ private const val GRID_COLUMNS = 5
 
 /**
  * The Show to Lensly page, step 4 of 5: the request as an animated code on a white card, so it reads in either theme, with the words that say the
- * code moves and the brightness rises. [parts] are the frames of the request. Next moves on to the scan of Lensly's reply, and Cancel Send ends it.
+ * code moves and the brightness rises. [parts] are the frames of the request. Next moves on to the scan of Lensly's reply, and [leaveLabel] ends it.
+ * A cancel (#2805) passes its own [heading], its [steps] with the [step] it is on, the line [shows] naming what Lensly shows, and "Go Back" as [leaveLabel].
  */
 @Composable
 fun SendShowPage(
@@ -644,6 +645,11 @@ fun SendShowPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    heading: String = "Show This to Lensly",
+    step: Int = STEP_SIGN,
+    steps: Int = SEND_STEPS,
+    shows: String? = null,
+    leaveLabel: String = "Cancel Send",
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -654,12 +660,12 @@ fun SendShowPage(
         onLock = onLock,
         bottomAction = {
             ClearAirPrimaryButton(text = "Next: Scan Lensly's Reply", onClick = onNext)
-            ClearAirTextAction(text = "Cancel Send", onClick = onCancel, labelLift = 6.dp)
+            ClearAirTextAction(text = leaveLabel, onClick = onCancel, labelLift = 6.dp)
         },
     ) {
-        SendStepper(current = STEP_SIGN)
+        SendStepper(current = step, steps = steps)
         CrossingLine()
-        SendHeading(text = "Show This to Lensly", top = 14.dp, bottom = 15.dp)
+        SendHeading(text = heading, top = 14.dp, bottom = 15.dp)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
@@ -685,6 +691,15 @@ fun SendShowPage(
         ) {
             ClearAirIcon(glyph = ClearAirGlyph.SUN, color = palette.ink2, size = 15.dp)
             Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink2)
+        }
+        shows?.let {
+            Text(
+                text = it,
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, end = 4.dp),
+                style = ClearAirType.small,
+                color = palette.ink,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
