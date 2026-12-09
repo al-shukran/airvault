@@ -100,7 +100,8 @@ class LumioResetTest {
         closeDatabase = { throw IllegalStateException("close failed") }
 
         repeat(WIPE_AFTER - 1) { assertEquals(UnlockResult.Rejected, wrongTry()) }
-        assertFailsWith<IllegalStateException> { wrongTry() }
+        // The erase is recorded before the app's erase runs, so the try still reports it (#3106).
+        assertEquals(UnlockResult.Erased, wrongTry())
 
         assertFalse(vault.exists())
         assertFalse(receiveShares.exists())
