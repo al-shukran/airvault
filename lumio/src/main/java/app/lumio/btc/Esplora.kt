@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -115,11 +116,14 @@ internal object EsploraParse {
             txid = tx.str("txid"),
             inputs = tx.arr("vin").map { input ->
                 val spend = input.jsonObject
-                val prevout = (spend["prevout"] as? JsonObject)?.let { p ->
-                    EsploraPrevout(address = p.optStr("scriptpubkey_address"), valueSats = p.sats("value"))
-                }
-                // A coinbase input's index is past the range of an output index, so it has no outpoint.
-                EsploraInput(prevout, txid = spend.optStr("txid"), vout = spend.optLong("vout")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt())
+                val txid = spend.str("txid")
+                val vout = spend.long("vout")
+                // A coinbase input spends the null outpoint and no previous output. Every other input names the outpoint and the output it spends:
+                // the outpoints of an unconfirmed send tell which coins it holds, so an input without one is refused rather than read as a coinbase.
+                if (txid == NULL_TXID && vout == COINBASE_VOUT) return@map EsploraInput(prevout = null)
+                require(vout in 0..Int.MAX_VALUE) { "vout out of range" }
+                val p = spend.obj("prevout")
+                EsploraInput(EsploraPrevout(address = p.optStr("scriptpubkey_address"), valueSats = p.sats("value")), txid, vout.toInt())
             },
             outputs = tx.arr("vout").map { out ->
                 val o = out.jsonObject
@@ -164,6 +168,8 @@ internal object EsploraParse {
 
     private val HEX = Regex("[0-9a-fA-F]+")
     private val TXID = Regex("[0-9a-fA-F]{64}")
+    private val NULL_TXID = "0".repeat(64)
+    private const val COINBASE_VOUT = 0xFFFFFFFFL
 
     fun feeEstimates(text: String): Map<Int, Double> = guard(text) { root ->
         root.entries.associate { (target, rate) ->
@@ -260,9 +266,15 @@ internal object EsploraParse {
     private fun JsonObject.optLong(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
     /** A field of the block that a confirmed status names. A confirmed status without it is refused, so another server is asked (#2932). */
-    private fun JsonObject.blockLong(key: String): Long = optLong(key) ?: throw EsploraException(SHAPE_MESSAGE)
+    private fun JsonObject.blockLong(key: String): Long = optLong(key)?.takeIf { it >= 0 } ?: throw EsploraException(SHAPE_MESSAGE)
 
-    private fun JsonObject.blockStr(key: String): String = optStr(key) ?: throw EsploraException(SHAPE_MESSAGE)
+    /** The hash of the block that a confirmed status names: 64 hex digits, else the status is refused like a missing one. */
+    private fun JsonObject.blockStr(key: String): String = optStr(key)?.takeIf { TXID.matches(it) } ?: throw EsploraException(SHAPE_MESSAGE)
 
-    private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.content == "true"
+    /** A JSON true or false. A missing flag, or one written as a number, text or null, is refused rather than read as false. */
+    private fun JsonObject.bool(key: String): Boolean {
+        val primitive = this[key] as? JsonPrimitive
+        if (primitive == null || primitive.isString) throw IllegalArgumentException("missing boolean $key")
+        return primitive.booleanOrNull ?: throw IllegalArgumentException("missing boolean $key")
+    }
 }
