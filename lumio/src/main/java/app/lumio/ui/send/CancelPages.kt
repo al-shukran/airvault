@@ -185,7 +185,8 @@ internal fun CancelReviewPage(
             )
             ClearAirPrimaryButton(text = copy.primary, onClick = onCancel, enabled = offline == null && refusal == null && !busy)
             if (copy.low) {
-                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
+                // The frame sets 18 dp between the two actions, each padded 14 dp on either side of its label.
+                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(46.dp, Alignment.CenterHorizontally)) {
                     ClearAirTextAction(text = EvmCancelCopy.SEND_SIGNED, onClick = onSendSigned, enabled = offline == null && !busy)
                     ClearAirTextAction(text = GO_BACK, onClick = onBack, enabled = !busy)
                 }
