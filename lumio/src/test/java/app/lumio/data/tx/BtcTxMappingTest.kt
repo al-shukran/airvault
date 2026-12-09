@@ -34,7 +34,7 @@ class BtcTxMappingTest {
         blockTimeSec = time,
     )
 
-    private fun map(t: EsploraTx) = t.toLumioTx(me, net, tipHeight = tip, observedAtMs = observedAtMs)
+    private fun map(t: EsploraTx, inItsBlock: Boolean = true) = t.toLumioTx(me, net, tipHeight = tip, observedAtMs = observedAtMs, inItsBlock = inItsBlock)
 
     @Test
     fun aPaymentToTheAccountIsInWithTheSenderAsCounterparty() {
@@ -99,6 +99,17 @@ class BtcTxMappingTest {
     @Test
     fun aTransactionNotYetInABlockIsPendingWithTheObservedTime() {
         val tx = map(tx(inputs = listOf(other to 50_000L), outputs = listOf(me to 40_000L), height = null, time = null))
+
+        assertEquals(TxStatus.PENDING, tx.status)
+        assertEquals(0L, tx.confirmations)
+        assertNull(tx.blockNumber)
+        assertEquals(observedAtMs, tx.timestampMs)
+    }
+
+    @Test
+    fun aListedHeightWhoseBlockWasNotCheckedLeavesTheTransactionPending() {
+        // #2931: the server's block_height alone does not confirm the transaction.
+        val tx = map(tx(inputs = listOf(other to 50_000L), outputs = listOf(me to 40_000L)), inItsBlock = false)
 
         assertEquals(TxStatus.PENDING, tx.status)
         assertEquals(0L, tx.confirmations)

@@ -115,9 +115,15 @@ internal suspend fun Scheduler.settlement(net: NetworkId, txid: String, priority
  * True when the provider reports the block that [status] names as the block at the status's height. A provider that does not answer, or answers
  * another hash, leaves the status unkept by [transaction] and the payment pending in [settlement]: the status is read again next time.
  */
-internal suspend fun Scheduler.isBlockAtItsHeight(net: NetworkId, status: EsploraTxStatus, priority: Priority): Boolean {
-    val height = status.blockHeight ?: return false
-    val hash = status.blockHash ?: return false
+internal suspend fun Scheduler.isBlockAtItsHeight(net: NetworkId, status: EsploraTxStatus, priority: Priority): Boolean =
+    isBlockAt(net, status.blockHeight, status.blockHash, priority)
+
+/**
+ * True when the provider reports the block [hash] as the block at [height]. False when either is null, when the provider does not answer, or when it
+ * answers another hash.
+ */
+internal suspend fun Scheduler.isBlockAt(net: NetworkId, height: Long?, hash: String?, priority: Priority): Boolean {
+    if (height == null || hash == null) return false
     return try {
         run(BlockHashAt(net, height), priority).equals(hash, ignoreCase = true)
     } catch (e: ProviderError) {

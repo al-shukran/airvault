@@ -52,7 +52,10 @@ data class EsploraInput(val prevout: EsploraPrevout?, val txid: String? = null, 
 @Serializable
 data class EsploraOutput(val address: String?, val valueSats: Long)
 
-/** A transaction from `GET /address/{address}/txs`. [blockHeight] and [blockTimeSec] are null while it is unconfirmed. */
+/**
+ * A transaction from `GET /address/{address}/txs`. [blockHeight], [blockTimeSec] and [blockHash] are null while it is unconfirmed. The server's height
+ * alone does not confirm it: the history checks [blockHash] against the block at that height first (#2931).
+ */
 @Serializable
 data class EsploraTx(
     val txid: String,
@@ -60,6 +63,7 @@ data class EsploraTx(
     val outputs: List<EsploraOutput>,
     val blockHeight: Long?,
     val blockTimeSec: Long?,
+    val blockHash: String? = null,
 )
 
 /** An unspent output from `GET /address/{address}/utxo`. [blockHeight] is null while it is unconfirmed. */
@@ -131,6 +135,7 @@ internal object EsploraParse {
             },
             blockHeight = if (confirmed) status.blockLong("block_height") else null,
             blockTimeSec = if (confirmed) status.optLong("block_time") else null,
+            blockHash = if (confirmed) status.blockStr("block_hash") else null,
         ).also { checkTotals(it) }
     }
 
