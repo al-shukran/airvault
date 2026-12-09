@@ -453,7 +453,7 @@ internal fun BtcSendRoute(
                                 }
                             }
                         },
-                        describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
+                        describe = { error, _ -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
                     )
                     notice = null
                     step = BtcSendStep.Submit(current.plan, current.parts, machine)

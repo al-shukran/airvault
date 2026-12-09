@@ -28,7 +28,9 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.sched.Scheduler
 import app.lumio.send.Landing
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
 import app.lumio.send.outcomeUnknown
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
@@ -48,6 +50,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
 import kotlin.random.Random
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -138,7 +141,7 @@ class SolanaSendTest {
         val machine = SubmitMachine<SolanaSignedSend, String>(
             signed = SolanaSignedSend(plan, raw = ByteArray(0), signature = "sig"),
             broadcast = { throw failure },
-            describe = { solanaFailure(it, setup) },
+            describe = { e, unknown -> solanaFailure(e, setup, unknown) },
         )
         machine.submit()
         SolanaSendStep.Submit(plan, listOf("part"), machine, setup)
@@ -338,7 +341,7 @@ class SolanaSendTest {
         val expired = assertFailsWith<BlockhashExpired> {
             SolanaSend.requireUnexpired(scheduler(), SOLANA_DEVNET, SetupWindow(lastValidBlockHeight = 100L))
         }
-        val failure = solanaFailure(expired, setup = true)
+        val failure = solanaFailure(expired, setup = true, unknown = false)
 
         assertEquals(SETUP_EXPIRED, failure.message)
         assertFalse(failure.retryable)
@@ -398,7 +401,7 @@ class SolanaSendTest {
         val machine = SubmitMachine<SolanaSignedSend, String>(
             signed = SolanaSignedSend(setupPlan(window), raw = ByteArray(0), signature = "sig"),
             broadcast = { it.signature },
-            describe = { solanaFailure(it, setup = true) },
+            describe = { e, unknown -> solanaFailure(e, setup = true, unknown = unknown) },
         )
         assertIs<SolanaSendStep.Request>(unsentExit(SolanaSendStep.Submit(setupPlan(window), listOf("part"), machine, setup = true)))
     }
@@ -569,15 +572,38 @@ class SolanaSendTest {
 
     @Test
     fun aSetupRefusedForAnAgedOutBlockhashSaysToStartItAgainAndOffersNoRetry() {
-        val failure = solanaFailure(ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE), setup = true)
+        val failure = solanaFailure(ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE), setup = true, unknown = false)
 
         assertEquals(SETUP_EXPIRED, failure.message)
         assertFalse(failure.retryable)
     }
 
+    /**
+     * #3141: after a setup broadcast with an unknown outcome, the setup may have made the nonce account. Its expiry on Try Again, read before the send
+     * or as the node's refusal, then never says that no account was made.
+     */
+    @Test
+    fun aSetupExpiryAfterAnUnknownOutcomeNeverSaysNoAccountWasMade() = runBlocking {
+        for (expiry in listOf(BlockhashExpired(), ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE))) {
+            val attempts = AtomicInteger()
+            val machine = SubmitMachine<Unit, String>(
+                signed = Unit,
+                broadcast = { if (attempts.incrementAndGet() == 1) throw ProviderError.Unreadable("unreadable") else throw expiry },
+                describe = { e, unknown -> solanaFailure(e, setup = true, unknown = unknown) },
+            )
+            machine.submit()
+            machine.submit()
+
+            val failed = assertIs<SubmitState.Failed>(machine.state.value)
+            assertTrue(failed.unknown)
+            assertFalse(failed.retryable)
+            assertEquals(NO_LONGER_SENDABLE, failed.message)
+        }
+    }
+
     @Test
     fun aSendRefusedForAMovedNonceSaysTheNonceMovedAndNeverClaimsAge() {
-        val failure = solanaFailure(ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE), setup = false)
+        val failure = solanaFailure(ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE), setup = false, unknown = false)
 
         assertEquals("The nonce no longer matches this send. Prepare the send again.", failure.message)
         assertFalse(failure.retryable)
@@ -586,7 +612,7 @@ class SolanaSendTest {
 
     @Test
     fun aFailureThatIsNotARefusedBlockhashKeepsItsWordsAndItsRetry() {
-        val failure = solanaFailure(IllegalArgumentException("Enter an amount."), setup = false)
+        val failure = solanaFailure(IllegalArgumentException("Enter an amount."), setup = false, unknown = false)
 
         assertEquals("Enter an amount.", failure.message)
         assertTrue(failure.retryable)

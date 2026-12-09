@@ -27,7 +27,7 @@ class SubmitMachineTest {
         lateinit var machine: SubmitMachine<ByteArray, String>
         private var next = 0
 
-        fun build(signed: ByteArray, describe: (Throwable) -> SubmitFailure = { SubmitFailure(it.message.orEmpty()) }): SubmitMachine<ByteArray, String> {
+        fun build(signed: ByteArray, describe: (Throwable, Boolean) -> SubmitFailure = { e, _ -> SubmitFailure(e.message.orEmpty()) }): SubmitMachine<ByteArray, String> {
             machine = SubmitMachine(
                 signed = signed,
                 broadcast = { bytes ->
@@ -166,7 +166,7 @@ class SubmitMachineTest {
     @Test
     fun aRefusalThatCanNeverSucceedOffersNoRetry() = runTest {
         val harness = Harness(listOf({ throw Refused("too old") }, { "never" }))
-        val machine = harness.build(byteArrayOf(4), describe = { SubmitFailure("too old", retryable = false) })
+        val machine = harness.build(byteArrayOf(4), describe = { _, _ -> SubmitFailure("too old", retryable = false) })
         machine.submit()
         val failed = machine.state.value
         assertIs<SubmitState.Failed>(failed)
@@ -201,7 +201,7 @@ class SubmitMachineTest {
         val machine = SubmitMachine<ByteArray, String>(
             signed = byteArrayOf(7),
             broadcast = { "txid" },
-            describe = { SubmitFailure(it.message.orEmpty()) },
+            describe = { e, _ -> SubmitFailure(e.message.orEmpty()) },
             clock = { moments.removeFirst() },
         )
         assertEquals(1_000L, machine.signedAtMs)

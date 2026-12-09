@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import app.lensly.app.isolated
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.ui.kit.LumioHaptics
@@ -182,9 +183,9 @@ internal fun SendFailedPage(
                 }
             } else if (failed.unknown) {
                 "The network may have taken the transaction. Check the account's activity before you try again. " +
-                    "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh."
+                    "$NO_LONGER_SENDABLE Start the send again, and Lensly signs it afresh."
             } else {
-                "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh."
+                "$NO_LONGER_SENDABLE Start the send again, and Lensly signs it afresh."
             },
         ),
         detail = failed.detail,

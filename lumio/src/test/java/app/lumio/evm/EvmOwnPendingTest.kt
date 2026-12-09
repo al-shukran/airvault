@@ -181,7 +181,7 @@ class EvmOwnPendingTest {
     private fun acceptedSubmit(record: () -> Unit) = SubmitMachine<String, String>(
         signed = "raw",
         broadcast = { _ -> EvmOwnPending.recordingBroadcast(record = record) { "0xsent" } },
-        describe = { SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
+        describe = { _, _ -> SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
     )
 
     private fun shown(state: SubmitState<String>): String =

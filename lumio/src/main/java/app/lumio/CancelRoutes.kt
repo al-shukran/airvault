@@ -262,7 +262,7 @@ internal fun EvmCancelFlow(
                         broadcast = { signed ->
                             broadcast(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, txid, AttemptKind.CANCEL) } }
                         },
-                        describe = { error -> SubmitFailure(if (error is IllegalArgumentException || error is RpcFailure) error.message ?: BROADCAST_FAILED else BROADCAST_FAILED) },
+                        describe = { error, _ -> SubmitFailure(if (error is IllegalArgumentException || error is RpcFailure) error.message ?: BROADCAST_FAILED else BROADCAST_FAILED) },
                     )
                     step = CancelStep.Sending(signing, machine)
                     machine.submit()

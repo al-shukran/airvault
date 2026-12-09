@@ -383,7 +383,7 @@ internal fun SendRoute(
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
                             }
                         },
-                        describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
+                        describe = { error, _ -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
                     )
                     notice = null
                     step = SendStep.Signed(scanning.send, machine)

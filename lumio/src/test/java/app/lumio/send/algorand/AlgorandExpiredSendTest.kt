@@ -21,6 +21,7 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.ui.send.SignedSendSteps
@@ -246,6 +247,33 @@ class AlgorandExpiredSendTest {
         assertEquals(1, broadcasts.get())
         assertTrue(failed.unknown)
         assertTrue(failed.retryable)
+    }
+
+    /**
+     * #3141: the first broadcast gets an answer that cannot be read, so the network may hold the transaction, and Try Again runs after the last valid
+     * round. The failure is the expiry, but its What Happened line says only that these bytes can no longer be sent, never that the network did not
+     * receive the transaction.
+     */
+    @Test
+    fun anExpiryAfterAnUnreadableAnswerNeverSaysTheNetworkDidNotReceiveIt() {
+        round = plan.lastValid.toLong() - 1
+        roundAfterRefusal = plan.lastValid.toLong() + 1
+        unreadableAnswer = true
+        val machine = submit()
+        show(machine, onReview = {})
+
+        compose.onNodeWithText("Send Now").performClick()
+        awaitText("We Couldn't Confirm It Was Sent")
+        compose.onNodeWithText("Try Again").performClick()
+        awaitText(NO_LONGER_SENDABLE)
+
+        val failed = assertIs<SubmitState.Failed>(machine.state.value)
+        assertEquals(1, broadcasts.get())
+        assertTrue(failed.unknown)
+        assertFalse(failed.retryable)
+        assertEquals(NO_LONGER_SENDABLE, failed.message)
+        compose.onAllNodesWithText("We Couldn't Confirm It Was Sent").assertCountEquals(1)
+        compose.onAllNodesWithText("received it", substring = true).assertCountEquals(0)
     }
 
     /** A round that could not be read is no reason to give up the send: nothing was sent, and the same bytes can be sent again. */
