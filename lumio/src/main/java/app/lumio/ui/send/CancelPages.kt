@@ -33,10 +33,12 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPrimaryButton
+import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirStepState
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTimeline
 import app.lumio.ui.kit.ClearAirTimelineStep
+import app.lumio.ui.kit.ClearAirTone
 
 /** The steps of the cancel's bar (frames cancel-qr and cancel-scan): Lumio, Lensly signs, Lensly. The code and the scan are the middle one. */
 internal const val CANCEL_STEPS = 3
@@ -119,7 +121,8 @@ internal class EvmCancelCopy(
 
 /**
  * The cancel review of a pending EVM send (frames cancel-eth, cancel-usdc): what the cancel sends, in which nonce, at what fee, and what happens if either
- * one confirms first. Every field is filled; only the fee changes, through [onChangeFee]. [onCancel] goes on to Lensly, and Go Back leaves.
+ * one confirms first. Every field is filled; only the fee changes, through [onChangeFee]. [onCancel] goes on to Lensly, and Go Back leaves. A [refusal]
+ * shows under Change Fee and keeps Cancel This Send off (#3049).
  */
 @Composable
 internal fun CancelReviewPage(
@@ -130,6 +133,7 @@ internal fun CancelReviewPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    refusal: String? = null,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -146,7 +150,7 @@ internal fun CancelReviewPage(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
             )
-            ClearAirPrimaryButton(text = EvmCancelCopy.PRIMARY, onClick = onCancel, enabled = offline == null)
+            ClearAirPrimaryButton(text = EvmCancelCopy.PRIMARY, onClick = onCancel, enabled = offline == null && refusal == null)
             ClearAirTextAction(text = GO_BACK, onClick = onBack)
         },
     ) {
@@ -180,6 +184,7 @@ internal fun CancelReviewPage(
                 color = palette.ink,
                 modifier = Modifier.padding(top = 4.dp).clickable(role = Role.Button, onClick = onChangeFee),
             )
+            refusal?.let { ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
         }
         CancelFact(label = EvmCancelCopy.NETWORK, value = copy.network, detail = null, last = true, mono = false)
         CancelOutcomes(cancelWins = copy.cancelWins, sendWins = sentenceWithAddress(copy.sendWins, copy.recipient))

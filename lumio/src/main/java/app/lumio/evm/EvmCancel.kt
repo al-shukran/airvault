@@ -57,6 +57,17 @@ object EvmCancel {
     }
 
     /**
+     * Why [cancel] cannot go to Lensly, in the owner's words, or null when it can: the balance does not cover what it can cost at its fees (#3049). The
+     * review shows it as soon as the cancel loads, as a send's amount page does, and Change Fee stays open to lower the fee.
+     */
+    fun refusal(cancel: PreparedSend): String? {
+        if (cancel.maxCostWei <= cancel.balanceWei) return null
+        val chain = cancel.chain
+        return "The balance is ${EvmFormat.amount(cancel.balanceWei, chain.decimals, chain.symbol)}, " +
+            "but this cancel can cost up to ${EvmFormat.amount(cancel.maxCostWei, chain.decimals, chain.symbol)} at these fees."
+    }
+
+    /**
      * [cancel] with the gas limit and the fees of [edited], as the fee sheet applied them. The nonce, the parties, the amount and the send's ID stay the
      * cancel's, so no edit in the sheet can move the cancel out of the send's slot.
      */
