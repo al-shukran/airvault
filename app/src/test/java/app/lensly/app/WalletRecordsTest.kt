@@ -99,6 +99,31 @@ class WalletRecordsTest {
     }
 
     @Test
+    fun aStoredWalletNameThatIsNotADisplayNameIsRefused() {
+        val meta = WalletMeta(
+            id = id,
+            name = "Savings",
+            createdAtMs = 7L,
+            deviceGenerated = false,
+            accountCount = 1,
+            masterFingerprintHex = "3442193e",
+            accountKeys = listOf(xpub),
+        )
+        // The name starts at offset 4, after the version, the kind and its UTF length, so its 'v' is at offset 6. A raw 00 byte reads as
+        // U+0000 (writeUTF writes it as C0 80, but readUTF reads both), and 07 reads as U+0007: both are control characters.
+        for (byte in listOf(0x00, 0x07)) {
+            val bytes = WalletRecords.encodeMeta(meta)
+            bytes[6] = byte.toByte()
+            assertFailsWith<IllegalArgumentException>("%02X".format(byte)) { WalletRecords.decodeMeta(id, bytes) }
+        }
+        // A hidden format character and a question mark are refused as the wallet name record refuses them.
+        for (name in listOf("Sav\u202Eings", "Savings?", "")) {
+            val bytes = WalletRecords.encodeMeta(meta.copy(name = name))
+            assertFailsWith<IllegalArgumentException>(name) { WalletRecords.decodeMeta(id, bytes) }
+        }
+    }
+
+    @Test
     fun anUnknownWalletKindIsRejected() {
         val bytes = WalletRecords.encodeMeta(
             WalletMeta(

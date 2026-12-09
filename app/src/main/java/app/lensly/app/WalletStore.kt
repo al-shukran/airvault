@@ -46,6 +46,9 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.PrivateKey
 import app.lensly.ui.flow.guardedDecode
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.Script
+import fr.acinq.bitcoin.ScriptElt
 import fr.acinq.bitcoin.psbt.Psbt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -1500,7 +1503,7 @@ internal object WalletRecords {
         require(count in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Account count out of range." }
         val accounts = List(count) {
             val key = readBitcoinKey(input)
-            val address = input.readUTF()
+            val address = bitcoinAddressOf(key, input.readUTF())
             val profile = if (input.readBoolean()) readAccountProfile(input) else AccountProfile()
             BitcoinAccountRecord(key.second, key.first, key.third, address, profile)
         }
@@ -1515,6 +1518,25 @@ internal object WalletRecords {
         val kept = keptList.toMap()
         require(kept.size == keptList.size && accounts.none { it.key in kept }) { "Duplicate Bitcoin account." }
         BitcoinRecord(accounts, kept)
+    }
+
+    /**
+     * [address] when it is an address of the account [key] names, in the form the account derives it: on the account's network, paying to
+     * its Script Type, and written as bitcoin-kmp writes that script back. Anything else is refused.
+     */
+    private fun bitcoinAddressOf(key: Triple<ScriptType, BtcNetwork, Int>, address: String): String {
+        val chainHash = key.second.chain.chainHash
+        val script = Bitcoin.addressToPublicKeyScript(chainHash, address).right
+        val paysScriptType: (List<ScriptElt>) -> Boolean = when (key.first) {
+            ScriptType.LEGACY -> Script::isPay2pkh
+            ScriptType.NESTED_SEGWIT -> Script::isPay2sh
+            ScriptType.NATIVE_SEGWIT -> Script::isPay2wpkh
+            ScriptType.TAPROOT -> Script::isPay2tr
+        }
+        require(script != null && paysScriptType(script) && Bitcoin.addressFromPublicKeyScript(chainHash, script).right == address) {
+            "A Bitcoin account stores an address of its own network and Script Type."
+        }
+        return address
     }
 
     private fun writeBitcoinKey(out: DataOutputStream, key: Triple<ScriptType, BtcNetwork, Int>) {
@@ -1612,7 +1634,7 @@ internal object WalletRecords {
         val version = input.readUnsignedByte()
         require(version == META_VERSION) { "Unknown record version $version." }
         val kind = WalletKind.fromWire(input.readUnsignedByte())
-        val name = input.readUTF()
+        val name = displayNameOf(input.readUTF())
         val createdAtMs = input.readLong()
         val deviceGenerated = input.readBoolean()
         val accountCount = input.readInt()

@@ -1,0 +1,1 @@
+A stored wallet name that is not a valid name, and a stored Bitcoin first receive address that is not an address of its account (for example one holding a control character), are now refused when read, as the other stored names are.
