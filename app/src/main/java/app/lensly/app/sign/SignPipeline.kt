@@ -146,7 +146,8 @@ class SignPipeline(
         }
         val cancel = request.cancelSignData?.let { signData ->
             val send = (parsed.tx as? UnsignedTx.Result.Ok)?.tx
-            send?.let { CancelShape.of(it, signData, request.dataType, address) } ?: return Prepared.Refused(READER_FALLBACK)
+            send?.let { CancelShape.decode(signData, request.dataType)?.let { cancel -> CancelShape.of(it, cancel, address) } }
+                ?: return Prepared.Refused(READER_FALLBACK)
         }
         val review = cancel?.let { CancelShape.shownIn(built, it, label, registry.network(it.chainId.longValueExact())) } ?: built
         return Prepared.Ready(

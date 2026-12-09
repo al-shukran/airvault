@@ -44,8 +44,8 @@ import org.web3j.utils.Numeric
 class CancelShapeTest {
     @Test
     fun theCancelOfTheSendIsAccepted() {
-        assertEquals(CANCEL, CancelShape.of(SEND, bytesOf(CANCEL), DataType.TYPED_TRANSACTION, SENDER))
-        assertEquals(CANCEL, CancelShape.of(SEND, bytesOf(CANCEL), DataType.TYPED_TRANSACTION, SENDER.lowercase()))
+        assertEquals(CANCEL, shapeOf(SEND, bytesOf(CANCEL), DataType.TYPED_TRANSACTION, SENDER))
+        assertEquals(CANCEL, shapeOf(SEND, bytesOf(CANCEL), DataType.TYPED_TRANSACTION, SENDER.lowercase()))
     }
 
     @Test
@@ -63,7 +63,7 @@ class CancelShapeTest {
             "the send's priority fee" to CANCEL.copy(maxPriorityFeePerGas = SEND.maxPriorityFeePerGas),
         )
         for ((name, cancel) in cases) {
-            assertNull(CancelShape.of(SEND, bytesOf(cancel), DataType.TYPED_TRANSACTION, SENDER), name)
+            assertNull(shapeOf(SEND, bytesOf(cancel), DataType.TYPED_TRANSACTION, SENDER), name)
         }
     }
 
@@ -72,14 +72,14 @@ class CancelShapeTest {
         val send = UnsignedTx(TxType.LEGACY_EIP155, BigInteger.ONE, BigInteger.valueOf(41), OTHER, BigInteger.TEN, "0x", BigInteger.valueOf(21_000), gwei(20), null, null)
         val cancel = send.copy(to = SENDER, value = BigInteger.ZERO, gasPrice = gwei(22))
 
-        assertEquals(cancel, CancelShape.of(send, bytesOf(cancel), DataType.TRANSACTION, SENDER))
-        assertNull(CancelShape.of(send, bytesOf(cancel.copy(gasPrice = gwei(20))), DataType.TRANSACTION, SENDER))
+        assertEquals(cancel, shapeOf(send, bytesOf(cancel), DataType.TRANSACTION, SENDER))
+        assertNull(shapeOf(send, bytesOf(cancel.copy(gasPrice = gwei(20))), DataType.TRANSACTION, SENDER))
     }
 
     @Test
     fun bytesThatDoNotReadAsATransactionOfTheRequestsTypeAreRefused() {
-        assertNull(CancelShape.of(SEND, bytesOf(CANCEL), DataType.TRANSACTION, SENDER))
-        assertNull(CancelShape.of(SEND, bytesOf(CANCEL) + 0x00, DataType.TYPED_TRANSACTION, SENDER))
+        assertNull(shapeOf(SEND, bytesOf(CANCEL), DataType.TRANSACTION, SENDER))
+        assertNull(shapeOf(SEND, bytesOf(CANCEL) + 0x00, DataType.TYPED_TRANSACTION, SENDER))
     }
 
     /** The cancel's bytes must be the canonical form of its fields, as a send's must: the reader refuses a nonce written in the long form. */
@@ -89,7 +89,7 @@ class CancelShapeTest {
         // 0x02, a one-byte list header, the chain ID 0x01, then the nonce 41 as the single byte 0x29, written here as 0x81 0x29.
         val long = byteArrayOf(canonical[0], (canonical[1] + 1).toByte(), canonical[2], 0x81.toByte()) + canonical.copyOfRange(3, canonical.size)
 
-        assertNull(CancelShape.of(SEND, long, DataType.TYPED_TRANSACTION, SENDER))
+        assertNull(shapeOf(SEND, long, DataType.TYPED_TRANSACTION, SENDER))
     }
 
     @Test
@@ -121,6 +121,14 @@ class CancelShapeTest {
         assertEquals(listOf(SIGNING_PATH, SIGNING_PATH), keys.signedPaths, "One key path signs both")
     }
 
+    /** The signer's decode reads the cancel, before any key is opened, so its sign reads no bytes under the keys (#1910). */
+    @Test
+    fun theSignersDecodeReadsTheCancel() {
+        assertEquals(CANCEL, EvmSigner.decode(requestOf(cancel = bytesOf(CANCEL))).cancel)
+        assertNull(EvmSigner.decode(requestOf(cancel = bytesOf(CANCEL) + 0x00)).cancel)
+        assertNull(EvmSigner.decode(requestOf(cancel = null)).cancel)
+    }
+
     @Test
     fun aRequestWithoutACancelIsAnsweredAsBefore() {
         val keys = FakeKeys(KEY)
@@ -143,15 +151,34 @@ class CancelShapeTest {
         assertRefusedWithoutAKey(requestOf(cancel = bytesOf(CANCEL.copy(nonce = BigInteger.valueOf(40)))), approvalOf(shownCancel = true))
     }
 
-    private fun assertRefusedWithoutAKey(request: AppRequest, approval: Approval) {
+    /** The signer signs the cancel only when the approved review shows that cancel: its section with the same nonce, and its one banner sentence. */
+    @Test
+    fun aReviewThatShowsAnotherCancelOrNotItsOneSentenceIsRefusedBeforeAnyKeyIsRead() {
+        val shown = CancelShape.shownIn(reviewOf(), CANCEL, "PulsarNova", null)
+        val cases = mapOf(
+            "another nonce" to CancelShape.shownIn(reviewOf(), CANCEL.copy(nonce = BigInteger.valueOf(40)), "PulsarNova", null),
+            "no banner sentence" to shown.copy(warnings = shown.warnings.filterNot { it.code == CancelShape.WARNING_CODE }),
+            "the banner sentence twice" to shown.copy(warnings = shown.warnings + shown.warnings),
+        )
+        for ((name, review) in cases) {
+            val approval = requireNotNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0))) { name }
+            assertRefusedWithoutAKey(requestOf(cancel = bytesOf(CANCEL)), approval, name)
+        }
+    }
+
+    private fun assertRefusedWithoutAKey(request: AppRequest, approval: Approval, case: String = "") {
         val keys = FakeKeys(KEY)
 
-        val refusal = assertFailsWith<IllegalArgumentException> { EvmSigner.sign(EvmSigner.decode(request), approval, keys) }
+        val refusal = assertFailsWith<IllegalArgumentException>(case) { EvmSigner.sign(EvmSigner.decode(request), approval, keys) }
 
-        assertEquals(READER_FALLBACK, refusal.message)
-        assertEquals(0, keys.publicKeyReads, "A refusal reads no key")
-        assertTrue(keys.signedPaths.isEmpty(), "A refused request signs nothing")
+        assertEquals(READER_FALLBACK, refusal.message, case)
+        assertEquals(0, keys.publicKeyReads, "A refusal reads no key: $case")
+        assertTrue(keys.signedPaths.isEmpty(), "A refused request signs nothing: $case")
     }
+
+    /** The cancel that [bytes] hold when it is the cancel of [send] that [signer] sends to itself, as the app checks it: read, then ruled on. */
+    private fun shapeOf(send: UnsignedTx, bytes: ByteArray, dataType: DataType, signer: String): UnsignedTx? =
+        CancelShape.decode(bytes, dataType)?.let { CancelShape.of(send, it, signer) }
 
     private fun requestOf(cancel: ByteArray?): AppRequest {
         val request = EthSignRequest(REQUEST_ID, bytesOf(SEND), DataType.TYPED_TRANSACTION, 1L, SIGNING_PATH.steps, null, null, null, cancel)

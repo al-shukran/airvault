@@ -96,8 +96,8 @@ object EvmSigner : SignerApp<EvmDecoded> {
      * review shows: the transaction or message of the body, and the typed data of the body. The app checks, before any key is opened, that
      * signData reads to that typed data, so signData is not read here (#1910). The caller, VaultSignPorts.appSign, checks before any key is opened
      * that [approval] was given for this request's exact bytes, its wallet and its account, for every kind of request (#656, #1949). A request that
-     * carries a cancel (#2806) gets the cancel signed with the same key, in the same answer, only when [CancelShape.of] reads it as the cancel of
-     * this transaction from the approved sender, and the approved review shows it.
+     * carries a cancel (#2806) gets the cancel signed with the same key, in the same answer, only when [CancelShape.of] finds the cancel that
+     * [decode] read to be the cancel of this transaction from the approved sender, and the approved review shows it.
      */
     override fun sign(decoded: EvmDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val request = decoded.request
@@ -112,7 +112,7 @@ object EvmSigner : SignerApp<EvmDecoded> {
         // Every refusal that the request and the review give alone runs before the key is read (#2955).
         val approvedSender = senderOf(approval.review)
         val signatureWith = signingOf(parsed, approval.review)
-        val cancelWith = cancelSigningOf(parsed, approval.review, approvedSender)
+        val cancelWith = cancelSigningOf(parsed, decoded.cancel, approval.review, approvedSender)
         val sender = addressOf(keys.publicKey(Curve.SECP256K1, path).bytes)
         require(sender.equals(approvedSender, ignoreCase = true)) { SENDER_MISMATCH }
         val signature = signatureWith { digest -> keys.signEcdsaSecp256k1(path, digest) }
@@ -149,21 +149,32 @@ private fun signingOf(parsed: ParsedRequest, review: Review): ((ByteArray) -> Ec
 }
 
 /**
- * The signing of the cancel that [parsed] carries (#2806), or null when it carries none. The cancel must be the cancel of the transaction of
- * [parsed] that [sender] sends to itself ([CancelShape.of]), and [review] must show it, or the whole request is refused with the reader's fallback
- * sentence before any key is read.
+ * The signing of the cancel that [parsed] carries (#2806), or null when it carries none. [read] is that cancel as [EvmDecoded] read it, before any
+ * key was opened, so no byte is read here (#1910). It must be the cancel of the transaction of [parsed] that [sender] sends to itself
+ * ([CancelShape.of]), and [review] must show it, or the whole request is refused with the reader's fallback sentence before any key is read.
  */
-private fun cancelSigningOf(parsed: ParsedRequest, review: Review, sender: String): (((ByteArray) -> EcdsaSignature) -> ByteArray)? {
+private fun cancelSigningOf(
+    parsed: ParsedRequest,
+    read: UnsignedTx?,
+    review: Review,
+    sender: String,
+): (((ByteArray) -> EcdsaSignature) -> ByteArray)? {
     val signData = parsed.request.cancelSignData ?: return null
-    val cancel = CancelShape.of(txOf(parsed), signData, parsed.request.dataType, sender) ?: throw IllegalArgumentException(READER_FALLBACK)
+    val cancel = read?.let { CancelShape.of(txOf(parsed), it, sender) } ?: throw IllegalArgumentException(READER_FALLBACK)
     require(CancelShape.isShownIn(review, cancel.nonce)) { READER_FALLBACK }
     val signed = EvmSigned(cancel.signedFields())
     TxSigner.payloadOf(signData, signed)
     return { signDigest -> TxSigner.signatureOf(signData, signed, signDigest) }
 }
 
-/** An EVM request read before any key is opened: the request, and the body that [EvmRequestBody.decode] reads from it. */
-class EvmDecoded(val request: AppRequest, val parsed: ParsedRequest)
+/**
+ * An EVM request read before any key is opened: the request, the body that [EvmRequestBody.decode] reads from it, and the cancel the body carries
+ * (#2806), read here too, so that [EvmSigner.sign] reads no request bytes under the keys (#1910). [cancel] is null when the request carries none,
+ * or when its bytes do not read, and sign then refuses a request that carries one.
+ */
+class EvmDecoded(val request: AppRequest, val parsed: ParsedRequest) {
+    val cancel: UnsignedTx? = parsed.request.cancelSignData?.let { CancelShape.decode(it, parsed.request.dataType) }
+}
 
 /** The EIP-55 address of the key whose 33-byte compressed public key is [compressed]. */
 private fun addressOf(compressed: ByteArray): String {

@@ -14,7 +14,8 @@ import java.math.BigInteger
  * The cancel Lensly signs together with a send (#2806). The wallet sends it as key 8 of the eth-sign-request, and Lensly signs it only when it
  * is the cancel of that send: the same chain ID, the same transaction type and the same nonce, sent by the key that signs the send to its own
  * address ([of]'s signer), with a value of 0, no calldata, no access list, and a fee above the send's. Both are signed with the one key path the
- * request names, so the cancel cannot name another key. Each sentence the review shows of the cancel is then true by this check.
+ * request names, so the cancel cannot name another key. Each sentence the review shows of the cancel is then true by this check. Only [decode]
+ * reads the cancel's bytes: the app calls it inside guardedDecode, and the signer in its decode, before any key is opened (#1910).
  */
 object CancelShape {
     /** The heading of the review section that shows the cancel. */
@@ -26,12 +27,18 @@ object CancelShape {
     private const val GWEI_DECIMALS = 9
 
     /**
-     * The cancel that [cancelSignData] holds, when it is the cancel of [send] that [signer], the address of the key that signs [send], sends to
-     * itself. Its bytes must read as a transaction of [dataType]; the reader takes only the canonical form, and the signer signs only bytes its
-     * fields rebuild (TxSigner.payloadOf). Null when any rule fails, and the request is then refused whole.
+     * The cancel that [cancelSignData] holds, read as a transaction of [dataType], or null when it does not read. The reader takes only the
+     * canonical form, and the signer signs only bytes its fields rebuild (TxSigner.payloadOf).
      */
-    fun of(send: UnsignedTx, cancelSignData: ByteArray, dataType: DataType, signer: String): UnsignedTx? {
-        val cancel = (UnsignedTx.decode(cancelSignData, dataType) as? UnsignedTx.Result.Ok)?.tx ?: return null
+    fun decode(cancelSignData: ByteArray, dataType: DataType): UnsignedTx? {
+        return (UnsignedTx.decode(cancelSignData, dataType) as? UnsignedTx.Result.Ok)?.tx
+    }
+
+    /**
+     * [cancel] when it is the cancel of [send] that [signer], the address of the key that signs [send], sends to itself. Null when any rule fails,
+     * and the request is then refused whole. It reads no bytes: [decode] read [cancel].
+     */
+    fun of(send: UnsignedTx, cancel: UnsignedTx, signer: String): UnsignedTx? {
         val sameSlot = cancel.chainId == send.chainId && cancel.type == send.type && cancel.nonce == send.nonce
         val toSigner = cancel.to != null && cancel.to.equals(signer, ignoreCase = true)
         val movesNothing = cancel.value.signum() == 0 && cancel.data == "0x" && cancel.accessList.isEmpty()
