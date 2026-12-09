@@ -172,16 +172,36 @@ private fun mailJson(contents: String = "Hello"): String =
 
 private const val TYPED_RECIPIENT = "0x6666666666666666666666666666666666666666"
 
-/** An EIP-3009 TransferWithAuthorization of USDC that pays [TYPED_RECIPIENT] through its `to` member. */
-private fun transferWithAuthorizationJson(): String =
+/**
+ * An EIP-3009 authorization of type [primaryType] that moves [value] USDC from [from] to [TYPED_RECIPIENT] through its `to` member, of
+ * [token] (USDC unless the test names another contract).
+ */
+private fun transferWithAuthorizationJson(
+    primaryType: String = "TransferWithAuthorization",
+    from: String = OWNER,
+    value: String = "1000000",
+    token: String = TYPED_USDC,
+): String =
     """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
         """{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
-        """"TransferWithAuthorization":[{"name":"from","type":"address"},{"name":"to","type":"address"},{"name":"value","type":"uint256"},""" +
+        """"$primaryType":[{"name":"from","type":"address"},{"name":"to","type":"address"},{"name":"value","type":"uint256"},""" +
         """{"name":"validAfter","type":"uint256"},{"name":"validBefore","type":"uint256"},{"name":"nonce","type":"bytes32"}]},""" +
-        """"primaryType":"TransferWithAuthorization",""" +
-        """"domain":{"name":"USD Coin","version":"2","chainId":1,"verifyingContract":"$TYPED_USDC"},""" +
-        """"message":{"from":"$OWNER","to":"$TYPED_RECIPIENT","value":"1000000","validAfter":"0","validBefore":"1900000000",""" +
+        """"primaryType":"$primaryType",""" +
+        """"domain":{"name":"USD Coin","version":"2","chainId":1,"verifyingContract":"$token"},""" +
+        """"message":{"from":"$from","to":"$TYPED_RECIPIENT","value":"$value","validAfter":"1800000000","validBefore":"1900000000",""" +
         """"nonce":"0x${"11".repeat(32)}"}}"""
+
+/** An EIP-3009 TransferWithAuthorization that lacks its `validBefore` member, so its layout is not read. */
+private fun transferWithAuthorizationNoValidBeforeJson(): String =
+    """{"types":{"TransferWithAuthorization":[{"name":"from","type":"address"},{"name":"to","type":"address"},""" +
+        """{"name":"value","type":"uint256"},{"name":"validAfter","type":"uint256"},{"name":"nonce","type":"bytes32"}]},""" +
+        """"primaryType":"TransferWithAuthorization","domain":{"name":"USD Coin","chainId":1,"verifyingContract":"$TYPED_USDC"},""" +
+        """"message":{"from":"$OWNER","to":"$TYPED_RECIPIENT","value":"1000000","validAfter":"0","nonce":"0x${"11".repeat(32)}"}}"""
+
+private const val TRANSFER_AUTHORIZATION_CODE = "evm.transfer-authorization"
+private const val TRANSFER_AUTHORIZATION_TEXT =
+    "This signature can move tokens with no transaction from you. Check who gets them and how many before you sign."
+private const val TRANSFER_AUTHORIZATION_TICK = "I understand this signature can move tokens."
 
 /** A message that holds [TYPED_RECIPIENT] as the `receiver` of a struct inside an array. */
 private fun nestedRecipientJson(): String =
@@ -223,6 +243,72 @@ private fun rowOf(review: Review, heading: String, label: String): ReviewRow =
     review.sections.single { it.heading == heading }.rows.single { it.label == label }
 
 class EvmTypedReviewTest {
+    /** #2937: an EIP-3009 authorization shows From, To, Amount, Valid After and Valid Before, and a DANGER that needs its tick. */
+    @Test
+    fun anEip3009AuthorizationShowsItsSummaryAndADangerThatNeedsItsTick() {
+        for (primaryType in listOf("TransferWithAuthorization", "ReceiveWithAuthorization")) {
+            val review = typedReview(transferWithAuthorizationJson(primaryType = primaryType))
+
+            assertEquals(primaryType, review.title)
+            assertEquals(
+                listOf("From", "To", "Amount", "Valid After", "Valid Before"),
+                review.sections.single { it.heading == "Summary" }.rows.map { it.label },
+                primaryType,
+            )
+            assertEquals(OWNER, rowOf(review, "Summary", "From").value.text().lowercase())
+            assertEquals(TYPED_RECIPIENT, rowOf(review, "Summary", "To").value.text())
+            assertEquals("1 USDC", rowOf(review, "Summary", "Amount").value.text())
+            assertEquals(FieldPath("eip712.value"), rowOf(review, "Summary", "Amount").field)
+            assertEquals("15 Jan 2027, 08:00:00 UTC", rowOf(review, "Summary", "Valid After").value.text())
+            assertEquals("17 Mar 2030, 17:46:40 UTC", rowOf(review, "Summary", "Valid Before").value.text())
+            val warning = review.warnings.single()
+            assertEquals(Danger.DANGER, warning.level)
+            assertEquals(TRANSFER_AUTHORIZATION_CODE, warning.code)
+            assertEquals(TRANSFER_AUTHORIZATION_TEXT, warning.message)
+            assertEquals(TRANSFER_AUTHORIZATION_TICK, warning.acknowledge)
+        }
+    }
+
+    /** The largest amount moves once: it is shown as an amount, never as an unlimited approval, and the one DANGER is the authorization's. */
+    @Test
+    fun anEip3009AuthorizationOfTheLargestAmountIsNotAnApproval() {
+        val review = typedReview(transferWithAuthorizationJson(value = TYPED_MAX_UINT256))
+
+        assertTrue(!rowOf(review, "Summary", "Amount").value.text().startsWith("Unlimited"))
+        assertEquals(listOf(TRANSFER_AUTHORIZATION_CODE), review.warnings.map { it.code })
+    }
+
+    /** A token the registry does not hold shows the raw amount and raises the registry warning beside the DANGER. */
+    @Test
+    fun anEip3009AuthorizationOfAnUnknownTokenShowsTheRawAmount() {
+        val review = typedReview(transferWithAuthorizationJson(token = TYPED_UNKNOWN_TOKEN))
+
+        assertEquals("1000000 (decimals unknown)", rowOf(review, "Summary", "Amount").value.text())
+        assertTrue(review.warnings.any { it.code == TRANSFER_AUTHORIZATION_CODE && it.level == Danger.DANGER })
+        assertTrue(review.warnings.any { it.code == "evm.registry" }, "the registry warning names the unknown token: ${review.warnings}")
+    }
+
+    /** An authorization whose layout Lensly does not read still carries the DANGER; no summary is guessed. */
+    @Test
+    fun anEip3009AuthorizationWithNoKnownLayoutStillWarns() {
+        val review = typedReview(transferWithAuthorizationNoValidBeforeJson())
+
+        assertTrue(review.sections.none { it.heading == "Summary" })
+        val warning = review.warnings.single()
+        assertEquals(TRANSFER_AUTHORIZATION_CODE, warning.code)
+        assertEquals(TRANSFER_AUTHORIZATION_TICK, warning.acknowledge)
+    }
+
+    /** The summary's From row names the message's sender. The account the request is signed for stays the first From row, in Request. */
+    @Test
+    fun anEip3009FromOfAnotherAccountNeverTakesThePlaceOfTheSigner() {
+        val review = typedReview(transferWithAuthorizationJson(from = TYPED_SPENDER))
+
+        assertEquals(TYPED_SPENDER, rowOf(review, "Summary", "From").value.text())
+        assertEquals(OWNER, rowOf(review, "Request", "From").value.text().lowercase())
+        assertEquals(OWNER, review.sections.flatMap { it.rows }.first { it.label == "From" }.value.text().lowercase())
+    }
+
     @Test
     fun aPermitIsReviewedWithItsTokenSpenderAmountDeadlineAndDomain() {
         val review = typedReview(permitJson())
