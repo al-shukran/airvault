@@ -1,6 +1,8 @@
 package app.lumio.data.rpc
 
 import app.lensly.core.wallet.toHex
+import app.lumio.data.provider.ApprovalLog
+import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
@@ -19,6 +21,7 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
+import app.lumio.tokens.Erc20
 import java.math.BigInteger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -41,6 +44,10 @@ internal object EvmCalls {
     private val HASH = Regex("0x[0-9a-f]{64}")
     private val HEX_DATA = Regex("0x([0-9a-fA-F]{2})*")
     private val NO_PARAMS = JsonArray(emptyList())
+    private const val APPROVAL_TOPICS = 3
+
+    /** The start of a 32-byte word that holds an address: 0x and 12 zero bytes. */
+    private const val ADDRESS_WORD = "0x000000000000000000000000"
 
     /**
      * The answer to [req] from the endpoint at [url]. Throws [ProviderError] for a failure of the endpoint, and IllegalArgumentException for an
@@ -57,6 +64,7 @@ internal object EvmCalls {
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
             is TxByHash -> transaction(req.hash, call("eth_getTransactionByHash", strings(req.hash), nullIsAnswer = true))
             is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
+            is ApprovalLogs -> approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req)))))
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -160,6 +168,57 @@ internal object EvmCalls {
         val value = fields["value"]?.let { parseQuantity(stringOf(it)) } ?: throw ProviderError.Fatal("The endpoint sent no value.")
         return EvmTx(from = from.lowercase(), to = to?.lowercase(), valueWei = value)
     }
+
+    /**
+     * The eth_getLogs filter of [req]: the token contracts as the address list, topic 0 the Approval event, topic 1 the owners as an OR-list of address
+     * words, and the block range as quantities. Addresses in lower case.
+     */
+    private fun approvalFilter(req: ApprovalLogs): JsonObject = JsonObject(
+        mapOf(
+            "fromBlock" to JsonPrimitive("0x" + req.fromBlock.toString(RADIX)),
+            "toBlock" to JsonPrimitive("0x" + req.toBlock.toString(RADIX)),
+            "address" to JsonArray(req.tokens.map { it.lowercase() }.distinct().map { JsonPrimitive(it) }),
+            "topics" to JsonArray(
+                listOf(JsonPrimitive(Erc20.APPROVAL_TOPIC), JsonArray(req.owners.map { it.lowercase() }.distinct().map { JsonPrimitive(ADDRESS_WORD + it.removePrefix("0x")) })),
+            ),
+        ),
+    )
+
+    /**
+     * The Approval events of an eth_getLogs answer to [req], in its order. A log marked removed (dropped by a reorganisation) is left out. Anything else
+     * that is not an Approval event of an asked token and an asked owner in the asked blocks makes the whole answer malformed: a log of another contract,
+     * with another topic 0, with other than 3 topics, with an owner or spender that is not an address word, or with a block outside the range or none.
+     * So a wrong answer never reads as fewer approvals.
+     */
+    private fun approvalLogs(req: ApprovalLogs, element: JsonElement): List<ApprovalLog> {
+        val tokens = req.tokens.map { it.lowercase() }.toSet()
+        val owners = req.owners.map { it.lowercase() }.toSet()
+        val logs = element as? JsonArray ?: throw ProviderError.Fatal("The endpoint sent no list of events.")
+        return logs.mapNotNull { log ->
+            val fields = log as? JsonObject ?: throw ProviderError.Fatal("The endpoint sent an event that does not read.")
+            when (val removed = fields["removed"]) {
+                null, JsonNull -> Unit
+                else -> {
+                    val flag = (removed as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+                        ?: throw ProviderError.Fatal("The endpoint sent an event whose removed mark does not read.")
+                    if (flag) return@mapNotNull null
+                }
+            }
+            val token = optionalText(fields["address"])?.lowercase()?.takeIf { it in tokens }
+                ?: throw ProviderError.Fatal("The endpoint sent an event of a contract that was not asked for.")
+            val topics = (fields["topics"] as? JsonArray)?.map { optionalText(it)?.lowercase()?.takeIf { topic -> HASH.matches(topic) } }
+            if (topics == null || topics.size != APPROVAL_TOPICS || topics.any { it == null }) throw ProviderError.Fatal("The endpoint sent an event that is not an Approval.")
+            if (topics[0] != Erc20.APPROVAL_TOPIC) throw ProviderError.Fatal("The endpoint sent an event that is not an Approval.")
+            val owner = addressOfWord(topics[1]!!)?.takeIf { it in owners } ?: throw ProviderError.Fatal("The endpoint sent an Approval of an owner that was not asked for.")
+            val spender = addressOfWord(topics[2]!!) ?: throw ProviderError.Fatal("The endpoint sent an Approval whose spender is not an address.")
+            val block = optionalQuantity(fields["blockNumber"])?.takeIf { it.bitLength() <= MAX_LONG_BITS }?.toLong()?.takeIf { it in req.fromBlock..req.toBlock }
+                ?: throw ProviderError.Fatal("The endpoint sent an event outside the asked blocks.")
+            ApprovalLog(token = token, owner = owner, spender = spender, blockNumber = block)
+        }
+    }
+
+    /** The address an indexed address topic holds (12 zero bytes, then 20 address bytes), or null when [word] is not one. */
+    private fun addressOfWord(word: String): String? = if (word.startsWith(ADDRESS_WORD)) "0x" + word.removePrefix(ADDRESS_WORD) else null
 
     /** One log of a receipt in lower case, or null when it does not read as a log. */
     private fun log(element: JsonElement): EvmLog? {

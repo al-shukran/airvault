@@ -4,6 +4,8 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.AddressTxHistory
+import app.lumio.data.provider.ApprovalLog
+import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Http
@@ -74,6 +76,14 @@ class DemoProviderTest {
             if (row is ExplorerTx.Normal) assertEquals(EvmTx(row.from, row.to, row.valueWei), run(DemoProfile.FULL, TxByHash(ethereum, row.hash)))
             assertTrue(head - row.blockNumber >= TxStore.finalityOf(ethereum))
         }
+    }
+
+    /** #2762 T2: demo mode answers the Approval event read, with no event, and its fault profiles fail it. */
+    @Test
+    fun theDemoAnswersTheApprovalReadWithNoEvent() {
+        val read = ApprovalLogs(ethereum, listOf(DemoFixtures.USDC_ETHEREUM), listOf(DemoFixtures.evmAddresses[0]), 0, run(DemoProfile.FULL, HeadBlock(ethereum)))
+        assertEquals(emptyList<ApprovalLog>(), run(DemoProfile.FULL, read))
+        assertThrows(ProviderError.Fatal::class.java) { run(DemoProfile.ERROR, read) }
     }
 
     @Test
