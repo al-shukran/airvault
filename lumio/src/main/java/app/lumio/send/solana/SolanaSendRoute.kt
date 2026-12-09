@@ -57,7 +57,6 @@ import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
-import app.lumio.headingWithRecipient
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
@@ -77,6 +76,8 @@ import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.notSentWords
+import app.lumio.send.sendAccountNameOf
+import app.lumio.send.sendHeading
 import app.lumio.send.solanaOwnChoices
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
@@ -523,7 +524,9 @@ internal fun SolanaSendRoute(
     }
 
     val from = account ?: return
-    val fromName = "Account ${from.index + 1}"
+    // The name of the account, which the vault's wallets give once they are read.
+    val accountName = paired?.let { sendAccountNameOf(it, it.solanaNames, from.index) } ?: return
+    val fromName = accountName.label
     val backLabel = navController.backLabel()
     when (val current = step) {
         SolanaSendStep.Recipient -> {
@@ -654,7 +657,7 @@ internal fun SolanaSendRoute(
             }
             val toName = nameOrAddress(notes, current.plan.recipientAddress)
             SendReviewPage(
-                heading = headingWithRecipient("Send ${solanaAmountText(current.plan, selected.symbol)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.recipientAddress)),
+                heading = sendHeading(solanaAmountText(current.plan, selected.symbol), accountName.lenslyName, nameWithEnds(notes, current.plan.recipientAddress)),
                 toTitle = toName,
                 toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),

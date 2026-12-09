@@ -51,7 +51,8 @@ class OwnAccountChoicesTest {
         val keys = (0..2).map { SolanaAccount.publicKey(seed, it) }
         val choices = solanaOwnChoices(wallet(solana = keys), from = SolanaAccount.address(seed, 0))
 
-        assertEquals(listOf("Account 2", "Account 3"), choices.map { it.title })
+        // Lensly names Solana account N "<base> N", counted from 0 (#3159).
+        assertEquals(listOf("Demo 1", "Demo 2"), choices.map { it.title })
         assertEquals(listOf(SolanaAccount.address(seed, 1), SolanaAccount.address(seed, 2)), choices.map { it.address })
     }
 
@@ -60,7 +61,7 @@ class OwnAccountChoicesTest {
         val keys = (0..2).map { AlgorandAccount.publicKey(seed, it) }
         val choices = algorandOwnChoices(wallet(algorand = keys), from = AlgorandAccount.addressOf(keys[1]))
 
-        assertEquals(listOf("Account 1", "Account 3"), choices.map { it.title })
+        assertEquals(listOf("Demo 0", "Demo 2"), choices.map { it.title })
         assertEquals(listOf(AlgorandAccount.addressOf(keys[0]), AlgorandAccount.addressOf(keys[2])), choices.map { it.address })
     }
 }
