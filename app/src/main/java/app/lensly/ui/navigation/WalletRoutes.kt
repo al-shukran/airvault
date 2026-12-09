@@ -133,9 +133,12 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
         HiddenBackdrop { PassphraseBackupRoute(navController, gate, entry) }
     }
     vaultComposable(HiddenRoute.WALLETS) { HiddenBackdrop { WalletsRoute(navController, gate) } }
-    // Drawn as the gate draws the unavailable notice, and Close locks the vault and returns to the camera in the same way.
+    // Drawn as the gate draws the unavailable notice. Only one wallet cannot be read, so Close and Back return to the wallet list with the
+    // vault still open (#3026); a vault that locked meanwhile shows the gate from there.
     composable(HiddenRoute.UNREADABLE_WALLET) {
-        HiddenBackdrop { UnavailableScreen(onClose = { leaveHidden(navController, gate) }, message = UNREADABLE_WALLET_MESSAGE) }
+        val close = { navController.openHidden(HiddenRoute.HOME) }
+        BackHandler(onBack = close)
+        HiddenBackdrop { UnavailableScreen(onClose = close, message = UNREADABLE_WALLET_MESSAGE) }
     }
     vaultComposable(HiddenRoute.PAIR, motion = NavMotion.RISE) { HiddenBackdrop { PairWalletRoute(navController, gate, walletId = null) } }
     vaultComposable(HiddenRoute.DETAIL, arguments = walletIdArguments()) { entry ->

@@ -1,8 +1,9 @@
 package app.lensly.ui.navigation
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +28,7 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -48,7 +50,7 @@ import org.robolectric.annotation.Config
 class UnreadableSecretRoutesTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -213,6 +215,44 @@ class UnreadableSecretRoutesTest {
 
         assertUnreadable(nav)
         assertContentEquals(damaged, session.getRecord(id, name), "nothing is saved")
+    }
+
+    /** One wallet cannot be read, so Close leaves the notice for the wallet list and the vault stays open (#3026). */
+    @Test
+    fun closingTheUnreadableWalletNoticeReturnsToTheWalletListWithTheVaultOpen() {
+        val nav = reachTheNotice()
+
+        compose.onNodeWithText("Close", ignoreCase = true).performClick()
+
+        assertBackOnTheWalletList(nav)
+    }
+
+    /** Back on the notice does what Close does (#3026). */
+    @Test
+    fun backOnTheUnreadableWalletNoticeReturnsToTheWalletListWithTheVaultOpen() {
+        val nav = reachTheNotice()
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+        assertBackOnTheWalletList(nav)
+    }
+
+    /** Adds a Solana account to a wallet whose secret cannot be read, which shows the notice. */
+    private fun reachTheNotice(): NavHostController {
+        val id = walletWith(WalletApp.SOLANA)
+        val nav = show(HiddenRoute.app(id, WalletApp.SOLANA))
+        waitForText("Solana Accounts")
+        makeSecretUnreadable(id)
+        compose.onNodeWithText("Add Account").performClick()
+        assertUnreadable(nav)
+        return nav
+    }
+
+    private fun assertBackOnTheWalletList(nav: NavHostController) {
+        compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == HiddenRoute.HOME }
+        assertNotNull(gate.openSession(), "the vault stays open")
+        compose.waitForIdle()
+        assertEquals(HiddenRoute.HOME, nav.currentBackStackEntry?.destination?.route, "the gate does not take over")
     }
 
     /** A wallet with its Bitcoin account and the first account of [app]. */
