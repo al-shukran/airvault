@@ -1,11 +1,13 @@
 package app.lumio.send.algorand
 
+import app.lensly.app.autoAccountName
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.groupedAmount
+import app.lumio.pair.PairedWallet
 import app.lumio.send.Landing
 import app.lumio.send.SubmitFailure
 import app.lumio.send.algorand.AlgorandSlot.AttemptLanding
@@ -30,14 +32,14 @@ object AlgorandCancel {
 
     /**
      * The cancel of the send whose broadcasts are [attempts], from [account], with the network at [funds]. [reads] says where one transaction ID
-     * stands. Throws IllegalArgumentException with the words why when [AlgorandSlot.cancelOf] refuses it, or when an attempt has confirmed. The landing
-     * is read with no claim that every broadcast was stored, so it never marks the send as expired (#3135).
+     * stands. Throws IllegalArgumentException with the words why when an attempt has confirmed, which is checked first, or when [AlgorandSlot.cancelOf]
+     * refuses it. The landing is read with no claim that every broadcast was stored, so it never marks the send as expired (#3135).
      */
     suspend fun build(attempts: List<SendAttempt>, account: AlgorandSlot.Account, funds: AlgorandFunds, reads: suspend (String) -> Landing): AlgorandPaymentPlan {
-        val cancel = AlgorandSlot.cancelOf(attempts, account, funds, ReplacementFee.algorandCancelFee(funds.params.minFee, attempts))
+        // The landing is read first: a send that confirmed has often left too little ALGO, or its window has passed, and the owner is told it confirmed.
         val landing = AlgorandSlot.landingOf(attempts, funds.params.lastRound, everyBroadcastStored = false, reads)
         require(AttemptLanding.CONFIRMED !in landing.values) { CONFIRMED }
-        return cancel
+        return AlgorandSlot.cancelOf(attempts, account, funds, ReplacementFee.algorandCancelFee(funds.params.minFee, attempts))
     }
 
     /**
@@ -85,6 +87,13 @@ object AlgorandCancel {
             network = network,
         )
     }
+
+    /**
+     * The name of Algorand account [index] of [wallet] on the cancel's pages: the name the pairing gives it, as Lumio's account list shows it, else its
+     * Auto-Name, which Lensly's review shows for an account with no name. The code page says "Lensly shows: send 0 ALGO to" this name, so it is never
+     * "Account N", which Lensly does not show.
+     */
+    internal fun ownNameOf(wallet: PairedWallet, index: Int): String = wallet.algorandNameAt(index) ?: autoAccountName(wallet.autoNameBase, index)
 
     private fun algoOf(micro: java.math.BigInteger): String = "${AlgorandSend.algoText(micro)} ALGO"
 

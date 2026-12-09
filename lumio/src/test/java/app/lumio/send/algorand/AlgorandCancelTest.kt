@@ -12,6 +12,7 @@ import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxStore
+import app.lumio.pair.PairedWallet
 import app.lumio.send.Landing
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
@@ -75,6 +76,22 @@ class AlgorandCancelTest {
     private fun refusalOf(attempts: List<SendAttempt> = listOf(attempt()), at: AlgorandFunds = funds, landing: Landing = Landing.PENDING): String =
         assertFailsWith<IllegalArgumentException> { build(attempts, at, landing) }.message.orEmpty()
 
+    /** The code page says "Lensly shows: send 0 ALGO to" the account's name: it is the name Lensly shows, never Lumio's "Account N" (#2797). */
+    @Test
+    fun theCancelNamesTheAccountAsLenslyNamesIt() {
+        val wallet = PairedWallet(
+            id = "w", name = "Savings", autoNameBase = "Algo", fingerprint = 1L, createdAtMs = 0L, bitcoin = emptyList(), algorand = listOf(signer, recipient),
+        )
+        assertEquals("Algo 0", AlgorandCancel.ownNameOf(wallet, 0))
+        assertEquals("Algo 1", AlgorandCancel.ownNameOf(wallet, 1))
+        val named = wallet.copy(algorandNames = listOf("Payroll", null))
+        assertEquals("Payroll", AlgorandCancel.ownNameOf(named, 0))
+        assertEquals("Algo 1", AlgorandCancel.ownNameOf(named, 1))
+        val copy = AlgorandCancel.copyOf(build(), listOf(attempt()), AlgorandCancel.ownNameOf(wallet, 0), null, "Algorand Testnet")
+        assertTrue(copy.lenslyShows.startsWith("Lensly shows: send 0 ALGO to "), copy.lenslyShows)
+        assertTrue("Algo 0" in copy.lenslyShows, copy.lenslyShows)
+    }
+
     @Test
     fun theCancelKeepsTheLeaseAndRoundsAndPaysTenTimesTheMinimumFee() {
         val cancel = build()
@@ -110,6 +127,9 @@ class AlgorandCancelTest {
         assertEquals("This send has no lease, so nothing can take its place.", refusals["no lease"])
         assertEquals(AlgorandCancel.CONFIRMED, refusals["confirmed"])
         assertEquals(AsaSend.NOT_ENOUGH_ALGO, refusals["not enough ALGO"])
+        // A confirmed send often leaves too little ALGO, and its window may have passed: the owner is still told it confirmed.
+        assertEquals(AlgorandCancel.CONFIRMED, refusalOf(at = AlgorandFunds(BigInteger.valueOf(105_000L), params), landing = Landing.LANDED))
+        assertEquals(AlgorandCancel.CONFIRMED, refusalOf(at = funds.at(lastRound = send.lastValid.toLong()), landing = Landing.LANDED))
         for ((case, words) in refusals) {
             assertTrue(words.isNotBlank(), case)
             assertFalse(words.contains("xpired"), "$case: $words")

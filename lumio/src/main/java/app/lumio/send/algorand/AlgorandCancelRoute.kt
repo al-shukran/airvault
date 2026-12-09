@@ -114,7 +114,7 @@ internal fun AlgorandCancelRoute(
                 val recipient = attempts.firstOrNull { it.kind == AttemptKind.SEND }?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, ALGORAND_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                AlgorandCancelLoad.Ready(cancel, AlgorandCancel.copyOf(cancel, attempts, "Account ${index + 1}", recipientName, networkLabel))
+                AlgorandCancelLoad.Ready(cancel, AlgorandCancel.copyOf(cancel, attempts, AlgorandCancel.ownNameOf(wallet, index), recipientName, networkLabel))
             }.getOrElse { error -> AlgorandCancelLoad.Failed(AlgorandSend.ownerWords(error, PREPARE_FAILED)) }
         }
     }
