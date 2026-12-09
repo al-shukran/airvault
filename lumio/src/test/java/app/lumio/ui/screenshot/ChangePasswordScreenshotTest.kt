@@ -57,6 +57,7 @@ class ChangePasswordScreenshotTest {
             onChanged = {},
             onLocked = {},
             onUnavailable = {},
+            onErased = {},
             onBack = {},
             onLock = {},
         )
@@ -71,6 +72,7 @@ class ChangePasswordScreenshotTest {
             onChanged = {},
             onLocked = {},
             onUnavailable = {},
+            onErased = {},
             onBack = {},
             onLock = {},
             copy = PasswordFormCopy.Duress,
@@ -96,6 +98,7 @@ class ChangePasswordScreenshotTest {
             onChanged = {},
             onLocked = {},
             onUnavailable = {},
+            onErased = {},
             onBack = {},
             onLock = {},
             copy = PasswordFormCopy.Duress,

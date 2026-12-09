@@ -995,7 +995,7 @@ class VaultSession constructor(
     }
 }
 
-/** Test hook: called with the key that [VaultSession.setPhotoCopiesPending] writes, or null for a clear. A throw fails that write. Used by :vault's tests. */
+/** Test hook: called with the key that [VaultSession.setPhotoCopiesPending] writes, or null for a clear. A throw fails that write. Used by tests. */
 @Volatile
 var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
 

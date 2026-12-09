@@ -8,9 +8,12 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultRecordNames
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.photoMarkHookForTesting
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
 import app.lumio.pair.PairFixtures
@@ -40,12 +43,16 @@ class DuressPasswordTest {
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
     private val layout: VaultLayout by lazy { VaultLayout(File(tmp.root, "lumio-vault")) }
-    private val vault: Vault by lazy { Vault(layout, keys, clock, KDF) }
+    private var erasedCalls = 0
+    private val vault: Vault by lazy { Vault(layout, keys, clock, KDF, onErased = { erasedCalls++ }) }
 
     /** The Keystore of the vault. While [lockOnHeaderCheck] is set, the first check of the vault header closes the session, as a lock mid-set does. */
     private var lockOnHeaderCheck = false
     /** The vault key file before a set. While it is set, the first folder key read after the set has written a new key file closes the session. */
     private var keyFileBeforeSet: ByteArray? = null
+    /** Once set, every save of the failure state after [savesAllowed] more fails, so the drop of a committed decoy cannot write its key file. */
+    private var failSaves = false
+    private var savesAllowed = 0
     private val memory = MemoryKeystore()
     private val keys: VaultKeys = object : VaultKeys by memory {
         override fun headerMac(message: ByteArray): ByteArray {
@@ -65,6 +72,11 @@ class DuressPasswordTest {
                 }
             }
             return memory.folderKey(keyId)
+        }
+
+        override fun createFailureMacKey(seq: Long): SecretKey {
+            if (failSaves && savesAllowed-- <= 0) throw VaultException("The Keystore refused the key.")
+            return memory.createFailureMacKey(seq)
         }
     }
     private val gate: VaultGate by lazy { testVaultGate(vault) }
@@ -242,6 +254,46 @@ class DuressPasswordTest {
         assertEquals(PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio), setLumioDuressPassword(gate, REAL, REAL, REAL))
 
         assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(gate.openSession()!!).done)
+    }
+
+    @Test
+    fun aClaimThatFailsAndADropThatFailsAnswersErased() = runBlocking {
+        create()
+        // No spare record file is left, so the decoy's claim after the commit fails (#3019). The commit saves the failure state once; the
+        // drop's save fails, so the vault is erased.
+        val session = gate.openSession()!!
+        val own = VaultRecordNames.KNOWN.map { session.vaultRecordFileForTesting(it).name }.toSet()
+        layout.vaultRecords.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".bin") && it.name !in own }.forEach { it.delete() }
+        failSaves = true
+        savesAllowed = 1
+
+        assertEquals(PasswordChange.Erased, setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS))
+
+        assertFalse(vault.exists(), "The vault was erased.")
+        assertEquals(1, erasedCalls)
+    }
+
+    @Test
+    fun anExceptionAfterTheCommitAndADropThatFailsAnswersErased() = runBlocking {
+        create()
+        // The real vault holds a photo key, so the set writes the photo copies mark after the commit, and that write throws (#3019).
+        gate.openSession()!!.ensurePhotoKeyRecord().fill(0)
+        photoMarkHookForTesting = {
+            if (it != null) {
+                failSaves = true
+                throw IllegalStateException("forced")
+            }
+        }
+
+        val outcome = try {
+            setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS)
+        } finally {
+            photoMarkHookForTesting = null
+        }
+
+        assertEquals(PasswordChange.Erased, outcome)
+        assertFalse(vault.exists(), "The vault was erased.")
+        assertEquals(1, erasedCalls)
     }
 
     /** Creates the vault with [REAL], opens it into the gate as the gate does, and pairs one wallet in it. */

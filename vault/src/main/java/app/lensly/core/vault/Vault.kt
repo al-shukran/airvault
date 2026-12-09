@@ -474,6 +474,9 @@ class Vault constructor(
      * A setup that ends with an exception after the new decoy's slot was written drops that decoy first, as a failed setup does, so the
      * Duress Password opens nothing.
      *
+     * A drop of a written decoy that fails erases the vault, and the result is then [DuressResult.Erased], never [DuressResult.Failed] or
+     * the exception.
+     *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
      */
@@ -1602,12 +1605,15 @@ class Vault constructor(
             }
         } catch (e: Throwable) {
             // A setup that ends with an exception (an Error included, which the claim's catch lets through) must not keep the decoy it
-            // committed: the Duress Password then opens nothing new. The exception still reaches the caller.
-            try {
+            // committed: the Duress Password then opens nothing new. The exception still reaches the caller, unless the drop erased the
+            // vault: then the erase is the outcome, since the exception would read as a lock or a failure while the wallets are gone.
+            val dropped = try {
                 dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
             } catch (drop: Throwable) {
                 e.addSuppressed(drop)
+                null
             }
+            if (dropped == DuressResult.Erased) return DuressResult.Erased
             throw e
         }
         if (setupFails) return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
@@ -1638,8 +1644,9 @@ class Vault constructor(
 
     /**
      * Undoes a committed decoy whose record files, photo key, photo mark or photo copies could not be made or cleared: the decoy slot
-     * becomes random bytes, in a key file of vault [format], and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be
-     * replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept.
+     * becomes random bytes, in a key file of vault [format], and the files that no key owns turn back into spares. The result is [DuressResult.Failed]. A slot that
+     * cannot be replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept, and the
+     * result is [DuressResult.Erased] once the erase is recorded ([DuressResult.Failed] while it is only owed).
      *
      * No slot opens the decoy's key any longer, so the photo copies mark of the real vault is cleared too: the next unlock would otherwise
      * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
@@ -1649,8 +1656,7 @@ class Vault constructor(
         try {
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format) { true }
         } catch (e: Exception) {
-            eraseLocked()
-            return DuressResult.Failed
+            return if (eraseLocked()) DuressResult.Erased else DuressResult.Failed
         }
         if (!clearPhotoCopiesMark(vaultKey, side)) clearPhotoCopiesMark(vaultKey, side)
         bestEffort { purgeUnowned(listOf(vaultKey), side) }

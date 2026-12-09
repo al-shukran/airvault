@@ -171,6 +171,7 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
                     PasswordChange.Changed -> navController.navigate(FirstRunStep.DeviceProtection.route)
                     is PasswordChange.NewPassword -> problem = outcome.problem
                     PasswordChange.Locked -> navController.openHidden(GateRoutes.GATE)
+                    PasswordChange.Erased -> leaveHidden(navController, gate)
                     else -> navController.openHidden(GateRoutes.UNAVAILABLE)
                 }
             }

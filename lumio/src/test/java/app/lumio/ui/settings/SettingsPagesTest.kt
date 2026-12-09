@@ -172,7 +172,7 @@ class SettingsPagesTest {
                         tried = Triple(current, password, repeat)
                         PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio)
                     },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onBack = {}, onLock = {},
+                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {},
                     copy = PasswordFormCopy.Duress,
                 )
             }
@@ -464,7 +464,7 @@ class SettingsPagesTest {
                         tried = current
                         PasswordChange.WrongCurrent
                     },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onBack = {}, onLock = {},
+                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {},
                 )
             }
         }
@@ -498,7 +498,7 @@ class SettingsPagesTest {
                 ChangePasswordSettingsPage(
                     offline = null,
                     onSubmit = { _, _, _ -> outcome },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onBack = {}, onLock = {},
+                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {},
                 )
             }
         }

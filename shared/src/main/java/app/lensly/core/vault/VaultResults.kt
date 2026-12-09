@@ -16,8 +16,8 @@ sealed interface FailureCapResult {
 }
 
 /**
- * Outcome of `Vault.setDuress`, which `VaultGate.setDuress` returns. Only [Enabled] changes the real vault, and [Failed] erases it when the
- * undo fails too. Others leave it as it was.
+ * Outcome of `Vault.setDuress`, which `VaultGate.setDuress` returns. Only [Enabled] changes the real vault, and [Erased] says it was erased
+ * because the undo of a half-made decoy failed. Others leave it as it was.
  */
 sealed interface DuressResult {
     /** The Duress Password is set. It opens a Decoy Vault that holds at least one wallet. */
@@ -33,8 +33,14 @@ sealed interface DuressResult {
     data object DecoyEmpty : DuressResult
 
     /**
-     * The new vault key file could not be written and read back, or the decoy could not be made. When the undo of a half-made decoy fails
-     * too, the vault is erased, and the next gate finds no vault.
+     * The new vault key file could not be written and read back, or the decoy could not be made. The vault is as it was, unless the undo
+     * of a half-made decoy failed and its erase is only owed: then the next gate erases it.
      */
     data object Failed : DuressResult
+
+    /**
+     * The decoy's slot was written, the setup could not finish, and the slot could not be removed again, so the whole vault was erased
+     * and the erase is recorded. Its wallets are gone.
+     */
+    data object Erased : DuressResult
 }
