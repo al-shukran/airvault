@@ -17,6 +17,7 @@ import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.TxStatus
 import app.lumio.data.tx.TxStore
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import java.io.File
@@ -45,15 +46,17 @@ class SeenInCountTest {
     private lateinit var database: LumioDatabase
     private lateinit var store: TxStore
 
-    private val alpha = PairedWallet(
-        id = "alpha",
-        name = "Alpha",
-        fingerprint = PairFixtures.fingerprint(PairFixtures.seed).toLong(),
-        createdAtMs = 1L,
-        bitcoin = listOf(PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)),
-        evmAccounts = PairFixtures.evmAccounts(1),
-        solana = listOf(SolanaAccount.publicKey(PairFixtures.seed, 0)),
-    )
+    private val alpha = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = "alpha",
+            name = "Alpha",
+            fingerprint = PairFixtures.fingerprint(PairFixtures.seed).toLong(),
+            createdAtMs = 1L,
+            bitcoin = listOf(PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)),
+            evmAccounts = PairFixtures.evmAccounts(1),
+            solana = listOf(SolanaAccount.publicKey(PairFixtures.seed, 0)),
+        )
+    }
     private val beta = PairedWallet(
         id = "beta",
         name = "Beta",

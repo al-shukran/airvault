@@ -19,6 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.After
@@ -43,13 +44,15 @@ class BtcAddressKeysTest {
     private val bitcoin = PairFixtures.account(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
     private val testnet = PairFixtures.account(seed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT)
 
-    private fun wallet(id: String, vararg accounts: BtcWatchOnlyAccount) = PairedWallet(
-        id = id,
-        name = id,
-        fingerprint = 0x5436d724L,
-        createdAtMs = 1L,
-        bitcoin = accounts.toList(),
-    )
+    private fun wallet(id: String, vararg accounts: BtcWatchOnlyAccount) = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = id,
+            name = id,
+            fingerprint = 0x5436d724L,
+            createdAtMs = 1L,
+            bitcoin = accounts.toList(),
+        )
+    }
 
     @Test
     fun eachBitcoinAccountIsDerivedOnceHoweverOftenTheWalletIsBuilt() {
@@ -84,7 +87,7 @@ class BtcAddressKeysTest {
 
     @Test
     fun aCopyWithOtherBitcoinAccountsHoldsTheKeysOfThoseAccounts() {
-        val copied = wallet("copy-keys").copy(bitcoin = listOf(testnet))
+        val copied = BtcAddressKeys.inOneRead { wallet("copy-keys").copy(bitcoin = listOf(testnet)) }
 
         assertEquals(listOf(BtcAddressKeys.of("copy-keys", testnet)), copied.bitcoinKeys)
         assertTrue(addressKeyOf(testnet.receiveAddress(0)) in copied.bitcoinKeys.single())
@@ -112,6 +115,16 @@ class BtcAddressKeysTest {
         assertFalse(reader.isAlive, "the derivation ended")
         assertEquals((0 until 2).flatMap { listOf(addressKeyOf(bitcoin.receiveAddress(it)), addressKeyOf(bitcoin.changeAddress(it))) }, derived)
         assertEquals(0, BtcAddressKeys.size, "a derivation that began before the forget is not kept")
+    }
+
+    @Test
+    fun aWalletWithABitcoinAccountBuiltOutsideAReadTripsTheDebugCheckAndKeepsNoAddress() {
+        PairedWallets.forget(session)
+        val before = BtcAddressKeys.derivations
+        assertFailsWith<IllegalStateException> { PairedWallet(id = "outside", name = "outside", fingerprint = 0x5436d724L, createdAtMs = 1L, bitcoin = listOf(bitcoin)) }
+
+        assertEquals(0, BtcAddressKeys.size, "a wallet built outside a read keeps no derived address")
+        assertEquals(0, BtcAddressKeys.derivations - before, "a wallet built outside a read derives no address")
     }
 
     @Test
