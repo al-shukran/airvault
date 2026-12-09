@@ -8,11 +8,14 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
+import app.lumio.send.solana.SolanaSend
 import app.lumio.ui.send.FeeStop
 import app.lumio.ui.send.fieldsFor
+import app.lumio.ui.send.stopRate
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Test
 
 /** The fee a cancel starts with: the network's Fast fee, raised to the least a replacement must pay (Decision 2026-12-07, #2805). */
@@ -99,5 +102,84 @@ class ReplacementFeeTest {
         val fast = ReplacementFee.evmFast(EvmFee(suggested.maxFeePerGas, suggested.maxPriorityFeePerGas))
         assertEquals(sheet.maxFeeGwei, EvmAdvanced.gwei(fast.maxFeePerGas))
         assertEquals(sheet.maxPriorityGwei, EvmAdvanced.gwei(fast.maxPriorityFeePerGas))
+    }
+
+    private fun btc(feeSats: Long, vsize: Long, index: Int = 0): SendAttempt = SendAttempt(
+        index = index,
+        kind = AttemptKind.SEND,
+        txid = index.toString().repeat(64),
+        plannedFee = BigInteger.valueOf(feeSats),
+        sentAtMs = 0L,
+        status = AttemptStatus.PENDING,
+        chain = "BTC:mainnet",
+        slot = AttemptSlot.Bitcoin(listOf("a".repeat(64) + ":0")),
+        feeDetail = AttemptFeeDetail.Bitcoin(vsize),
+        sendId = "send",
+    )
+
+    @Test
+    fun aBitcoinFastRateAboveTheMinimumIsKept() {
+        // Send 627 sat at 209 vB (3 sat/vB); cancel 178 vB at the Fast 22 sat/vB pays 3,916 sat.
+        val rate = ReplacementFee.bitcoinCancelRate(22.0, listOf(btc(627, 209)), 178)
+        assertEquals(22.0, rate)
+        assertEquals(3_916L, (rate * 178).toLong())
+    }
+
+    @Test
+    fun aBitcoinFastRateBelowTheMinimumIsRaisedToTheLeastWholeRate() {
+        val attempts = listOf(btc(627, 209))
+        assertEquals(627L + 178L, ReplacementFee.bitcoinMinimumFee(attempts, 178))
+        // 805 sat over 178 vB is 4.52 sat/vB, so 5 sat/vB (890 sat) is the least whole rate that pays it, and it is above the send's 3 sat/vB.
+        assertEquals(5.0, ReplacementFee.bitcoinCancelRate(3.0, attempts, 178))
+    }
+
+    @Test
+    fun theBitcoinMinimumIsAcceptedExactlyAndOneSatBelowIsNot() {
+        // Send 600 sat at 200 vB; a cancel of 100 vB needs 600 + 100 = 700 sat, exactly 7 sat/vB.
+        val attempts = listOf(btc(600, 200))
+        assertEquals(700L, ReplacementFee.bitcoinMinimumFee(attempts, 100))
+        assertEquals(7.0, ReplacementFee.bitcoinCancelRate(7.0, attempts, 100), "a rate paying exactly the minimum is kept")
+        assertEquals(7.0, ReplacementFee.bitcoinCancelRate(6.99, attempts, 100), "a rate one sat below the minimum is raised")
+        assertEquals(7.0, ReplacementFee.bitcoinCancelRate(6.0, attempts, 100))
+    }
+
+    @Test
+    fun theBitcoinRateMustBeAboveTheSendsRateNotEqualToIt() {
+        // Send 1,000 sat at 100 vB (10 sat/vB); a cancel of 200 vB at that same rate pays 2,000 sat, which is not above it, so 2,001 is the least.
+        assertEquals(2_001L, ReplacementFee.bitcoinMinimumFee(listOf(btc(1_000, 100)), 200))
+        assertEquals(11.0, ReplacementFee.bitcoinCancelRate(10.0, listOf(btc(1_000, 100)), 200))
+    }
+
+    @Test
+    fun twoPendingBitcoinAttemptsSumTheirFees() {
+        val attempts = listOf(btc(627, 209), btc(1_200, 209, index = 1))
+        assertEquals(627L + 1_200L + 178L, ReplacementFee.bitcoinMinimumFee(attempts, 178))
+        // 2,005 sat over 178 vB is 11.26 sat/vB, so 12.
+        assertEquals(12.0, ReplacementFee.bitcoinCancelRate(3.0, attempts, 178))
+    }
+
+    @Test
+    fun theBitcoinRateRuleIsMetForTheHighestRateAttempt() {
+        // A small attempt at 50 sat/vB: the summed fee (1,000 + 500 + 100 = 1,600) is below 50 sat/vB over 100 vB (5,000), so the rate rule decides.
+        assertEquals(5_001L, ReplacementFee.bitcoinMinimumFee(listOf(btc(1_000, 200), btc(500, 10, index = 1)), 100))
+    }
+
+    @Test
+    fun aBitcoinAttemptWithoutItsSizeShowsNoMinimum() {
+        assertFailsWith<IllegalArgumentException> { ReplacementFee.bitcoinMinimumFee(listOf(btc(627, 209).copy(feeDetail = null)), 178) }
+        assertFailsWith<IllegalArgumentException> { ReplacementFee.bitcoinMinimumFee(emptyList(), 178) }
+    }
+
+    @Test
+    fun theBitcoinFastRateIsTheFeeSheetsFastStop() {
+        // The caller passes the sheet's Fast stop, twice the suggestion; the cancel keeps it when it already pays the minimum.
+        val fast = stopRate(11.0, FeeStop.Fast)
+        assertEquals(22.0, ReplacementFee.bitcoinCancelRate(fast, listOf(btc(627, 209)), 178))
+    }
+
+    @Test
+    fun aSolanaCancelTurnsThePriorityFeeOn() {
+        assertEquals(SolanaSend.sendPriorityFee(true), ReplacementFee.solanaCancelPriority())
+        assertTrue(ReplacementFee.solanaCancelPriority() > 0L)
     }
 }
