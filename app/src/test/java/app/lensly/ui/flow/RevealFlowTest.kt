@@ -106,6 +106,18 @@ class RevealFlowTest {
     }
 
     @Test
+    fun aCheckThatErasedTheVaultLeavesWithoutRevealing() {
+        runBlocking {
+            val ports = FakeRevealPorts(check = { PasswordCheck.Erased })
+            val flow = RevealFlow(ports) { 0L }
+            flow.submitPassword("wrong".toCharArray())
+            // Not the password step again: the erase leaves, as every erase does (#3113).
+            assertEquals(RevealStep.Cleared(ClearReason.ERASED), flow.state.value)
+            assertEquals(0, ports.loads)
+        }
+    }
+
+    @Test
     fun anUnavailableVaultEndsWithoutRevealing() {
         runBlocking {
             val ports = FakeRevealPorts(check = { PasswordCheck.Unavailable })

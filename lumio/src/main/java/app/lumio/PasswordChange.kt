@@ -26,7 +26,7 @@ sealed interface PasswordChange {
     /** The vault cannot be checked or changed. Nothing changed. */
     data object Unavailable : PasswordChange
 
-    /** The change could not be undone, so the vault erased itself. Its wallets are gone. */
+    /** The change could not be undone, or the current password was the last allowed wrong try, so the vault erased itself. Its wallets are gone. */
     data object Erased : PasswordChange
 }
 
@@ -41,6 +41,7 @@ suspend fun changeLumioPassword(gate: VaultGate, current: String, password: Stri
         PasswordCheck.Accepted -> Unit
         PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
         PasswordCheck.Unavailable -> return PasswordChange.Unavailable
+        PasswordCheck.Erased -> return PasswordChange.Erased
     }
     return when (val outcome = changeAppPassword(gate, password.toCharArray())) {
         ChangeOutcome.Changed -> PasswordChange.Changed

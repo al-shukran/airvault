@@ -3,6 +3,8 @@ package app.lumio
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FailureCapResult
+import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -293,6 +295,24 @@ class DuressPasswordTest {
 
         assertEquals(PasswordChange.Erased, outcome)
         assertFalse(vault.exists(), "The vault was erased.")
+        assertEquals(1, erasedCalls)
+    }
+
+    @Test
+    fun aCurrentPasswordThatIsTheLastAllowedWrongTryAnswersErased() = runBlocking {
+        create()
+        assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(REAL.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
+        repeat(FailureDelay.MIN_WIPE_AFTER - 1) {
+            clock.advance(ONE_DAY_MS)
+            assertEquals(PasswordChange.WrongCurrent, setLumioDuressPassword(gate, WRONG, DURESS, DURESS))
+        }
+        clock.advance(ONE_DAY_MS)
+
+        // The check erased the vault, so the page leaves as every erase does, not with the wrong-current-password error (#3107).
+        assertEquals(PasswordChange.Erased, setLumioDuressPassword(gate, WRONG, DURESS, DURESS))
+
+        assertFalse(vault.exists(), "The vault was erased.")
+        assertNull(gate.openSession(), "The open session went with the vault.")
         assertEquals(1, erasedCalls)
     }
 

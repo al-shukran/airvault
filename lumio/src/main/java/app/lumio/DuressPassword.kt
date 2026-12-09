@@ -32,6 +32,7 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: 
             PasswordCheck.Accepted -> Unit
             PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
             PasswordCheck.Unavailable -> return PasswordChange.Unavailable
+            PasswordCheck.Erased -> return PasswordChange.Erased
         }
     }
     return withContext(NonCancellable) {

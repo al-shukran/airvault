@@ -402,6 +402,7 @@ class SettingsPagesTest {
                     checkPassword = { if (it.concatToString() == "the right one") PasswordCheck.Accepted else PasswordCheck.Rejected },
                     onClose = {},
                     onAccepted = { accepted = true },
+                    onErased = { error("A wrong password erases nothing here.") },
                 )
             }
         }
@@ -416,6 +417,30 @@ class SettingsPagesTest {
         compose.onNode(hasSetTextAction()).performTextInput("the right one")
         compose.onNodeWithText("Change").performClick()
         assertTrue(accepted)
+    }
+
+    /** A check that erased the vault leaves through onErased, never with the wrong-password error (#3113). */
+    @Test
+    fun anAutoLockCheckThatErasedTheVaultLeavesWithoutTheWrongPasswordError() {
+        var erased = 0
+        compose.setContent {
+            ClearAirHarness {
+                AutoLockPasswordDialog(
+                    choice = AutoLock.IMMEDIATELY,
+                    checkPassword = { PasswordCheck.Erased },
+                    onClose = { error("The erase is not a close.") },
+                    onAccepted = { error("The erase is not an acceptance.") },
+                    onErased = { erased++ },
+                )
+            }
+        }
+
+        compose.onNode(hasSetTextAction()).performTextInput("not the password")
+        compose.onNodeWithText("Change").performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, erased)
+        compose.onNodeWithText(WRONG_CURRENT_PASSWORD, substring = true).assertDoesNotExist()
     }
 
     /** Cancel during the password check closes the dialog, and the check that finishes after it must not apply the choice. */

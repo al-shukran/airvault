@@ -67,6 +67,18 @@ class BiometricEnableFlowTest {
     }
 
     @Test
+    fun aCheckThatErasedTheVaultEndsWithoutRunningThePrompt() = runBlocking {
+        val ports = FakePorts(PasswordCheck.Erased)
+        val flow = BiometricEnableFlow(ports)
+
+        flow.submitPassword("wrong".toCharArray())
+
+        // Not the password step again: the erase leaves, as every erase does (#3113).
+        assertEquals(BiometricEnableStep.Ended(BiometricEnableOutcome.ERASED), flow.state.value)
+        assertEquals(0, ports.prompts)
+    }
+
+    @Test
     fun thePasswordIsZeroedOnceItHasBeenChecked() = runBlocking {
         val password = "secret".toCharArray()
 
