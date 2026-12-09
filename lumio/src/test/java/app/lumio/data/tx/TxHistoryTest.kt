@@ -15,6 +15,7 @@ import app.lumio.data.db.writeLumio110Database
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.MAX_TX_PAGE
 import app.lumio.data.provider.Ops
 import app.lumio.data.provider.ProviderError
@@ -85,14 +86,83 @@ class TxHistoryTest {
         scope = scope,
     )
 
-    private fun history(scheduler: Scheduler, preferRpc: Boolean = false) = TxHistory(
-        scheduler = scheduler,
-        store = store,
-        spam = TxSpam(isKnownToken = { _, contract -> contract == listed }, isCustomToken = { _, _ -> false }),
-        nativeAsset = { if (it.isEvm) native else null },
-        preferRpc = { preferRpc },
-        clock = clock,
+    private fun history(scheduler: Scheduler, preferRpc: Boolean = false, pending: TxHistory.PendingReads? = null, noticed: MutableSet<String> = HashSet()) =
+        TxHistory(
+            scheduler = scheduler,
+            store = store,
+            spam = TxSpam(isKnownToken = { _, contract -> contract == listed }, isCustomToken = { _, _ -> false }),
+            nativeAsset = { if (it.isEvm) native else null },
+            preferRpc = { preferRpc },
+            clock = clock,
+            pendingReads = pending,
+            dropNoticed = noticed,
+        )
+
+    /** Chain reads with set answers: the account's confirmed nonce, each hash's receipt, and each hash's nonce from its attempt. */
+    private class Reads(var confirmed: Long = 0L) : TxHistory.PendingReads {
+        val receipts = HashMap<String, EvmReceipt>()
+        val nonces = HashMap<String, Long>()
+
+        override suspend fun confirmedNonce(net: NetworkId, address: String): Long = confirmed
+
+        override suspend fun receipt(net: NetworkId, hash: String): EvmReceipt? = receipts[hash]
+
+        override suspend fun nonceOf(hash: String): Long? = nonces[hash]
+    }
+
+    /** A pending row of a send from [me] with [hash], as a broadcast writes it. */
+    private fun pendingSend(hash: String) = LumioTx(
+        id = txIdOf(ETH, hash), network = ETH, account = me, hash = hash, timestampMs = 1L, asset = native, amount = BigInteger.ONE,
+        direction = TxDirection.OUT, fee = null, counterparty = friend, status = TxStatus.PENDING, confirmations = 0L, inputData = null, memo = null,
     )
+
+    private fun statusOf(hash: String): TxStatus? = runBlocking { store.tx(me, txIdOf(ETH, hash))?.status }
+
+    @Test
+    fun anEvmRefreshEndsAPendingRowByItsReceipt() = runBlocking {
+        store.put(listOf(pendingSend(hash1), pendingSend(hash2)))
+        val reads = Reads().apply {
+            receipts[hash1] = EvmReceipt(success = true)
+            receipts[hash2] = EvmReceipt(success = false)
+        }
+        // With Prefer RPC on, no explorer is read, so only the receipts can settle the rows.
+        assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), preferRpc = true, pending = reads).refresh(ETH, me) }
+
+        assertEquals(TxStatus.CONFIRMED, statusOf(hash1))
+        assertEquals(TxStatus.FAILED, statusOf(hash2))
+    }
+
+    @Test
+    fun anEvmRefreshRemovesADroppedRowOnTheSecondRefreshThatFindsItDropped() = runBlocking {
+        store.put(listOf(pendingSend(hash1), pendingSend(hash2)))
+        val reads = Reads(confirmed = 6L).apply {
+            nonces[hash1] = 5L
+            nonces[hash2] = 6L
+        }
+        val noticed = HashSet<String>()
+        val refresh = suspend { assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), true, reads, noticed).refresh(ETH, me) } }
+
+        refresh()
+        assertEquals(TxStatus.PENDING, statusOf(hash1), "one check that finds it dropped is not enough")
+        refresh()
+        assertNull(statusOf(hash1))
+        assertEquals(TxStatus.PENDING, statusOf(hash2), "its nonce is not used yet")
+    }
+
+    @Test
+    fun aDroppedLookingRowThatIsSeenFreeAgainStartsItsCountOver() = runBlocking {
+        store.put(listOf(pendingSend(hash1)))
+        val reads = Reads(confirmed = 6L).apply { nonces[hash1] = 5L }
+        val noticed = HashSet<String>()
+        val refresh = suspend { assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), true, reads, noticed).refresh(ETH, me) } }
+
+        refresh()
+        reads.confirmed = 5L
+        refresh()
+        reads.confirmed = 6L
+        refresh()
+        assertEquals(TxStatus.PENDING, statusOf(hash1))
+    }
 
     private fun explorer() = FakeProvider("explorer", traits = setOf(Trait.KEYLESS), networks = setOf(ETH), ops = setOf(Ops.EVM_TX_HISTORY))
 

@@ -54,10 +54,16 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.TxDirection
+import app.lumio.data.tx.TxStatus
+import app.lumio.data.tx.TxStore
 import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
+import app.lumio.data.tx.txIdOf
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
@@ -88,6 +94,7 @@ import app.lumio.tokens.TokenBalanceCache
 import app.lumio.tokens.TokenCatalog
 import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
+import app.lumio.transactions.evmNetwork
 import app.lumio.ui.kit.spokenMintName
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.SET_GAS_LIMIT
@@ -349,7 +356,7 @@ internal fun SendRoute(
                 onSuccess = { paired ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
-                    val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
+                    val vault = app.lumioVault()?.takeIf { it.session === session }
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { sent ->
@@ -359,7 +366,8 @@ internal fun SendRoute(
                                 EvmOwnPending.recordingBroadcast(record = { EvmSentNonces.add(session, walletId, chain.chainId, send.from, send.nonce) }) {
                                     EvmSend.broadcast(reads, sent)
                                 }.also { txid ->
-                                    attempts.recordEvmBroadcast(send, txid)
+                                    vault?.attempts.recordEvmBroadcast(send, txid)
+                                    vault?.txs.recordEvmPending(send, txid)
                                 }
                             }
                         },
@@ -654,7 +662,12 @@ internal fun SendRoute(
                     arrivals = arrivals,
                     network = NetworkId(Networks.evm(now.send.chain.chainId), now.send.chain.testnet),
                     arrivedHeadline = "Your ${now.send.chain.symbol} Has Arrived",
-                    read = EvmSendLanding(app.evmReadsFor(session), now.send)::landing,
+                    read = EvmSendLanding(
+                        reads = app.evmReadsFor(session),
+                        send = now.send,
+                        onReceipt = { hash, receipt -> app.lumioVault()?.takeIf { it.session === session }?.txs.recordEvmReceipt(now.send, hash, receipt) },
+                        onDropped = { hash -> app.lumioVault()?.takeIf { it.session === session }?.txs.recordEvmDropped(now.send, hash) },
+                    )::landing,
                 )
             },
             explorerUrl = { hash -> EvmSend.explorerLink(now.send.chain, hash) },
@@ -847,8 +860,7 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String) {
     afterBroadcast {
         val chain = send.chain
-        val asset = send.token?.let { TxAsset(contract = it.contract.lowercase(), symbol = it.symbol, name = it.name, decimals = it.decimals) }
-            ?: TxAsset(contract = null, symbol = chain.symbol, name = chain.name, decimals = chain.decimals)
+        val asset = evmAssetOf(send)
         val gasPrice = send.tx.gasPrice
         val fee = AttemptFeeDetail.Evm(
             maxPriorityFeePerGas = gasPrice ?: send.maxPriorityFeePerGas,
@@ -861,6 +873,65 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
             amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
         )
     }
+}
+
+/** The asset of an EVM send as the history holds it: the token, its contract in lower case, or the chain's native coin. */
+private fun evmAssetOf(send: PreparedSend): TxAsset =
+    send.token?.let { TxAsset(contract = it.contract.lowercase(), symbol = it.symbol, name = it.name, decimals = it.decimals) }
+        ?: TxAsset(contract = null, symbol = send.chain.symbol, name = send.chain.name, decimals = send.chain.decimals)
+
+/**
+ * Stores an EVM send that the network accepted (it returned the hash) as a pending row of the sending account's history, so the send is pending from its
+ * broadcast until a receipt is seen (owner, 2026-12-09), as a Bitcoin send is while the server lists it unconfirmed. The row's id is the one the explorer's
+ * row of the same transaction has, so that row replaces it once the explorer lists the mined transaction; [recordEvmReceipt] ends it when the send's watch
+ * reads the receipt first, and [recordEvmDropped] removes it when the watch finds the transaction dropped. Like the attempt, the row is history only: the network holds the transaction, so a failure to store it is dropped.
+ */
+internal suspend fun TxStore?.recordEvmPending(send: PreparedSend, txid: String, nowMs: Long = System.currentTimeMillis()) {
+    val store = this ?: return
+    afterBroadcast {
+        val network = evmNetwork(send.chain)
+        val id = txIdOf(network, txid)
+        // A row the explorer or a receipt has already ended (a retried broadcast of a mined send answers with its hash) is left as it is.
+        if (store.tx(send.from, id)?.let { it.status != TxStatus.PENDING } == true) return@afterBroadcast
+        val self = send.to.equals(send.from, ignoreCase = true)
+        val row = LumioTx(
+            id = id,
+            network = network,
+            account = send.from,
+            hash = txid,
+            timestampMs = nowMs,
+            asset = evmAssetOf(send),
+            amount = send.valueWei,
+            direction = if (self) TxDirection.SELF else TxDirection.OUT,
+            fee = null,
+            counterparty = if (self) null else send.to.lowercase(),
+            status = TxStatus.PENDING,
+            confirmations = 0L,
+            inputData = null,
+            memo = null,
+        )
+        store.put(listOf(row))
+    }
+}
+
+/**
+ * Ends the pending row of the EVM send [txid] once its [receipt] is seen: confirmed, or failed when the transaction reverted. A row the explorer has already
+ * replaced is left as it is. History only, so a failure to store it is dropped.
+ */
+internal suspend fun TxStore?.recordEvmReceipt(send: PreparedSend, txid: String, receipt: EvmReceipt) {
+    val store = this ?: return
+    afterBroadcast {
+        store.endPending(send.from, txIdOf(evmNetwork(send.chain), txid), receipt)
+    }
+}
+
+/**
+ * Removes the pending row of the EVM send [txid] once its watch finds it dropped: no receipt, and the account's confirmed nonce has passed its nonce, so no
+ * block can include it. A Bitcoin row goes the same way once the server no longer lists it. History only, so a failure to remove it is dropped.
+ */
+internal suspend fun TxStore?.recordEvmDropped(send: PreparedSend, txid: String) {
+    val store = this ?: return
+    afterBroadcast { store.removePending(send.from, txIdOf(evmNetwork(send.chain), txid)) }
 }
 
 /**

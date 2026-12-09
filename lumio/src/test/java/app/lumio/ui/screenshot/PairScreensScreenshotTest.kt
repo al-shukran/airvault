@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lensly.ui.qr.AnimatedQr
+import app.lumio.pair.PairAccountDiff
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairWithLensly
 import app.lumio.ui.scan.CameraDeniedNote
@@ -75,6 +76,14 @@ class PairScreensScreenshotTest {
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun rePairLight() = compose.lumioSnapshot("re_pair_light") { Page(manual("Re-Pair with Lensly")) }
 
+    /** A refused code (approved Option A, design/approved/pair-scan-refusal): the whole refusal in a card under the camera (issue #2985). */
+    @Test
+    fun pairManualRefused() = compose.lumioSnapshot("pair_manual_refused", frame = frame) { Page(manual("Pair with Lensly"), refusal = REFUSAL) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pairManualRefusedLight() = compose.lumioSnapshot("pair_manual_refused_light", frame = frame) { Page(manual("Pair with Lensly"), refusal = REFUSAL) }
+
     /** Camera Denied on a scan that reads any code, such as the address scan of Send. */
     @Test
     fun scanCameraDenied() = compose.lumioSnapshot("scan_camera_denied") {
@@ -113,15 +122,22 @@ class PairScreensScreenshotTest {
     private fun manual(title: String) = PairChrome.Page(title = title, onBack = {}, onLock = {})
 
     @Composable
-    private fun Page(chrome: PairChrome, denied: Boolean = false, camera: @Composable (Modifier) -> Unit = {}) {
+    private fun Page(chrome: PairChrome, denied: Boolean = false, refusal: String? = null, camera: @Composable (Modifier) -> Unit = {}) {
+        // A refusal empties the bar, as the scan does when it refuses a code.
         PairWithLensly(
             chrome = chrome,
-            progress = 0.6f,
-            status = "12 of about 20 parts · hold steady",
+            progress = if (refusal == null) 0.6f else null,
+            status = refusal ?: "12 of about 20 parts · hold steady",
             complete = false,
             denied = denied,
             onOpenSettings = {},
+            alert = refusal != null,
             viewport = camera,
         )
+    }
+
+    private companion object {
+        /** The refusal the approved frames show. */
+        val REFUSAL = PairAccountDiff.refusal("Family Wallet")
     }
 }
