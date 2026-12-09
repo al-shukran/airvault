@@ -244,6 +244,16 @@ class RevealFlowTest {
     }
 
     @Test
+    fun aWalletWhoseSecretCannotBeReadEndsAsUnreadable() {
+        runBlocking {
+            val flow = RevealFlow(FakeRevealPorts(load = { SecretLoad.Unreadable })) { 0L }
+            flow.submitPassword(PASSWORD.toCharArray())
+            flow.show()
+            assertEquals(RevealStep.Cleared(ClearReason.UNREADABLE), flow.state.value)
+        }
+    }
+
+    @Test
     fun aWrongPasswordDuringAFailureDelayIsRefusedAndTheDelayHoldsUntilItEnds() {
         runBlocking {
             val clock = FakeClock()

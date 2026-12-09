@@ -19,7 +19,8 @@ import app.lensly.ui.theme.LenslySpacing
 
 /**
  * Neutral message for when the vault cannot be opened on this device. It does not say why, so it gives nothing away
- * about the vault. The only action is Close, which locks the vault and returns to the camera.
+ * about the vault. The only action is Close, which locks the vault and returns to the camera. [message] is the line under
+ * the title; a wallet whose secret cannot be read gives its own.
  */
 @Composable
 fun UnavailableScreen(
@@ -27,6 +28,7 @@ fun UnavailableScreen(
     modifier: Modifier = Modifier,
     /** A reason the build itself refuses, such as a backup-enabled build. Null for a device that cannot hold a vault. */
     detail: String? = null,
+    message: String = UNAVAILABLE_MESSAGE,
 ) {
     Column(
         modifier = modifier
@@ -38,7 +40,7 @@ fun UnavailableScreen(
         ScreenHeadline(text = "Not Available")
         Spacer(Modifier.height(LenslySpacing.md))
         Text(
-            text = "Lensly cannot open on this device.",
+            text = message,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -62,3 +64,9 @@ fun UnavailableScreen(
         Spacer(Modifier.height(LenslySpacing.md))
     }
 }
+
+/** The line under the title when the vault cannot open on this device. */
+const val UNAVAILABLE_MESSAGE = "Lensly cannot open on this device."
+
+/** The line under the title when one wallet's stored secret cannot be read (decision 2026-12-09, #2996). */
+const val UNREADABLE_WALLET_MESSAGE = "This wallet could not be read."

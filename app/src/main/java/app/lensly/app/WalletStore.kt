@@ -92,6 +92,14 @@ class AppNotInstalled(val app: WalletApp) : Exception("The ${app.label} app is n
 class NoAppsInstalled : Exception("No app is installed in this wallet.")
 
 /**
+ * The stored secret of a wallet that cannot be read: its record is there but does not open, it does not decode (a form writeUTF or the record
+ * format never writes), or its words decode but make no seed. The wallet is unreadable: every screen that reads its seed shows the notice
+ * that the wallet could not be read, and nothing is derived or saved. It is an [IOException], so a caller that treats any unreadable record
+ * as an unreadable wallet keeps doing so.
+ */
+class UnreadableSecret(cause: Exception? = null) : IOException("The wallet's secret could not be read.", cause)
+
+/**
  * What a wallet's secret is. A Mnemonic wallet holds a 24-word Mnemonic and an optional Passphrase, and every account
  * derives from them. A Single Key wallet holds one imported private key. It has exactly one account, and no derivation
  * path.
@@ -273,12 +281,21 @@ class WalletStore(
         }
     }
 
-    /** The secret of wallet [id], or null if it does not exist. */
+    /**
+     * The secret of wallet [id], or null if it has no secret record. Throws [UnreadableSecret] when the record is there but does not open,
+     * or when it cannot be decoded.
+     */
     fun secret(id: String): WalletSecret? {
         secretReadSeam?.invoke(id)
-        val bytes = session.getRecord(id, WalletRecords.SECRET) ?: return null
+        // getRecord gives null both for a record that is not there and for one that does not open. Only the first means no secret.
+        val bytes = session.getRecord(id, WalletRecords.SECRET)
+            ?: if (session.hasRecord(id, WalletRecords.SECRET)) throw UnreadableSecret() else return null
         try {
             return WalletRecords.decodeSecret(bytes).also(secretSeam)
+        } catch (e: IOException) {
+            throw UnreadableSecret(e)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
         } finally {
             bytes.fill(0)
         }
@@ -901,9 +918,18 @@ class WalletStore(
         }
     }
 
-    /** The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. */
-    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray =
-        Mnemonic.ofChars(secret.words).use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+    /**
+     * The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. Stored words that are not a valid 24-word Mnemonic
+     * make no seed, so the wallet is unreadable: [UnreadableSecret].
+     */
+    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray {
+        val mnemonic = try {
+            Mnemonic.ofChars(secret.words)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
+        }
+        return mnemonic.use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+    }
 
     /** The BIP39 seed of wallet [id], which the caller zeroes. Throws for a wallet that is missing or is a Single Key. */
     private fun seedOf(id: String): ByteArray {
