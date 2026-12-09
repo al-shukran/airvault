@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
+import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.VaultGate
@@ -39,6 +40,7 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AsaHolding
 import app.lumio.data.provider.AsaHoldings
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.TXN_EXPIRED_MESSAGE
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandFormat
@@ -99,7 +101,7 @@ import kotlinx.coroutines.withContext
  * signed transaction. An opt-in starts at [Reading], while its asset is read, and then opens its review. Cancel Send before the reply is scanned goes to
  * [Declined], which sends nothing.
  */
-private sealed interface AlgorandSendStep {
+internal sealed interface AlgorandSendStep {
     data object Recipient : AlgorandSendStep
 
     /** An opt-in while its asset is read from the network, before its review opens. */
@@ -130,15 +132,78 @@ private const val PREPARE_FAILED = "The send could not be prepared. Try again."
 private const val REQUEST_FAILED = "The sign request could not be made. Try again."
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
 private const val BROADCAST_FAILED = "The network did not accept the transaction. Check the balance, then try again."
+private const val EXPIRED = "The transaction expired before the network received it."
 
 /**
  * The words of a failed Algorand submission. A refusal by the node keeps [BROADCAST_FAILED]. An answer that cannot be read is a [ProviderError.Fatal]
- * too, but the node may have taken the transaction, so it gets its own words, which agree with the page's "couldn't confirm" heading.
+ * too, but the node may have taken the transaction, so it gets its own words, which agree with the page's "couldn't confirm" heading. A transaction
+ * past its last valid round ([AlgorandSendExpired]) can never be accepted: it gets [EXPIRED], and the screen offers no retry of the same bytes.
  */
-internal fun algorandFailure(error: Throwable): SubmitFailure =
-    SubmitFailure(
-        if (error is ProviderError.Fatal && error !is ProviderError.Unreadable) BROADCAST_FAILED else AlgorandSend.ownerWords(error, BROADCAST_FAILED),
-    )
+internal fun algorandFailure(error: Throwable): SubmitFailure = when {
+    error is AlgorandSendExpired -> SubmitFailure(EXPIRED, retryable = false)
+    error is ProviderError.Fatal && error !is ProviderError.Unreadable -> SubmitFailure(BROADCAST_FAILED)
+    else -> SubmitFailure(AlgorandSend.ownerWords(error, BROADCAST_FAILED))
+}
+
+/**
+ * The submission of the signed Algorand send [signed]. Each broadcast first reads the round of the network, so a transaction past its last valid round
+ * is not sent and fails with no retry ([algorandFailure]). A refusal by the node is read as that expiry by [refusedAsExpired].
+ * [record] stores the ID of a broadcast the network took.
+ */
+internal fun algorandSubmit(
+    scheduler: Scheduler,
+    signed: PairedSignature<AlgorandSignedSend>,
+    record: suspend (String) -> Unit,
+): SubmitMachine<PairedSignature<AlgorandSignedSend>, String> = SubmitMachine(
+    signed = signed,
+    broadcast = { sent ->
+        withContext(Dispatchers.IO) {
+            // A transaction past its last valid round is not sent: the owner is told so, and the send is started again.
+            AlgorandSend.requireUnexpired(scheduler, sent.value.plan)
+            val txid = try {
+                AlgorandSend.broadcast(scheduler, sent)
+            } catch (e: ProviderError.Fatal) {
+                // An answer that cannot be read is no refusal: the network may hold the transaction.
+                if (e !is ProviderError.Unreadable && refusedAsExpired(scheduler, sent.value.plan, e)) throw AlgorandSendExpired(e)
+                throw e
+            }
+            record(txid)
+            txid
+        }
+    },
+    describe = ::algorandFailure,
+)
+
+/**
+ * True when [refusal], a node's refusal of [plan]'s transaction, is its expiry: a node a round ahead of the first read refuses a transaction whose window
+ * has just closed. The round is read again, and a read that fails is tried once more. When the round still cannot be read, the refusal is the expiry
+ * only when the node said the transaction is past its last valid round ([TXN_EXPIRED_MESSAGE]).
+ */
+private suspend fun refusedAsExpired(scheduler: Scheduler, plan: AlgorandSendPlan, refusal: ProviderError.Fatal): Boolean {
+    repeat(ROUND_READS) {
+        try {
+            AlgorandSend.requireUnexpired(scheduler, plan)
+            return false
+        } catch (e: AlgorandSendExpired) {
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The round was not read: read it again, or go by the words of the node.
+        }
+    }
+    return refusal.message == TXN_EXPIRED_MESSAGE
+}
+
+private const val ROUND_READS = 2
+
+/**
+ * The step that leaves a submit which did not send. A failure that is not retryable is a transaction the network can no longer accept
+ * ([AlgorandSendExpired]): it is not reviewed again, and the send starts again from its form ([AlgorandSendStep.Amount]), whose review plans from the
+ * round the network is at now. Every other failure, and a page left before Send Now, goes back to the review of the same plan.
+ */
+internal fun unsentExit(current: AlgorandSendStep.Submit): AlgorandSendStep =
+    if ((current.machine.state.value as? SubmitState.Failed)?.retryable == false) AlgorandSendStep.Amount else AlgorandSendStep.Review(current.plan)
 
 private const val READ_FAILED = "The Algorand network could not be read. Try again."
 private const val PENDING_TEXT = "Waiting for the network to confirm the transaction."
@@ -315,6 +380,17 @@ internal fun AlgorandSendRoute(
         }
     }
 
+    /** Leaves a submit that did not send, for the step [unsentExit] picks. The send starts again through [backToStart], so an opt-in leaves the route. */
+    fun leaveUnsent(current: AlgorandSendStep.Submit) {
+        when (val next = unsentExit(current)) {
+            AlgorandSendStep.Amount -> backToStart()
+            else -> {
+                notice = null
+                step = next
+            }
+        }
+    }
+
     fun confirm(plan: AlgorandSendPlan) {
         val requestId = ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) }
         runCatching { AlgorandSend.requestParts(plan, requestId) }
@@ -362,17 +438,7 @@ internal fun AlgorandSendRoute(
                 },
                 onSuccess = { paired ->
                     val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
-                    val machine = SubmitMachine(
-                        signed = paired,
-                        broadcast = { sent ->
-                            withContext(Dispatchers.IO) {
-                                AlgorandSend.broadcast(scheduler, sent).also { txid ->
-                                    attempts.recordAlgorandBroadcast(current.plan, selected, txid)
-                                }
-                            }
-                        },
-                        describe = ::algorandFailure,
-                    )
+                    val machine = algorandSubmit(scheduler, paired) { txid -> attempts.recordAlgorandBroadcast(current.plan, selected, txid) }
                     notice = null
                     step = AlgorandSendStep.Submit(current.plan, current.requestId, current.parts, machine)
                 },
@@ -419,10 +485,7 @@ internal fun AlgorandSendRoute(
             is AlgorandSendStep.Submit -> when (current.machine.state.value) {
                 SubmitState.Submitting -> Unit
                 is SubmitState.Sent -> navController.popBackStack()
-                else -> {
-                    notice = null
-                    step = AlgorandSendStep.Review(current.plan)
-                }
+                else -> leaveUnsent(current)
             }
         }
     }
@@ -616,10 +679,7 @@ internal fun AlgorandSendRoute(
             onSent = {},
             onStop = { navController.popBackStack() },
             onDone = { navController.popBackStack() },
-            onReview = {
-                notice = null
-                step = AlgorandSendStep.Review(current.plan)
-            },
+            onReview = { leaveUnsent(current) },
             lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,
