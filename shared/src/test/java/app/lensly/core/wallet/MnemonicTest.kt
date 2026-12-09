@@ -1,5 +1,6 @@
 package app.lensly.core.wallet
 
+import app.lensly.core.vault.PasswordForm
 import java.io.File
 import java.security.SecureRandom
 import kotlin.test.assertEquals
@@ -8,7 +9,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+/** Robolectric: a non-ASCII passphrase reaches android.icu in [PasswordForm], which a plain JVM test does not have (#3066). */
+@RunWith(RobolectricTestRunner::class)
 class MnemonicTest {
 
     // BIP39 vector for 256 zero bits of entropy.
@@ -40,6 +45,32 @@ class MnemonicTest {
                 "19c6c8188b80689dbd2abbe937445c6cdd8ede7ae13b34d293c186467ce3312f",
             Mnemonic.toSeed(artMnemonic, passphrase).toHex(),
         )
+    }
+
+    /**
+     * A non-ASCII passphrase is normalized only in [PasswordForm]'s buffer, which is zeroed and never grew (#3066). java.text.Normalizer,
+     * used before, copied the passphrase into Strings that cannot be zeroed and used no such buffer.
+     */
+    @Test
+    fun aNonAsciiPassphraseIsNormalizedOnlyInAWipedBuffer() {
+        val seen = mutableListOf<StringBuilder>()
+        PasswordForm.bufferSeen = { seen += it }
+        val passphrase = "㎍ガバヴァぱばぐゃょぢ".toCharArray()
+        val seed = try {
+            Mnemonic.seedOf(artMnemonic.joinToString(" ").toCharArray(), passphrase)
+        } finally {
+            PasswordForm.bufferSeen = null
+        }
+
+        assertEquals(
+            "07dab8e26c69b6dc92c2371a3cd8d653f9f896578c5eb2b18515398605c43ed1" +
+                "19c6c8188b80689dbd2abbe937445c6cdd8ede7ae13b34d293c186467ce3312f",
+            seed.toHex(),
+        )
+        assertEquals(1, seen.size, "the passphrase was not normalized in PasswordForm's wiped buffer")
+        val buffer = seen.single()
+        assertEquals(18 * passphrase.size + 16, buffer.capacity(), "the buffer kept the capacity it was created with")
+        for (i in 0 until buffer.length) assertEquals('\u0000', buffer[i], "character $i of the buffer is zeroed")
     }
 
     @Test
