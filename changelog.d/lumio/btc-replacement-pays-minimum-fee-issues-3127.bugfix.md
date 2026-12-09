@@ -1,0 +1,1 @@
+A Bitcoin send that replaces a pending send now always pays at least the fee the network requires of a replacement, also when the fee rate is set below the least replacement rate; the extra goes to the fee, Review shows the Effective Rate it pays, and Use Max fills the amount at that fee with no change.
