@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -488,7 +489,7 @@ class VaultDuressPhotosTest {
         photoMarkHookForTesting = { throw IllegalStateException("forced") }
         val keys = trackKeyCopies()
         try {
-            runCatching { runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } } }
+            assertFailsWith<IllegalStateException> { runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } } }
         } finally {
             photoMarkHookForTesting = null
             keyCopyForTesting = null

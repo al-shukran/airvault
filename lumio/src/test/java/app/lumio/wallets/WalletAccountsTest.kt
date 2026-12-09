@@ -19,6 +19,7 @@ import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.evm.CachedBalance
 import app.lumio.evm.EvmChain
 import app.lumio.network.NetworkMode
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import java.math.BigDecimal
@@ -39,16 +40,18 @@ class WalletAccountsTest {
     private val solanaKey = ByteArray(32) { 1 }
     private val algorandKey = ByteArray(32) { 2 }
     private val testnetBitcoin = PairFixtures.account(PairFixtures.seed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT)
-    private val wallet = PairedWallet(
-        id = "wallet-a",
-        name = "Demo",
-        fingerprint = 1L,
-        createdAtMs = 1L,
-        bitcoin = listOf(testnetBitcoin),
-        evmAccounts = PairFixtures.evmAccounts(),
-        solana = listOf(solanaKey),
-        algorand = listOf(algorandKey),
-    )
+    private val wallet = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = "wallet-a",
+            name = "Demo",
+            fingerprint = 1L,
+            createdAtMs = 1L,
+            bitcoin = listOf(testnetBitcoin),
+            evmAccounts = PairFixtures.evmAccounts(),
+            solana = listOf(solanaKey),
+            algorand = listOf(algorandKey),
+        )
+    }
     private val ethereumAddress = wallet.evmAccounts.first().address
 
     @Test

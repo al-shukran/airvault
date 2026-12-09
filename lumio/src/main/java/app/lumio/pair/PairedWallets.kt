@@ -14,6 +14,7 @@ import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
+import app.lumio.BuildConfig
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcUsed
 import app.lumio.btc.BtcUsedIndexes
@@ -67,9 +68,10 @@ data class PairedWallet(
      * The address keys of each Bitcoin account, from [BtcAddressKeys]: its addresses out to the window of its [bitcoinUsed]. They are read when the wallet
      * is built, on the thread that reads it, so no screen derives them. A copy with other accounts gives their [bitcoinUsed] too, and an account derived
      * before is read from the cache, not derived again. Build a wallet or a copy only inside a wallet read ([BtcAddressKeys.inOneRead]): one built
-     * outside it after a lock keeps what it derives (#2927).
+     * outside it after a lock keeps what it derives (#2927). A debug build throws for a Bitcoin account built outside a read (#2992).
      */
     val bitcoinKeys: List<List<String>> = bitcoin.mapIndexed { index, account ->
+        check(!BuildConfig.DEBUG || BtcAddressKeys.inRead) { "A PairedWallet with a Bitcoin account is built outside BtcAddressKeys.inOneRead (#2992)." }
         BtcAddressKeys.of(id, account, bitcoinUsed.getOrElse(index) { BtcUsed.NONE }.window)
     }
 
@@ -143,6 +145,9 @@ internal object BtcAddressKeys {
 
     /** The generation that the wallet read running on this thread noted when it began, or null outside a read (see [inOneRead]). */
     private val readGeneration = ThreadLocal<Long?>()
+
+    /** Whether a wallet read is running on this thread (see [inOneRead]). */
+    internal val inRead: Boolean get() = readGeneration.get() != null
 
     /**
      * Runs [read], a wallet read, with the generation noted once at its start: every call to [of] it makes, also one that builds a copy of a

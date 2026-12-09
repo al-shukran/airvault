@@ -1,5 +1,7 @@
 package app.lumio.data.esplora
 
+import app.lumio.btc.EsploraInput
+import app.lumio.btc.EsploraPrevout
 import app.lumio.btc.addressJson
 import app.lumio.btc.side
 import app.lumio.data.config.ProviderConfig
@@ -17,6 +19,7 @@ import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Ops
 import app.lumio.data.provider.retryAfterMs
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.SHAPE_MESSAGE
 import app.lumio.data.provider.TipHeight
 import app.lumio.data.provider.Tx
 import fr.acinq.bitcoin.ByteVector
@@ -267,6 +270,85 @@ class EsploraProtocolTest {
     }
 
     @Test
+    fun aConfirmedStatusWithoutItsBlockIsRefused(): Unit = runBlocking {
+        // #2932: a status that claims a block but does not name it is unreadable, so the Scheduler asks another server.
+        for (status in listOf(""""block_height":850000,"block_time":1""", """"block_hash":"$blockHash","block_time":1""")) {
+            reply(200, """{"txid":"$txid","status":{"confirmed":true,$status}}""")
+            val failure = assertFailsWith<ProviderError.Unreadable>(status) { EsploraProtocol.execute(Tx(testnet4, txid), base(), http) }
+            assertEquals(SHAPE_MESSAGE, failure.message)
+        }
+    }
+
+    @Test
+    fun aConfirmedHistoryEntryOrUnspentOutputWithoutItsBlockHeightIsRefused(): Unit = runBlocking {
+        reply(200, """[{"txid":"$txid","status":{"confirmed":true,"block_time":1},"vin":[],"vout":[{"scriptpubkey_address":"$address","value":1}]}]""")
+        assertEquals(SHAPE_MESSAGE, assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }.message)
+
+        reply(200, """[{"txid":"$txid","vout":0,"value":1,"status":{"confirmed":true}}]""")
+        assertEquals(SHAPE_MESSAGE, assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }.message)
+    }
+
+    @Test
+    fun aConfirmedStatusThatNamesNoUsableBlockIsRefused(): Unit = runBlocking {
+        // A negative height is no block height, and a block hash is 64 hex digits; either one is refused, so the Scheduler asks another server.
+        val statuses = listOf(""""block_height":-1,"block_hash":"$blockHash"""", """"block_height":850000,"block_hash":""""", """"block_height":850000,"block_hash":"zz"""")
+        for (status in statuses) {
+            reply(200, """{"txid":"$txid","status":{"confirmed":true,$status}}""")
+            val failure = assertFailsWith<ProviderError.Unreadable>(status) { EsploraProtocol.execute(Tx(testnet4, txid), base(), http) }
+            assertEquals(SHAPE_MESSAGE, failure.message)
+        }
+
+        reply(200, """[{"txid":"$txid","status":{"confirmed":true,"block_height":-1},"vin":[],"vout":[{"scriptpubkey_address":"$address","value":1}]}]""")
+        assertEquals(SHAPE_MESSAGE, assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }.message)
+
+        reply(200, """[{"txid":"$txid","vout":0,"value":1,"status":{"confirmed":true,"block_height":-1}}]""")
+        assertEquals(SHAPE_MESSAGE, assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }.message)
+    }
+
+    @Test
+    fun aStatusThatIsNotAPlainTrueOrFalseIsRefused(): Unit = runBlocking {
+        // A missing or unclear flag is refused, not read as unconfirmed: the Scheduler asks another server rather than keep the send pending.
+        for (flag in listOf("", """"confirmed":1,""", """"confirmed":"true",""", """"confirmed":null,""")) {
+            val status = """{$flag"block_height":850000,"block_hash":"$blockHash"}"""
+            reply(200, """{"txid":"$txid","status":$status}""")
+            assertFailsWith<ProviderError.Unreadable>(flag) { EsploraProtocol.execute(Tx(testnet4, txid), base(), http) }
+
+            reply(200, """[{"txid":"$txid","status":$status,"vin":[],"vout":[{"scriptpubkey_address":"$address","value":1}]}]""")
+            assertFailsWith<ProviderError.Unreadable>(flag) { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }
+
+            reply(200, """[{"txid":"$txid","vout":0,"value":1,"status":$status}]""")
+            assertFailsWith<ProviderError.Unreadable>(flag) { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }
+        }
+    }
+
+    @Test
+    fun anInputNamesTheOutpointItSpendsUnlessItIsACoinbase(): Unit = runBlocking {
+        // The outpoints of an unconfirmed send tell which coins it holds; an input that drops its outpoint would offer a held coin for a new send.
+        val prevout = """"prevout":{"scriptpubkey_address":"$address","value":1}"""
+        fun history(input: String) = """[{"txid":"$txid","status":{"confirmed":false},"vin":[$input],"vout":[]}]"""
+        val spent = "c".repeat(64)
+
+        reply(200, history("""{"txid":"$spent","vout":3,$prevout}"""))
+        assertEquals(EsploraInput(EsploraPrevout(address, 1), spent, 3), EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http).single().inputs.single())
+
+        reply(200, history("""{"txid":"0000000000000000000000000000000000000000000000000000000000000000","vout":4294967295,"prevout":null,"is_coinbase":true}"""))
+        assertEquals(EsploraInput(null, null, null), EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http).single().inputs.single())
+
+        val broken = listOf(
+            """{$prevout}""",
+            """{"vout":3,$prevout}""",
+            """{"txid":"$spent",$prevout}""",
+            """{"txid":"$spent","vout":4294967295,$prevout}""",
+            """{"txid":"$spent","vout":-1,$prevout}""",
+            """{"txid":"$spent","vout":3}""",
+        )
+        for (input in broken) {
+            reply(200, history(input))
+            assertFailsWith<ProviderError.Unreadable>(input) { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }
+        }
+    }
+
+    @Test
     fun aBlockHashAtAHeightIsReadAndAnAnswerThatIsNotAHashIsRefused(): Unit = runBlocking {
         reply(200, "$blockHash\n")
         assertEquals(blockHash, EsploraProtocol.execute(BlockHashAt(testnet4, 850_000L), base(), http))
@@ -400,7 +482,7 @@ class EsploraProtocolTest {
 
     /** `GET /address/{address}/txs` with one transaction: one input of [inputSats] and one output of [outputSats]. */
     private fun transactionsJson(inputSats: Long, outputSats: Long): String =
-        """[{"txid":"$txid","status":{"confirmed":false},"vin":[{"prevout":{"scriptpubkey_address":"$address","value":$inputSats}}],""" +
+        """[{"txid":"$txid","status":{"confirmed":false},"vin":[{"txid":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","vout":0,"prevout":{"scriptpubkey_address":"$address","value":$inputSats}}],""" +
             """"vout":[{"scriptpubkey_address":"$address","value":$outputSats}]}]"""
 
     @Test

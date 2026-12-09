@@ -109,12 +109,22 @@ internal object EvmCalls {
         return text
     }
 
-    /** The receipt, or null for a `null` answer: the network has not included the transaction. A receipt without a status is a malformed answer. */
+    /**
+     * The receipt, or null for a `null` answer: the network has not included the transaction. A receipt without a status is a malformed answer. Its fee
+     * (gas used times effective gas price) and block are read when the receipt holds them, and are left out, not guessed, when it does not.
+     */
     private fun receipt(element: JsonElement): EvmReceipt? {
         if (element is JsonNull) return null
-        val status = (element as? JsonObject)?.get("status") ?: throw ProviderError.Fatal("The endpoint sent no receipt status.")
-        return EvmReceipt(success = quantity(status) == BigInteger.ONE)
+        val fields = element as? JsonObject
+        val status = fields?.get("status") ?: throw ProviderError.Fatal("The endpoint sent no receipt status.")
+        val gasUsed = optionalQuantity(fields["gasUsed"])
+        val price = optionalQuantity(fields["effectiveGasPrice"])
+        val block = optionalQuantity(fields["blockNumber"])?.takeIf { it.bitLength() <= MAX_LONG_BITS }?.toLong()
+        return EvmReceipt(success = quantity(status) == BigInteger.ONE, feeWei = if (gasUsed != null && price != null) gasUsed * price else null, blockNumber = block)
     }
+
+    /** The quantity [element] holds, or null when it is missing or not a quantity. */
+    private fun optionalQuantity(element: JsonElement?): BigInteger? = element?.let { runCatching { quantity(it) }.getOrNull() }
 
     /**
      * The transaction count of [address] from one endpoint. A pending count is refused when it is below the latest count that the same endpoint

@@ -35,7 +35,7 @@ private val DIGITS = Regex("[0-9]{1,80}")
 private val WHOLE = Regex("-?[0-9]{1,19}")
 private val HEX64 = Regex("[0-9a-fA-F]{64}")
 
-/** The most of a refused broadcast's body that is read for [HTTP_ALREADY_KNOWN]. */
+/** The most of a refused broadcast's body that is read for [HTTP_ALREADY_KNOWN] and [HTTP_TXN_DEAD]. */
 private const val MAX_REFUSAL_BYTES = 1024L
 
 /**
@@ -44,6 +44,19 @@ private const val MAX_REFUSAL_BYTES = 1024L
  * ("txn-mempool-conflict", "bad-txns-inputs-missingorspent") is another transaction, so it is not here.
  */
 private val HTTP_ALREADY_KNOWN = Regex("""transaction (outputs )?already in (block ?chain|utxo set|ledger)|txn-already-(known|in-mempool)""", RegexOption.IGNORE_CASE)
+
+/**
+ * algod's refusal of a transaction outside its valid rounds: "txn dead: round 1001 outside of 1--1000". The first number is the round the node checks
+ * the transaction against, and the last is the transaction's last valid round.
+ */
+private val HTTP_TXN_DEAD = Regex("""txn dead: round ([0-9]{1,20}) outside of [0-9]{1,20}--([0-9]{1,20})""")
+
+/** The words of the [ProviderError.Fatal] of a broadcast that the node refused as past its last valid round ([HTTP_TXN_DEAD]). */
+internal const val TXN_EXPIRED_MESSAGE = "The node refused the transaction as past its last valid round."
+
+/** True when [refusal] is algod's "txn dead" refusal for a round past the transaction's last valid round, not one before its first valid round. */
+private fun pastLastValid(refusal: String): Boolean =
+    HTTP_TXN_DEAD.find(refusal)?.destructured?.let { (round, lastValid) -> round.toBigInteger() > lastValid.toBigInteger() } == true
 
 /**
  * The base URL a provider calls: [raw] when the owner set one, else [default]. A key must never travel in clear text to another host, so only
@@ -105,7 +118,11 @@ internal suspend fun fetchText(
     limit: Long = MAX_ANSWER_BYTES,
 ): String = enqueueRead(client, request) { answer ->
     if (!answer.isSuccessful) {
-        if (broadcast && answer.code == 400 && HTTP_ALREADY_KNOWN.containsMatchIn(answer.peekBody(MAX_REFUSAL_BYTES).string())) throw ProviderError.AlreadyKnown()
+        if (broadcast && answer.code == 400) {
+            val refusal = answer.peekBody(MAX_REFUSAL_BYTES).string()
+            if (HTTP_ALREADY_KNOWN.containsMatchIn(refusal)) throw ProviderError.AlreadyKnown()
+            if (pastLastValid(refusal)) throw ProviderError.Fatal(TXN_EXPIRED_MESSAGE)
+        }
         throw failureFor(answer.code, answer.header("Retry-After"), banMs, notFoundIsAnswer)
     }
     readAnswer(answer, limit)

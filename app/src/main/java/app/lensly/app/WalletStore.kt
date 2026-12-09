@@ -1731,8 +1731,8 @@ internal object WalletRecords {
     /**
      * Reads one string that writeUTF wrote, from the same bytes readUTF reads, into a character array the caller
      * zeroes. No String is made, because a String cannot be zeroed. Bytes writeUTF cannot have written (a lead byte
-     * it never writes, a byte that is not 10xxxxxx where a continuation byte is due, an overlong form other than
-     * C0 80 for U+0000) throw UTFDataFormatException.
+     * it never writes, a raw 00 byte, a byte that is not 10xxxxxx where a continuation byte is due, an overlong form
+     * other than C0 80 for U+0000) throw UTFDataFormatException.
      */
     private fun readUtfChars(input: DataInputStream): CharArray {
         val length = input.readUnsignedShort()
@@ -1745,7 +1745,8 @@ internal object WalletRecords {
             while (at < length) {
                 val lead = bytes[at].toInt() and 0xff
                 val size = when (lead shr 4) {
-                    in 0..7 -> 1
+                    0 -> if (lead == 0) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.") else 1 // writeUTF writes U+0000 as C0 80
+                    in 1..7 -> 1
                     12, 13 -> 2
                     14 -> 3
                     else -> throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")

@@ -5,6 +5,7 @@ import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.solana.SolanaAccount
+import app.lumio.pair.BtcAddressKeys
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import kotlin.test.assertEquals
@@ -18,15 +19,17 @@ class OwnAccountChoicesTest {
         bitcoin: List<BtcWatchOnlyAccount> = emptyList(),
         solana: List<ByteArray> = emptyList(),
         algorand: List<ByteArray> = emptyList(),
-    ) = PairedWallet(
-        id = "wallet",
-        name = "Demo",
-        fingerprint = PairFixtures.fingerprint(seed).toLong(),
-        createdAtMs = 1L,
-        bitcoin = bitcoin,
-        solana = solana,
-        algorand = algorand,
-    )
+    ) = BtcAddressKeys.inOneRead {
+        PairedWallet(
+            id = "wallet",
+            name = "Demo",
+            fingerprint = PairFixtures.fingerprint(seed).toLong(),
+            createdAtMs = 1L,
+            bitcoin = bitcoin,
+            solana = solana,
+            algorand = algorand,
+        )
+    }
 
     @Test
     fun theOtherBitcoinAccountsOnTheSendNetworkAreOffered() {
