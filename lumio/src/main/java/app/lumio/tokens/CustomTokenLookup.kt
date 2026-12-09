@@ -19,7 +19,7 @@ internal object CustomTokenLookup {
     private const val MAX_SYMBOL = 24
 
     /** The longest name Lumio keeps, in characters. A name longer than this is cut. */
-    private const val MAX_NAME = 64
+    internal const val MAX_NAME = 64
 
     private const val EMPTY_REPLY = 2
 

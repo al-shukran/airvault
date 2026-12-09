@@ -69,6 +69,14 @@ class CustomTokenStoreTest {
     }
 
     @Test
+    fun aNameAsLongAsTheLookupKeepsIsReadWhole() {
+        val long = usdc.copy(name = "N".repeat(64))
+        CustomTokenStore.add(session, long)
+
+        assertEquals(listOf(long), CustomTokenStore.read(session))
+    }
+
+    @Test
     fun aMissingOrDamagedRecordReadsAsNoTokens() {
         assertEquals(emptyList(), CustomTokenStore.read(session))
         session.putVaultRecord(CustomTokenStore.RECORD, "not json".encodeToByteArray())

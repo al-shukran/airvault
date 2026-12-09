@@ -52,10 +52,11 @@ object CustomTokenStore {
 
     /**
      * The owner's tokens in [session], on every chain. A record that does not parse reads as none. Each symbol and name is read as plain text
-     * ([plainNameOf]), since a token added by an earlier Lumio can hold characters that reorder the text around it (#3080).
+     * ([plainNameOf]; a name keeps up to [CustomTokenLookup.MAX_NAME] characters, as the lookup does), since a token added by an earlier Lumio
+     * can hold characters that reorder the text around it (#3080).
      */
     fun read(session: VaultSession): List<Token> = try {
-        load(session).map { it.copy(symbol = plainNameOf(it.symbol), name = plainNameOf(it.name)) }
+        load(session).map { it.copy(symbol = plainNameOf(it.symbol), name = plainNameOf(it.name, CustomTokenLookup.MAX_NAME)) }
     } catch (e: UnreadableRecordException) {
         emptyList()
     }
