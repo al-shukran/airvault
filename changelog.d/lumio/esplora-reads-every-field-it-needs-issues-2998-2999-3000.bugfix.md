@@ -1,0 +1,1 @@
+A Bitcoin server answer with a block height below zero, a block hash that is not one, a confirmed flag that is not true or false, or a spending input that does not name the coin it spends is now refused, so Lumio asks another server instead of misreading it.
