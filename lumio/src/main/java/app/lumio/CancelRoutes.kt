@@ -40,6 +40,7 @@ import app.lumio.evm.PreparedSend
 import app.lumio.evm.RpcFailure
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
+import app.lumio.evm.NonceUsed
 import app.lumio.evm.StoredCancel
 import app.lumio.data.sched.Priority
 import app.lumio.ui.send.clockOf
@@ -52,6 +53,7 @@ import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.CANCEL_SCAN_BODY
 import app.lumio.ui.send.CANCEL_STEPS
 import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelNonceUsedPage
 import app.lumio.ui.send.CancelReviewPage
 import app.lumio.ui.send.CancelSentPage
 import app.lumio.ui.send.EvmCancelCopy
@@ -266,6 +268,9 @@ private sealed interface CancelStep {
 
     class Scanning(val requestId: ByteArray, val parts: List<String>) : CancelStep
 
+    /** The send's nonce is already used by a confirmed transaction ([NonceUsed]): nothing was sent, and nothing is left to cancel. */
+    class Used(val words: String, val copy: EvmCancelCopy) : CancelStep
+
     /** [machine] sends [cancel], which Lensly signed at [signedAtMs]; [stored] is true for the cancel Lensly signed with the send. */
     class Sending(val cancel: PreparedSend, val machine: SubmitMachine<*, String>, val signedAtMs: Long, val copy: EvmCancelCopy, val stored: Boolean) : CancelStep
 }
@@ -347,7 +352,14 @@ internal fun EvmCancelFlow(
         val machine = SubmitMachine(
             signed = kept,
             broadcast = { signed: StoredCancel ->
-                broadcastStored(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, txid, AttemptKind.CANCEL) } }
+                val txid = try {
+                    broadcastStored(signed)
+                } catch (e: NonceUsed) {
+                    // The send is no longer pending: its own page says so, never the page of a cancel the network refused.
+                    step = CancelStep.Used(e.message.orEmpty(), copy)
+                    throw e
+                }
+                txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
             },
             describe = ::storedCancelFailure,
         )
@@ -380,7 +392,7 @@ internal fun EvmCancelFlow(
 
     BackHandler {
         when (val now = step) {
-            CancelStep.Presigned, CancelStep.Review -> onLeave()
+            CancelStep.Presigned, CancelStep.Review, is CancelStep.Used -> onLeave()
             is CancelStep.Show -> step = CancelStep.Review
             is CancelStep.Scanning -> step = CancelStep.Show(now.requestId, now.parts)
             is CancelStep.Sending -> if (now.machine.state.value !is SubmitState.Submitting) onLeave()
@@ -506,8 +518,10 @@ internal fun EvmCancelFlow(
                     backLabel = backLabel,
                     onLock = onLock,
                     notTaken = EvmCancelCopy.NOT_SENT,
+                    startAgain = EvmCancelCopy.START_NEW,
                 )
             }
         }
+        is CancelStep.Used -> CancelNonceUsedPage(words = now.words, fromName = now.copy.ownName, onDone = onLeave, backLabel = backLabel, onLock = onLock)
     }
 }
