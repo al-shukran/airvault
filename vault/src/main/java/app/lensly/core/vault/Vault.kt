@@ -134,8 +134,11 @@ class Vault constructor(
     private val random: SecureRandom = SecureRandom(),
     /** Stretches a password into a key. The tests count its calls, so a try that is refused before the password is checked derives nothing. */
     private val argon2: (CharArray, ByteArray, KdfParams) -> ByteArray = Argon2Kdf::derive,
+    /** True for Lumio, whose released 1.1.0 wrote the version 7 failure state, which this vault then reads (#2229). */
+    private val readsLumio110FailureState: Boolean = false,
 ) {
-    constructor(context: Context, clock: Clock = RealClock, onErased: () -> Unit = {}) : this(context, clock, null, onErased)
+    constructor(context: Context, clock: Clock = RealClock, onErased: () -> Unit = {}, readsLumio110FailureState: Boolean = false) :
+        this(context, clock, null, hardwareKeyUserAuth = true, onErased = onErased, readsLumio110FailureState = readsLumio110FailureState)
 
     constructor(context: Context, clock: Clock, kdfOverride: KdfParams?, onErased: () -> Unit = {}) :
         this(context, clock, kdfOverride, hardwareKeyUserAuth = true, onErased = onErased)
@@ -150,6 +153,7 @@ class Vault constructor(
         kdfOverride: KdfParams?,
         hardwareKeyUserAuth: Boolean,
         onErased: () -> Unit = {},
+        readsLumio110FailureState: Boolean = false,
     ) : this(
         layout = VaultLayout.of(context),
         keys = AndroidKeystoreBackend(context.applicationContext, hardwareKeyUserAuth),
@@ -159,6 +163,7 @@ class Vault constructor(
         backupAllowed = BackupExclusion.allowsBackup(context.applicationInfo.flags),
         authorize = { confirmDeviceCredential(context.applicationContext) },
         onErased = onErased,
+        readsLumio110FailureState = readsLumio110FailureState,
     )
 
     private val mutex = Mutex()
@@ -2171,7 +2176,7 @@ class Vault constructor(
         }
     }
 
-    private fun failureStore(): FailureStore = FailureStore(layout.root, keys, readBootCount)
+    private fun failureStore(): FailureStore = FailureStore(layout.root, keys, readBootCount, readsLumio110 = readsLumio110FailureState)
 
     /**
      * The header in `header.bin`, when its MAC verifies under the header key. Null means unverifiable: the caller erases the vault, or refuses
