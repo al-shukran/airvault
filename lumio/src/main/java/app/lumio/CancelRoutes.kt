@@ -393,6 +393,7 @@ internal fun EvmCancelFlow(
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,
+                    notTaken = EvmCancelCopy.NOT_SENT,
                 )
             }
         }

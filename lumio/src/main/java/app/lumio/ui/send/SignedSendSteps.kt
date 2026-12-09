@@ -151,6 +151,7 @@ internal fun SignedSendSteps(
 /**
  * The page of a signed transaction the network did not take, or may not have taken: where the [amount] is, what happened as [failed] says, and what
  * the owner can do. Try Again calls [onTryAgain], which sends the same signed bytes again when the failure is retryable and otherwise starts over.
+ * [notTaken] replaces the line that says where the [amount] is when the network did not take the transaction, as a cancel's page does.
  */
 @Composable
 internal fun SendFailedPage(
@@ -161,13 +162,14 @@ internal fun SendFailedPage(
     onDone: () -> Unit,
     backLabel: String,
     onLock: () -> Unit,
+    notTaken: String? = null,
 ) {
     SendOutcomePage(
         heading = if (failed.unknown) "We Couldn't Confirm It Was Sent" else "Nothing Left Your Account",
         body = if (failed.unknown) {
             "Your $amount may have left ${isolated(fromName)}. Check its activity before you try again."
         } else {
-            "Your $amount is still in ${isolated(fromName)}. The network did not take this send."
+            notTaken ?: "Your $amount is still in ${isolated(fromName)}. The network did not take this send."
         },
         notes = listOf(
             "What Happened" to failed.message,

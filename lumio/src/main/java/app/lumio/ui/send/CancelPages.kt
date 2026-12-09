@@ -73,7 +73,10 @@ internal class EvmCancelCopy(
     val network: String,
 ) {
     val heading: String get() = "Cancel Your ${amount} Send?"
-    val intro: String get() = "Lumio sends 0 ${native} to your own address with your send's nonce, ${nonce}, and a higher fee. Only one of the two can confirm."
+    /** The review's first line. It says the fee is higher only while the cancel's fee cap is above the send's, as [feeDetail] does. */
+    val intro: String
+        get() = "Lumio sends 0 ${native} to your own address with your send's nonce, ${nonce}" + (if (above) ", and a higher fee" else "") +
+            ". Only one of the two can confirm."
     val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     val sendFee: String get() = "Max fee ${sendMaxFee} · ${sendGwei} gwei"
     val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
@@ -108,6 +111,9 @@ internal class EvmCancelCopy(
         const val STAYS_DETAIL = "If the cancel confirms first"
         const val CLOSE_LINE = "You can close this screen. Lumio keeps watching and will tell you which one confirmed."
         const val PENDING_DETAIL = "Your send and the cancel, and which one confirms"
+
+        /** The failure page's line when the network did not take the cancel (decision 2026-12-09, #2805): the send's "still in" line would name 0. */
+        const val NOT_SENT = "The cancel was not sent. Your pending send is unchanged."
     }
 }
 

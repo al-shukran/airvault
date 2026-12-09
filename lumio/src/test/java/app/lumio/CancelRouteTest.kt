@@ -3,10 +3,13 @@ package app.lumio
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
 import app.lensly.DebugBtcFixture
@@ -110,7 +113,13 @@ class CancelRouteTest {
         EthSignatureEncoder.encode(requestId, TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))),
     ).joinToString(" ")
 
-    private fun showFlow(cancel: PreparedSend, first: SendAttempt, broadcasts: AtomicInteger) {
+    private fun showFlow(
+        cancel: PreparedSend,
+        first: SendAttempt,
+        broadcasts: AtomicInteger,
+        network: () -> String = { txid },
+        onLeave: () -> Unit = {},
+    ) {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -120,12 +129,12 @@ class CancelRouteTest {
                         fingerprint = 0x12345678L,
                         broadcast = {
                             broadcasts.incrementAndGet()
-                            txid
+                            network()
                         },
                         attempts = store,
                         explorerUrl = { null },
                         onExplorer = {},
-                        onLeave = {},
+                        onLeave = onLeave,
                         backLabel = "Back",
                         offline = null,
                         onLock = {},
@@ -165,6 +174,60 @@ class CancelRouteTest {
         assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
         assertEquals(from, stop.recipient)
         assertEquals(BigInteger.ZERO, stop.amount)
+    }
+
+    /**
+     * Change Fee applies the sheet's fees to the cancel and nothing else: a nonce typed in Advanced does not move the cancel out of the send's nonce,
+     * so the code, the signature Lumio accepts and the stored attempt keep nonce 41 at the new fee cap.
+     */
+    @Test
+    fun aFeeEditKeepsTheSendsNonceAndAppliesTheFee() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        var left = 0
+        showFlow(cancel, first, broadcasts, onLeave = { left++ })
+
+        compose.onNodeWithText("Change Fee").performClick()
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNode(hasSetTextAction() and hasText("41")).performTextReplacement("99")
+        compose.onNode(hasSetTextAction() and hasText("14")).performTextReplacement("20")
+        // Back closes the sheet, which applies a valid edit, as on the send's review.
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(0, left)
+        compose.onNodeWithText("Nonce 41").assertExists()
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.onNodeWithText("Lensly shows: send 0 ETH to \u2068PulsarNova\u2069, nonce 41, max fee 0.00042 ETH.").assertExists()
+        val edited = EvmCancel.withFees(cancel, cancel.withFees(41, cancel.gasLimit, BigInteger.valueOf(20_000_000_000L), cancel.maxPriorityFeePerGas))
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(edited)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, broadcasts.get())
+        val stop = runBlocking { store.attempts(send.sendId) }.last()
+        assertEquals(AttemptKind.CANCEL, stop.kind)
+        assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
+        assertEquals(BigInteger.valueOf(20_000_000_000L), stop.maxFeePerGas)
+    }
+
+    /** A cancel the network did not take says so, and that the send is unchanged: never "Your 0 ETH is still in" (decision 2026-12-09). */
+    @Test
+    fun aCancelTheNetworkDidNotTakeSaysTheSendIsUnchanged() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, first, broadcasts, network = { throw IllegalArgumentException("replacement transaction underpriced") })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Nothing Left Your Account") }
+        assertEquals(1, broadcasts.get())
+        compose.onNodeWithText("The cancel was not sent. Your pending send is unchanged.").assertExists()
+        compose.onAllNodesWithText("is still in", substring = true).assertCountEquals(0)
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }
 
     @Test

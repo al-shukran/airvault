@@ -92,5 +92,8 @@ class EvmCancelCopyTest {
     fun aFeeThatIsNotAboveTheSendsDoesNotSayItIs() {
         assertEquals("At most · 2.4 gwei", copyOf(cap = 2_400_000_000L).feeDetail)
         assertEquals("At most · 1 gwei", copyOf(cap = 1_000_000_000L).feeDetail)
+        val notHigher = "Lumio sends 0 ETH to your own address with your send's nonce, 41. Only one of the two can confirm."
+        assertEquals(notHigher, copyOf(cap = 2_400_000_000L).intro)
+        assertEquals(notHigher, copyOf(cap = 1_000_000_000L).intro)
     }
 }
