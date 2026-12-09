@@ -40,6 +40,7 @@ import app.lensly.app.SaveState
 import app.lensly.app.SettingsStore
 import app.lensly.app.SolanaCapReached
 import app.lensly.app.UnreadableSecret
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletDraftViewModel
@@ -1189,8 +1190,8 @@ internal fun RequireDraft(navController: NavHostController, ready: Boolean) {
 }
 
 /**
- * Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. A wallet whose stored secret cannot be read leads to
- * the notice that the wallet could not be read, as the reveal path does. Cancellation passes through.
+ * Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. A wallet whose stored secret or other records
+ * cannot be read leads to the notice that the wallet could not be read, as the reveal path does. Cancellation passes through.
  */
 internal suspend fun whileUnlocked(
     navController: NavHostController,
@@ -1206,6 +1207,9 @@ internal suspend fun whileUnlocked(
         leaveHidden(navController, gate)
     } catch (e: UnreadableSecret) {
         // A wallet whose stored secret cannot be read derives and saves nothing.
+        navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
+    } catch (e: UnreadableWallet) {
+        // A wallet whose metadata or App records cannot be read saves nothing, so no write replaces them (#3043).
         navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
     }
 }

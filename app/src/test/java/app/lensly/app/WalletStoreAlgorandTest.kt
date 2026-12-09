@@ -9,12 +9,14 @@ import app.lensly.core.wallet.WalletKeyAccess
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
 import app.lensly.core.wallet.BulkCap
 import app.lensly.core.wallet.Mnemonic
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -174,6 +176,42 @@ class WalletStoreAlgorandTest {
         }
 
         assertTrue(Ed25519Signer.verify(store.algorandKeys(id)[1], message, signature))
+    }
+
+    @Test
+    fun anAlgorandRecordThatCannotBeReadMakesTheWalletUnreadableAndNoWriteReplacesIt() {
+        val id = newWallet()
+        store.addAlgorandAccounts(id, 2, cap)
+        assertEquals(3, store.algorandKeys(id).size)
+        // The record cut short inside its account count: it does not decode.
+        val damaged = requireNotNull(session.getRecord(id, WalletRecordNames.ALGORAND)).copyOf(3)
+        session.putRecord(id, WalletRecordNames.ALGORAND, damaged)
+
+        // No writer replaces the record it cannot read, so the wallet's 3 Algorand accounts are never lost.
+        assertFailsWith<UnreadableWallet> { store.addAlgorandAccounts(id, 1, cap) }
+        assertFailsWith<UnreadableWallet> { store.installApp(id, WalletApp.ALGORAND) }
+        assertFailsWith<UnreadableWallet> { store.uninstallApp(id, WalletApp.ALGORAND) }
+        assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.ALGORAND))
+
+        // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Algorand account. Opening
+        // the vault keeps it.
+        assertNull(store.meta(id))
+        assertTrue(store.list().none { it.id == id })
+        store.dropIncomplete()
+        assertTrue(id in session.listWallets())
+    }
+
+    /** The record is damaged while the run derives, after its first read: the read again under the session's lock refuses it, so no write replaces it. */
+    @Test
+    fun anAlgorandRecordDamagedDuringABulkRunIsNotReplaced() {
+        val id = newWallet()
+        store.addAlgorandAccounts(id, 2, cap)
+        val damaged = requireNotNull(session.getRecord(id, WalletRecordNames.ALGORAND)).copyOf(3)
+
+        assertFailsWith<UnreadableWallet> {
+            store.addAlgorandAccounts(id, 2, cap, onProgress = { session.putRecord(id, WalletRecordNames.ALGORAND, damaged) })
+        }
+        assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.ALGORAND))
     }
 
     private fun hardened(index: Long): Long = 0x80000000L + index

@@ -24,6 +24,8 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.After
@@ -38,7 +40,8 @@ import org.robolectric.annotation.Config
 /**
  * Every hidden screen that reads a wallet's seed, with a wallet whose stored secret cannot be read: a raw 00 byte in its passphrase (a form
  * writeUTF never writes), a sealed file that does not open, or twelve words that make no seed. Each one leads to the notice that the wallet
- * could not be read, derives nothing and saves nothing, and the app does not crash (#2996).
+ * could not be read, derives nothing and saves nothing, and the app does not crash (#2996). So does Add Account on a wallet whose Bitcoin,
+ * Solana or Algorand record stopped decoding while its list was open (#3043).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h640dp-port-mdpi")
@@ -181,6 +184,35 @@ class UnreadableSecretRoutesTest {
         assertUnreadable(nav)
         compose.onNodeWithText("This wallet's Apps cannot be changed.").assertDoesNotExist()
         assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(id), "nothing is installed")
+    }
+
+    @Test
+    fun addingAnEthereumAccountWhenTheBitcoinRecordCannotBeReadLeadsToTheUnreadableWalletNotice() {
+        addingAnAccountWhenARecordCannotBeReadLeadsToTheNotice(WalletApp.ETHEREUM, "Ethereum Accounts", WalletRecords.BITCOIN)
+    }
+
+    @Test
+    fun addingASolanaAccountWhenTheSolanaRecordCannotBeReadLeadsToTheUnreadableWalletNotice() {
+        addingAnAccountWhenARecordCannotBeReadLeadsToTheNotice(WalletApp.SOLANA, "Solana Accounts", WalletRecordNames.SOLANA)
+    }
+
+    @Test
+    fun addingAnAlgorandAccountWhenTheAlgorandRecordCannotBeReadLeadsToTheUnreadableWalletNotice() {
+        addingAnAccountWhenARecordCannotBeReadLeadsToTheNotice(WalletApp.ALGORAND, "Algorand Accounts", WalletRecordNames.ALGORAND)
+    }
+
+    /** Opens the account list of [app], cuts record [name] short so it no longer decodes, and taps Add Account. Nothing is saved. */
+    private fun addingAnAccountWhenARecordCannotBeReadLeadsToTheNotice(app: WalletApp, title: String, name: String) {
+        val id = walletWith(app)
+        val nav = show(HiddenRoute.app(id, app))
+        waitForText(title)
+        val damaged = requireNotNull(session.getRecord(id, name)).copyOf(3)
+        session.putRecord(id, name, damaged)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        assertUnreadable(nav)
+        assertContentEquals(damaged, session.getRecord(id, name), "nothing is saved")
     }
 
     /** A wallet with its Bitcoin account and the first account of [app]. */

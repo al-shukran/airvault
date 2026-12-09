@@ -68,16 +68,24 @@ object EvmAdvanced {
      * below the pending count), a nonce above the pending count, and a fee far above the suggested one. The pending count itself draws nothing.
      */
     fun warnings(suggested: PreparedSend, send: PreparedSend): List<String> = buildList {
-        val pending = suggested.nonce
-        val n = send.nonce
-        when {
-            n >= suggested.confirmedNonce && n < pending ->
-                add("Nonce $n belongs to a transaction that is still pending. This send can replace it if it pays a higher fee.")
-            n > pending && n - 1 == pending -> add("Nonce $pending is not used yet. This send can wait until it is.")
-            n > pending -> add("Nonces $pending to ${n - 1} are not used yet. This send can wait until they are.")
-        }
+        nonceWarning(suggested, send.nonce)?.let(::add)
         if (farAbove(send.maxFeePerGas, suggested.maxFeePerGas) || farAbove(send.maxPriorityFeePerGas, suggested.maxPriorityFeePerGas)) {
             add("The fee is more than $FAR_ABOVE times the suggested fee.")
+        }
+    }
+
+    /**
+     * The warning of nonce [n] against [suggested]: a nonce of a pending transaction (from the confirmed count up to below the pending count), or a nonce
+     * above the pending count. Null for the pending count itself, and below the confirmed count, which [check] refuses.
+     */
+    fun nonceWarning(suggested: PreparedSend, n: Long): String? {
+        val pending = suggested.nonce
+        return when {
+            n >= suggested.confirmedNonce && n < pending ->
+                "Nonce $n belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."
+            n > pending && n - 1 == pending -> "Nonce $pending is not used yet. This send can wait until it is."
+            n > pending -> "Nonces $pending to ${n - 1} are not used yet. This send can wait until they are."
+            else -> null
         }
     }
 

@@ -817,6 +817,16 @@ class EvmReviewTest {
         assertEquals("0 ETH", review.sections.single { it.heading == "Transaction" }.rows.single { it.label == "Amount" }.value.text())
     }
 
+    /** The facts of a cancel open with its nonce, as the approved frame lensly-eth draws it; any other transaction's facts are its fees. */
+    @Test
+    fun theFactsOfACancelOpenWithItsNonce() {
+        val cancel = reviewOf(txParsed(SENDER, ByteArray(0)))
+        assertEquals("Nonce" to "7", cancel.facts.first().let { it.label to it.value.text() })
+        assertEquals(1, cancel.facts.count { it.label == "Nonce" })
+        val send = reviewOf(txParsed(SENDER, ByteArray(0), BigInteger.ONE))
+        assertTrue(send.facts.none { it.label == "Nonce" })
+    }
+
     @Test
     fun aCancelMatchesTheSigningAccountInAnyLetterCaseAndNamesTheNetworksCoin() {
         val signer = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
