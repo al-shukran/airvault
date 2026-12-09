@@ -22,7 +22,7 @@ import java.math.BigInteger
 import org.web3j.crypto.Keys
 
 /**
- * The rows and warnings of one typed message (EIP-712) as its review shows them: the domain, the summary of a Permit or Permit2 payload, and
+ * The rows and warnings of one typed message (EIP-712) as its review shows them: the domain, the summary of a Permit, Permit2 or EIP-3009 payload, and
  * every field of the message, nested.
  */
 internal class TypedPart(
@@ -58,11 +58,17 @@ internal fun typedPart(
     } else {
         emptyList()
     }
+    // An EIP-3009 authorization moves tokens once signed, whether or not its layout is read, so it always carries the DANGER (#2937).
+    val authorization = if (typed.primaryType in TRANSFER_AUTHORIZATION_TYPES) {
+        listOf(Warning(Danger.DANGER, CODE_TRANSFER_AUTHORIZATION, TRANSFER_AUTHORIZATION_WARNING, acknowledge = ACK_TRANSFER_AUTHORIZATION))
+    } else {
+        emptyList()
+    }
     return TypedPart(
         domain = domain,
         summary = permit?.rows.orEmpty(),
         fields = fields,
-        warnings = permit?.warnings.orEmpty() + unread,
+        warnings = permit?.warnings.orEmpty() + unread + authorization,
         unknownToken = permit?.unknownToken == true,
     )
 }
@@ -218,10 +224,21 @@ private class PermitSummary(private val registry: Registry, private val chainId:
     /** A token row: its name and symbol when the registry holds it, otherwise Unknown token with its address. */
     fun token(label: String, contract: ByteArray, field: FieldPath?): TokenEntry? {
         val address = checksumOf(contract)
-        val entry = chainId?.let { registry.token(it, address) }
-        if (entry == null) unknownToken = true
+        val entry = lookup(contract)
         text(label, if (entry != null) "${entry.name} (${entry.symbol}) $address" else "$UNKNOWN_TOKEN_NAME $address", field)
         return entry
+    }
+
+    /** The registry's entry for the token [contract], with no row of its own. A token the registry does not hold sets [unknownToken]. */
+    fun lookup(contract: ByteArray): TokenEntry? {
+        val entry = chainId?.let { registry.token(it, checksumOf(contract)) }
+        if (entry == null) unknownToken = true
+        return entry
+    }
+
+    /** An amount that moves once, not an allowance: no amount is read as unlimited. An unknown token shows the raw integer. */
+    fun transferAmount(label: String, raw: BigInteger, token: TokenEntry?, field: FieldPath) {
+        text(label, if (token != null) "${Amounts.format(raw, token.decimals)} ${token.symbol}" else "$raw (decimals unknown)", field)
     }
 
     /**
@@ -253,9 +270,23 @@ private class PermitSummary(private val registry: Registry, private val chainId:
     fun build() = PermitRows(rows, warnings, unknownToken)
 }
 
+/** The EIP-3009 authorizations: a signature that moves tokens from `from` to `to` with no transaction from the signer. */
+private val TRANSFER_AUTHORIZATION_TYPES = setOf("TransferWithAuthorization", "ReceiveWithAuthorization")
+
+/** The members of an EIP-3009 authorization. Both of its primary types share them. */
+private val TRANSFER_AUTHORIZATION_LAYOUT: List<Pair<String, String>> = listOf(
+    "from" to "address",
+    "to" to "address",
+    "value" to "uint256",
+    "validAfter" to "uint256",
+    "validBefore" to "uint256",
+    "nonce" to "bytes32",
+)
+
 /**
- * The Permit and Permit2 layouts a review reads: the members each primary type holds, and the members of the structs it uses. A Permit2 witness
- * transfer has the layout of its plain transfer plus a witness member, whose type and members are free and are shown as rows of the message.
+ * The Permit, Permit2 and EIP-3009 layouts a review reads: the members each primary type holds, and the members of the structs it uses. A
+ * Permit2 witness transfer has the layout of its plain transfer plus a witness member, whose type and members are free and are shown as rows of
+ * the message.
  */
 private val PERMIT_LAYOUTS: Map<String, List<Pair<String, String>>> = mapOf(
     "Permit" to listOf(
@@ -291,7 +322,7 @@ private val PERMIT_LAYOUTS: Map<String, List<Pair<String, String>>> = mapOf(
         "nonce" to "uint256",
         "deadline" to "uint256",
     ),
-)
+) + TRANSFER_AUTHORIZATION_TYPES.associateWith { TRANSFER_AUTHORIZATION_LAYOUT }
 
 /** The DAI-style `Permit(holder, spender, nonce, expiry, allowed)`, read when a primary type `Permit` lacks the ERC-2612 layout. */
 private val DAI_PERMIT_LAYOUT: List<Pair<String, String>> = listOf(
@@ -311,7 +342,8 @@ private val PERMIT_NESTED_LAYOUTS: Map<String, List<Pair<String, String>>> = map
 )
 
 /**
- * The summary of a Permit (ERC-2612 or DAI-style) or Permit2 payload: its token, spender, amount or grant, and deadline. Null for any other
+ * The summary of a Permit (ERC-2612 or DAI-style), Permit2 or EIP-3009 payload: its token, spender, amount or grant, and deadline, or for EIP-3009
+ * its sender, payee, amount and validity. Null for any other
  * payload, and for a payload that lacks a member of the layout of its primary type, so every field of it is still shown and nothing is guessed.
  */
 private fun permitSummary(typed: TypedData, registry: Registry, chainId: Long, chain: ChainId): PermitRows? {
@@ -376,6 +408,15 @@ private fun permitSummary(typed: TypedData, registry: Registry, chainId: Long, c
                 summary.amount("Amount$suffix", uintOf(fields, "amount"), bits = 256, token = token, field = field("$path.amount"))
             }
             summary.date("Deadline", uintOf(message, "deadline"), field("deadline"))
+        }
+        // EIP-3009 names no token: the token is the domain's verifying contract, as for a Permit. Its row is the domain's.
+        "TransferWithAuthorization", "ReceiveWithAuthorization" -> {
+            val token = (typed.domain.fields["verifyingContract"] as? TypedValue.BytesValue)?.bytes?.let { summary.lookup(it) }
+            summary.address("From", bytesOf(message, "from"), field("from"))
+            summary.address("To", bytesOf(message, "to"), field("to"))
+            summary.transferAmount("Amount", uintOf(message, "value"), token, field("value"))
+            summary.date("Valid After", uintOf(message, "validAfter"), field("validAfter"))
+            summary.date("Valid Before", uintOf(message, "validBefore"), field("validBefore"))
         }
     }
     return summary.build()
