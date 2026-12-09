@@ -1,0 +1,1 @@
+A Bitcoin replacement or cancel now pays a fee rate above the pending send's in whole sat per 1,000 vB, as Bitcoin Core compares them, so a replacement above 1,000 vB is no longer one sat short and refused.

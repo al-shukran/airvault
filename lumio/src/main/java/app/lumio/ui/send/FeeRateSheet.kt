@@ -34,6 +34,7 @@ import app.lumio.btc.BtcAdvanced
 import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.FEE_RATE_RANGE_WORDS
+import app.lumio.btc.MAX_FEE_RATE
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirRadio
@@ -197,7 +198,7 @@ internal const val PENDING_COINS_TITLE = "Coins of Your Pending Send"
 internal const val PENDING_COINS_NOTE = "These coins belong to a send that is still pending. This send can replace it if it pays a higher fee."
 
 /**
- * The rate of [stop] for the server's [suggested] rate, as a whole number of sat/vB and never below one.
+ * The rate of [stop] for the server's [suggested] rate, as a whole number of sat/vB from one to [MAX_FEE_RATE], the field's limit (#3133).
  * Slow rounds its half down, so it never exceeds half the suggestion, except where the one sat/vB floor applies; Normal is the suggestion and Fast its double, both rounded.
  */
 internal fun stopRate(suggested: Double, stop: FeeStop): Double {
@@ -206,7 +207,7 @@ internal fun stopRate(suggested: Double, stop: FeeStop): Double {
         FeeStop.Normal -> suggested.roundToLong().toDouble()
         FeeStop.Fast -> (suggested * 2).roundToLong().toDouble()
     }
-    return rate.coerceAtLeast(1.0)
+    return rate.coerceIn(1.0, MAX_FEE_RATE)
 }
 
 /** The stop the [rate] sits nearest to, by its distance from each stop's rate. */

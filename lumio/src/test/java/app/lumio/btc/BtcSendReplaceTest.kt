@@ -5,6 +5,8 @@ import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lumio.btcRows
+import app.lumio.effectiveRateText
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -75,15 +77,112 @@ class BtcSendReplaceTest {
         for (replacing in listOf(attempt(feeSats = 423, vsize = 141), attempt(feeSats = 10_000, vsize = 100))) {
             val oldFee = replacing.plannedFee.toLong()
             val oldVsize = (replacing.feeDetail as AttemptFeeDetail.Bitcoin).vsize
-            val rate = BtcSend.replacementRate(watch, spendable, other, 20_000, replacing)
+            val rate = BtcSend.replacementRate(watch, spendable, other, 20_000, replacing)!!
             val plan = BtcSend.plan(watch, spendable, other, 20_000, rate, replacing = replacing)
 
             assertEquals(rate, Math.rint(rate), "a whole rate")
             assertTrue(plan.feeSats >= oldFee + plan.vsize, "fee ${plan.feeSats} at least $oldFee + ${plan.vsize}")
             assertTrue(plan.feeSats * oldVsize > oldFee * plan.vsize, "rate ${plan.feeSats}/${plan.vsize} above $oldFee/$oldVsize")
+            // One sat/vB less does not meet the minimum at its rate, so the plan raises its fee to exactly the minimum (#3127).
             val lower = BtcSend.plan(watch, spendable, other, 20_000, rate - 1, replacing = replacing)
-            assertTrue(lower.feeSats < BtcSend.replacementMinFee(replacing, lower.vsize), "one sat/vB less does not meet the minimum")
+            assertTrue(feeFor(lower.vsize, rate - 1) < BtcSend.replacementMinFee(replacing, lower.vsize), "one sat/vB less meets the minimum at its rate")
+            assertEquals(BtcSend.replacementMinFee(replacing, lower.vsize), lower.feeSats, "one sat/vB less pays the minimum")
         }
+    }
+
+    @Test
+    fun theReplacementMinimumIsAboveTheOldRateInWholeSatPerKvbAsBitcoinCoreComparesIt() {
+        // #3143: Bitcoin Core compares fee rates as whole sat per 1,000 vB, rounded down (CFeeRate). At 10,000 sat over 100 vB and a new
+        // size of 1,001 vB, 100,101 sat is above the old rate exactly but not in that unit; 100,102 sat is the least fee that is.
+        assertEquals(100_102L, BtcSend.replacementMinFee(attempt(feeSats = 10_000, vsize = 100), 1_001))
+        for (replacing in listOf(attempt(feeSats = 423, vsize = 141), attempt(feeSats = 10_000, vsize = 100), attempt(feeSats = 141_000, vsize = 141))) {
+            val oldFee = replacing.plannedFee.toLong()
+            val oldPerKvb = oldFee * 1_000 / (replacing.feeDetail as AttemptFeeDetail.Bitcoin).vsize
+            for (vsize in listOf(110L, 141L, 209L, 999L, 1_001L, 1_200L, 5_003L)) {
+                val fee = BtcSend.replacementMinFee(replacing, vsize)
+                fun meets(f: Long) = f >= oldFee + vsize && f * 1_000 / vsize > oldPerKvb
+                assertTrue(meets(fee), "$fee over $vsize vB")
+                assertFalse(meets(fee - 1), "${fee - 1} over $vsize vB is not the least")
+            }
+        }
+    }
+
+    @Test
+    fun noReplacementRateWhenNoRateUpToTheFieldLimitMeetsTheMinimum() {
+        // #3133: the pending send paid 1,000 sat/vB (141,000 sat over 141 vB), so no rate up to 1,000 sat/vB meets the minimum by itself.
+        val big = coin(2_000_000, 3, 9)
+        val pending = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(big)))
+        val replacing = attempt(inputs = listOf(big), feeSats = 141_000, vsize = 141)
+        val atLimit = BtcSend.plan(watch, pending, other, 20_000, 1000.0, replacing = replacing)
+        assertTrue(feeFor(atLimit.vsize, 1000.0) < BtcSend.replacementMinFee(replacing, atLimit.vsize), "1,000 sat/vB alone is below the minimum")
+
+        assertEquals<Double?>(null, BtcSend.replacementRate(watch, pending, other, 20_000, replacing))
+        // The plan at any field rate still pays the minimum (#3127).
+        assertEquals(BtcSend.replacementMinFee(replacing, atLimit.vsize), atLimit.feeSats)
+    }
+
+    @Test
+    fun aReplacementBelowTheMinimumAtTheFieldRatePaysTheMinimumAndShowsItsEffectiveRate() {
+        // #3127: the pending send paid 10,000 sat over 100 vB, the field rate is 2 sat/vB, and the confirmed coin is plain.
+        val plain = BtcSpendable(
+            listOf(free), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(second, first)),
+            states = mapOf((free.previous.txid.toString() to free.vout) to OrdState.PLAIN),
+        )
+        val replacing = attempt(feeSats = 10_000, vsize = 100)
+
+        // A typed 20,000 sat: 209 vB with change, whose minimum is 20,901 sat; the raise goes to the fee, and the change is what is left.
+        val typed = BtcSend.plan(watch, plain, other, 20_000, 2.0, replacing = replacing)
+        assertEquals(20_901L, BtcSend.replacementMinFee(replacing, typed.vsize))
+        assertEquals(20_901L, typed.feeSats, "the typed send pays the replacement minimum, not 418 sat at the field rate")
+        assertEquals(70_000L - 20_000L - 20_901L, typed.changeSats)
+        assertEquals(0L, typed.droppedChangeSats)
+
+        // Use Max fills at the minimum for the send with no change, and the plan at that amount pays it with no change.
+        val max = BtcSend.maxAmountSats(watch, plain, other, 2.0, replacing = replacing)!!
+        assertEquals(145_399L, max)
+        val filled = BtcSend.plan(watch, plain, other, max, 2.0, replacing = replacing)
+        assertEquals(BtcSend.replacementMinFee(replacing, filled.vsize), filled.feeSats, "Use Max pays the replacement minimum, not 554 sat")
+        assertEquals(170_000L - max, filled.feeSats)
+        assertEquals(0L, filled.changeSats, "the raise is never paid back as change")
+
+        // The Review shows the rate the fee really pays, with no note: no change went to the fee.
+        for (plan in listOf(typed, filled)) {
+            val row = btcRows(plan, "Native SegWit", "m/84'/1'/0'").single { it.label == "Effective Rate" }
+            assertEquals(effectiveRateText(plan.effectiveRateTenths), row.value)
+            assertEquals(null, row.note)
+        }
+
+        // A send of new coins at the same rate is planned as before: the field rate's fee, and no Effective Rate row.
+        val fresh = BtcSend.plan(watch, plain, other, 20_000, 2.0)
+        assertEquals(feeFor(fresh.vsize, 2.0), fresh.feeSats)
+        assertTrue(btcRows(fresh, "Native SegWit", "m/84'/1'/0'").none { it.label == "Effective Rate" })
+    }
+
+    @Test
+    fun useMaxWhileReplacingLeavesOutACoinWorthLessThanTheFeeItAdds() {
+        // At the minimum's rate of about 100 sat/vB, the 700 sat plain coin adds more fee than it holds: Use Max leaves it out, so its plan pays no change.
+        val dust = coin(700, 3, 4)
+        val plain = BtcSpendable(
+            listOf(dust), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(second, first)),
+            states = mapOf((dust.previous.txid.toString() to dust.vout) to OrdState.PLAIN),
+        )
+        val replacing = attempt(feeSats = 10_000, vsize = 100)
+        val max = BtcSend.maxAmountSats(watch, plain, other, 2.0, replacing = replacing)!!
+        val plan = BtcSend.plan(watch, plain, other, max, 2.0, replacing = replacing)
+        assertEquals(listOf(first, second), plan.coins)
+        assertEquals(0L, plan.changeSats, "Use Max leaves no change")
+        assertEquals(BtcSend.replacementMinFee(replacing, plan.vsize), plan.feeSats)
+        assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, plain, other, max + 1, 2.0, replacing = replacing) }
+    }
+
+    @Test
+    fun aReplacementWhoseCoinsCannotPayTheMinimumIsRefused() {
+        // The pending coins hold 70,000 sat and no other coin is confirmed: 60,000 sat leaves 10,000 sat, under the minimum of about 20,000 sat.
+        val held = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(pendingTxid to listOf(second, first)))
+        val refused = assertFailsWith<IllegalArgumentException> {
+            BtcSend.plan(watch, held, other, 60_000, 2.0, replacing = attempt(feeSats = 10_000, vsize = 100))
+        }
+        assertEquals("The confirmed balance does not cover this amount and its fee.", refused.message)
     }
 
     @Test
@@ -132,7 +231,7 @@ class BtcSendReplaceTest {
             states = mapOf((free.previous.txid.toString() to free.vout) to OrdState.PLAIN),
         )
         for (replacing in listOf(attempt(feeSats = 423, vsize = 141), attempt(feeSats = 10_000, vsize = 100))) {
-            val rate = BtcSend.replacementRate(watch, plain, other, 20_000, replacing)
+            val rate = BtcSend.replacementRate(watch, plain, other, 20_000, replacing)!!
             val max = BtcSend.maxAmountSats(watch, plain, other, rate, replacing = replacing)!!
             val plan = BtcSend.plan(watch, plain, other, max, rate, replacing = replacing)
             assertEquals(max, plan.amountSats)

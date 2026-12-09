@@ -227,8 +227,9 @@ class BtcSendPlan(
     /** The held coins, marked or unchecked, among [coins]. When there is one, the review shows a Coins row and needs the owner's tick. */
     val heldSpent: HeldCoins = HeldCoins.NONE,
     /**
-     * The remainder too small to pay out as change, which the send adds to its fee: the fee less the rate times the vsize, rounded up. 0 when the
-     * change is kept or there is no remainder. When it is above 0, the review shows the effective fee rate (issue #1925).
+     * The remainder too small to pay out as change, which the send adds to its fee: the fee less the fee the send needs (the rate times the vsize,
+     * rounded up, and for a replacement at least [BtcSend.replacementMinFee]). 0 when the change is kept or there is no remainder. When it is
+     * above 0, the review shows the effective fee rate (issue #1925).
      */
     val droppedChangeSats: Long = 0L,
     /** The pending attempt this send replaces by spending its coins ([BtcSend.plan] with a replaced attempt), or null for a send of new coins. */
@@ -236,6 +237,12 @@ class BtcSendPlan(
 ) {
     /** The fee rate the send pays, in tenths of a sat/vB: the fee times 10 divided by the vsize, rounded up, so it is never below the real one. */
     val effectiveRateTenths: Long get() = effectiveRateTenths(feeSats, vsize)
+
+    /**
+     * True when the fee is above the rate times the vsize, rounded up: a remainder went to the fee, or a replacement pays up to
+     * [BtcSend.replacementMinFee] (#3127). The review then shows the effective fee rate.
+     */
+    val feeAboveRate: Boolean get() = droppedChangeSats > 0 || feeSats > feeFor(vsize, feeRateSatPerVb)
 
     /** The unsigned transaction. A signed request must carry it unchanged. */
     val tx: Transaction get() = psbt.global.tx
@@ -396,7 +403,8 @@ object BtcSend {
 
     /**
      * The smallest whole fee rate, from 1 to 1,000 sat/vB, at which the send of [amountSats] to [recipient] that replaces [replacing] pays at least
-     * [replacementMinFee] for its own size; 1,000 when no rate in that range does. Throws as [plan] does when the coins do not cover a rate it tries.
+     * [replacementMinFee] for its own size, before [plan] raises a fee to it; null when no rate in that range does (#3133), so the fee sheet does not
+     * raise the field to a rate that does not meet it. Throws as [plan] does when the coins do not cover a rate it tries.
      */
     fun replacementRate(
         account: BtcWatchOnlyAccount,
@@ -405,12 +413,13 @@ object BtcSend {
         amountSats: Long,
         replacing: SendAttempt,
         chosen: List<BtcCoin>? = null,
-    ): Double {
+    ): Double? {
         var rate = MIN_FEE_RATE
         while (true) {
-            val plan = plan(account, spendable, recipient, amountSats, rate, chosen, replacing)
+            val plan = plan(account, spendable, recipient, amountSats, rate, chosen, replacing, meetReplacementMinimum = false)
             val need = replacementMinFee(replacing, plan.vsize)
-            if (plan.feeSats >= need || rate >= MAX_FEE_RATE) return rate
+            if (plan.feeSats >= need) return rate
+            if (rate >= MAX_FEE_RATE) return null
             // A higher rate can add a coin, which makes the send larger, so the rate is checked again against its new size.
             rate = minOf(MAX_FEE_RATE, maxOf(rate + 1, ceil(need.toDouble() / plan.vsize)))
         }
@@ -431,8 +440,9 @@ object BtcSend {
      * IllegalArgumentException, with the owner's words, when the coins do not cover the amount and the fee.
      *
      * With [replacing], an attempt that passes [canReplace], the send spends every coin of that attempt first, in its order, and then other coins
-     * ([chosen], else the confirmed coins) only when the amount and the fee need them. Its fee is the fee rate's, as for any send:
-     * [replacementRate] gives the least rate that meets [replacementMinFee].
+     * ([chosen], else the confirmed coins) only when the amount and the fee need them. Its fee is the fee rate's, raised when that is less to
+     * [replacementMinFee] for the send's own size, so the network never refuses it for its fee (#3127); the raise is never paid back as change.
+     * [replacementRate] gives the least rate that meets [replacementMinFee] without the raise.
      */
     fun plan(
         account: BtcWatchOnlyAccount,
@@ -442,6 +452,18 @@ object BtcSend {
         feeRateSatPerVb: Double,
         chosen: List<BtcCoin>? = null,
         replacing: SendAttempt? = null,
+    ): BtcSendPlan = plan(account, spendable, recipient, amountSats, feeRateSatPerVb, chosen, replacing, meetReplacementMinimum = true)
+
+    /** [plan], whose fee for a replacement is raised to [replacementMinFee] only when [meetReplacementMinimum] is true. */
+    private fun plan(
+        account: BtcWatchOnlyAccount,
+        spendable: BtcSpendable,
+        recipient: String,
+        amountSats: Long,
+        feeRateSatPerVb: Double,
+        chosen: List<BtcCoin>?,
+        replacing: SendAttempt?,
+        meetReplacementMinimum: Boolean,
     ): BtcSendPlan {
         require(amountSats >= DUST_SATS) { "The amount is below the dust limit of $DUST_SATS sat." }
         val network = account.network
@@ -459,7 +481,8 @@ object BtcSend {
             val byOutpoint = spendable.pendingCoins.getValue(replacing.txid).associateBy(::outpointOf)
             val held = (replacing.slot as AttemptSlot.Bitcoin).inputs.map(byOutpoint::getValue)
             val others = (chosen ?: spendable.coins).filter { outpointOf(it) !in byOutpoint }.sortedWith(coinOrder(spendable::stateOf))
-            (0..others.size).firstNotNullOfOrNull { payWith(held + others.take(it), amountSats, feeRateSatPerVb, ::vsizeOf) }
+            val minFee: (Long) -> Long = if (meetReplacementMinimum) { vsize -> replacementMinFee(replacing, vsize) } else { _ -> 0L }
+            (0..others.size).firstNotNullOfOrNull { payWith(held + others.take(it), amountSats, feeRateSatPerVb, ::vsizeOf, minFee) }
                 ?: throw IllegalArgumentException(if (chosen == null) BALANCE_SHORT_WORDS else SHORT_CHOICE_WORDS)
         } else if (chosen == null) {
             try {
@@ -650,8 +673,9 @@ object BtcSend {
     /**
      * The most a send that replaces [replacing] can pay (#3121): every coin of [replacing], which a replacement spends whatever their state, and the
      * plain coins among [chosen] (else among all coins), no change, less the fee at [feeRateSatPerVb] and at least [replacementMinFee]. A held coin
-     * outside [replacing] is never counted (issue #1924). The amount is then planned as Review plans it ([plan] with the same coins and [replacing]),
-     * so Review accepts what Use Max fills. Throws IllegalArgumentException with [AUTO_CHOICE_SHORT_WORDS] when the fee takes all of it.
+     * outside [replacing] is never counted (issue #1924). The plain coins count in the order [plan] adds them, and only as far as they raise the
+     * amount: a coin worth less than the fee it adds is left out, so the plan of the filled amount pays no change (#3127). The amount is then planned
+     * as Review plans it ([plan] with the same coins and [replacing]), so Review accepts what Use Max fills. Throws IllegalArgumentException with [AUTO_CHOICE_SHORT_WORDS] when the fee takes all of it.
      */
     private fun maxReplacingSats(
         account: BtcWatchOnlyAccount,
@@ -665,11 +689,14 @@ object BtcSend {
         val held = spendable.pendingCoins.getValue(replacing.txid)
         val heldOutpoints = held.map(::outpointOf).toSet()
         val others = (chosen ?: spendable.coins).filter { outpointOf(it) !in heldOutpoints && spendable.stateOf(it) == OrdState.PLAIN }
-        val coins = held + others
-        val total = checkNotNull(sumSats(coins.map { it.valueSats }))
-        val outputs = listOf(TxOut(Satoshi(total), scriptOf(account.network, recipient)))
-        val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs), account.scriptType)
-        val max = total - maxOf(feeFor(vsize, feeRateSatPerVb), replacementMinFee(replacing, vsize))
+            .sortedWith(coinOrder(spendable::stateOf))
+        val recipientScript = scriptOf(account.network, recipient)
+        val max = (0..others.size).maxOf { count ->
+            val coins = held + others.take(count)
+            val total = checkNotNull(sumSats(coins.map { it.valueSats }))
+            val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, listOf(TxOut(Satoshi(total), recipientScript))), account.scriptType)
+            total - maxOf(feeFor(vsize, feeRateSatPerVb), replacementMinFee(replacing, vsize))
+        }
         require(max >= DUST_SATS) { AUTO_CHOICE_SHORT_WORDS }
         return plan(account, spendable, recipient, max, feeRateSatPerVb, chosen, replacing).amountSats
     }
@@ -737,21 +764,24 @@ internal fun chooseCoins(
 }
 
 /**
- * The pick of exactly [coins], with the fee and change of its request, or null when they do not cover [amountSats] and the fee. Change is paid
- * out only when it is at least [DUST_SATS]; a smaller remainder goes to the fee. [chooseCoins] and a coin choice both pick with this.
+ * The pick of exactly [coins], with the fee and change of its request, or null when they do not cover [amountSats] and the fee. The fee is the
+ * rate's, or [minFee] of the request's vsize when that is more. Change is paid out only when it is at least [DUST_SATS]; a smaller remainder goes
+ * to the fee. [chooseCoins] and a coin choice both pick with this.
  */
 internal fun payWith(
     coins: List<BtcCoin>,
     amountSats: Long,
     feeRateSatPerVb: Double,
     vsizeOf: (List<BtcCoin>, Boolean) -> Long,
+    minFee: (Long) -> Long = { 0L },
 ): CoinPick? {
     if (coins.isEmpty()) return null
     val total = sumSats(coins.map { it.valueSats }) ?: return null
-    val feeWithChange = feeFor(vsizeOf(coins, true), feeRateSatPerVb)
+    fun feeOf(vsize: Long): Long = maxOf(feeFor(vsize, feeRateSatPerVb), minFee(vsize))
+    val feeWithChange = feeOf(vsizeOf(coins, true))
     val change = total - amountSats - feeWithChange
     if (change >= DUST_SATS) return CoinPick(coins.toList(), feeWithChange, change)
-    val feeWithout = feeFor(vsizeOf(coins, false), feeRateSatPerVb)
+    val feeWithout = feeOf(vsizeOf(coins, false))
     val remainder = total - amountSats - feeWithout
     return if (remainder >= 0) CoinPick(coins.toList(), total - amountSats, 0L, droppedChangeSats = remainder) else null
 }

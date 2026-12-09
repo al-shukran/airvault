@@ -313,6 +313,41 @@ class BtcSendRouteTest {
     }
 
     @Test
+    fun useMaxWhileReplacingAtARateUnderTheMinimumPaysTheMinimumAtReview() {
+        // #3127: the pending send paid 10,000 sat over 100 vB. After its coins are picked, the rate is lowered back to 2 sat/vB, under the least
+        // replacement rate; Use Max and Review still pay the replacement minimum, with no change, and Review shows the effective rate.
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held, feeSats = 10_000, vsize = 100))
+        openAmountPage("${btcText(700L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0001")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Not covered") }
+        compose.onAllNodesWithText("Not covered")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+        compose.onNodeWithText("Coins of Your Pending Send", useUnmergedTree = true).performScrollTo()
+        compose.onNodeWithText("Coins of Your Pending Send").performSemanticsAction(SemanticsActions.OnClick)
+        rateField().performTextClearance()
+        rateField().performTextInput("2")
+        closeFeeSheet()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(40_700L)} available") }
+
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitForIdle()
+        val filled = amountSats()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Send ${btcText(filled)} from") }
+
+        // The 700 sat coin adds more fee at the minimum's rate than it holds, so Use Max leaves it out and the send spends the pending coin only.
+        val fee = 40_000L - filled
+        assertTrue(fee > 10_000L, "Use Max left $fee sat for the fee, under the 10,000 sat the pending send paid.")
+        assertTrue(shown("1 Input"), "Use Max counted a coin that adds more fee than it holds.")
+        assertTrue(shown(btcText(fee)), "Review does not pay the replacement minimum of $fee sat as its fee.")
+        assertFalse(shown("Change"), "Review pays part of the replacement minimum back as change.")
+        assertTrue(shown("Effective Rate"), "Review does not show the rate the raised fee pays.")
+    }
+
+    @Test
     fun closingTheFeeSheetWithNoChangeLetsTheEstimateReplaceTheFallbackRate() {
         openFeeSheetBeforeTheEstimate()
         closeFeeSheet()
@@ -486,16 +521,16 @@ class BtcSendRouteTest {
     }
 
     /** The attempt Lumio stored for the pending send [PENDING_TXID], which spends [coin]. */
-    private fun attemptSpending(coin: BtcCoin) = SendAttempt(
+    private fun attemptSpending(coin: BtcCoin, feeSats: Long = 282, vsize: Long = 141) = SendAttempt(
         index = 0,
         kind = AttemptKind.SEND,
         txid = PENDING_TXID,
-        plannedFee = BigInteger.valueOf(282),
+        plannedFee = BigInteger.valueOf(feeSats),
         sentAtMs = 0L,
         status = AttemptStatus.PENDING,
         chain = "bitcoin:testnet4",
         slot = AttemptSlot.Bitcoin(listOf(outpointOf(coin))),
-        feeDetail = AttemptFeeDetail.Bitcoin(141),
+        feeDetail = AttemptFeeDetail.Bitcoin(vsize),
         sendId = "pending-send",
     )
 

@@ -32,6 +32,7 @@ object ReplacementFee {
     private val HUNDRED = BigInteger.valueOf(100)
     private val BUMPED = BigInteger.valueOf(110)
     private val TWO = BigInteger.valueOf(2)
+    private val THOUSAND = BigInteger.valueOf(1_000)
 
     /** The least fee per gas a replacement of a transaction paying [old] per gas must pay: max(old + 1 wei, ceil(old x 110 / 100)). */
     fun evmMinimum(old: BigInteger): BigInteger {
@@ -78,8 +79,9 @@ object ReplacementFee {
 
     /**
      * The least fee, in sat, a Bitcoin transaction of [vsize] vbytes pays to replace the pending [attempts]: the sum of their fees plus
-     * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and at least one sat more than the fee at the rate of each of them, so its rate is above
-     * theirs. Throws IllegalArgumentException when no attempt is pending, or when a pending attempt does not hold its virtual size.
+     * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and a rate above the rate of each of them in whole sat per 1,000 vB rounded down, the unit
+     * Bitcoin Core compares them in (CFeeRate, #3143). Throws IllegalArgumentException when no attempt is pending, or when a pending attempt does not hold
+     * its virtual size.
      */
     fun bitcoinMinimumFee(attempts: List<SendAttempt>, vsize: Long): Long {
         require(vsize > 0) { "A transaction has a size." }
@@ -89,8 +91,9 @@ object ReplacementFee {
         val relay = pending.fold(BigInteger.ZERO) { sum, attempt -> sum + attempt.plannedFee } + size * BigInteger.valueOf(INCREMENTAL_RELAY_SAT_PER_VB)
         val aboveRate = pending.maxOf { attempt ->
             val detail = requireNotNull(attempt.feeDetail as? AttemptFeeDetail.Bitcoin) { "An attempt of this send does not hold its size." }
-            // The smallest fee whose rate is above the attempt's: fee * oldVsize > oldFee * vsize.
-            attempt.plannedFee * size / BigInteger.valueOf(detail.vsize) + BigInteger.ONE
+            // The smallest fee whose rate, floor(fee * 1000 / vsize), is above the attempt's, floor(oldFee * 1000 / oldVsize); it is then above the exact rate too.
+            val above = attempt.plannedFee * THOUSAND / BigInteger.valueOf(detail.vsize) + BigInteger.ONE
+            (above * size + THOUSAND - BigInteger.ONE) / THOUSAND
         }
         return relay.max(aboveRate).longValueExact()
     }
