@@ -11,6 +11,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
@@ -46,6 +50,22 @@ class HoldToSignTest {
                 HoldToSignButton(enabled = this.enabled.value, onSign = { signed++ })
             }
         }
+        compose.waitForIdle()
+    }
+
+    /** Shows the control in a navigation destination, as Lensly does, so it reads the back stack entry's lifecycle. */
+    private fun showControlInNavigationDestination() {
+        signed = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                NavHost(rememberNavController(), startDestination = "review") {
+                    composable("review") { HoldToSignButton(enabled = true, onSign = { signed++ }) }
+                }
+            }
+        }
+        // The destination is resumed once its enter transition ends.
+        compose.mainClock.advanceTimeBy(1_000L)
         compose.waitForIdle()
     }
 
@@ -187,6 +207,53 @@ class HoldToSignTest {
 
         compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
         assertEquals(1, signed, "one long press signs once")
+    }
+
+    @Test
+    fun theLongPressActionSignsNothingWhileAnotherActivityCoversLensly() {
+        showControl(enabled = true)
+        // The test finds no node in a paused activity, so the action is read first and then run as TalkBack runs it.
+        val longPress = checkNotNull(actions()[SemanticsActions.OnLongClick].action)
+        // Another app's activity over Lensly pauses it, and the action carries no touch to read covering-window flags from.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+
+        assertFalse(compose.runOnUiThread { longPress() }, "a paused Lensly refuses the long-press action")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "a refused long press starts no fill")
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the refused long press does not start once Lensly resumes")
+    }
+
+    @Test
+    fun anActivityThatCoversLenslyDuringTheLongPressHoldCancelsIt() {
+        showControl(enabled = true)
+
+        assistiveLongPress()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        // Another app's activity opens over Lensly and closes again before the fill would be full.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+
+        assertEquals(0, signed, "a pause during the fill ends the long-press hold, as a covering window ends a touch hold")
+    }
+
+    @Test
+    fun inANavigationDestinationAPauseCancelsTheLongPressHoldAndRefusesAnother() {
+        showControlInNavigationDestination()
+        val longPress = checkNotNull(actions()[SemanticsActions.OnLongClick].action)
+
+        assertTrue(compose.runOnUiThread { longPress() }, "a resumed destination takes the long press")
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        // Another app's activity over Lensly pauses it, and the back stack entry the control reads pauses with it.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+
+        assertFalse(compose.runOnUiThread { longPress() }, "a paused Lensly refuses the long-press action in a destination too")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "the pause ended the running fill, and the refused long press started none")
     }
 
     @Test

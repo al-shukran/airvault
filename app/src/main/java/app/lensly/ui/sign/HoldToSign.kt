@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,7 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -39,6 +41,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.theme.LenslyPillShape
 import kotlinx.coroutines.Job
@@ -67,6 +71,10 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * TalkBack and switch access reach the control through its long-press action, which [enabled] alone exposes; it has no click
  * action, so a double tap does nothing. The long-press action runs the same full fill over [HOLD_TO_SIGN_MILLIS] before [onSign].
  * The control becoming disabled during that fill cancels it, and a touch press that starts takes the bar over and cancels it too.
+ * The long-press action carries no touch, so it has no covering-window flags to read. Lensly's window hides other apps' overlay
+ * windows (MainActivity), and another app's activity over Lensly pauses it: a paused Lensly refuses the long-press action, and a
+ * pause during the fill cancels it, as a covering window cancels a touch hold. A window that covers Lensly without pausing it
+ * (another app's picture-in-picture window, a bubble or a floating window) is not seen by the long-press action (#3089).
  */
 @Composable
 internal fun HoldToSignButton(
@@ -90,6 +98,18 @@ internal fun HoldToSignButton(
             fill.snapTo(0f)
         }
     }
+    // Another app's activity over Lensly pauses it. A pause ends a long-press hold and leaves no bar behind.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && assistiveHold?.isActive == true) {
+                assistiveHold?.cancel()
+                scope.launch { fill.snapTo(0f) }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     Box(
         modifier = modifier
             .testTag(HOLD_TO_SIGN_TAG)
@@ -100,11 +120,13 @@ internal fun HoldToSignButton(
                 role = Role.Button
                 if (enabled) {
                     onLongClick {
+                        // A paused Lensly, as under another app's activity, takes no long press.
+                        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@onLongClick false
                         assistiveHold?.cancel()
                         tick.tap()
                         assistiveHold = scope.launch {
                             fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
-                            if (!currentEnabled) return@launch
+                            if (!currentEnabled || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             currentOnSign()
                             fill.animateTo(0f, tween(RELEASE_MILLIS))
