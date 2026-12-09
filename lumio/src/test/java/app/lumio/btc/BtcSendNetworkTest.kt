@@ -582,6 +582,25 @@ class BtcSendNetworkTest {
         assertEquals(listOf("${spend.funding.txid}:0"), spendable.pendingCoins.getValue("b".repeat(64)).map(::outpointOf))
     }
 
+    /**
+     * #3063: a block read that fails is a failed read of the send, never a coin that is not confirmed: "no confirmed balance to send" or a send
+     * "that hasn't confirmed yet" would be false then. A coin's block and a listed send's block are each checked.
+     */
+    @Test
+    fun aBlockReadThatFailsIsAFailedReadNotAnUnconfirmedCoin() = runBlocking<Unit> {
+        val spend = fund()
+        fake.failingBlocks += 850_000L
+        val coinBlock = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.UNSPENT_OUTPUTS, coinBlock.step)
+
+        fake.failingBlocks.clear()
+        fake.failingBlocks += 850_001L
+        val listed = """{"confirmed":true,"block_height":850001,"block_hash":"${"e".repeat(64)}","block_time":1700000000}"""
+        fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(spend.funding.txid.toString(), 0, 100_000L, listed)
+        val sendBlock = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.ACCOUNT_TRANSACTIONS, sendBlock.step)
+    }
+
     @Test
     fun aPendingSpendOfOneOfTwoCoinsLeavesTheOtherToBeSpent() = runBlocking<Unit> {
         val (large, small) = fundTwo()
