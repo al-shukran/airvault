@@ -115,7 +115,7 @@ internal object EvmCalls {
     }
 
     /**
-     * The receipt, or null for a `null` answer: the network has not included the transaction. A receipt without a status is a malformed answer. Its fee
+     * The receipt, or null for a `null` answer: the network has not included the transaction. A receipt without a status, or with one other than 0x0 or 0x1, is a malformed answer. Its fee
      * (gas used times effective gas price), block number, block hash and logs are read when the receipt holds them, and are left out, not guessed, when
      * it does not: a log without a contract address, hash-shaped topics or hex data, or one marked removed, is dropped.
      */
@@ -125,9 +125,14 @@ internal object EvmCalls {
         val status = fields?.get("status") ?: throw ProviderError.Fatal("The endpoint sent no receipt status.")
         val gasUsed = optionalQuantity(fields["gasUsed"])
         val price = optionalQuantity(fields["effectiveGasPrice"])
+        val success = when (quantity(status)) {
+            BigInteger.ONE -> true
+            BigInteger.ZERO -> false
+            else -> throw ProviderError.Fatal("The endpoint sent a receipt status that is neither success nor revert.")
+        }
         val block = optionalQuantity(fields["blockNumber"])?.takeIf { it.bitLength() <= MAX_LONG_BITS }?.toLong()
         return EvmReceipt(
-            success = quantity(status) == BigInteger.ONE,
+            success = success,
             feeWei = if (gasUsed != null && price != null) gasUsed * price else null,
             blockNumber = block,
             blockHash = optionalText(fields["blockHash"])?.lowercase()?.takeIf { HASH.matches(it) },

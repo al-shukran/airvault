@@ -430,6 +430,25 @@ class TxHistoryTest {
         assertEquals(listOf<BigInteger?>(null, null), storedRows().map { it.fee }, "the account paid no fee for either row")
     }
 
+    /**
+     * #3071 review: two identical transfers of one transaction (ordinals 0 and 1) need two logs, on the settle path as on the refresh. A receipt with one
+     * log of the transfer ends only the row of ordinal 0; the row of ordinal 1 stays pending.
+     */
+    @Test
+    fun aReceiptWithOneTransferLogEndsOnlyTheFirstOfTwoIdenticalTransferRows() = runBlocking {
+        val explorer = explorer()
+        explorer.outcomes.add(explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "," + tokenRow(hash2, friend, me) + "]")))
+        history(scheduler(this, explorer, Endpoint())).refresh(ETH, me)
+        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), storedRows().map { it.status })
+
+        val reads = Reads().apply { receipts[hash2] = EvmReceipt(success = true, blockNumber = 18_000_000L, logs = listOf(usdcLog())) }
+        assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), preferRpc = true, pending = reads).refresh(ETH, me) }
+        assertEquals(
+            mapOf("0" to TxStatus.CONFIRMED, "1" to TxStatus.PENDING),
+            storedRows().associate { it.id.substringAfterLast(':') to it.status },
+        )
+    }
+
     /** One normal transaction of [me] to [friend] for each index in [range], with a hash that is distinct for each index. */
     private fun normals(range: IntRange): List<ExplorerTx> = range.map { normal("0x" + "%064x".format(it), me, friend) }
 

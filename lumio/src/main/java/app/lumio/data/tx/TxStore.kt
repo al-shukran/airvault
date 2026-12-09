@@ -74,7 +74,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
      * when the receipt reads them. A row that is no longer pending, such as the explorer's row of the same transaction, is left as it is, and so is a
      * transaction the store does not hold. The receipt's fee is the sender's, so it is kept only on the row of a transaction the account sent, not on a
      * received one or on a token transfer row, which an explorer row whose block was not checked yet can be (#3062). A token transfer row is ended only
-     * when the receipt holds a log of that transfer (#3071): the receipt alone shows the transaction, not the transfer.
+     * when the receipt holds a log of that transfer (#3071), as many as its ordinal counts: the receipt alone shows the transaction, not the transfer.
      */
     suspend fun endPending(account: String, txId: String, receipt: EvmReceipt) {
         val tx = tx(account, txId)?.takeIf { it.status == TxStatus.PENDING } ?: return
@@ -85,12 +85,16 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         put(listOf(tx.copy(status = status, fee = if (paid) receipt.feeWei ?: tx.fee else tx.fee, blockNumber = receipt.blockNumber ?: tx.blockNumber)))
     }
 
-    /** True when this receipt holds a log of the token transfer [tx]: its contract, its parties as its direction names them, and its amount. */
+    /**
+     * True when this receipt holds a log of the token transfer [tx]: its contract, its parties as its direction names them, and its amount. The ordinal
+     * that ends the row's id counts identical transfers from 0, so ordinal 1 needs two such logs, as [TxHistory.refresh] asks.
+     */
     private fun EvmReceipt.showsTransferOf(tx: LumioTx): Boolean {
         val contract = tx.asset.contract ?: return false
         val other = tx.counterparty ?: tx.account.takeIf { tx.direction == TxDirection.SELF } ?: return false
         val (from, to) = if (tx.direction == TxDirection.IN) other to tx.account else tx.account to other
-        return transfersOf(contract, from, to, tx.amount) > 0
+        val ordinal = tx.id.substringAfterLast(':').toIntOrNull() ?: return false
+        return transfersOf(contract, from, to, tx.amount) > ordinal
     }
 
     /** The pending transactions of [account] on [network]. A row that does not open is left out. */

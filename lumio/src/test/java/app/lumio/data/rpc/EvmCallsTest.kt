@@ -153,6 +153,14 @@ class EvmCallsTest {
         assertThrows(ProviderError.Fatal::class.java) { run(TxReceipt(ETH, hash)) }
     }
 
+    /** #3071 review: a status other than 0x0 or 0x1 says neither success nor revert, so the receipt is malformed, not a failed transaction. */
+    @Test
+    fun aReceiptWithAStatusOtherThanZeroOrOneIsMalformed() {
+        answers["eth_getTransactionReceipt"] = """{"status":"0x2"}"""
+
+        assertThrows(ProviderError.Fatal::class.java) { run(TxReceipt(ETH, hash)) }
+    }
+
     @Test
     fun aPendingNonceAsksForThePendingCount() {
         answers["eth_getTransactionCount"] = "\"0x5\""
