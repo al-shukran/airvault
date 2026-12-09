@@ -11,18 +11,26 @@ import app.lumio.btc.EsploraTx
 import app.lumio.data.ETH
 import app.lumio.data.FakeClock
 import app.lumio.data.FakeProvider
+import app.lumio.data.config.Limits
+import app.lumio.data.config.ProviderConfig
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.db.writeLumio110Database
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.Kind
 import app.lumio.data.provider.MAX_TX_PAGE
 import app.lumio.data.provider.OpKey
 import app.lumio.data.provider.Ops
+import app.lumio.data.provider.EvmLog
+import app.lumio.data.provider.Provider
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.Request
 import app.lumio.data.provider.Trait
+import app.lumio.data.provider.TxReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
 import app.lumio.data.provider.explorer.explorerAnswer
 import app.lumio.data.provider.explorer.explorerNormalTxs
@@ -35,7 +43,9 @@ import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -85,7 +95,7 @@ class TxHistoryTest {
         database.close()
     }
 
-    private fun scheduler(scope: CoroutineScope, vararg providers: FakeProvider): Scheduler = Scheduler(
+    private fun scheduler(scope: CoroutineScope, vararg providers: Provider): Scheduler = Scheduler(
         providers = providers.toList(),
         configs = { emptyMap() },
         http = Http(OkHttpClient()),
@@ -241,65 +251,202 @@ class TxHistoryTest {
     }
 
     /**
-     * #3062: an explorer row is confirmed and settled only once the network's RPC endpoint reports the block the row names at its number. Until then it
-     * is pending with no confirmations, so it is not stored as settled. Each block is read once per refresh, and a settled row is not read again.
+     * An EVM RPC endpoint with set answers: each hash's receipt (none while the network has not included it), the head block, and the listed block at
+     * its number, so a check of the block alone (#3062) would pass. Each read is recorded by its op.
+     */
+    private class Endpoint(var head: Long = 18_000_000L) : Provider {
+        val receipts = HashMap<String, EvmReceipt>()
+        val reads = ArrayList<String>()
+        override val id = "rpc"
+        override val kind = Kind.RPC
+        override val traits = setOf(Trait.KEYLESS)
+
+        override fun supports(net: NetworkId, op: OpKey, cfg: ProviderConfig): Boolean =
+            net == ETH && op in setOf(Ops.EVM_RECEIPT, Ops.EVM_HEAD_BLOCK, Ops.EVM_BLOCK)
+
+        override fun defaultLimits(cfg: ProviderConfig): Limits = Limits(rps = 1_000.0, burst = 1_000, maxConcurrent = 100)
+
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <T> execute(req: Request<T>, cfg: ProviderConfig, http: Http): T {
+            reads += req.op.key
+            return when (req) {
+                is TxReceipt -> receipts[req.hash]
+                is HeadBlock -> head
+                is BlockHashAt -> LISTED_BLOCK
+                else -> throw ProviderError.Unsupported()
+            } as T
+        }
+    }
+
+    /** A receipt in block [hash] at [number], with [logs]. */
+    private fun receipt(number: Long = 18_000_000L, hash: String = LISTED_BLOCK, logs: List<EvmLog> = emptyList(), success: Boolean = true) =
+        EvmReceipt(success = success, feeWei = null, blockNumber = number, blockHash = hash, logs = logs)
+
+    /** The log of the token row that [explorerRows] lists: 1.5 USDC from [friend] to [me]. */
+    private fun usdcLog(to: String = me, amount: Long = 1_500_000L, contract: String = usdc) = transferLog(contract, friend, to, BigInteger.valueOf(amount))
+
+    /** A normal transaction from [friend] to [me] and a USDC transfer of the same pair, both in [LISTED_BLOCK] at 18,000,000 with 1,000 and 900 explorer confirmations. */
+    private fun explorerRows(): List<ExplorerTx> = explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash1, friend, me) + "]")) +
+        explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "]"))
+
+    private fun storedRows(): List<LumioTx> = runBlocking { store.page(TxQuery(accounts = setOf(me), includeSpam = true), 0, 10) }
+
+    /**
+     * #3071: an explorer row that names a real block (the endpoint reports that block at its number) is still pending while the endpoint shows no
+     * receipt of its transaction in that block: no receipt, a receipt in another block, or one at another number.
      */
     @Test
-    fun anEvmExplorerRowIsConfirmedOnlyOnceItsBlockIsReportedAtItsNumber() = runBlocking {
+    fun anEvmExplorerRowWhoseTransactionIsNotInItsBlockStaysPending() = runBlocking {
         val explorer = explorer()
-        // The op key by its text, so this test also compiles where the EVM block op is not named yet.
-        val rpc = FakeProvider("rpc", kind = Kind.RPC, networks = setOf(ETH), ops = setOf(OpKey("evm.block")))
-        val rows = explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash1, friend, me) + "]")) +
-            explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "]"))
+        val rpc = Endpoint(head = 18_000_100L)
         val history = history(scheduler(this, explorer, rpc))
-        fun stored(): List<LumioTx> = runBlocking { store.page(TxQuery(accounts = setOf(me), includeSpam = true), 0, 10) }
+        val elsewhere = listOf(
+            emptyMap(),
+            mapOf(hash1 to receipt(hash = "0x" + "22".repeat(32)), hash2 to receipt(hash = "0x" + "22".repeat(32), logs = listOf(usdcLog()))),
+            mapOf(hash1 to receipt(number = 18_000_001L), hash2 to receipt(number = 18_000_001L, logs = listOf(usdcLog()))),
+        )
+        for (receipts in elsewhere) {
+            rpc.receipts.clear()
+            rpc.receipts.putAll(receipts)
+            explorer.outcomes.add(explorerRows())
+            history.refresh(ETH, me)
+            assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), storedRows().map { it.status }, "receipts: $receipts")
+            assertEquals(listOf(0L, 0L), storedRows().map { it.confirmations })
+        }
+        assertTrue(Ops.EVM_HEAD_BLOCK.key !in rpc.reads, "no row was shown in its block, so the head was not read")
+    }
 
-        // 1,000 confirmations by the explorer's count, but the endpoint reports another block at that number.
-        explorer.outcomes.add(rows)
-        rpc.outcomes.add("0x" + "22".repeat(32))
-        history.refresh(ETH, me)
-        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), stored().map { it.status })
-        assertEquals(listOf(0L, 0L), stored().map { it.confirmations })
-        assertEquals(1, rpc.calls, "both rows name one block, which is read once")
+    /**
+     * #3071: a row whose receipt is in its block is confirmed, with the endpoint's depth (head block minus the receipt's block) as its confirmations,
+     * never the explorer's count. It settles at 64, and a settled row is not read again. Each receipt and the head are read once per refresh.
+     */
+    @Test
+    fun anEvmExplorerRowTakesItsDepthFromTheEndpointHeadAndSettlesAt64() = runBlocking {
+        val explorer = explorer()
+        val rpc = Endpoint(head = 18_000_063L)
+        rpc.receipts[hash1] = receipt()
+        rpc.receipts[hash2] = receipt(logs = listOf(usdcLog()))
+        val history = history(scheduler(this, explorer, rpc))
+        val ids = listOf(txIdOf(ETH, hash1), txIdOf(ETH, hash2, explorerRows()[1] as ExplorerTx.Token))
 
-        // The endpoint reports the listed block at its number: confirmed, with the explorer's confirmations.
-        explorer.outcomes.add(rows)
-        rpc.outcomes.add("0x" + "11".repeat(32))
+        // 63 blocks deep by the endpoint's head, though the explorer counts 1,000 and 900: confirmed, not settled.
+        explorer.outcomes.add(explorerRows())
         history.refresh(ETH, me)
-        assertEquals(listOf(TxStatus.CONFIRMED, TxStatus.CONFIRMED), stored().map { it.status })
-        assertEquals(setOf(1_000L, 900L), stored().map { it.confirmations }.toSet())
+        assertEquals(listOf(TxStatus.CONFIRMED, TxStatus.CONFIRMED), storedRows().map { it.status })
+        assertEquals(listOf(63L, 63L), storedRows().map { it.confirmations })
+        assertEquals(listOf(false, false), ids.map { store.isSettled(me, it) })
+        assertEquals(listOf(Ops.EVM_RECEIPT.key, Ops.EVM_HEAD_BLOCK.key, Ops.EVM_RECEIPT.key), rpc.reads)
 
-        // Both rows are now settled, so the block is not read again.
-        explorer.outcomes.add(rows)
+        // 64 deep: settled.
+        rpc.head = 18_000_064L
+        explorer.outcomes.add(explorerRows())
         history.refresh(ETH, me)
-        assertEquals(2, rpc.calls)
+        assertEquals(listOf(64L, 64L), storedRows().map { it.confirmations })
+        assertEquals(listOf(true, true), ids.map { store.isSettled(me, it) })
+
+        // Settled rows are not read again.
+        val reads = rpc.reads.size
+        explorer.outcomes.add(explorerRows())
+        history.refresh(ETH, me)
+        assertEquals(reads, rpc.reads.size)
+    }
+
+    /** #3071: a reverted transaction's receipt in its block makes its row failed, whatever the explorer says. */
+    @Test
+    fun aReceiptThatSaysTheTransactionRevertedMakesItsRowFailed() = runBlocking {
+        val explorer = explorer()
+        val rpc = Endpoint(head = 18_000_064L)
+        rpc.receipts[hash1] = receipt(success = false)
+        explorer.outcomes.add(explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash1, friend, me) + "]")))
+        history(scheduler(this, explorer, rpc)).refresh(ETH, me)
+        assertEquals(TxStatus.FAILED, statusOf(hash1))
+    }
+
+    /**
+     * #3071: a token transfer row is confirmed only when its transaction's receipt holds a log of that transfer: its contract, its parties and its
+     * amount. A receipt in the right block without it leaves the row pending, and a second identical transfer needs a second log.
+     */
+    @Test
+    fun aTokenRowIsConfirmedOnlyWhenAReceiptLogShowsItsTransfer() = runBlocking {
+        val explorer = explorer()
+        val rpc = Endpoint(head = 18_000_100L)
+        rpc.receipts[hash1] = receipt()
+        val history = history(scheduler(this, explorer, rpc))
+        fun statuses(): Map<String, TxStatus> = storedRows().associate { (if (it.asset.contract == null) "normal" else "token") to it.status }
+
+        val mismatches = listOf(
+            emptyList(),
+            listOf(usdcLog(amount = 1_499_999L)),
+            listOf(usdcLog(contract = listed)),
+            listOf(usdcLog(to = lookalike)),
+            listOf(usdcLog().copy(topics = usdcLog().topics.take(1))),
+        )
+        for (logs in mismatches) {
+            rpc.receipts[hash2] = receipt(logs = logs)
+            explorer.outcomes.add(explorerRows())
+            history.refresh(ETH, me)
+            assertEquals(mapOf("normal" to TxStatus.CONFIRMED, "token" to TxStatus.PENDING), statuses(), "logs: $logs")
+        }
+
+        rpc.receipts[hash2] = receipt(logs = listOf(usdcLog(amount = 7L), usdcLog()))
+        explorer.outcomes.add(explorerRows())
+        history.refresh(ETH, me)
+        assertEquals(TxStatus.CONFIRMED, statuses()["token"])
+
+        // A second identical transfer of the transaction (ordinal 1) needs a second matching log.
+        val second = (explorerRows()[1] as ExplorerTx.Token).copy(ordinal = 1)
+        explorer.outcomes.add(listOf(second))
+        history.refresh(ETH, me)
+        assertEquals(TxStatus.PENDING, store.tx(me, txIdOf(ETH, hash2, second))?.status)
+        rpc.receipts[hash2] = receipt(logs = listOf(usdcLog(), usdcLog()))
+        explorer.outcomes.add(listOf(second))
+        history.refresh(ETH, me)
+        assertEquals(TxStatus.CONFIRMED, store.tx(me, txIdOf(ETH, hash2, second))?.status)
     }
 
     /**
      * #3062: an explorer row whose block was not checked is pending, so the refresh's receipt reads end it. A receipt's fee is the sender's: a received
-     * transaction and a token transfer keep no fee, as the explorer maps them (with Prefer RPC on, no explorer read writes them again).
+     * transaction and a token transfer keep no fee, as the explorer maps them (with Prefer RPC on, no explorer read writes them again). #3071: the token
+     * transfer row is ended only by a receipt that holds a log of the transfer.
      */
     @Test
     fun aReceiptThatEndsAReceivedExplorerRowGivesItNoFee() = runBlocking {
         val explorer = explorer()
-        val rpc = FakeProvider("rpc", kind = Kind.RPC, networks = setOf(ETH), ops = setOf(OpKey("evm.block")))
-        explorer.outcomes.add(
-            explorerNormalTxs(explorerAnswer("1", "OK", "[" + normalRow(hash1, friend, me) + "]")) +
-                explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "]")),
-        )
-        rpc.outcomes.add("0x" + "22".repeat(32))
-        history(scheduler(this, explorer, rpc)).refresh(ETH, me)
-        fun stored(): List<LumioTx> = runBlocking { store.page(TxQuery(accounts = setOf(me), includeSpam = true), 0, 10) }
-        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), stored().map { it.status })
+        explorer.outcomes.add(explorerRows())
+        history(scheduler(this, explorer, Endpoint())).refresh(ETH, me)
+        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), storedRows().map { it.status })
 
         val reads = Reads().apply {
             receipts[hash1] = EvmReceipt(success = true, feeWei = BigInteger.valueOf(420_000_000_000_000L), blockNumber = 18_000_000L)
             receipts[hash2] = EvmReceipt(success = true, feeWei = BigInteger.valueOf(50_000L), blockNumber = 18_000_000L)
         }
         assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), preferRpc = true, pending = reads).refresh(ETH, me) }
+        val tokenRow = storedRows().single { it.asset.contract != null }
+        assertEquals(TxStatus.PENDING, tokenRow.status, "the receipt holds no log of the transfer")
 
-        assertEquals(listOf(TxStatus.CONFIRMED, TxStatus.CONFIRMED), stored().map { it.status })
-        assertEquals(listOf<BigInteger?>(null, null), stored().map { it.fee }, "the account paid no fee for either row")
+        reads.receipts[hash2] = reads.receipts.getValue(hash2).copy(logs = listOf(usdcLog()))
+        assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), preferRpc = true, pending = reads).refresh(ETH, me) }
+        assertEquals(listOf(TxStatus.CONFIRMED, TxStatus.CONFIRMED), storedRows().map { it.status })
+        assertEquals(listOf<BigInteger?>(null, null), storedRows().map { it.fee }, "the account paid no fee for either row")
+    }
+
+    /**
+     * #3071 review: two identical transfers of one transaction (ordinals 0 and 1) need two logs, on the settle path as on the refresh. A receipt with one
+     * log of the transfer ends only the row of ordinal 0; the row of ordinal 1 stays pending.
+     */
+    @Test
+    fun aReceiptWithOneTransferLogEndsOnlyTheFirstOfTwoIdenticalTransferRows() = runBlocking {
+        val explorer = explorer()
+        explorer.outcomes.add(explorerTokenTxs(explorerAnswer("1", "OK", "[" + tokenRow(hash2, friend, me) + "," + tokenRow(hash2, friend, me) + "]")))
+        history(scheduler(this, explorer, Endpoint())).refresh(ETH, me)
+        assertEquals(listOf(TxStatus.PENDING, TxStatus.PENDING), storedRows().map { it.status })
+
+        val reads = Reads().apply { receipts[hash2] = EvmReceipt(success = true, blockNumber = 18_000_000L, logs = listOf(usdcLog())) }
+        assertFailsWith<ProviderError.Unsupported> { history(scheduler(this), preferRpc = true, pending = reads).refresh(ETH, me) }
+        assertEquals(
+            mapOf("0" to TxStatus.CONFIRMED, "1" to TxStatus.PENDING),
+            storedRows().associate { it.id.substringAfterLast(':') to it.status },
+        )
     }
 
     /** One normal transaction of [me] to [friend] for each index in [range], with a hash that is distinct for each index. */
@@ -401,4 +548,9 @@ class TxHistoryTest {
         blockHeight = blockHeight,
         blockTimeSec = blockTimeSec,
     )
+
+    private companion object {
+        /** The block that the explorer fixtures name, at 18,000,000. */
+        val LISTED_BLOCK = "0x" + "11".repeat(32)
+    }
 }

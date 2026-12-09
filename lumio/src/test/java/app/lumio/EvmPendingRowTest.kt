@@ -6,6 +6,7 @@ import app.lensly.core.vault.VaultSession
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.tx.Inclusion
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
@@ -135,7 +136,7 @@ class EvmPendingRowTest {
             input = "0x", createdContract = null,
         )
         val native = TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)
-        store.put(listOf(mined).toLumioTxs(from, network, native) { true })
+        store.put(listOf(mined).toLumioTxs(from, network, native) { Inclusion(it.confirmations, failed = false) })
 
         val tx = assertNotNull(stored())
         assertEquals(TxStatus.CONFIRMED, tx.status)
@@ -164,7 +165,7 @@ class EvmPendingRowTest {
             valueWei = BigInteger.valueOf(4_850_000L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
             input = "0x", createdContract = null,
         )
-        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { true })
+        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { Inclusion(it.confirmations, failed = false) })
 
         assertEquals(TxStatus.CONFIRMED, stored()?.status)
         assertEquals(100L, stored()?.blockNumber)
@@ -195,7 +196,7 @@ class EvmPendingRowTest {
             valueWei = BigInteger.valueOf(4_850_000L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
             input = "0x", createdContract = null,
         )
-        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { true })
+        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)) { Inclusion(it.confirmations, failed = false) })
 
         store.recordEvmPending(send(), hash)
         assertEquals(TxStatus.CONFIRMED, stored()?.status)

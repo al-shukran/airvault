@@ -51,6 +51,7 @@ object Ops {
     val EVM_BROADCAST = OpKey("evm.broadcast")
     val EVM_RECEIPT = OpKey("evm.receipt")
     val EVM_BLOCK = OpKey("evm.block")
+    val EVM_HEAD_BLOCK = OpKey("evm.headBlock")
 
     val SOL_NATIVE_BALANCE = OpKey("sol.nativeBalance")
     val SOL_BLOCKHASH = OpKey("sol.blockhash")

@@ -15,6 +15,7 @@ import app.lumio.data.price.PricePoint
 import app.lumio.data.price.PriceSeries
 import app.lumio.data.provider.*
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.tx.transferLog
 import java.io.IOException
 import java.math.BigInteger
 import kotlin.math.sin
@@ -74,7 +75,8 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
             is ContractCall -> tokenBalance(req, emptyMainnet)
             is Nonce -> 7L
             is PendingNonce -> NonceCounts(confirmed = 7L, pending = 7L)
-            is TxReceipt -> EvmReceipt(success = true)
+            is TxReceipt -> receiptOf(net, req.hash, now)
+            is HeadBlock -> DEMO_HEAD_BLOCK
             is EstimateGas -> if (req.data == "0x") BigInteger.valueOf(21_000) else BigInteger.valueOf(65_000)
             is GasFees -> GasQuote(baseFee = gwei(80), priorityFee = gwei(1.9))
             is Broadcast -> "0x" + "ab".repeat(32)
@@ -214,6 +216,16 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
         }
     }
 
+    /**
+     * The receipt of [hash]. A demo history row's receipt names the row's block and holds its token transfer, so the demo history shows confirmed
+     * (#3071). Any other hash, such as a demo send's, has a bare successful receipt.
+     */
+    private fun receiptOf(net: NetworkId, hash: String, now: Long): EvmReceipt {
+        val row = DemoFixtures.evmAddresses.asSequence().flatMap { history(net, it, now) }.firstOrNull { it.hash == hash } ?: return EvmReceipt(success = true)
+        val logs = listOfNotNull((row as? ExplorerTx.Token)?.let { transferLog(it.contract, it.from, it.to.orEmpty(), it.amount) })
+        return EvmReceipt(success = true, blockNumber = row.blockNumber, blockHash = row.blockHash, logs = logs)
+    }
+
     private fun eth(amount: String): BigInteger = java.math.BigDecimal(amount).movePointRight(18).toBigInteger()
 
     private companion object {
@@ -224,6 +236,9 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
 
         /** The block of every demo transaction (with 0x on EVM), which the demo also reports at its height, so the transactions show as confirmed. */
         val DEMO_BLOCK_HASH = "b1".repeat(32)
+
+        /** The head block of every demo EVM network: above every demo block by more than the 64 that settle a row. */
+        const val DEMO_HEAD_BLOCK = 20_000_100L
         val TRENDING = listOf(
             TrendingCoin("Bitcoin", "BTC", 1, DemoFixtures.BTC_USD, 1.82),
             TrendingCoin("Ethereum", "ETH", 2, DemoFixtures.ETH_USD, -2.41),

@@ -2,6 +2,8 @@ package app.lumio.data.rpc
 
 import app.lumio.data.ETH
 import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.EvmLog
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmReceipt
@@ -115,9 +117,46 @@ class EvmCallsTest {
         assertThrows(ProviderError.Fatal::class.java) { run(BlockHashAt(ETH, 18_000_000L)) }
     }
 
+    /** #3071: the history compares a receipt's block hash with the explorer row's, and its logs with a token transfer row. */
+    @Test
+    fun aReceiptReadsItsBlockHashAndItsLogsInLowerCase() {
+        val topic = "0x" + "AB".repeat(32)
+        val contract = "0x" + "EE".repeat(20)
+        answers["eth_getTransactionReceipt"] = """{"status":"0x1","blockNumber":"0x10","blockHash":"0xCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCDCD","logs":[
+            {"address":"$contract","topics":["$topic"],"data":"0x0F"},
+            {"address":"$contract","topics":["$topic"],"data":"0x01","removed":true},
+            {"address":"not an address","topics":[],"data":"0x"},
+            {"address":"$contract","topics":["0x12"],"data":"0x"}
+        ]}"""
+
+        val receipt = run(TxReceipt(ETH, hash))
+        assertEquals(hash, receipt?.blockHash)
+        assertEquals(listOf(EvmLog(contract.lowercase(), listOf(topic.lowercase()), "0x0f")), receipt?.logs)
+
+        // A block hash that is not a hash is left out, not guessed.
+        answers["eth_getTransactionReceipt"] = """{"status":"0x1","blockHash":"0x12"}"""
+        assertEquals(EvmReceipt(success = true), run(TxReceipt(ETH, hash)))
+    }
+
+    @Test
+    fun theHeadBlockIsReadWithEthBlockNumber() {
+        answers["eth_blockNumber"] = "\"0x112a880\""
+
+        assertEquals(18_000_000L, run(HeadBlock(ETH)))
+        assertTrue(bodies.single().contains("\"method\":\"eth_blockNumber\""))
+    }
+
     @Test
     fun aReceiptWithoutAStatusIsMalformed() {
         answers["eth_getTransactionReceipt"] = "{}"
+
+        assertThrows(ProviderError.Fatal::class.java) { run(TxReceipt(ETH, hash)) }
+    }
+
+    /** #3071 review: a status other than 0x0 or 0x1 says neither success nor revert, so the receipt is malformed, not a failed transaction. */
+    @Test
+    fun aReceiptWithAStatusOtherThanZeroOrOneIsMalformed() {
+        answers["eth_getTransactionReceipt"] = """{"status":"0x2"}"""
 
         assertThrows(ProviderError.Fatal::class.java) { run(TxReceipt(ETH, hash)) }
     }
