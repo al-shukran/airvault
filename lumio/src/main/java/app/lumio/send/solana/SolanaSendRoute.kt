@@ -530,6 +530,7 @@ internal fun SolanaSendRoute(
             status = recipientStatus,
             onText = ::onRecipientText,
             onCancel = { step = SolanaSendStep.Recipient },
+            onStatusHidden = { recipientStatus = RECIPIENT_HINT },
         )
         SolanaSendStep.Amount -> {
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, SOLANA_FAMILY, own, addressBook) }

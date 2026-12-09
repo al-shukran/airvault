@@ -541,6 +541,7 @@ internal fun AlgorandSendRoute(
             status = recipientStatus,
             onText = ::onRecipientText,
             onCancel = { step = AlgorandSendStep.Recipient },
+            onStatusHidden = { recipientStatus = RECIPIENT_HINT },
         )
         AlgorandSendStep.Amount -> {
             val notes = remember(recipient, own, wallet.addressBook) { addressNotesOf(recipient, ALGORAND_FAMILY, own, wallet.addressBook) }
