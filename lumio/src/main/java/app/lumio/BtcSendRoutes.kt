@@ -281,7 +281,7 @@ internal fun BtcSendRoute(
     fun chosenCoins(pool: BtcSpendable): List<BtcCoin>? = coinTicks?.let { ticks -> pool.coins.filter { coinKey(it) in ticks } }
 
     // The coins are read when the Amount page opens from the recipient page (Continue clears them), so that the page and its Use Max never work from a
-    // read older than the page. A review stores the coins it read. The send is planned again whenever the owner changes what it moves or which coins it spends.
+    // read older than the page; a read that lands clears the words of an earlier failure. A review stores the coins it read. The send is planned again whenever the owner changes what it moves or which coins it spends.
     val onSendPage = step is BtcSendStep.Amount || step is BtcSendStep.Coins
     LaunchedEffect(onSendPage) {
         if (!onSendPage) return@LaunchedEffect
@@ -290,6 +290,7 @@ internal fun BtcSendRoute(
                 .onSuccess { (pool, stored) ->
                     attempts = stored
                     spendable = pool
+                    notice = null
                 }
                 .onFailure { notice = ownerWords(it, NETWORK_FAILED) }
         }

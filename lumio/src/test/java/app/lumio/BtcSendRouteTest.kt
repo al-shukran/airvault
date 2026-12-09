@@ -56,7 +56,9 @@ import fr.acinq.bitcoin.TxHash
 import fr.acinq.bitcoin.TxIn
 import fr.acinq.bitcoin.TxOut
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -82,6 +84,10 @@ class BtcSendRouteTest {
     /** The coins the next read gives. */
     @Volatile
     private var coins: BtcSpendable = poolOf(100_000L)
+
+    /** Whether the next read of the coins fails. */
+    @Volatile
+    private var readFails = false
 
     @Test
     fun theAmountPageReadsTheCoinsAgainWhenItOpens() {
@@ -124,6 +130,24 @@ class BtcSendRouteTest {
         assertTrue(max in 1..50_000L, "Use Max filled $max sat, more than the coins the review read.")
     }
 
+    @Test
+    fun aReadThatWorksWhenThePageOpensAgainClearsTheWordsOfAFailedOne() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        readFails = true
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        readFails = false
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+
+        assertFalse(compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty(), "The page says the network could not be read next to the coins it read.")
+    }
+
     private fun continueToAmount() {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
@@ -146,7 +170,7 @@ class BtcSendRouteTest {
                         account = wallet.accountId,
                         mode = NetworkMode.TESTNET,
                         onLock = {},
-                        readCoins = { coins },
+                        readCoins = { if (readFails) throw IOException("unreachable") else coins },
                     )
                 }
             }
@@ -202,6 +226,7 @@ class BtcSendRouteTest {
 
     private companion object {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val READ_FAILED = "The Bitcoin network could not be read. Try again."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

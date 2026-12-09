@@ -86,6 +86,10 @@ class SolanaSendRouteTest {
     private val blockhashReads = AtomicInteger()
     private val balanceLamports = AtomicLong(5_000_000_000L)
 
+    /** Whether the server fails each balance read. */
+    @Volatile
+    private var balanceFails = false
+
     /** The authority of the nonce account the server holds for the sender, or null while it holds none (the one-time setup is pending). */
     @Volatile
     private var nonceAuthority: ByteArray? = null
@@ -207,6 +211,26 @@ class SolanaSendRouteTest {
         compose.onAllNodes(hasSetTextAction())[0].assert(hasText(maxText(2_000_000_000L)))
     }
 
+    @Test
+    fun aReadThatWorksWhenThePageOpensAgainClearsTheWordsOfAFailedOne() {
+        val wallet = openVaultWithSolanaWallet()
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        balanceFails = true
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        balanceFails = false
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(0, compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().size, "The page says the network could not be read next to the balance it read")
+    }
+
     private fun maxText(balance: Long): String = SolanaSendInput.format(BigInteger.valueOf(checkNotNull(SolanaSend.maxLamports(BigInteger.valueOf(balance)))))
 
     private fun showSend(wallet: OpenWallet, startKey: String) = compose.setContent {
@@ -271,6 +295,7 @@ class SolanaSendRouteTest {
                     blockhashReads.incrementAndGet()
                     answer("""{"context":{"slot":1},"value":{"blockhash":"$BLOCKHASH","lastValidBlockHeight":250}}""")
                 }
+                body.contains("\"getBalance\"") && balanceFails -> MockResponse.Builder().code(500).build()
                 body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":${balanceLamports.get()}}""")
                 body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${nonceAuthority?.let(::nonceAccountValue)}}""")
                 body.contains("\"getMinimumBalanceForRentExemption\"") -> answer("1447680")
@@ -304,6 +329,7 @@ class SolanaSendRouteTest {
     private companion object {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val BALANCE = "Balance 5 SOL"
+        const val READ_FAILED = "The Solana network could not be read. Try again."
         const val CLASSIC_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         val MINT: String = Base58.encode(ByteArray(32) { 7 })

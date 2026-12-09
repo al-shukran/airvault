@@ -284,7 +284,8 @@ internal fun SolanaSendRoute(
     }
 
     // The balance and the setup's rent are read again each time the Amount page opens from the recipient page, so that the page and its Use Max never
-    // work from a read older than the page. Until the read lands the page shows no balance and offers no Use Max. A review stores the read it used.
+    // work from a read older than the page. Until the read lands the page shows no balance and offers no Use Max; a read that lands clears the words of an
+    // earlier failure. A review stores the read it used.
     LaunchedEffect(account, amountOpens) {
         val from = account ?: return@LaunchedEffect
         if (amountOpens == 0) return@LaunchedEffect
@@ -295,6 +296,7 @@ internal fun SolanaSendRoute(
         read.onSuccess { (sol, rent) ->
             balance = sol
             setupRent = rent
+            notice = null
         }.onFailure { if (it !is CancellationException) notice = NETWORK_FAILED }
     }
 
