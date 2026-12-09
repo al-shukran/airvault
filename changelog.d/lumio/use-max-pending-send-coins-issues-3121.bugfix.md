@@ -1,0 +1,1 @@
+Bitcoin Use Max now fills the largest amount while the coins of a pending send are picked on the fee sheet to replace it, counting that send's coins with the plain coins and its replacement fee, instead of refusing with the Pending Send words.

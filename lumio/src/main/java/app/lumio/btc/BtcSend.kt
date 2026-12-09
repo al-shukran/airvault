@@ -625,10 +625,12 @@ object BtcSend {
     fun formatAmount(sats: Long): String = BigDecimal.valueOf(sats, SAT_DECIMALS).stripTrailingZeros().toPlainString()
 
     /**
-     * The most a send of the plain coins of [spendable] to [recipient] at [feeRateSatPerVb] can pay: every plain coin, no change, less the fee
-     * of that request. A held coin, marked or unchecked, is never counted (issue #1924), so the result is null when no coin is plain. Throws
-     * IllegalArgumentException, with the owner's words, when the fee takes all of it. Those words name Pending Send only when one of [attempts] is the
+     * The most a send of the plain coins of [spendable] to [recipient] at [feeRateSatPerVb] can pay: every plain coin among [chosen] (else among all
+     * coins), no change, less the fee of that request, so Review plans the filled amount on the owner's ticked coins. A held coin, marked or unchecked,
+     * is never counted (issue #1924), so the result is null when no such coin is plain. Throws IllegalArgumentException, with the owner's words, when
+     * the fee takes all of it: [SHORT_CHOICE_WORDS] for ticked coins. Otherwise those words name Pending Send only when one of [attempts] is the
      * pending send that holds the other coins ([replaceableAttempt]), since Pending Send can replace or cancel only a send Lumio has an attempt for (#3117).
+     * With [replacing], the send replaces that pending send, and the result is [maxReplacingSats] on the coins [chosen] or else all coins.
      */
     fun maxAmountSats(
         account: BtcWatchOnlyAccount,
@@ -636,8 +638,11 @@ object BtcSend {
         recipient: String,
         feeRateSatPerVb: Double,
         attempts: List<SendAttempt> = emptyList(),
+        replacing: SendAttempt? = null,
+        chosen: List<BtcCoin>? = null,
     ): Long? {
-        val coins = spendable.plainCoins
+        if (replacing != null) return maxReplacingSats(account, spendable, recipient, feeRateSatPerVb, replacing, chosen)
+        val coins = chosen?.filter { spendable.stateOf(it) == OrdState.PLAIN } ?: spendable.plainCoins
         val recipientScript = scriptOf(account.network, recipient)
         if (coins.isEmpty()) return null
         val total = coins.sumOf { it.valueSats }
@@ -646,12 +651,40 @@ object BtcSend {
         val max = total - feeFor(vsize, feeRateSatPerVb)
         require(max >= DUST_SATS) {
             when {
+                chosen != null -> SHORT_CHOICE_WORDS
                 !spendable.heldByPendingSend -> "The confirmed balance does not cover the fee."
                 replaceableAttempt(spendable, attempts) != null -> PENDING_SPEND_WORDS
                 else -> AUTO_CHOICE_SHORT_WORDS
             }
         }
         return max
+    }
+
+    /**
+     * The most a send that replaces [replacing] can pay (#3121): every coin of [replacing], which a replacement spends whatever their state, and the
+     * plain coins among [chosen] (else among all coins), no change, less the fee at [feeRateSatPerVb] and at least [replacementMinFee]. A held coin
+     * outside [replacing] is never counted (issue #1924). The amount is then planned as Review plans it ([plan] with the same coins and [replacing]),
+     * so Review accepts what Use Max fills. Throws IllegalArgumentException with [AUTO_CHOICE_SHORT_WORDS] when the fee takes all of it.
+     */
+    private fun maxReplacingSats(
+        account: BtcWatchOnlyAccount,
+        spendable: BtcSpendable,
+        recipient: String,
+        feeRateSatPerVb: Double,
+        replacing: SendAttempt,
+        chosen: List<BtcCoin>?,
+    ): Long {
+        check(canReplace(spendable, replacing)) { "A replacing send is planned only for an attempt whose coins are pending." }
+        val held = spendable.pendingCoins.getValue(replacing.txid)
+        val heldOutpoints = held.map(::outpointOf).toSet()
+        val others = (chosen ?: spendable.coins).filter { outpointOf(it) !in heldOutpoints && spendable.stateOf(it) == OrdState.PLAIN }
+        val coins = held + others
+        val total = checkNotNull(sumSats(coins.map { it.valueSats }))
+        val outputs = listOf(TxOut(Satoshi(total), scriptOf(account.network, recipient)))
+        val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs), account.scriptType)
+        val max = total - maxOf(feeFor(vsize, feeRateSatPerVb), replacementMinFee(replacing, vsize))
+        require(max >= DUST_SATS) { AUTO_CHOICE_SHORT_WORDS }
+        return plan(account, spendable, recipient, max, feeRateSatPerVb, chosen, replacing).amountSats
     }
 
     /**

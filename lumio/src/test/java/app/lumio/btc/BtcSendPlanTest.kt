@@ -218,6 +218,28 @@ class BtcSendPlanTest {
     }
 
     @Test
+    fun useMaxCountsOnlyThePlainCoinsTheOwnerTickedSoReviewAcceptsIt() {
+        // Review plans on the ticked coins, so Use Max counts only those: before, it counted every plain coin and Review refused the amount.
+        val big = coin(100_000, 0, 1)
+        val small = coin(50_000, 1, 2)
+        val held = markedCoin(60_000, 2, 3)
+        val spendable = spendableOf(mapOf(big to OrdState.PLAIN, small to OrdState.PLAIN, held to OrdState.MARKED))
+        for (chosen in listOf(listOf(small), listOf(small, held))) {
+            val max = assertNotNull(BtcSend.maxAmountSats(watch, spendable, other, feeRateSatPerVb = 2.0, chosen = chosen))
+            val plan = BtcSend.plan(watch, spendable, other, max, 2.0, chosen)
+            assertEquals(chosen, plan.coins, "Review plans the filled amount on the ticked coins")
+            val onlySmall = BtcSend.maxAmountSats(watch, spendableOf(mapOf(small to OrdState.PLAIN)), other, feeRateSatPerVb = 2.0)
+            assertEquals(onlySmall, max, "Use Max pays the ticked plain coin less its fee, and no held coin")
+        }
+        assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, other, BtcSend.maxAmountSats(watch, spendable, other, 2.0, chosen = listOf(small))!! + 1, 2.0, listOf(small)) }
+        assertNull(BtcSend.maxAmountSats(watch, spendable, other, feeRateSatPerVb = 2.0, chosen = listOf(held)), "no ticked coin is plain")
+        val tiny = coin(300, 3, 4)
+        val withTiny = spendableOf(mapOf(big to OrdState.PLAIN, tiny to OrdState.PLAIN))
+        val refused = assertFailsWith<IllegalArgumentException> { BtcSend.maxAmountSats(watch, withTiny, other, 2.0, chosen = listOf(tiny)) }
+        assertEquals(SHORT_CHOICE_WORDS, refused.message, "the fee takes all of the ticked coin")
+    }
+
+    @Test
     fun useMaxWithOnlyHeldCoinsFillsNothing() {
         val spendable = spendableOf(mapOf(markedCoin(60_000, 0, 1) to OrdState.MARKED, coin(30_000, 1, 2) to OrdState.UNCHECKED))
         assertNull(BtcSend.maxAmountSats(watch, spendable, other, feeRateSatPerVb = 2.0))

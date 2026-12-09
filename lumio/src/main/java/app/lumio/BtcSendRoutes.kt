@@ -375,13 +375,18 @@ internal fun BtcSendRoute(
     }
 
     /**
-     * Use Max fills the amount with every plain coin less the fee at the rate in the field; held coins are left out, and the note names them. With no
-     * plain coin it fills nothing. The owner's amount is replaced, and a refusal shows its words.
+     * Use Max fills the amount with every plain coin, of the ticked coins when the owner ticked some, less the fee at the rate in the field; held coins
+     * are left out, and the note names them. With no such plain coin it fills nothing. While the pending send's coins are picked, it also counts that send's coins and plans the amount as Review does (#3121).
+     * The owner's amount is replaced, and a refusal shows its words.
      */
     fun useMax() {
         val pool = spendable ?: return
+        // Read from the page's state at the click, not from the composition that made this function, which can be older than the pick.
+        val replaced = BtcSend.replaceableAttempt(pool, attempts)?.takeIf { it.txid == replaceTxid }
         runCatching {
-            BtcSend.maxAmountSats(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.feeRate(feeRate), attempts)
+            BtcSend.maxAmountSats(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.feeRate(feeRate), attempts,
+                replaced, chosenCoins(pool),
+            )
         }
             .onSuccess { max ->
                 max?.let { amount = BtcSend.formatAmount(it) }
