@@ -51,8 +51,11 @@ data class NonceCounts(val confirmed: Long, val pending: Long)
 /** The receipt of the transaction [hash] on [net]: null while the network has not included it. */
 class TxReceipt(net: NetworkId, val hash: String) : Request<EvmReceipt?>(net, Ops.EVM_RECEIPT)
 
-/** How an EVM transaction ended: [success] is false when the network included it and the transfer reverted. */
-data class EvmReceipt(val success: Boolean)
+/**
+ * How an EVM transaction ended: [success] is false when the network included it and the transfer reverted. [feeWei] is the gas it paid (gas used times
+ * the effective gas price) and [blockNumber] the block that holds it, each null when the receipt does not read it.
+ */
+data class EvmReceipt(val success: Boolean, val feeWei: BigInteger? = null, val blockNumber: Long? = null)
 
 /**
  * The gas that a call of [to] with [valueWei] and [data] from [from] uses, as the endpoint estimates it. A native transfer has no data; an ERC-20

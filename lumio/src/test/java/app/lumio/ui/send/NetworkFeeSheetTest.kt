@@ -4,7 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import app.lumio.evm.EvmAdvancedFields
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -172,6 +174,19 @@ class NetworkFeeSheetTest {
 
         assertTrue(closed)
         assertEquals(emptyList<PreparedSend>(), applied)
+    }
+
+    /** The approved frame us-sheet-eth starts the sheet 112 dp below the screen's top, runs it to the bottom, and sets the title 26 dp below its top edge. */
+    @Test
+    fun theSheetSpansFromTheFramesTopToTheBottom() {
+        showSheet()
+        compose.waitForIdle()
+
+        val sheet = compose.onNodeWithTag("clearAirSheet").getUnclippedBoundsInRoot()
+        assertEquals(112f, sheet.top.value, 0.5f)
+        assertEquals(740f, sheet.bottom.value, 0.5f)
+        val title = compose.onNodeWithText("Fee and Nonce").getUnclippedBoundsInRoot()
+        assertEquals(sheet.top.value + 26f, title.top.value, 0.5f)
     }
 
     private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}) {

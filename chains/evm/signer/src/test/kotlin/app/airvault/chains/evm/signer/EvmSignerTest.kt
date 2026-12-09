@@ -104,6 +104,39 @@ class EvmSignerTest {
         assertContentEquals(TxSigner.signatureOf(unsigned, EvmSigned(tx.signedFields()), keySigner(KEY)), signature)
     }
 
+    /**
+     * #2933: a transaction that does not decode is refused at signing with the reader's reason, with or without the chain field, never as
+     * naming no network, and no key signs.
+     */
+    @Test
+    fun aTransactionThatDoesNotDecodeIsRefusedWithTheReadersReasonWithOrWithoutTheChainField() {
+        val type3 = byteArrayOf(0x03) + legacyPayload()
+        val steps = account(0).flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
+        val path = Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1) to Cbor.Arr(steps))))
+        for (chainField in listOf(null, 1L)) {
+            val cbor = Cbor.encode(
+                Cbor.Dict(
+                    listOfNotNull(
+                        Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(REQUEST_ID)),
+                        Cbor.Uint(2) to Cbor.Bytes(type3),
+                        Cbor.Uint(3) to Cbor.Uint(DataType.TYPED_TRANSACTION.wire.toLong()),
+                        chainField?.let { Cbor.Uint(4) to Cbor.Uint(it) },
+                        Cbor.Uint(5) to path,
+                    ),
+                ),
+            )
+            val request = assertIs<ParseOutcome.Parsed>(EvmRequestParser.parse(EthSignRequest.UR_TYPE, cbor, ParserLimits())).request
+            val keys = FakeKeys(KEY)
+
+            val refusal = assertFailsWith<IllegalArgumentException>("chain field $chainField") {
+                EvmSigner.sign(EvmSigner.decode(request), approvalOf(1L, senderOf(KEY)), keys)
+            }
+
+            assertEquals("only EIP-2930 (type 0x01) and EIP-1559 (type 0x02) typed transactions are supported", refusal.message, "chain field $chainField")
+            assertEquals(0, keys.publicKeyReads, "A refused request reads no key (chain field $chainField)")
+        }
+    }
+
     /** The key signs at the path the request names, so account 3 of the wallet is signed with m/44'/60'/3'/0/0. */
     @Test
     fun aRequestIsSignedWithTheKeyOfTheAccountItsPathNames() {

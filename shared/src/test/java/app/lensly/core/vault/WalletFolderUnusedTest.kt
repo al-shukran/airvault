@@ -31,4 +31,21 @@ class WalletFolderUnusedTest {
         WalletFolder.makeUnused(dir, keys)
         assertTrue(WalletFolder.isUnused(dir))
     }
+
+    @Test
+    fun oneMakeUnusedRemovesEveryStrayWhoseOverwriteFails() {
+        // #2956: the first stray whose overwrite failed ended the call, so each failing stray cost one more call before the slot was unused.
+        val dir = File(tmp.root, "slot").apply { mkdirs() }
+        val strays = listOf("stray-a", "stray-b").map { name ->
+            File(dir, name).apply {
+                writeBytes(ByteArray(16) { 7 })
+                assertTrue(setWritable(false))
+            }
+        }
+
+        assertFailsWith<IOException> { WalletFolder.makeUnused(dir, keys) }
+
+        assertTrue(strays.none { it.exists() }, "a stray survived")
+        assertTrue(WalletFolder.isUnused(dir), "one call makes the slot unused")
+    }
 }

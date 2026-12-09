@@ -101,7 +101,7 @@ object EvmSigner : SignerApp<EvmDecoded> {
         val parsed = decoded.parsed
         // The approval must be of the review this body gets, on the chain reviewChainId names. For typed data that is the
         // domain's chain, not the header's.
-        val reviewChain = reviewChainId(parsed) ?: throw IllegalArgumentException(NO_NETWORK)
+        val reviewChain = reviewChainId(parsed) ?: throw IllegalArgumentException(noChainRefusal(parsed))
         require(approval.review.chain == ChainId("eip155:$reviewChain")) { "The approval is for another chain." }
         val requestId = requireNotNull(parsed.request.requestId) { NO_REQUEST_ID }
         val signer = request.header.signers.singleOrNull() ?: throw IllegalArgumentException(NOT_ONE_SIGNER)

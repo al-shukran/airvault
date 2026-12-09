@@ -291,15 +291,25 @@ class WalletPad(
 
     /**
      * Turns the wallet folders [ids] into unused slots. Each folder's key goes first and its files are overwritten with random bytes of the
-     * same sizes (see [WalletFolder.makeUnused]). Returns false when a folder's key could not be deleted from the Keystore.
+     * same sizes (see [WalletFolder.makeUnused]). Returns false when a folder's key could not be deleted from the Keystore. A folder that
+     * fails stops none of the others; the folders that became unused are listed as free, and the first failure is rethrown after (#2956). A
+     * folder that failed is not listed, so the next cleanup releases it again.
      */
     fun release(ids: Collection<String>): Boolean {
         if (ids.isEmpty()) return true
         // A slot that is listed as free is retired too: a folder a wallet was written into stays a wallet's until it is overwritten.
         val dirs = folderDirs()
-        val erased = ids.map { id -> WalletFolder.makeUnused(layout.walletDir(id), keys) }
-        write(freeSlots() + ids.filter { id -> dirs.any { it.name == id } })
-        return erased.all { it }
+        val released = mutableListOf<String>()
+        var erased = true
+        try {
+            ids.forEachThenRethrow { id ->
+                if (!WalletFolder.makeUnused(layout.walletDir(id), keys)) erased = false
+                released += id
+            }
+        } finally {
+            write(freeSlots() + released.filter { id -> dirs.any { it.name == id } })
+        }
+        return erased
     }
 
     /**
