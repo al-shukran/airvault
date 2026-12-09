@@ -158,8 +158,8 @@ object EvmSend {
      * Reads what a send of [valueWei] from [from] needs on [chain], and builds it: the balances, the pending nonce, the priority fee, a fee cap of
      * twice the next base fee plus the priority fee, and the gas limit: the estimate times 1.5. A [token] send moves that token's [valueWei] in its
      * base units, and its balance is checked first, so a short token is named before the gas is read. The native balance must then cover the gas.
-     * When the endpoint refuses to estimate the gas, no send is prepared: the result is [SendPreparation.NeedsGasLimit], and the owner sets the
-     * gas limit. A [token] that is not [listed] (in the bundled list) is first asked for its decimals() again: when the answer is not its stored
+     * When the endpoint refuses to estimate the gas, or estimates more than [MAX_TRANSFER_ESTIMATE], no send is prepared: the result is
+     * [SendPreparation.NeedsGasLimit], and the owner sets the gas limit. A [token] that is not [listed] (in the bundled list) is first asked for its decimals() again: when the answer is not its stored
      * decimals, or is no answer Lumio accepts, no send is built (#1896). Throws IllegalArgumentException, or [RpcFailure], with the owner's words. It
      * reads through the RPC scheduler, so the caller runs it off the main thread.
      */
@@ -298,12 +298,18 @@ object EvmSend {
     /** The explorer page of [hash] on [chain], or null when no explorer is on file for it. */
     fun explorerLink(chain: EvmChain, hash: String): String? = chain.explorerUrl?.let { "$it/tx/$hash" }
 
+    /** The largest gas estimate Lumio takes for its own sends, a transfer or a token transfer. A larger one is handled as no estimate (#1895). */
+    const val MAX_TRANSFER_ESTIMATE = 1_000_000L
+
+    private val MAX_ESTIMATE = BigInteger.valueOf(MAX_TRANSFER_ESTIMATE)
+
     /**
      * The gas limit of [call]: the endpoint's estimate times 1.5, rounded up, and never below a plain transfer. Null when the endpoint refuses to
-     * estimate it (an error or an answer that does not read), so the owner sets it. Any other failure, such as no connection, is thrown.
+     * estimate it (an error or an answer that does not read), or when the estimate is above [MAX_TRANSFER_ESTIMATE], so the owner sets it. Any other
+     * failure, such as no connection, is thrown.
      */
     private suspend fun gasFor(reads: EvmReads, chain: EvmChain, from: String, call: Call): BigInteger? = try {
-        gasLimitOf(reads.estimateGas(chain, from, call.target, call.value, call.data))
+        reads.estimateGas(chain, from, call.target, call.value, call.data).takeIf { it <= MAX_ESTIMATE }?.let(::gasLimitOf)
     } catch (e: RpcFailure) {
         if (e.reason == RpcFailure.Reason.ERROR || e.reason == RpcFailure.Reason.MALFORMED) null else throw e
     }

@@ -110,7 +110,7 @@ class EvmOwnPendingTest {
                     offline = null,
                     onBack = {},
                     onLock = {},
-                    confirm = SendConfirm(EvmOwnPending.warning(next.nonce), EvmOwnPending.TICK, EvmOwnPending.HINT, ticked) { ticked = it },
+                    confirms = listOf(SendConfirm(EvmOwnPending.warning(next.nonce), EvmOwnPending.TICK, EvmOwnPending.HINT, ticked) { ticked = it }),
                 )
             }
         }

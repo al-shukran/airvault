@@ -286,7 +286,7 @@ class SendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
-            confirm = SendConfirm(EvmOwnPending.warning(7L), EvmOwnPending.TICK, EvmOwnPending.HINT, ticked = false, onTick = {}),
+            confirms = listOf(SendConfirm(EvmOwnPending.warning(7L), EvmOwnPending.TICK, EvmOwnPending.HINT, ticked = false, onTick = {})),
         )
     }
 
