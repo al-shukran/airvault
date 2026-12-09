@@ -46,6 +46,9 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.PrivateKey
 import app.lensly.ui.flow.guardedDecode
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.Script
+import fr.acinq.bitcoin.ScriptElt
 import fr.acinq.bitcoin.psbt.Psbt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -90,6 +93,14 @@ class AppNotInstalled(val app: WalletApp) : Exception("The ${app.label} app is n
 
 /** A pairing that needs an account of the wallet, such as Lumio's, for a wallet with no App installed. Nothing is saved. */
 class NoAppsInstalled : Exception("No app is installed in this wallet.")
+
+/**
+ * The stored secret of a wallet that cannot be read: its record is there but does not open, it does not decode (a form writeUTF or the record
+ * format never writes), or its words decode but make no seed. The wallet is unreadable: every screen that reads its seed shows the notice
+ * that the wallet could not be read, and nothing is derived or saved. It is an [IOException], so a caller that treats any unreadable record
+ * as an unreadable wallet keeps doing so.
+ */
+class UnreadableSecret(cause: Exception? = null) : IOException("The wallet's secret could not be read.", cause)
 
 /**
  * What a wallet's secret is. A Mnemonic wallet holds a 24-word Mnemonic and an optional Passphrase, and every account
@@ -260,11 +271,15 @@ class WalletStore(
         false
     }
 
-    /** The metadata of wallet [id], or null if it does not exist or cannot be read. */
+    /**
+     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin record cannot be read cannot be read
+     * either, so it is never shown as a wallet without Bitcoin accounts (#2995).
+     */
     fun meta(id: String): WalletMeta? {
         val bytes = session.getRecord(id, WalletRecords.META) ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
+            readBitcoinRecord(id) ?: return null
             meta.copy(autoNameBase = storedBaseName(id) ?: return null)
         } catch (e: IOException) {
             null
@@ -273,12 +288,21 @@ class WalletStore(
         }
     }
 
-    /** The secret of wallet [id], or null if it does not exist. */
+    /**
+     * The secret of wallet [id], or null if it has no secret record. Throws [UnreadableSecret] when the record is there but does not open,
+     * or when it cannot be decoded.
+     */
     fun secret(id: String): WalletSecret? {
         secretReadSeam?.invoke(id)
-        val bytes = session.getRecord(id, WalletRecords.SECRET) ?: return null
+        // getRecord gives null both for a record that is not there and for one that does not open. Only the first means no secret.
+        val bytes = session.getRecord(id, WalletRecords.SECRET)
+            ?: if (session.hasRecord(id, WalletRecords.SECRET)) throw UnreadableSecret() else return null
         try {
             return WalletRecords.decodeSecret(bytes).also(secretSeam)
+        } catch (e: IOException) {
+            throw UnreadableSecret(e)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
         } finally {
             bytes.fill(0)
         }
@@ -501,19 +525,27 @@ class WalletStore(
 
     /**
      * The Bitcoin accounts of wallet [id], in the order they were added. A wallet with none, or with a record that cannot be read,
-     * has an empty list.
+     * has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]).
      */
-    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = bitcoinRecord(id).accounts
+    fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = readBitcoinRecord(id)?.accounts.orEmpty()
 
-    /** The Bitcoin record of wallet [id]: its accounts and the profiles kept for uninstalled ones. A missing or unreadable record is empty. */
-    private fun bitcoinRecord(id: String): BitcoinRecord {
+    /**
+     * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A missing record is empty.
+     *
+     * @throws IllegalArgumentException if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
+     */
+    private fun bitcoinRecord(id: String): BitcoinRecord =
+        requireNotNull(readBitcoinRecord(id)) { "The Bitcoin record of wallet $id cannot be read." }
+
+    /** The Bitcoin record of wallet [id]: empty when it is missing, and null when it cannot be read. */
+    private fun readBitcoinRecord(id: String): BitcoinRecord? {
         val bytes = session.getRecord(id, WalletRecords.BITCOIN) ?: return BitcoinRecord()
         return try {
             WalletRecords.decodeBitcoinRecord(bytes)
         } catch (e: IOException) {
-            BitcoinRecord()
+            null
         } catch (e: IllegalArgumentException) {
-            BitcoinRecord()
+            null
         }
     }
 
@@ -901,9 +933,18 @@ class WalletStore(
         }
     }
 
-    /** The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. */
-    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray =
-        Mnemonic.ofChars(secret.words).use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+    /**
+     * The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. Stored words that are not a valid 24-word Mnemonic
+     * make no seed, so the wallet is unreadable: [UnreadableSecret].
+     */
+    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray {
+        val mnemonic = try {
+            Mnemonic.ofChars(secret.words)
+        } catch (e: IllegalArgumentException) {
+            throw UnreadableSecret(e)
+        }
+        return mnemonic.use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+    }
 
     /** The BIP39 seed of wallet [id], which the caller zeroes. Throws for a wallet that is missing or is a Single Key. */
     private fun seedOf(id: String): ByteArray {
@@ -1500,7 +1541,7 @@ internal object WalletRecords {
         require(count in 0..PairingCodec.MAX_BITCOIN_ACCOUNTS) { "Account count out of range." }
         val accounts = List(count) {
             val key = readBitcoinKey(input)
-            val address = input.readUTF()
+            val address = bitcoinAddressOf(key, input.readUTF())
             val profile = if (input.readBoolean()) readAccountProfile(input) else AccountProfile()
             BitcoinAccountRecord(key.second, key.first, key.third, address, profile)
         }
@@ -1515,6 +1556,25 @@ internal object WalletRecords {
         val kept = keptList.toMap()
         require(kept.size == keptList.size && accounts.none { it.key in kept }) { "Duplicate Bitcoin account." }
         BitcoinRecord(accounts, kept)
+    }
+
+    /**
+     * [address] when it is an address of the account [key] names, in the form the account derives it: on the account's network, paying to
+     * its Script Type, and written as bitcoin-kmp writes that script back. Anything else is refused.
+     */
+    private fun bitcoinAddressOf(key: Triple<ScriptType, BtcNetwork, Int>, address: String): String {
+        val chainHash = key.second.chain.chainHash
+        val script = Bitcoin.addressToPublicKeyScript(chainHash, address).right
+        val paysScriptType: (List<ScriptElt>) -> Boolean = when (key.first) {
+            ScriptType.LEGACY -> Script::isPay2pkh
+            ScriptType.NESTED_SEGWIT -> Script::isPay2sh
+            ScriptType.NATIVE_SEGWIT -> Script::isPay2wpkh
+            ScriptType.TAPROOT -> Script::isPay2tr
+        }
+        require(script != null && paysScriptType(script) && Bitcoin.addressFromPublicKeyScript(chainHash, script).right == address) {
+            "A Bitcoin account stores an address of its own network and Script Type."
+        }
+        return address
     }
 
     private fun writeBitcoinKey(out: DataOutputStream, key: Triple<ScriptType, BtcNetwork, Int>) {
@@ -1612,7 +1672,7 @@ internal object WalletRecords {
         val version = input.readUnsignedByte()
         require(version == META_VERSION) { "Unknown record version $version." }
         val kind = WalletKind.fromWire(input.readUnsignedByte())
-        val name = input.readUTF()
+        val name = displayNameOf(input.readUTF())
         val createdAtMs = input.readLong()
         val deviceGenerated = input.readBoolean()
         val accountCount = input.readInt()
@@ -1621,6 +1681,7 @@ internal object WalletRecords {
         when (kind) {
             WalletKind.MNEMONIC -> {
                 val fingerprintHex = input.readUTF()
+                require(MASTER_FINGERPRINT.matches(fingerprintHex)) { "A Mnemonic wallet stores its fingerprint as 8 lower-case hexadecimal digits." }
                 val keys = List(input.readInt()) {
                     val publicKey = readField(input)
                     val chainCode = readField(input)
@@ -1667,6 +1728,9 @@ internal object WalletRecords {
     }
 
     private val SINGLE_KEY_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
+
+    /** A master fingerprint as [HdWallet.masterFingerprintHex] writes it. */
+    private val MASTER_FINGERPRINT = Regex("[0-9a-f]{8}")
 
     fun encodeSecret(words: List<String>, passphrase: String?): ByteArray {
         require(words.size in 1..MAX_WORDS) { "A wallet holds 1 to $MAX_WORDS words." }

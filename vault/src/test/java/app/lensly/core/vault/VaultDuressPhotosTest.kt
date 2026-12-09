@@ -500,6 +500,32 @@ class VaultDuressPhotosTest {
     }
 
     @Test
+    fun aMarkStepThatThrowsAnyExceptionLeavesNoDecoyTheDuressPasswordOpens() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        // An earlier Duress Password left its mark, and the write of the new mark throws, so only the drop of the new decoy clears it.
+        leaveTheMarkOf(session, DURESS)
+        // The setup ends with the exception, so the caller sees no Duress Password set: the decoy it committed must not open (#3004).
+        photoMarkHookForTesting = { if (it != null) throw IllegalStateException("forced") }
+        val thrown = try {
+            runCatching { runBlocking { vault.setDuress(session, DURESS_TWO.toCharArray()) { it.createWallet() } } }.exceptionOrNull()
+        } finally {
+            photoMarkHookForTesting = null
+        }
+        assertTrue(thrown is IllegalStateException && thrown.message == "forced", "the setup ends with the exception: $thrown")
+        awaitSealer()
+        assertNull(session.photoCopiesPending(), "the drop cleared the earlier mark")
+        session.close()
+
+        val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
+        assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
+        val real = unlocked(APP)
+        assertEquals(1, real.listWallets().size, "the real vault is kept")
+        real.close()
+    }
+
+    @Test
     fun aNewDuressPasswordWhoseRealPhotoKeyCannotBeReadIsNotEnabled() {
         val session = unlocked(APP)
         session.createWallet()

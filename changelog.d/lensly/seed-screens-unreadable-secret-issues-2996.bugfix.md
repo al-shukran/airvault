@@ -1,0 +1,1 @@
+Lensly shows the notice "This wallet could not be read.", instead of closing, saying the change could not be saved, or saying Lensly cannot open on this device, when Add Account, Install, Bulk Generate, a pairing code or Show Secret needs the secret of a wallet whose stored secret cannot be read.

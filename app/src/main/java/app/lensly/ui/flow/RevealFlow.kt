@@ -130,6 +130,9 @@ enum class ClearReason {
 
     /** The vault could not be read or checked. */
     UNAVAILABLE,
+
+    /** The wallet's stored secret could not be read. */
+    UNREADABLE,
 }
 
 /** The result of reading the secret from the open vault. */
@@ -141,6 +144,9 @@ sealed interface SecretLoad {
 
     /** The wallet or its record cannot be read. */
     data object Unavailable : SecretLoad
+
+    /** The wallet's stored secret is there but cannot be read: it does not open, does not decode, or its words are not a Mnemonic. */
+    data object Unreadable : SecretLoad
 }
 
 /** What [RevealFlow] asks of the app. [VaultRevealPorts] is the app's implementation, and tests use fakes. */
@@ -230,6 +236,7 @@ class RevealFlow(
                 }
                 SecretLoad.Locked -> publish(started, RevealStep.Cleared(ClearReason.VAULT_CLOSED))
                 SecretLoad.Unavailable -> publish(started, RevealStep.Cleared(ClearReason.UNAVAILABLE))
+                SecretLoad.Unreadable -> publish(started, RevealStep.Cleared(ClearReason.UNREADABLE))
             }
         }
     }
