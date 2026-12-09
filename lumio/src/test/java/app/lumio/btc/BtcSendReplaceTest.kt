@@ -91,6 +91,23 @@ class BtcSendReplaceTest {
     }
 
     @Test
+    fun theReplacementMinimumIsAboveTheOldRateInWholeSatPerKvbAsBitcoinCoreComparesIt() {
+        // #3143: Bitcoin Core compares fee rates as whole sat per 1,000 vB, rounded down (CFeeRate). At 10,000 sat over 100 vB and a new
+        // size of 1,001 vB, 100,101 sat is above the old rate exactly but not in that unit; 100,102 sat is the least fee that is.
+        assertEquals(100_102L, BtcSend.replacementMinFee(attempt(feeSats = 10_000, vsize = 100), 1_001))
+        for (replacing in listOf(attempt(feeSats = 423, vsize = 141), attempt(feeSats = 10_000, vsize = 100), attempt(feeSats = 141_000, vsize = 141))) {
+            val oldFee = replacing.plannedFee.toLong()
+            val oldPerKvb = oldFee * 1_000 / (replacing.feeDetail as AttemptFeeDetail.Bitcoin).vsize
+            for (vsize in listOf(110L, 141L, 209L, 999L, 1_001L, 1_200L, 5_003L)) {
+                val fee = BtcSend.replacementMinFee(replacing, vsize)
+                fun meets(f: Long) = f >= oldFee + vsize && f * 1_000 / vsize > oldPerKvb
+                assertTrue(meets(fee), "$fee over $vsize vB")
+                assertFalse(meets(fee - 1), "${fee - 1} over $vsize vB is not the least")
+            }
+        }
+    }
+
+    @Test
     fun noReplacementRateWhenNoRateUpToTheFieldLimitMeetsTheMinimum() {
         // #3133: the pending send paid 1,000 sat/vB (141,000 sat over 141 vB), so no rate up to 1,000 sat/vB meets the minimum by itself.
         val big = coin(2_000_000, 3, 9)
