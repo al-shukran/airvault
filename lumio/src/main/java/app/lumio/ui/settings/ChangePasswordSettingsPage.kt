@@ -62,8 +62,8 @@ data class PasswordFormCopy(
  * Change Password, the App Password's change in Settings → Security: the current password, then the new one and its repeat. The capsule stays off
  * until all three fields are filled, and a hint under the fields says so. A problem shows on the field it belongs to, in the gate's words, and a
  * wrong current password never says how close a lockout is. [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
- * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used. [copy] turns the page into the Duress Password's
- * set, which asks for the current password in the same way.
+ * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used, and [onErased] leaves as every erase
+ * does. [copy] turns the page into the Duress Password's set, which asks for the current password in the same way.
  */
 @Composable
 fun ChangePasswordSettingsPage(
@@ -72,6 +72,7 @@ fun ChangePasswordSettingsPage(
     onChanged: () -> Unit,
     onLocked: () -> Unit,
     onUnavailable: () -> Unit,
+    onErased: () -> Unit,
     onBack: () -> Unit,
     onLock: () -> Unit,
     copy: PasswordFormCopy = PasswordFormCopy.Change,
@@ -109,6 +110,7 @@ fun ChangePasswordSettingsPage(
                 PasswordChange.Changed -> onChanged()
                 PasswordChange.Locked -> onLocked()
                 PasswordChange.Unavailable -> onUnavailable()
+                PasswordChange.Erased -> onErased()
                 else -> problem = outcome
             }
         }

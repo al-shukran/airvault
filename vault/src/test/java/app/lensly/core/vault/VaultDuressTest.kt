@@ -195,13 +195,91 @@ class VaultDuressTest {
         }
 
         // The half-built decoy is not kept: the whole vault is erased, so the Duress Password opens nothing and neither does the App Password.
-        assertEquals(DuressResult.Failed, result)
+        // The result says so (#3019).
+        assertEquals(DuressResult.Erased, result)
         assertFalse(layout.root.exists())
         assertFalse(vault.exists())
         assertEquals(1, erasedCalls)
         real.close()
         assertRejected(unlockAfterDelay(DURESS))
         assertRejected(unlockAfterDelay(APP))
+    }
+
+    @Test
+    fun anExceptionAfterTheCommitWhoseDropFailsReportsTheEraseNotTheException() {
+        // The write of the photo copies mark throws after the decoy's slot is committed, and from then on every save of the failure state
+        // fails, so the drop of the decoy fails too (#3019).
+        var armed = false
+        val failing = object : VaultKeys by keys {
+            override fun createFailureMacKey(seq: Long): SecretKey {
+                if (armed) throw VaultException("The Keystore refused the key.")
+                return keys.createFailureMacKey(seq)
+            }
+        }
+        var erasedCalls = 0
+        vault = Vault(layout, failing, clock, KDF, onErased = { erasedCalls++ })
+        createVault()
+        val real = unlocked(attempt(APP))
+        real.createWallet()
+        // The real vault holds a photo key, so the setup writes the mark.
+        real.ensurePhotoKeyRecord().fill(0)
+        photoMarkHookForTesting = {
+            if (it != null) {
+                armed = true
+                throw IllegalStateException("forced")
+            }
+        }
+
+        val result = try {
+            runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } }
+        } finally {
+            photoMarkHookForTesting = null
+        }
+
+        assertEquals(DuressResult.Erased, result)
+        assertFalse(vault.exists())
+        assertEquals(1, erasedCalls)
+        real.close()
+        assertRejected(unlockAfterDelay(DURESS))
+        assertRejected(unlockAfterDelay(APP))
+    }
+
+    @Test
+    fun anEraseWhoseAppHookThrowsIsStillReportedAsTheErase() {
+        // As above, with an app erase hook that throws: the erase is recorded, so it stays the outcome (#3106).
+        var armed = false
+        val failing = object : VaultKeys by keys {
+            override fun createFailureMacKey(seq: Long): SecretKey {
+                if (armed) throw VaultException("The Keystore refused the key.")
+                return keys.createFailureMacKey(seq)
+            }
+        }
+        var hookCalls = 0
+        vault = Vault(layout, failing, clock, KDF, onErased = {
+            hookCalls++
+            throw IllegalStateException("hook")
+        })
+        createVault()
+        val real = unlocked(attempt(APP))
+        real.createWallet()
+        real.ensurePhotoKeyRecord().fill(0)
+        photoMarkHookForTesting = {
+            if (it != null) {
+                armed = true
+                throw IllegalStateException("forced")
+            }
+        }
+
+        val result = try {
+            runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } }
+        } finally {
+            photoMarkHookForTesting = null
+        }
+
+        assertEquals(DuressResult.Erased, result)
+        assertFalse(vault.exists())
+        assertEquals(1, hookCalls)
+        real.close()
     }
 
     @Test
@@ -302,7 +380,7 @@ class VaultDuressTest {
 
         val result = setDuressArmed(real) { armed = true }
 
-        assertEquals(DuressResult.Failed, result)
+        assertEquals(DuressResult.Erased, result)
         assertFalse(layout.root.exists())
         assertEquals(1, erasedCalls)
         real.close()

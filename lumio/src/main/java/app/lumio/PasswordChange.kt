@@ -25,6 +25,9 @@ sealed interface PasswordChange {
 
     /** The vault cannot be checked or changed. Nothing changed. */
     data object Unavailable : PasswordChange
+
+    /** The change could not be undone, so the vault erased itself. Its wallets are gone. */
+    data object Erased : PasswordChange
 }
 
 /**

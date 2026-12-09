@@ -137,6 +137,18 @@ class VaultEraseTest {
     }
 
     @Test
+    fun theLastAllowedWrongTryReportsTheEraseWhenTheAppHookThrows() {
+        // The app's erase hook runs once the erase is recorded; a hook that throws leaves the erase the result (#3106).
+        vault = Vault(layout, keys, clock, KDF, onErased = { throw IllegalStateException("hook") })
+        createVault()
+        setEraseAfter(3)
+
+        repeat(2) { assertRejected(attempt(WRONG)) }
+        assertEquals(UnlockResult.Erased, attempt(WRONG))
+        assertFalse(layout.root.exists())
+    }
+
+    @Test
     fun theLastAllowedWrongTryShredsAPlainVideoThatAnInterruptedRecordingLeft() {
         val recording = File(tmp.root, "cache/recording.mp4").apply {
             parentFile.mkdirs()

@@ -47,6 +47,9 @@ sealed interface ChangeOutcome {
 
     /** The vault cannot be read or re-wrapped. Nothing changed. */
     data object Unavailable : ChangeOutcome
+
+    /** The change could not be undone, so the vault erased itself. Its wallets are gone. */
+    data object Erased : ChangeOutcome
 }
 
 /**
@@ -80,7 +83,8 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
  * vault's unlock, so the Failure Delay applies, and a wrong one clears the field and shows nothing, as the gate does. The new password must
  * pass [PasswordPolicy]. [change] makes the change once the new password is confirmed: [changeAppPassword] for the App Password, or the app's
  * own change such as the Duress Password. [onLeave] is Back and Done. [onLocked] runs when the vault was locked before the change could run,
- * and [onUnavailable] when the vault cannot be checked or changed. The app decides where each of them goes.
+ * [onUnavailable] when the vault cannot be checked or changed, and [onErased] when the change erased the vault. The app decides where each of
+ * them goes.
  */
 @Composable
 fun ChangePasswordFlow(
@@ -90,6 +94,7 @@ fun ChangePasswordFlow(
     onLeave: () -> Unit,
     onLocked: () -> Unit,
     onUnavailable: () -> Unit,
+    onErased: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val buffer = remember { PasswordBuffer() }
@@ -194,6 +199,7 @@ fun ChangePasswordFlow(
                                     error = PolicyError.SameAsApp
                                 }
                                 ChangeOutcome.Locked -> onLocked()
+                                ChangeOutcome.Erased -> onErased()
                                 else -> onUnavailable()
                             }
                         }

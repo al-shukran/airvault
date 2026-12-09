@@ -28,7 +28,10 @@ internal fun NavGraphBuilder.duressPasswordRoutes(navController: NavHostControll
     }
 }
 
-/** The set of the Duress Password. A locked vault shows the gate, and a vault that cannot be changed shows the neutral screen. */
+/**
+ * The set of the Duress Password. A locked vault shows the gate, a vault that cannot be changed shows the neutral screen, and a set that erased
+ * the vault leaves as every erase does.
+ */
 @Composable
 private fun LumioDuressPasswordRoute(navController: NavHostController, gate: VaultGate) {
     if (!rememberGateSession(navController, gate)) return
@@ -38,6 +41,7 @@ private fun LumioDuressPasswordRoute(navController: NavHostController, gate: Vau
         onChanged = { navController.popBackStack() },
         onLocked = { leaveHidden(navController, gate) },
         onUnavailable = { navController.openHidden(GateRoutes.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
         onLock = { leaveHidden(navController, gate) },
         copy = PasswordFormCopy.Duress,
@@ -54,6 +58,7 @@ private fun LumioChangePasswordRoute(navController: NavHostController, gate: Vau
         onChanged = { navController.popBackStack() },
         onLocked = { leaveHidden(navController, gate) },
         onUnavailable = { navController.openHidden(GateRoutes.UNAVAILABLE) },
+        onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
         onLock = { leaveHidden(navController, gate) },
     )

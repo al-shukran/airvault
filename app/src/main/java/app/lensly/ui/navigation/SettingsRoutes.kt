@@ -324,13 +324,15 @@ private fun ChangePasswordRoute(navController: NavHostController, gate: VaultGat
         onLeave = { navController.popBackStack() },
         onLocked = { leaveHidden(navController, gate) },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
+        // An erase leaves the hidden area, as the erase of the failure limits does.
+        onErased = { leaveHidden(navController, gate) },
     )
 }
 
 /**
- * Sets the Duress Password from the open session, with the decoy's first wallet and its copy of the settings made by [DecoyVault]. NonCancellable, so a set that has started runs to its outcome. The vault zeroes [password] on every path.
+ * Sets the Duress Password from the open session, with the decoy's first wallet and its copy of the settings made by [DecoyVault]. NonCancellable, so a set that has started runs to its outcome. The vault zeroes [password] on every path. A set whose half-made decoy could not be removed erased the vault, and gives [ChangeOutcome.Erased].
  */
-private suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeOutcome =
+internal suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeOutcome =
     withContext(NonCancellable) {
         val session = gate.openSession()
         if (session == null) {
@@ -344,6 +346,7 @@ private suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeO
                 is DuressResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 DuressResult.SameAsAppPassword -> ChangeOutcome.SameAsApp
                 DuressResult.DecoyEmpty, DuressResult.Failed -> ChangeOutcome.Unavailable
+                DuressResult.Erased -> ChangeOutcome.Erased
             }
         } catch (e: VaultException) {
             ChangeOutcome.Unavailable

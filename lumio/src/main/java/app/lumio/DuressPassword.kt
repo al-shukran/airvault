@@ -19,7 +19,8 @@ import kotlinx.coroutines.withContext
  * Sets the Duress Password of the open vault, in the order the page reads: the new password and its repeat first, then [current] through the shared
  * unlock path when the step asks for it (Settings does, the first run does not, since the owner has just made the password), and only then the set.
  * The result is [PasswordChange.Changed] once the password opens a Decoy Vault, which holds no paired wallet, so Lumio opens empty under it. A password
- * that opens the real vault is refused as [NewPasswordProblem.SameAsLumio], and a step that fails leaves the vault as it was. The checklist tick is
+ * that opens the real vault is refused as [NewPasswordProblem.SameAsLumio], and a step that fails leaves the vault as it was, except a set whose half-made decoy could not be removed: that set erased the vault,
+ * and gives [PasswordChange.Erased]. The checklist tick is
  * written after the set returned Enabled, never before (see [tickDuress]); a tick that cannot be written then answers Unavailable or Locked, and the
  * row reads Not Set. NonCancellable from the session on, so a set that has started runs to its outcome. Setting it again replaces the Duress
  * Password and its decoy.
@@ -43,6 +44,7 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: 
                 )
                 DuressResult.SameAsAppPassword -> PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio)
                 DuressResult.DecoyEmpty, DuressResult.Failed -> PasswordChange.Unavailable
+                DuressResult.Erased -> PasswordChange.Erased
             }
         } catch (e: VaultException) {
             PasswordChange.Unavailable
