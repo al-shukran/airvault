@@ -234,9 +234,10 @@ mod proofs {
     /// or Algorand account only by its Auto-Name (PairingKeys.kt: no profile), which Lumio stores with no text, whole or cut to the
     /// pairing's room, and it keeps at most 100 accounts of each. A Bitcoin account's custom name is its profile name, cut to
     /// [`MAX_NAME_BYTES`], and Lensly keeps the profiles in its Bitcoin record, which holds at most 8192 bytes (WalletFolder.BITCOIN_CAPACITY):
-    /// the version and two counts (9 bytes), then for each of at most 100 accounts at least 9 bytes (its key and the length of its address,
-    /// counting the address as empty), and for a named one at least 4 more and its name in modified UTF-8, which is never shorter than its
-    /// UTF-8. So `bitcoin` accounts, `named` of them with `text` bytes of custom names, satisfy the inequality assumed below.
+    /// the version and two counts (9 bytes), then for each of at most 100 accounts at least 9 bytes (72 in its layout since #3103: its network,
+    /// Script Type and index, its 65-byte account key and a profile byte), and for a named one at least 4 more and its name in modified UTF-8,
+    /// which is never shorter than its UTF-8. So `bitcoin` accounts, `named` of them with `text` bytes of custom names, satisfy the
+    /// inequality assumed below.
     #[kani::proof]
     fn every_name_lensly_can_send_fits() {
         let wallet_name: u32 = kani::any();

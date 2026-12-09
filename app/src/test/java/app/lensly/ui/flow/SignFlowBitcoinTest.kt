@@ -11,6 +11,7 @@ import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.BitcoinAccountRecord
 import app.lensly.app.BitcoinReviewed
 import app.lensly.app.WalletApp
+import app.lensly.app.accountKeyOf
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
 import app.lensly.app.sign.ReviewOutcome
@@ -55,7 +56,7 @@ private fun bitcoinRequest(withPreviousTransaction: Boolean = true): Psbt {
  */
 private fun readyOf(request: AppRequest, policy: InputVerificationPolicy = InputVerificationPolicy.STRICT): AppPrepared.Ready {
     val psbt = BtcPsbt.parse(BtcPsbt.requestPsbt(request.body))
-    val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, BTC_ACCOUNT.receiveAddress(0))
+    val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, accountKeyOf(BTC_ACCOUNT))
     val review = BtcFixtures.signerOf(BTC_ACCOUNT, BTC_SEED, policy).review(psbt)
     val reviewed = BitcoinReviewed(record, review, SAMPLE_SIGNER, acceptedRequest())
     val core = bitcoinReviewOf(review, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, SAMPLE_SIGNER.address)
@@ -137,7 +138,7 @@ class SignFlowBitcoinTest {
             autoNameBase = "Bitcoin",
             addressAt = { _, _ -> BTC_ACCOUNT.receiveAddress(0) },
             storedAccountPaths = listOf(
-                BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, BTC_ACCOUNT.receiveAddress(0)).storedPath,
+                BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, accountKeyOf(BTC_ACCOUNT)).storedPath,
             ),
         )
         val flow = SignFlow(BitcoinPorts(prepared = { readyOf(it) }, wallets = listOf(view)), walletId = null)

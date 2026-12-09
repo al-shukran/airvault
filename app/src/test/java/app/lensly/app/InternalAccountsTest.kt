@@ -21,8 +21,8 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * The accounts of the vault on every chain, the map that a review and the Activity detail name an address by: an Ethereum account by its
- * address, a Solana or Algorand account by the address of its key, and no Bitcoin account (#3032). A review of one
- * wallet names that wallet's accounts without a wallet name, and every other wallet's accounts with theirs.
+ * address, a Solana or Algorand account by the address of its key, and a Bitcoin account by the first receive address of its stored account
+ * key (#3103, #3105). A review of one wallet names that wallet's accounts without a wallet name, and every other wallet's accounts with theirs.
  */
 class InternalAccountsTest {
     private val keys = MemoryKeystore()
@@ -115,30 +115,72 @@ class InternalAccountsTest {
     }
 
     /**
-     * #3032: with no seed open, nothing shows that a stored first receive address is the account's own, so no Bitcoin account is named by
-     * one. A record whose Native Segwit mainnet address is another seed's first receive address of the same network and Script Type still
-     * reads back (#2995 checks only its form), and neither that address nor the account's real one is named.
+     * #3103, #3105: every Bitcoin account of every wallet is named by the first receive address of its stored key, the signing wallet's without
+     * a wallet name and every other wallet's with it.
      */
     @Test
-    fun aStoredBitcoinAddressNamesNoAccount() {
+    fun everyBitcoinAccountOfEveryWalletIsNamedByTheFirstReceiveAddressOfItsKey() {
         val id = wallet("Savings")
         val other = wallet("Trading", otherWords)
-        assertNotNull(store.addBitcoinAccounts(other, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap))
+        ScriptType.entries.forEach { scriptType -> assertNotNull(store.addBitcoinAccounts(id, scriptType, BtcNetwork.TESTNET4, 2, cap)) }
+        assertNotNull(store.addBitcoinAccounts(other, ScriptType.TAPROOT, BtcNetwork.MAINNET, 1, cap))
+
+        val accounts = internalAccountsOf(store, signingWalletId = id)
+
+        // The wallet's own Native Segwit account 0 on mainnet comes first, with the two accounts of each Script Type on testnet.
+        assertEquals(ScriptType.entries.size * 2 + 1, store.bitcoinAccounts(id).size)
+        listOf(id to "Savings", other to "Trading").forEach { (wallet, name) ->
+            val seed = Mnemonic.toSeed(if (wallet == id) words else otherWords)
+            store.bitcoinAccounts(wallet).forEach { record ->
+                val derived = BtcAccount.fromSeed(seed, record.network, record.scriptType, record.index).receiveAddress(0)
+                assertEquals(derived, record.firstReceiveAddress, "${record.key}")
+                val walletName = name.takeIf { wallet == other }
+                assertEquals(InternalAccount(null, autoAccountName(name, record.index), null, walletName), accounts[addressKeyOf(derived)], "${record.key}")
+            }
+        }
+    }
+
+    /**
+     * #3032, #3103: the Bitcoin record stores each account's key and no address. A record given another seed's first receive address of the same
+     * network and Script Type reads back with the address of its own key, so the other address names no account and the real one keeps its name.
+     */
+    @Test
+    fun aBitcoinAccountGivenAnotherKeysAddressIsNamedByTheAddressOfItsOwnKey() {
+        val id = wallet("Savings")
         val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)))
         val real = record.accounts.first()
         assertEquals(Triple(ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 0), real.key)
         val foreign = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords, passphrase = "outside"), real.network, real.scriptType, real.index).receiveAddress(0)
         val swapped = listOf(real.copy(firstReceiveAddress = foreign)) + record.accounts.drop(1)
         session.putRecord(id, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(record.copy(accounts = swapped)))
-        assertEquals(foreign, store.bitcoinAccounts(id).first().firstReceiveAddress)
+        assertEquals(real.firstReceiveAddress, store.bitcoinAccounts(id).first().firstReceiveAddress)
 
         listOf(null, id).forEach { signing ->
             val accounts = internalAccountsOf(store, signingWalletId = signing)
 
             assertNull(accounts[addressKeyOf(foreign)], "signing wallet $signing")
-            assertNull(accounts[addressKeyOf(real.firstReceiveAddress)], "signing wallet $signing")
-            store.bitcoinAccounts(other).forEach { assertNull(accounts[addressKeyOf(it.firstReceiveAddress)], "signing wallet $signing") }
+            assertEquals("Savings 0", accounts[addressKeyOf(real.firstReceiveAddress)]?.autoName, "signing wallet $signing")
         }
+    }
+
+    /**
+     * #3105: another wallet's Bitcoin account is a lookalike target again. An address that shares the first and last four characters of its
+     * first receive address, and differs, gets that account as its lookalike, as an output of a Bitcoin review does (WalletStore.bitcoinReview
+     * builds its notes from this map).
+     */
+    @Test
+    fun anAddressThatImitatesAnotherWalletsBitcoinAccountGetsItAsItsLookalike() {
+        val id = wallet("Savings")
+        val other = wallet("Trading", otherWords)
+        val target = store.bitcoinAccounts(other).single().firstReceiveAddress
+        val body = target.removePrefix("bc1q")
+        val imitation = "bc1q" + body.take(4) + "x".repeat(body.length - 8) + body.takeLast(4)
+
+        val notes = assertNotNull(addressNotesOf(imitation, BITCOIN_FAMILY, internalAccountsOf(store, signingWalletId = id), emptyList()))
+
+        assertNull(notes.internal)
+        assertEquals("Trading 0", notes.lookalike?.name)
+        assertEquals(addressKeyOf(target), notes.lookalike?.address)
     }
 
     @Test

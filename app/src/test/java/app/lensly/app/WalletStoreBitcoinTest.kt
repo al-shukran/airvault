@@ -30,6 +30,7 @@ import app.lensly.core.ur.UrScanner
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.BulkCap
 import app.lensly.core.wallet.HdWallet
@@ -65,6 +66,9 @@ import org.junit.rules.TemporaryFolder
  * and index, a Single Key refused with its reason, and the watch-only export.
  */
 class WalletStoreBitcoinTest {
+    /** An account key for a record that is never written, so it is never read back. */
+    private val fixtureKey = ByteVector(ByteArray(BITCOIN_ACCOUNT_KEY_BYTES))
+
     private val keys = MemoryKeystore()
 
     @get:Rule
@@ -169,61 +173,77 @@ class WalletStoreBitcoinTest {
 
     @Test
     fun aRecordNeverHoldsOneKeyTwice() {
-        val account = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0, "bc1qexample")
-        val twin = account.copy(firstReceiveAddress = "bc1qother")
+        val account = bitcoinAccountRecords(hex(PUBLISHED_SEED), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0..0).single()
+        val twin = account.copy(profile = AccountProfile(name = "Twin"))
         assertFailsWith<IllegalArgumentException> { WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(account, twin))) }
 
-        // A record that a writer put together with a repeated key is refused when it is read too. Its address is a valid one, so only the
+        // A record that a writer put together with a repeated key is refused when it is read too. Its account key is a valid one, so only the
         // repeated key is wrong.
-        val address = bitcoinAccountRecords(hex(PUBLISHED_SEED), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0..0).single().firstReceiveAddress
-        val repeated = WalletRecords.writeBytes { out ->
-            out.writeByte(3)
-            out.writeInt(2)
-            repeat(2) {
+        fun record(count: Int) = WalletRecords.writeBytes { out ->
+            out.writeByte(4)
+            out.writeInt(count)
+            repeat(count) {
                 out.writeByte(BtcNetwork.MAINNET.coinType)
                 out.writeByte(ScriptType.NATIVE_SEGWIT.purpose)
                 out.writeInt(0)
-                out.writeUTF(address)
+                out.write(account.accountKey.toByteArray())
                 out.writeBoolean(false)
             }
             out.writeInt(0)
         }
-        assertFailsWith<IllegalArgumentException> { WalletRecords.decodeBitcoinRecord(repeated) }
+        assertEquals(BitcoinRecord(listOf(account)), WalletRecords.decodeBitcoinRecord(record(1)))
+        assertFailsWith<IllegalArgumentException> { WalletRecords.decodeBitcoinRecord(record(2)) }
     }
 
+    /**
+     * #3103: the record stores each account's key and no address, and a reader derives the first receive address from the key. A key whose
+     * first 33 bytes are not a compressed public key on the curve is refused on read, as #2995 refused a malformed address.
+     */
     @Test
-    fun aStoredAddressThatIsNotAnAddressOfItsAccountIsRefusedOnRead() {
+    fun aStoredKeyThatIsNotAPublicKeyIsRefusedOnRead() {
         val seed = hex(PUBLISHED_SEED)
         fun first(network: BtcNetwork, scriptType: ScriptType) = bitcoinAccountRecords(seed, network, scriptType, 0..0).single()
-        // The first receive address of every Script Type on each network reads back as it was written.
+        // The account of every Script Type on each network reads back as it was written, with the first receive address of its key.
         for (network in BtcNetwork.entries) {
             for (scriptType in ScriptType.entries) {
                 val record = BitcoinRecord(listOf(first(network, scriptType)))
                 assertEquals(record, WalletRecords.decodeBitcoinRecord(WalletRecords.encodeBitcoinRecord(record)))
             }
         }
-        val native = first(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
-        val address = native.firstReceiveAddress
-        // The address starts at offset 13, after the version, the count, the network, the Script Type, the index and its UTF length. A raw
-        // 00 byte reads as U+0000 and 07 as U+0007.
-        fun withByte(byte: Int): ByteArray =
-            WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(native))).also { it[13 + 10] = byte.toByte() }
-        for (byte in listOf(0x00, 0x07)) {
-            assertFailsWith<IllegalArgumentException>("%02X".format(byte)) { WalletRecords.decodeBitcoinRecord(withByte(byte)) }
+        // The key starts at offset 11, after the version, the count, the network, the Script Type and the index.
+        val written = WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(first(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT))))
+        val notKeys = listOf(
+            byteArrayOf(4) + ByteArray(32) { 1 }, // the prefix of an uncompressed key
+            byteArrayOf(0) + ByteArray(32) { 1 }, // no prefix
+            byteArrayOf(2) + ByteArray(32) { -1 }, // an x past the field size
+        )
+        for ((position, notKey) in notKeys.withIndex()) {
+            val bytes = written.copyOf().also { notKey.copyInto(it, 11) }
+            assertFailsWith<IllegalArgumentException>("key $position") { WalletRecords.decodeBitcoinRecord(bytes) }
         }
+        // A record of the layout before the key (version 3, with an address) is not read.
+        assertFailsWith<IllegalArgumentException> { WalletRecords.decodeBitcoinRecord(written.copyOf().also { it[0] = 3 }) }
+    }
+
+    /**
+     * #3103: an account that a writer gives another address, of another network, of another Script Type or of another key of the same network
+     * and Script Type, is written as its key. It reads back with the first receive address of that key, so no stored text is shown or used.
+     */
+    @Test
+    fun anAccountGivenAnotherAddressReadsBackWithTheAddressOfItsKey() {
+        val seed = hex(PUBLISHED_SEED)
+        fun first(network: BtcNetwork, scriptType: ScriptType) = bitcoinAccountRecords(seed, network, scriptType, 0..0).single()
+        val native = first(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
         val others = listOf(
             first(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT).firstReceiveAddress, // another network
             first(BtcNetwork.MAINNET, ScriptType.TAPROOT).firstReceiveAddress, // another Script Type
-            first(BtcNetwork.MAINNET, ScriptType.NESTED_SEGWIT).firstReceiveAddress,
-            address.dropLast(1) + if (address.last() == 'q') 'p' else 'q', // a wrong checksum
-            address.uppercase(), // the same address, but not as the account writes it
-            "",
+            BtcAccount.fromSeed(Mnemonic.toSeed(otherWords), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 0).receiveAddress(0), // another key
+            native.firstReceiveAddress.uppercase(),
         )
         for (other in others) {
             val bytes = WalletRecords.encodeBitcoinRecord(BitcoinRecord(listOf(native.copy(firstReceiveAddress = other))))
-            assertFailsWith<IllegalArgumentException>(other) { WalletRecords.decodeBitcoinRecord(bytes) }
+            assertEquals(native, WalletRecords.decodeBitcoinRecord(bytes).accounts.single(), other)
         }
-
     }
 
     @Test
@@ -232,12 +252,9 @@ class WalletStoreBitcoinTest {
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap)
         val second = store.bitcoinAccounts(id)[1]
         store.saveBitcoinProfile(id, second, AccountProfile(name = "Savings"))
-        // Account 0's address in upper case: the same address, but not as the account writes it, so the record is refused on read.
+        // Account 0's key with the prefix of an uncompressed key, at offset 11: not a public key, so the record is refused on read.
         val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)))
-        val first = record.accounts[0]
-        val damaged = WalletRecords.encodeBitcoinRecord(
-            record.copy(accounts = listOf(first.copy(firstReceiveAddress = first.firstReceiveAddress.uppercase())) + record.accounts.drop(1)),
-        )
+        val damaged = WalletRecords.encodeBitcoinRecord(record).also { it[11] = 4 }
         session.putRecord(id, WalletRecords.BITCOIN, damaged)
 
         // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Bitcoin account. Opening
@@ -269,13 +286,22 @@ class WalletStoreBitcoinTest {
         }
         assertEquals("A wallet keeps at most 100 Bitcoin accounts.", refusal.message)
         assertEquals(100, store.bitcoinAccounts(id).size)
+        // #3103: each account takes 72 bytes with its 65-byte key, so the most accounts fit the record with 983 bytes left for profiles.
+        val bytes = assertNotNull(session.getRecord(id, WalletRecords.BITCOIN))
+        assertEquals(9 + 100 * 72, bytes.size)
+        assertEquals(983, WalletRecordNames.BITCOIN_CAPACITY - bytes.size)
+        val seed = Mnemonic.toSeed(words)
+        store.bitcoinAccounts(id).forEach { account ->
+            val derived = BtcAccount.fromSeed(seed, account.network, account.scriptType, account.index).receiveAddress(0)
+            assertEquals(derived, account.firstReceiveAddress, "${account.key}")
+        }
     }
 
     /** A Bitcoin account is stored under the purpose of its Script Type, the coin type of its network and its index, each hardened. */
     @Test
     fun aBitcoinAccountIsStoredUnderItsPurposeCoinTypeAndIndex() {
-        val testnetSegwit = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, "tb1q")
-        val mainnetTaproot = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.TAPROOT, 3, "bc1p")
+        val testnetSegwit = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, fixtureKey, "tb1q")
+        val mainnetTaproot = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.TAPROOT, 3, fixtureKey, "bc1p")
 
         assertEquals(Path(listOf(PathStep(84, true), PathStep(1, true), PathStep(0, true))), testnetSegwit.storedPath)
         assertEquals(Path(listOf(PathStep(86, true), PathStep(0, true), PathStep(3, true))), mainnetTaproot.storedPath)
@@ -402,7 +428,7 @@ class WalletStoreBitcoinTest {
     fun aProfileOfABitcoinAccountTheWalletDoesNotHoldIsRefused() {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap)
-        val stranger = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 7, "bc1qstranger")
+        val stranger = BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, 7, fixtureKey, "bc1qstranger")
 
         assertFailsWith<IllegalArgumentException> { store.saveBitcoinProfile(id, stranger, AccountProfile(name = "Ghost")) }
         assertTrue(store.bitcoinAccounts(id).all { it.profile.isEmpty })
@@ -783,12 +809,12 @@ class WalletStoreBitcoinTest {
     }
 
     /**
-     * #3032: a stored first receive address that is another seed's, on the account's network and in its Script Type, reads back (#2995 checks
-     * only its form), so the review checks it against the seed. Each account of the wallet is checked, the signing one and the others the
-     * review names, and the review is refused as unreadable.
+     * #3032, #3103: a stored account key that is another seed's, on the account's network and in its Script Type, reads back with that key's
+     * address, so the review checks each stored key against the seed. Each account of the wallet is checked, the signing one and the others
+     * the review names, and the review is refused as unreadable.
      */
     @Test
-    fun aStoredAddressOfAnotherKeyIsRefusedByTheReview() {
+    fun aStoredKeyOfAnotherSeedIsRefusedByTheReview() {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap)
         val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)))
@@ -796,22 +822,22 @@ class WalletStoreBitcoinTest {
         assertNotNull(store.bitcoinReview(id, request, STRICT, SigningSourcePolicy.ANY))
         for (position in record.accounts.indices) {
             val account = record.accounts[position]
-            val foreign = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords), account.network, account.scriptType, account.index).receiveAddress(0)
-            val swapped = record.accounts.toMutableList().also { it[position] = account.copy(firstReceiveAddress = foreign) }
+            val foreign = BtcAccount.fromSeed(Mnemonic.toSeed(otherWords), account.network, account.scriptType, account.index)
+            val swapped = record.accounts.toMutableList().also { it[position] = account.copy(accountKey = accountKeyOf(foreign)) }
             session.putRecord(id, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(record.copy(accounts = swapped)))
-            assertEquals(foreign, store.bitcoinAccounts(id)[position].firstReceiveAddress)
+            assertEquals(foreign.receiveAddress(0), store.bitcoinAccounts(id)[position].firstReceiveAddress)
 
             assertFailsWith<UnreadableWallet>(account.network.name) { store.bitcoinReview(id, request, STRICT, SigningSourcePolicy.ANY) }
         }
     }
 
     /**
-     * #3032: only the signing wallet's seed is open for a review, so another wallet's stored first receive address is not shown to be its
-     * account's own and names no account. Here the other wallet's record holds a seed's address that no wallet of the vault holds, of the
-     * same network and Script Type: an output paying it is not named, and neither is one paying that wallet's real first receive address.
+     * #3105: another wallet's Bitcoin account is named, with that wallet's name, by the first receive address of its stored key. Its record was
+     * given the address of a seed no wallet of the vault holds, of the same network and Script Type (#3032): the record stores no address, so
+     * an output paying that address is not named, and one paying the wallet's real first receive address is.
      */
     @Test
-    fun anOutputPayingAnotherWalletsStoredAddressIsNotNamed() {
+    fun anOutputPayingTheFirstReceiveAddressOfAnotherWalletIsNamedWithThatWallet() {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, cap)
         val savings = store.create(name = "Savings", deviceGenerated = false, words = otherWords, passphrase = null, nowMs = 2L)
@@ -821,7 +847,7 @@ class WalletStoreBitcoinTest {
         val record = WalletRecords.decodeBitcoinRecord(requireNotNull(session.getRecord(savings, WalletRecords.BITCOIN)))
         val swapped = record.accounts.map { if (it.network == BtcNetwork.TESTNET4) it.copy(firstReceiveAddress = outsider.receiveAddress(0)) else it }
         session.putRecord(savings, WalletRecords.BITCOIN, WalletRecords.encodeBitcoinRecord(record.copy(accounts = swapped)))
-        assertEquals(outsider.receiveAddress(0), store.bitcoinAccounts(savings).last().firstReceiveAddress)
+        assertEquals(other.receiveAddress(0), store.bitcoinAccounts(savings).last().firstReceiveAddress)
         val account = walletAccount(BtcNetwork.TESTNET4, 0)
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
         val psbt = BtcFixtures.psbt(
@@ -836,7 +862,9 @@ class WalletStoreBitcoinTest {
         val reviewed = store.bitcoinReview(id, psbt, STRICT, SigningSourcePolicy.ANY)
 
         assertNull(reviewed.addressNotes.notesOf(outsider.receiveAddress(0))?.internal)
-        assertNull(reviewed.addressNotes.notesOf(other.receiveAddress(0))?.internal)
+        val named = assertNotNull(reviewed.addressNotes.notesOf(other.receiveAddress(0))?.internal)
+        assertEquals("Savings", named.walletName)
+        assertEquals(autoAccountName(assertNotNull(store.meta(savings)).autoNameBase, 0), named.autoName)
         assertEquals(account.receiveAddress(0), reviewed.signer.address)
     }
 
