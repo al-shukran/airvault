@@ -181,8 +181,10 @@ class SolanaSendRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         balanceLamports.set(3_000_000_000L)
         compose.onNodeWithText("Continue").performClick()
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle()
+        // The read runs off the main thread, so waitForIdle does not wait for it: wait until the page shows a balance.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            listOf("3 SOL available", "5 SOL available").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        }
 
         assertEquals(1, compose.onAllNodesWithText("3 SOL available").fetchSemanticsNodes().size, "The Amount page shows the balance read before it opened.")
         assertEquals(0, compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().size)

@@ -549,6 +549,7 @@ internal fun SolanaSendRoute(
                     step = SolanaSendStep.ScanRecipient
                 },
                 onContinue = {
+                    balance = null
                     amountOpens++
                     step = SolanaSendStep.Amount
                 },

@@ -101,7 +101,8 @@ class BtcSendRouteTest {
         Snapshot.sendApplyNotifications()
         coins = poolOf(50_000L)
         continueToAmount()
-        compose.waitForIdle()
+        // The read runs off the main thread, so waitForIdle does not wait for it: wait until the page shows coins.
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(50_000L)} available") || shown("${btcText(100_000L)} available") }
 
         assertTrue(shown("${btcText(50_000L)} available"), "The Amount page shows the coins read before it opened.")
     }
