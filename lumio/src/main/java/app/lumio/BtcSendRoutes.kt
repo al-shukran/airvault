@@ -356,7 +356,8 @@ internal fun BtcSendRoute(
                 onSuccess = { plan -> step = BtcSendStep.Review(plan) },
                 onFailure = { error ->
                     if (error is PendingSendGone) replaceTxid = null
-                    notice = ownerWords(error, PREPARE_FAILED)
+                    // The automatic choice's own words can name a Pending Send that Lumio has no attempt for, so the page shows its words instead (#3102).
+                    if (error is CoinChoiceShort) autoRefusal = AUTO_CHOICE_SHORT_WORDS else notice = ownerWords(error, PREPARE_FAILED)
                 },
             )
         }

@@ -206,6 +206,35 @@ class BtcSendRouteTest {
         assertFalse(shownPart(AUTO_CHOICE_SHORT_WORDS), "The coin control page shows the automatic choice's words for the owner's own choice.")
     }
 
+    @Test
+    fun aRefusedReviewSaysWhyTheAutomaticChoiceCannotPay() {
+        // The page plans on one free coin; before the review, the coins drop and the rest are held by a pending send Lumio has no attempt for, so the
+        // review's automatic choice cannot pay. The page shows the automatic choice's words, not the plan's Pending Send words (#3102).
+        coins = poolOf(30_000L)
+        openAmountPage("${btcText(30_000L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0002")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        coins = poolOf(20_100L, heldByPendingSend = true)
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(AUTO_CHOICE_SHORT_WORDS) || shownPart(PENDING_SPEND_WORDS) }
+
+        assertTrue(shownPart(AUTO_CHOICE_SHORT_WORDS), "The Amount page says why the review could not plan the send.")
+        assertFalse(shownPart(PENDING_SPEND_WORDS), "The page names a Pending Send that Lumio has no attempt for.")
+    }
+
+    @Test
+    fun aUseMaxRefusalOutranksTheAutomaticChoiceWords() {
+        // One coin of 700 sat: 600 sat and its fee do not fit, and Use Max leaves less than the dust limit after the fee.
+        coins = poolOf(700L)
+        openAmountPage("${btcText(700L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.000006")
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(AUTO_CHOICE_SHORT_WORDS) }
+        compose.onNodeWithText("Use Max").performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(USE_MAX_SHORT) }
+
+        assertFalse(shownPart(AUTO_CHOICE_SHORT_WORDS), "The automatic choice's words show while another refusal applies.")
+    }
+
     private fun openAmountPage(available: String) {
         showSend(openVaultWithBitcoinWallet())
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -301,6 +330,7 @@ class BtcSendRouteTest {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val READ_FAILED = "The Bitcoin network could not be read. Try again."
         const val SHEET_LINE = "Changes apply when you close this sheet."
+        const val USE_MAX_SHORT = "The confirmed balance does not cover the fee."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
