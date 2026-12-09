@@ -3,6 +3,8 @@ package app.lumio
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FailureCapResult
+import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -13,6 +15,8 @@ import app.lensly.core.vault.VaultSession
 import app.lumio.ui.firstrun.NewPasswordProblem
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -73,6 +77,23 @@ class PasswordChangeTest {
         assertEquals(PasswordChange.Locked, changeLumioPassword(gate, OLD, NEW, NEW))
 
         unlocked(unlockAfterDelay(OLD)).close()
+    }
+
+    @Test
+    fun aCurrentPasswordThatIsTheLastAllowedWrongTryAnswersErased() = runBlocking {
+        create()
+        assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(OLD.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
+        repeat(FailureDelay.MIN_WIPE_AFTER - 1) {
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+            assertEquals(PasswordChange.WrongCurrent, changeLumioPassword(gate, WRONG, NEW, NEW))
+        }
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+
+        // The check erased the vault, so the page leaves as every erase does, not with the wrong-current-password error (#3107).
+        assertEquals(PasswordChange.Erased, changeLumioPassword(gate, WRONG, NEW, NEW))
+
+        assertFalse(vault.exists(), "The vault was erased.")
+        assertNull(gate.openSession(), "The open session went with the vault.")
     }
 
     /** Creates the vault with [OLD] and opens it into the gate, as the gate does. */

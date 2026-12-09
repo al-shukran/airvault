@@ -288,7 +288,7 @@ class SignFlow(
         current.value = waiting.copy(busy = true)
         val next = when (ports.checkPassword(password)) {
             PasswordCheck.Accepted -> signApp(waiting, started)
-            PasswordCheck.Rejected -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false)
+            PasswordCheck.Rejected, PasswordCheck.Erased -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false)
             PasswordCheck.Unavailable ->
                 appRefusal(started, waiting.ready.walletId, waiting.ready.request, VAULT_UNCHECKED, waiting.ready)
         }

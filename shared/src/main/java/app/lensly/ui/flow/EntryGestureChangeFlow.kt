@@ -65,7 +65,7 @@ class EntryGestureChangeFlow(
                 current.value = EntryGestureStep.Password(busy = true)
                 current.value = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> EntryGestureStep.Practice(busy = false)
-                    PasswordCheck.Rejected -> EntryGestureStep.Password(busy = false)
+                    PasswordCheck.Rejected, PasswordCheck.Erased -> EntryGestureStep.Password(busy = false)
                     PasswordCheck.Unavailable -> EntryGestureStep.Ended(EntryGestureOutcome.UNAVAILABLE)
                 }
             }

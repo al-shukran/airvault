@@ -188,7 +188,7 @@ internal fun AccountExportGate(
                 // A check that ends after the app left the foreground does not unlock the export, as the lock on leaving has already run.
                 PasswordCheck.Accepted ->
                     if (stops == stopsAtSubmit && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
-                PasswordCheck.Rejected -> Unit
+                PasswordCheck.Rejected, PasswordCheck.Erased -> Unit
                 PasswordCheck.Unavailable -> onUnavailable()
             }
         }

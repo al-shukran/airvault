@@ -14,7 +14,8 @@ import kotlinx.coroutines.withContext
  * opened is always closed, even if the screen left during the check. A caller that was cancelled meanwhile gets the cancellation
  * instead of the result, so a cancelled step never applies its change. [password] is zeroed by the vault.
  *
- * The Duress Password is a wrong password here: the check never promotes the Decoy Vault, which only an unlock does.
+ * The Duress Password is a wrong password here: the check never promotes the Decoy Vault, which only an unlock does. A wrong password that is
+ * the last try the Failure Limits allow erases the vault, closes the open session and gives [PasswordCheck.Erased].
  */
 suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordCheck =
     withContext(NonCancellable) {
@@ -28,7 +29,7 @@ suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordChec
                 // The last allowed try erased the vault, so the open session goes with it, as on a wipe.
                 UnlockResult.Erased -> {
                     gate.lock()
-                    PasswordCheck.Rejected
+                    PasswordCheck.Erased
                 }
             }
         } catch (e: VaultException) {
@@ -38,7 +39,7 @@ suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordChec
 
 /** How the App Password check of a [ShredPorts] ended: with a [PasswordAccepted], or with the reason there is none. */
 sealed interface ShredCheck {
-    /** As [PasswordCheck.Rejected]. */
+    /** As [PasswordCheck.Rejected], or [PasswordCheck.Erased]: no erase can follow either. */
     data object Rejected : ShredCheck
 
     /** As [PasswordCheck.Unavailable]. */
@@ -54,7 +55,7 @@ class PasswordAccepted private constructor() : ShredCheck {
         /** Checks [password] through [checkAppPassword]. Only an accepted password gives a [PasswordAccepted]. */
         suspend fun check(gate: VaultGate, password: CharArray): ShredCheck = when (checkAppPassword(gate, password)) {
             PasswordCheck.Accepted -> PasswordAccepted()
-            PasswordCheck.Rejected -> ShredCheck.Rejected
+            PasswordCheck.Rejected, PasswordCheck.Erased -> ShredCheck.Rejected
             PasswordCheck.Unavailable -> ShredCheck.Unavailable
         }
     }

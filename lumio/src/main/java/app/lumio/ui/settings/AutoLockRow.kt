@@ -113,7 +113,7 @@ internal fun AutoLockPasswordDialog(
             busy = false
             when (check) {
                 PasswordCheck.Accepted -> onAccepted()
-                PasswordCheck.Rejected -> error = WRONG_CURRENT_PASSWORD
+                PasswordCheck.Rejected, PasswordCheck.Erased -> error = WRONG_CURRENT_PASSWORD
                 PasswordCheck.Unavailable -> onClose()
             }
         }

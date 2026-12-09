@@ -59,7 +59,7 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
                     PasswordCheck.Accepted -> BiometricEnableStep.Ended(
                         if (ports.enable()) BiometricEnableOutcome.ON else BiometricEnableOutcome.OFF,
                     )
-                    PasswordCheck.Rejected -> BiometricEnableStep.Password(busy = false)
+                    PasswordCheck.Rejected, PasswordCheck.Erased -> BiometricEnableStep.Password(busy = false)
                     PasswordCheck.Unavailable -> BiometricEnableStep.Ended(BiometricEnableOutcome.UNAVAILABLE)
                 }
             }

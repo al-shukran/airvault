@@ -209,7 +209,7 @@ class RevealFlow(
                 current.value = RevealStep.Password(busy = true)
                 val next = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> RevealStep.Warning
-                    PasswordCheck.Rejected -> RevealStep.Password(busy = false)
+                    PasswordCheck.Rejected, PasswordCheck.Erased -> RevealStep.Password(busy = false)
                     PasswordCheck.Unavailable -> RevealStep.Cleared(ClearReason.UNAVAILABLE)
                 }
                 publish(started, next)

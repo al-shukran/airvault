@@ -128,7 +128,7 @@ private enum class PolicyOutcome {
 private suspend fun savePolicy(gate: VaultGate, password: CharArray, policy: ProxyPolicy): PolicyOutcome =
     withContext(NonCancellable) {
         when (checkAppPassword(gate, password)) {
-            PasswordCheck.Rejected -> PolicyOutcome.Rejected
+            PasswordCheck.Rejected, PasswordCheck.Erased -> PolicyOutcome.Rejected
             PasswordCheck.Unavailable -> PolicyOutcome.Unavailable
             PasswordCheck.Accepted -> {
                 val session = gate.openSession() ?: return@withContext PolicyOutcome.Unavailable

@@ -1,0 +1,1 @@
+When the current password on the Change Password or Set Duress Password screen is the last wrong try the Failure Limits allow and so erases the vault, Lensly now leaves as it does after every other erase, instead of staying on the screen with no message.
