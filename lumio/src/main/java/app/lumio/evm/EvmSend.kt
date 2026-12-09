@@ -283,7 +283,7 @@ object EvmSend {
         val send = signed.value.send
         val raw = signed.value.raw
         check(send.tx.encodeSigned(signed.value.signature)?.contentEquals(raw) == true) { "A broadcast sends only the transaction of its own send." }
-        val expected = "0x" + Hash.sha3(raw).toHex()
+        val expected = txidOf(signed)
         val reported = reads.broadcast(send.chain, raw)
         if (reported != expected) {
             // The endpoint accepted the broadcast, so the transaction may be on the network: the cause marks the outcome unknown.
@@ -291,6 +291,9 @@ object EvmSend {
         }
         return reported
     }
+
+    /** The hash of the signed transaction of [signed], as the network names it. Lumio knows it before the broadcast. */
+    fun txidOf(signed: PairedSignature<EvmSignedSend>): String = "0x" + Hash.sha3(signed.value.raw).toHex()
 
     /** The explorer page of [hash] on [chain], or null when no explorer is on file for it. */
     fun explorerLink(chain: EvmChain, hash: String): String? = chain.explorerUrl?.let { "$it/tx/$hash" }

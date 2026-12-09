@@ -3,6 +3,8 @@ package app.lumio.evm
 import app.lensly.core.vault.VaultSession
 import app.lumio.send.outcomeUnknown
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * The check that a new EVM send can replace a send that Lumio itself broadcast and has not seen confirmed (#1894). The review needs the tick [TICK]
@@ -30,9 +32,10 @@ object EvmOwnPending {
 
     /**
      * Runs [broadcast] and calls [record] when the network accepted the send, or when the outcome is unknown, since the send can then be pending. A
-     * refusal by the network records nothing. A record that cannot be written does not change the outcome of the broadcast.
+     * refusal by the network records nothing. A record that cannot be written does not change the outcome of the broadcast, and a cancelled broadcast is
+     * still recorded.
      */
-    suspend fun <T> recordingBroadcast(record: () -> Unit, broadcast: suspend () -> T): T {
+    suspend fun <T> recordingBroadcast(record: suspend () -> Unit, broadcast: suspend () -> T): T {
         val sent = try {
             broadcast()
         } catch (e: CancellationException) {
@@ -46,9 +49,9 @@ object EvmOwnPending {
         return sent
     }
 
-    private fun safely(record: () -> Unit) {
+    private suspend fun safely(record: suspend () -> Unit) {
         try {
-            record()
+            withContext(NonCancellable) { record() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

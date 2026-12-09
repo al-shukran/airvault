@@ -56,6 +56,7 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.tx.LumioTx
+import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxDirection
@@ -108,6 +109,8 @@ import app.lumio.ui.send.SendChoice
 import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendFeeSheet
+import app.lumio.ui.send.NoncesInUse
+import app.lumio.ui.send.PendingNonce
 import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendOutcomePage
@@ -123,6 +126,10 @@ import app.lumio.ui.kit.canonicalAddress
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -263,6 +270,12 @@ internal fun SendRoute(
     val assets = selectedChain?.let { chain -> SendAssets.onChain(chain, ready.held) }.orEmpty()
     val asset = assets.firstOrNull { contract != null && it.token?.contract.equals(contract, ignoreCase = true) } ?: assets.firstOrNull()
     val fromName = fromNameOf(ready)
+    // The account's broadcast attempts, read again with each prepared send, for the fee sheet's list of nonces in use (#2988).
+    val attempts by produceState(emptyList<SendAttempt>(), fee.suggested) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { app.lumioVault()?.takeIf { it.session === session }?.attempts?.attemptsOf(ready.from) }.getOrNull().orEmpty()
+        }
+    }
 
     // The amount is read again after the owner pauses typing. A send that cannot be prepared says why under the amount.
     LaunchedEffect(step is SendStep.Amount, recipient, amount, contract) {
@@ -362,13 +375,8 @@ internal fun SendRoute(
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
-                                // The nonce is recorded once the network accepted the send, or may hold it, so a later send with it warns (#1894).
-                                EvmOwnPending.recordingBroadcast(record = { EvmSentNonces.add(session, walletId, chain.chainId, send.from, send.nonce) }) {
-                                    EvmSend.broadcast(reads, sent)
-                                }.also { txid ->
-                                    vault?.attempts.recordEvmBroadcast(send, txid)
-                                    vault?.txs.recordEvmPending(send, txid)
-                                }
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), vault?.attempts) { EvmSend.broadcast(reads, sent) }
+                                    .also { txid -> vault?.txs.recordEvmPending(send, txid) }
                             }
                         },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
@@ -555,7 +563,16 @@ internal fun SendRoute(
                     onClose = { assetSheet = false },
                 )
             }
-            EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING)
+            val inUse = remember(attempts, fee.suggested, ready.accounts, ready.wallet.addressBook) {
+                fee.suggested?.let { suggested ->
+                    val pending = pendingNonceAttempts(attempts, evmNetwork(suggested.chain), suggested.confirmedNonce, suggested.nonce).map { (nonce, attempt) ->
+                        val name = attempt.recipient?.let { notesFor(it, ready.accounts, ready.wallet.addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                        PendingNonce(nonce, evmPendingNonceLine(attempt, name, ZoneId.systemDefault()))
+                    }
+                    NoncesInUse(accountLabelOf(ready, fromName), pending)
+                }
+            }
+            EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, inUse = inUse)
             if (changeRecipient) {
                 SendChangeRecipientDialog(
                     keepLabel = toName,
@@ -699,6 +716,48 @@ private fun accountName(account: InternalAccount?): String = account?.plainName(
 
 /** The name of the account the send is from, or "Account" with its place when the account has no name. */
 private fun fromNameOf(ready: SendContext): String = accountName(ready.accounts[addressKeyOf(ready.from)]).ifBlank { "Account ${ready.index + 1}" }
+
+/** The account as the fee sheet's list of nonces in use names it: "Name #place", as the From row of a named account reads, else [fromName]. */
+private fun accountLabelOf(ready: SendContext, fromName: String): String =
+    if (ready.accounts[addressKeyOf(ready.from)]?.let { plainNameOrNull(it.displayName) } != null) "${isolated(fromName)} #${ready.index}" else fromName
+
+/**
+ * The nonces in use at an EVM account on [network] that an attempt of Lumio holds, each with that attempt, highest nonce first (#2988). A nonce is in use
+ * from [confirmed], the confirmed count, up to below [pending], the pending count, both read with the send; a nonce below is in a block, and the endpoint
+ * holds no transaction at or above [pending]. Of several attempts with one nonce (a send and its replacement) the one sent last stands for it.
+ */
+internal fun pendingNonceAttempts(attempts: List<SendAttempt>, network: NetworkId, confirmed: Long, pending: Long): List<Pair<Long, SendAttempt>> {
+    val key = TxStore.networkKey(network)
+    return attempts
+        .mapNotNull { attempt -> (attempt.slot as? AttemptSlot.Evm)?.nonce?.takeIf { attempt.chain == key && it >= confirmed && it < pending }?.let { it to attempt } }
+        .groupBy({ it.first }, { it.second })
+        .map { (nonce, same) -> nonce to same.maxBy { it.sentAtMs } }
+        .sortedByDescending { it.first }
+}
+
+/**
+ * The line of a pending send in the fee sheet's list of nonces in use, as the approved frame us-sheet-eth writes it: "1,000 USDC to Bob · sent 14:02 ·
+ * max fee 2.4 gwei". [name] is the recipient's name, else the short form of its address stands. A part the attempt did not keep is left out.
+ */
+internal fun evmPendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId): String {
+    val amount = attempt.amount
+    val asset = attempt.asset
+    val what = if (amount != null && asset != null) "${groupedDigits(Amounts.format(amount, asset.decimals))} ${asset.symbol}" else null
+    val to = attempt.recipient?.let { "to ${name?.let(::isolated) ?: AddressGroups.compact(canonicalAddress(it))}" }
+    val head = listOfNotNull(what, to).joinToString(" ").takeIf { it.isNotEmpty() }
+    val sent = "sent ${SENT_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}"
+    val fee = attempt.maxFeePerGas?.let { "max fee ${EvmAdvanced.gwei(it)} gwei" }
+    return listOfNotNull(head, sent, fee).joinToString(" · ")
+}
+
+/** [exact], a plain decimal amount, with its whole part in groups of three, as the frame writes "1,000 USDC". Every digit stays. */
+private fun groupedDigits(exact: String): String {
+    val whole = exact.substringBefore('.')
+    val grouped = String.format(Locale.ROOT, "%,d", BigInteger(whole))
+    return if ('.' in exact) "$grouped.${exact.substringAfter('.')}" else grouped
+}
+
+private val SENT_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /** The name of an address as a title: its Address Book name, else its account's name, as plain text. Empty when neither gives one. */
 internal fun notesName(notes: AddressNotes): String =
@@ -855,10 +914,11 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 /**
  * Stores the broadcast of an EVM send: its nonce as the slot, what it moves and to whom, and its fee terms. A token send's asset is the token, its contract in
  * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
- * fee fields.
+ * fee fields. A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one.
  */
 internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String) {
     afterBroadcast {
+        if (this?.attempts(send.sendId)?.any { it.txid == txid } == true) return@afterBroadcast
         val chain = send.chain
         val asset = evmAssetOf(send)
         val gasPrice = send.tx.gasPrice
@@ -874,6 +934,26 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
         )
     }
 }
+
+/**
+ * Runs [broadcast] of [send], whose transaction hash is [txid], and records the send once the network accepted it, or may hold it: its nonce, so a later
+ * send with it warns (#1894), and its attempt with what Lumio sent, so the fee sheet lists its nonce in use (#3036). A refusal records neither.
+ */
+internal suspend fun recordedEvmBroadcast(
+    session: VaultSession,
+    walletId: String,
+    send: PreparedSend,
+    txid: String,
+    attempts: TxAttemptStore?,
+    broadcast: suspend () -> String,
+): String =
+    EvmOwnPending.recordingBroadcast(
+        record = {
+            attempts.recordEvmBroadcast(send, txid)
+            EvmSentNonces.add(session, walletId, send.chain.chainId, send.from, send.nonce)
+        },
+        broadcast = broadcast,
+    )
 
 /** The asset of an EVM send as the history holds it: the token, its contract in lower case, or the chain's native coin. */
 private fun evmAssetOf(send: PreparedSend): TxAsset =
@@ -1000,7 +1080,7 @@ internal class EvmAmountFee {
 
 /** The fee sheet of [fee], once the network has been read. With no gas estimate it opens on Advanced, with its note. */
 @Composable
-internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String) {
+internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String, inUse: NoncesInUse? = null) {
     val base = fee.suggested ?: return
     SendFeeSheet(
         visible = fee.sheetOpen,
@@ -1009,6 +1089,7 @@ internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String) {
         timing = timing,
         initiallyAdvanced = fee.needsGas != null || DebugDemoData.flag("fee:advanced"),
         noEstimate = fee.needsGas != null,
+        inUse = inUse,
         onApply = fee::apply,
         onClose = { fee.sheetOpen = false },
     )
