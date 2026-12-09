@@ -57,7 +57,9 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.provider.EvmReceipt
+import app.lensly.core.wallet.toHex
 import app.lumio.data.tx.LumioTx
+import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
@@ -68,12 +70,15 @@ import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.data.tx.txIdOf
 import app.lumio.evm.EvmAdvanced
+import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSendLanding
+import app.lumio.send.cancel.EvmFee
+import app.lumio.evm.EvmSignedCancel
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
@@ -182,12 +187,13 @@ private sealed interface SendStep {
 
     class Review(val send: PreparedSend) : SendStep
 
-    class Show(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : SendStep
+    /** The request is shown to Lensly. [cancel] is the cancel it carries for Lensly to sign with the send (#2806), or null when it carries none. */
+    class Show(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>, val cancel: PreparedSend?) : SendStep
 
-    class Scanning(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : SendStep
+    class Scanning(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>, val cancel: PreparedSend?) : SendStep
 
     /** Lensly's reply answers another send, so it is refused, and it is never sent. */
-    class Mismatch(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : SendStep
+    class Mismatch(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>, val cancel: PreparedSend?) : SendStep
 
     /** Lensly's signature is held in memory, and the transaction waits for Last Chance. Leaving the page discards it. */
     class Signed(val send: PreparedSend, val machine: SubmitMachine<*, String>) : SendStep
@@ -338,20 +344,23 @@ internal fun SendRoute(
 
     fun confirm(send: PreparedSend) {
         val requestId = ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) }
-        runCatching { partsOf(EthSignRequestEncoder.encode(EvmSend.request(send, ready.wallet.fingerprint, requestId))) }
+        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before.
+        val suggested = fee.suggested ?: send
+        val cancel = EvmCancel.presigned(send, EvmFee(suggested.maxFeePerGas, suggested.maxPriorityFeePerGas), ready.wallet.signsCancel)
+        runCatching { partsOf(EthSignRequestEncoder.encode(EvmSend.request(send, ready.wallet.fingerprint, requestId, cancel))) }
             .onSuccess { parts ->
                 notice = null
-                step = SendStep.Show(send, requestId, parts)
+                step = SendStep.Show(send, requestId, parts, cancel)
             }
             .onFailure { notice = REQUEST_FAILED }
     }
 
-    fun startScan(send: PreparedSend, requestId: ByteArray, parts: List<String>) {
+    fun startScan(send: PreparedSend, requestId: ByteArray, parts: List<String>, cancel: PreparedSend?) {
         scan = SignatureScan()
         scanReading = null
         scanNotice = null
         notice = null
-        step = SendStep.Scanning(send, requestId, parts)
+        step = SendStep.Scanning(send, requestId, parts, cancel)
     }
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until Last Chance is over or the owner sends it now. */
@@ -359,14 +368,14 @@ internal fun SendRoute(
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
-            val signed = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur) } }
+            val signed = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur, scanning.cancel) } }
             scanBusy = false
             signed.fold(
                 onFailure = { error ->
                     scan = SignatureScan()
                     scanReading = null
                     if (error is EvmSend.SignatureForAnotherSend) {
-                        step = SendStep.Mismatch(scanning.send, scanning.requestId, scanning.parts)
+                        step = SendStep.Mismatch(scanning.send, scanning.requestId, scanning.parts, scanning.cancel)
                     } else {
                         scanNotice = ownerWords(error, SIGNATURE_FAILED)
                     }
@@ -380,7 +389,10 @@ internal fun SendRoute(
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
-                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), vault?.attempts) { EvmSend.broadcast(reads, sent) }
+                                // The cancel Lensly signed with the send is stored with its attempt, never broadcast with it (#2806).
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), vault?.attempts, sent.value.cancel) {
+                                    EvmSend.broadcast(reads, sent)
+                                }
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
                             }
                         },
@@ -434,13 +446,13 @@ internal fun SendRoute(
                 "show", "scan", "declined", "mismatch" -> confirm(now.send)
                 "signed", "sent", "failed" -> step = SendStep.Signed(now.send, DebugDemoData.signedMachine(failed = demoStage == "failed"))
             }
-            now is SendStep.Show -> if (demoStage != "show") startScan(now.send, now.requestId, now.parts)
+            now is SendStep.Show -> if (demoStage != "show") startScan(now.send, now.requestId, now.parts, now.cancel)
             now is SendStep.Scanning -> when (demoStage) {
                 "scan" -> {
                     scanReading = ReplyReading(REPLY_DEMO_READ, REPLY_DEMO_PARTS)
                 }
                 "declined" -> step = SendStep.Declined(now.send)
-                "mismatch" -> step = SendStep.Mismatch(now.send, now.requestId, now.parts)
+                "mismatch" -> step = SendStep.Mismatch(now.send, now.requestId, now.parts, now.cancel)
             }
         }
     }
@@ -467,8 +479,8 @@ internal fun SendRoute(
             SendStep.Amount -> step = SendStep.Recipient
             is SendStep.Review -> step = SendStep.Amount
             is SendStep.Show -> step = SendStep.Review(now.send)
-            is SendStep.Scanning -> step = SendStep.Show(now.send, now.requestId, now.parts)
-            is SendStep.Mismatch -> step = SendStep.Scanning(now.send, now.requestId, now.parts)
+            is SendStep.Scanning -> step = SendStep.Show(now.send, now.requestId, now.parts, now.cancel)
+            is SendStep.Mismatch -> step = SendStep.Scanning(now.send, now.requestId, now.parts, now.cancel)
             is SendStep.Signed, is SendStep.Declined -> navController.popBackStack()
         }
     }
@@ -638,7 +650,7 @@ internal fun SendRoute(
         }
         is SendStep.Show -> SendShowPage(
             parts = now.parts,
-            onNext = { startScan(now.send, now.requestId, now.parts) },
+            onNext = { startScan(now.send, now.requestId, now.parts, now.cancel) },
             onCancel = { step = SendStep.Declined(now.send) },
             backLabel = backLabel,
             offline = offline,
@@ -649,7 +661,7 @@ internal fun SendRoute(
             reading = scanReading,
             notice = scanNotice,
             onText = { text -> onSignatureText(now, text) },
-            onBack = { step = SendStep.Show(now.send, now.requestId, now.parts) },
+            onBack = { step = SendStep.Show(now.send, now.requestId, now.parts, now.cancel) },
             onCancel = { step = SendStep.Declined(now.send) },
             backLabel = backLabel,
             onLock = onLock,
@@ -662,11 +674,11 @@ internal fun SendRoute(
                 notes = mismatchNotes(amountText(now.send), toName),
                 detail = null,
                 primary = "Scan Again",
-                onPrimary = { startScan(now.send, now.requestId, now.parts) },
+                onPrimary = { startScan(now.send, now.requestId, now.parts, now.cancel) },
                 secondary = "Cancel Send",
                 onSecondary = { step = SendStep.Declined(now.send) },
                 backLabel = backLabel,
-                onBack = { step = SendStep.Scanning(now.send, now.requestId, now.parts) },
+                onBack = { step = SendStep.Scanning(now.send, now.requestId, now.parts, now.cancel) },
                 onLock = onLock,
             )
         }
@@ -954,9 +966,14 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * Stores the broadcast of an EVM send: its nonce as the slot, what it moves and to whom, and its fee terms. A token send's asset is the token, its contract in
  * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
  * fee fields. A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one. A cancel is stored as
- * [AttemptKind.CANCEL] under the ID of the send it cancels.
+ * [AttemptKind.CANCEL] under the ID of the send it cancels. [cancel], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806).
  */
-internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String, kind: AttemptKind = AttemptKind.SEND) {
+internal suspend fun TxAttemptStore?.recordEvmBroadcast(
+    send: PreparedSend,
+    txid: String,
+    kind: AttemptKind = AttemptKind.SEND,
+    cancel: EvmSignedCancel? = null,
+) {
     afterBroadcast {
         if (this?.attempts(send.sendId)?.any { it.txid == txid } == true) return@afterBroadcast
         val chain = send.chain
@@ -971,6 +988,7 @@ internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid
         recordBroadcast(
             send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), kind,
             amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
+            presignedCancel = cancel?.let(::presignedCancelOf),
         )
     }
 }
@@ -985,15 +1003,24 @@ internal suspend fun recordedEvmBroadcast(
     send: PreparedSend,
     txid: String,
     attempts: TxAttemptStore?,
+    cancel: EvmSignedCancel? = null,
     broadcast: suspend () -> String,
 ): String =
     EvmOwnPending.recordingBroadcast(
         record = {
-            attempts.recordEvmBroadcast(send, txid)
+            attempts.recordEvmBroadcast(send, txid, cancel = cancel)
             EvmSentNonces.add(session, walletId, send.chain.chainId, send.from, send.nonce)
         },
         broadcast = broadcast,
     )
+
+/** [cancel] as the send's attempt stores it (#2806). */
+private fun presignedCancelOf(cancel: EvmSignedCancel): PresignedCancel = PresignedCancel(
+    raw = cancel.raw.toHex(),
+    maxFeePerGas = cancel.cancel.maxFeePerGas,
+    feeDetail = AttemptFeeDetail.Evm(cancel.cancel.maxPriorityFeePerGas, cancel.cancel.gasLimit, legacy = false),
+    signedAtMs = cancel.signedAtMs,
+)
 
 /** The asset of an EVM send as the history holds it: the token, its contract in lower case, or the chain's native coin. */
 private fun evmAssetOf(send: PreparedSend): TxAsset =

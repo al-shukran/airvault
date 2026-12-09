@@ -63,6 +63,45 @@ object EvmCancel {
     }
 
     /**
+     * The cancel that Lensly signs together with [send] (#2806), or null when [signsCancel] is false: the paired Lensly did not announce in its
+     * pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one, so the request stays as it was. The cancel is taken at send
+     * time: 0 to the sending account with no data, in the send's nonce, at the Fast stop of [suggested], the network's suggested fee for the send,
+     * raised to the replacement minimum over the send itself ([ReplacementFee.evmCancelFee]), with the gas of a plain transfer.
+     */
+    fun presigned(send: PreparedSend, suggested: EvmFee, signsCancel: Boolean): PreparedSend? {
+        if (!signsCancel) return null
+        val least = EvmFee(ReplacementFee.evmMinimum(send.maxFeePerGas), ReplacementFee.evmMinimum(send.maxPriorityFeePerGas))
+        val fee = ReplacementFee.evmCancelFee(ReplacementFee.evmFast(suggested), least)
+        return PreparedSend(
+            chain = send.chain,
+            index = send.index,
+            from = send.from,
+            to = send.from,
+            valueWei = BigInteger.ZERO,
+            nonce = send.nonce,
+            gasLimit = TRANSFER,
+            maxFeePerGas = fee.maxFeePerGas,
+            maxPriorityFeePerGas = fee.maxPriorityFeePerGas,
+            balanceWei = send.balanceWei,
+            sendId = send.sendId,
+            confirmedNonce = send.confirmedNonce,
+        )
+    }
+
+    /**
+     * Whether [cancel] is a cancel of [send]: the same chain, account, transaction type and nonce, 0 to the sending account with no data, and a fee cap
+     * and a priority fee each above the send's. Only such a cancel is kept with its send (#2806).
+     */
+    fun isCancelOf(cancel: PreparedSend, send: PreparedSend): Boolean {
+        val a = cancel.tx
+        val b = send.tx
+        val sameSlot = a.chainId == b.chainId && a.type == b.type && a.nonce == b.nonce && cancel.index == send.index && cancel.from == send.from
+        val movesNothing = a.to.equals(send.from, ignoreCase = true) && a.value.signum() == 0 && a.data == "0x" && cancel.token == null
+        val paysMore = cancel.maxFeePerGas > send.maxFeePerGas && cancel.maxPriorityFeePerGas > send.maxPriorityFeePerGas
+        return sameSlot && movesNothing && paysMore
+    }
+
+    /**
      * Why [cancel] cannot go to Lensly, or null when it can: the balance does not cover what it can cost at its fees (#3049). The
      * review shows it as soon as the cancel loads, as a send's amount page does, and Change Fee stays open to lower the fee.
      */
