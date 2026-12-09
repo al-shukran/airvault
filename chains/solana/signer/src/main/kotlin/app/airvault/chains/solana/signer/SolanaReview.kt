@@ -63,6 +63,7 @@ internal object Fields {
     val baseFee = FieldPath("solana.baseFee")
     val instructions = FieldPath("solana.instructions")
     val maxFee = FieldPath("solana.maxFee")
+    val priorityFee = FieldPath("solana.priorityFee")
     val program = FieldPath("solana.program")
     val from = FieldPath("solana.from")
     val to = FieldPath("solana.to")
@@ -250,7 +251,7 @@ private fun SolanaRequestReview.facts(): List<ReviewRow> {
             add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
         }
         add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.baseFee))
-        add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.microLamports))
+        add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.priorityFee))
         add(ReviewRow("Max Fee", DisplayValue.Text("$bound${unsignedText(maxFeeLamports)} lamports", mono = true), Fields.maxFee))
         mints.singleOrNull()?.let { add(ReviewRow("Mint", DisplayValue.Text(mintText(it), mono = true), Fields.mint)) }
     }
