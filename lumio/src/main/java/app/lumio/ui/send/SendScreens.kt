@@ -21,10 +21,13 @@ import app.lumio.ui.scan.ReplyScanCard
 /** What the recipient scan says before a code is read. It stays on screen while the camera looks for one. */
 internal const val RECIPIENT_SCAN_HINT = "Point the camera at an address or a payment code."
 
-/** The camera scan of a recipient: an address or a payment code. [status] says what to scan, or why the last code was refused. */
+/**
+ * The camera scan of a recipient: an address or a payment code. [status] says what to scan, or why the last code was refused. When the Camera Denied
+ * note hides [status], [onStatusHidden] puts the route's scan hint back, so a refusal is cleared rather than held out of sight (issue #3084).
+ */
 @Composable
-fun RecipientScanScreen(status: String, onText: (String) -> Unit, onCancel: () -> Unit) {
-    LumioScanScreen(title = "Scan Address", progress = null, statusText = status, onText = onText, onCancel = onCancel)
+fun RecipientScanScreen(status: String, onText: (String) -> Unit, onCancel: () -> Unit, onStatusHidden: () -> Unit) {
+    LumioScanScreen(title = "Scan Address", progress = null, statusText = status, onText = onText, onCancel = onCancel, onStatusHidden = onStatusHidden)
 }
 
 /**

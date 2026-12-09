@@ -513,6 +513,7 @@ internal fun SendRoute(
             status = recipientScanStatus,
             onText = ::onRecipientText,
             onCancel = { step = SendStep.Recipient },
+            onStatusHidden = { recipientScanStatus = RECIPIENT_SCAN_HINT },
         )
         SendStep.Amount -> {
             val chain = selectedChain

@@ -534,6 +534,7 @@ internal fun BtcSendRoute(
             status = recipientStatus,
             onText = ::onRecipientText,
             onCancel = { step = BtcSendStep.Recipient },
+            onStatusHidden = { recipientStatus = RECIPIENT_SCAN_HINT },
         )
         BtcSendStep.Amount -> {
             val pool = spendable

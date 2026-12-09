@@ -109,6 +109,10 @@ private const val TICK_GAP_MS = 80L
  * cancels. [progress] is how much of an animated code is in, as a fraction, or null for a single code. The ring hugs the viewfinder and springs to
  * each new part, with a tick per part. [complete] closes the ring, shows a check and gives the success haptic.
  *
+ * The Camera Denied note takes the camera's place and blanks [statusText], which can be the reason the last code was refused. So when the note takes
+ * over, [onStatusHidden] is called and the caller puts its scan hint back: the scan never holds a refusal it does not show, and a refusal does not come
+ * back about a code that is no longer being scanned once the camera is allowed again (issue #3084).
+ *
  * [frameSource] is passed to [QrScanner]. Leave it null on a device, where the camera feeds the scanner. A test passes its own source of frames.
  */
 @Composable
@@ -118,17 +122,20 @@ fun LumioScanScreen(
     statusText: String,
     onText: (String) -> Unit,
     onCancel: () -> Unit,
+    onStatusHidden: () -> Unit,
     modifier: Modifier = Modifier,
     complete: Boolean = false,
     frameSource: FrameSource? = null,
 ) {
     val camera = rememberCameraAccess(frameSource)
     val context = LocalContext.current
+    val denied = camera.refused && !camera.granted
+    LaunchedEffect(denied) { if (denied) onStatusHidden() }
     LumioScanFrame(
         title = title,
         progress = progress,
         // The camera's hint says what to point it at. While the camera is refused, the note says what is needed instead.
-        statusText = if (camera.refused && !camera.granted) "" else statusText,
+        statusText = if (denied) "" else statusText,
         complete = complete,
         onCancel = onCancel,
         modifier = modifier,
