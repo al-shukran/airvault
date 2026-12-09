@@ -95,6 +95,7 @@ import app.lensly.core.ur.framesOf
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.AccountAddresses
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -450,6 +451,9 @@ internal class VaultSignPorts(
             throw e
         } catch (e: IllegalStateException) {
             throw WalletUnavailable()
+        } catch (e: IOException) {
+            // A stored record of the wallet, its secret included, that cannot be read: the wallet is unreadable, as the reveal path says.
+            throw WalletUnavailable()
         } catch (e: RuntimeException) {
             AppPrepared.Refused(BITCOIN_UNREADABLE)
         }
@@ -529,6 +533,9 @@ internal class VaultSignPorts(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IllegalStateException) {
+            throw WalletUnavailable()
+        } catch (e: IOException) {
+            // A stored secret that cannot be read signs nothing: the wallet is unreadable, as the reveal path says.
             throw WalletUnavailable()
         } catch (e: BtcRefusedException) {
             throw IllegalArgumentException(e.refusal.reason)

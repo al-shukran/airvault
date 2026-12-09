@@ -166,6 +166,12 @@ class WalletRecordsTest {
         }
     }
 
+    @Test
+    fun aSecretWithARawZeroByteIsRefused() {
+        // U+0000 as one 00 byte, alone and between letters. writeUTF writes it as C0 80.
+        listOf(intArrayOf(0x00), intArrayOf(0x61, 0x00, 0x62)).forEach { bytes -> assertMalformedPassphraseIsRefused(bytes) }
+    }
+
     /** Builds a mnemonic record by hand whose passphrase holds [utf] (after "ok"), and checks that decoding it is refused. */
     private fun assertMalformedPassphraseIsRefused(utf: IntArray) {
         val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag

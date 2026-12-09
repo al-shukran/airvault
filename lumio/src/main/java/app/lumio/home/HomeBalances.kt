@@ -67,22 +67,26 @@ object HomeBalances {
     fun nativeCoins(wallets: List<PairedWallet>, cache: List<CachedNativeBalance>, coins: List<NativeCoin>): List<NativeAsset> {
         val byKey = cache.associateBy { it.key }
         return coins.mapNotNull { coin ->
-            val reads = wallets.flatMap { wallet ->
-                NativeBalances.addresses(wallet, coin.network).mapNotNull { address -> byKey[Triple(wallet.id, coin.network, address)] }
-            }
-            if (reads.isEmpty()) {
-                null
-            } else {
-                val base = reads.fold(BigInteger.ZERO) { sum, read -> sum + BigInteger(read.amount) }
-                NativeAsset(
-                    id = NativeAsset.idOf(coin.network),
-                    symbol = coin.symbol,
-                    name = coin.name,
-                    network = coin.network,
-                    balance = BigDecimal(base).movePointLeft(coin.decimals),
-                )
-            }
+            nativeCoin(
+                coin,
+                wallets.flatMap { wallet ->
+                    NativeBalances.addresses(wallet, coin.network).mapNotNull { address -> byKey[Triple(wallet.id, coin.network, address)] }
+                },
+            )
         }
+    }
+
+    /** [coin] with the sum of [reads], its kept reads, or null when there is none, so a coin with no read is never shown as zero. */
+    fun nativeCoin(coin: NativeCoin, reads: List<CachedNativeBalance>): NativeAsset? {
+        if (reads.isEmpty()) return null
+        val base = reads.fold(BigInteger.ZERO) { sum, read -> sum + BigInteger(read.amount) }
+        return NativeAsset(
+            id = NativeAsset.idOf(coin.network),
+            symbol = coin.symbol,
+            name = coin.name,
+            network = coin.network,
+            balance = BigDecimal(base).movePointLeft(coin.decimals),
+        )
     }
 
     private const val BTC_DECIMALS = 8

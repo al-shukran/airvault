@@ -1,13 +1,20 @@
 package app.lumio.pair
 
 import app.lensly.app.addressKeyOf
+import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lumio.chains.CachedNativeBalance
+import app.lumio.chains.NativeBalances
+import app.lumio.network.NetworkMode
+import app.lumio.wallets.WalletAccounts
+import java.math.BigDecimal
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -203,6 +210,43 @@ class BtcAddressKeysTest {
 
         assertFalse(clearer.isAlive, "the clear ended")
         assertEquals(0, BtcAddressKeys.size, "once the clear returns, nothing derived by a call that began before it is kept")
+    }
+
+    @Test
+    fun walletAccountRowsBuiltAfterAForgetKeepNoBitcoinAddress() {
+        PairedWallets.save(
+            session,
+            PairFixtures.payloadOf(
+                listOf(
+                    PairFixtures.bitcoinAccount(bitcoin, "A"),
+                    PairFixtures.solanaAccount(0, "S0"),
+                    PairFixtures.solanaAccount(1, "S1"),
+                    PairFixtures.algorandAccount(0, "G0"),
+                ),
+            ),
+            nowMs = 1L,
+        )
+        val wallet = PairedWallets.list(session).single()
+        // The lock lands after the wallet read and before the Wallets screen builds its account rows from it (issue #2927).
+        PairedWallets.forget(session)
+        assertEquals(0, BtcAddressKeys.size, "the forget drops what the read derived")
+
+        val coins = NativeBalances.coinsOf(NetworkMode.MAINNET)
+        val sol = coins.first { it.network.isSol }
+        val algo = coins.first { it.network.isAlgo }
+        val cache = listOf(
+            CachedNativeBalance(wallet.id, sol.network, SolanaAccount.addressOf(wallet.solana[1]), "2500000000", atMs = 1L),
+            CachedNativeBalance(wallet.id, algo.network, AlgorandAccount.addressOf(wallet.algorand[0]), "1000000", atMs = 1L),
+        )
+        val before = BtcAddressKeys.derivations
+        val rows = WalletAccounts.of(wallet, NetworkMode.MAINNET, emptyList(), emptyList(), 0, emptyList(), coins, cache)
+
+        assertEquals(0, BtcAddressKeys.size, "account rows built after the forget keep no derived Bitcoin address")
+        assertEquals(0, BtcAddressKeys.derivations - before, "building the account rows derives no Bitcoin address")
+        val solana = rows.filter { it.namespace == sol.network.chain.namespace }
+        assertEquals(null, solana[0].balance, "the first Solana account has no kept read")
+        assertEquals(0, BigDecimal("2.5").compareTo(solana[1].balance!!.balance), "the second Solana account shows its own read")
+        assertEquals(0, BigDecimal("1").compareTo(rows.single { it.namespace == algo.network.chain.namespace }.balance!!.balance))
     }
 
     @Test

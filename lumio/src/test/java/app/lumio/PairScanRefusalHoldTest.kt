@@ -26,6 +26,7 @@ import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.accountSteps
 import app.lensly.app.export.keyExport
 import app.lensly.app.testVaultGate
+import app.lensly.core.ur.framesOf
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -50,14 +51,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * A refusal on the pair scan stays on screen: the stall hint, which comes when no new part is read for 6 s, never replaces it (issue #2939). One case
  * per refusal path: a code that the scan refuses, and a pairing that gives an account of a paired wallet another key. The scan reads the code through
  * the debug fixture extra, and the test clock runs 7 s past the refusal. A refusal is spoken when it appears, and the next code read clears it.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(CborRobolectricRunner::class)
 class PairScanRefusalHoldTest {
 
     @get:Rule
@@ -111,6 +111,28 @@ class PairScanRefusalHoldTest {
         }
         compose.onNodeWithText(SCAN_HINT).assertExists()
         waitFor(REVIEW)
+    }
+
+    /** A part of an animated code read after a refusal clears it: the stall hint shows again once no new part comes for 6 s. */
+    @Test
+    fun aPartOfAnAnimatedCodeAfterARefusalClearsIt() {
+        val refused = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(refused)).reason
+        val payload = PairFixtures.payloadOf(listOf(ethereum(PairFixtures.seed)))
+        val part = framesOf(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, brotli = null)), maxFragment = 52).first()
+        assertIs<ScanStep.Reading>(PairScan().onText(part))
+
+        showScan(testVaultGate(newVault()), listOf(refused, part))
+
+        waitFor(refusal)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     /** With no refusal on screen, the stall hint still shows when no part comes. */
