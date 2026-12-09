@@ -654,7 +654,7 @@ internal fun BtcSendRoute(
                 rows = btcRows(current.plan, fromName, fromPath),
                 warnings = warnings,
                 notice = notice,
-                confirm = coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null },
+                confirms = listOfNotNull(coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }),
                 onShow = { if (btcMayShow(current.plan, coinsTickedFor)) confirm(current.plan) },
                 onEdit = {
                     notice = null

@@ -215,8 +215,11 @@ class Block(net: NetworkId, val hash: String) : Request<EsploraBlock>(net, Ops.B
     }
 }
 
-/** The hash of the block at [height]. A final transaction's block is checked against it before the status is kept for good. */
-class BlockHashAt(net: NetworkId, val height: Long) : Request<String>(net, Ops.BTC_BLOCK) {
+/**
+ * The hash of the block at [height] (on an EVM network, the block number). A final transaction's block is checked against it before the status is kept
+ * for good. A Bitcoin network asks Esplora, an EVM network asks its RPC endpoint.
+ */
+class BlockHashAt(net: NetworkId, val height: Long) : Request<String>(net, OpKey.on(net, "block")) {
     init {
         require(height >= 0) { "Not a block height." }
     }

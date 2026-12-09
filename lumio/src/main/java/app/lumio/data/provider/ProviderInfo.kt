@@ -27,7 +27,7 @@ private const val EVM_EXPLORER_USE = "Balances, history"
 /** An Esplora server serves address balances and history, fee estimates and broadcasts (`ESPLORA_OPS`). */
 private const val ESPLORA_USE = "Balances, history, fees, sending"
 
-/** An EVM RPC endpoint serves native balances, contract calls (token balances and gas estimates), fees, broadcasts and receipts (`EVM_OPS`). */
+/** An EVM RPC endpoint serves native balances, contract calls (token balances and gas estimates), fees, broadcasts, receipts and block hashes (`EVM_OPS`). */
 private const val EVM_RPC_USE = "Balances, tokens, fees, sending"
 
 /** A Solana RPC endpoint serves balances, history, token balances and broadcasts (`SOLANA_OPS`). */

@@ -119,6 +119,7 @@ private fun JsonObject.normalTx(): ExplorerTx.Normal = ExplorerTx.Normal(
     gasPrice = this["gasPrice"].amount(),
     input = this["input"].inputHex(),
     createdContract = this["contractAddress"].addressOrNull(),
+    blockHash = this["blockHash"].blockHashOrNull(),
 )
 
 private fun JsonObject.tokenTx(): ExplorerTx.Token = ExplorerTx.Token(
@@ -133,6 +134,7 @@ private fun JsonObject.tokenTx(): ExplorerTx.Token = ExplorerTx.Token(
     symbol = this["tokenSymbol"].text(),
     decimals = this["tokenDecimal"].whole(0L, MAX_DECIMALS).toInt(),
     amount = this["value"].amount(),
+    blockHash = this["blockHash"].blockHashOrNull(),
 )
 
 /** `isError` of a normal transaction: "0" completed, "1" reverted. Any other text does not have the documented shape. */
@@ -148,6 +150,9 @@ private fun JsonElement?.txHash(): String {
     if (!TX_HASH.matches(raw)) throw ProviderError.Fatal(SHAPE)
     return raw.lowercase()
 }
+
+/** The block hash a row names, read as [txHash] reads a hash. A row that names none (absent, empty or JSON null) gives null, and is not confirmed. */
+private fun JsonElement?.blockHashOrNull(): String? = if ((this as? JsonPrimitive)?.contentOrNull.isNullOrEmpty()) null else txHash()
 
 private fun JsonElement?.address(): String = addressOf(text())
 

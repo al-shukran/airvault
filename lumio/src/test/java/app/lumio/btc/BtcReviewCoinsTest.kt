@@ -147,7 +147,7 @@ class BtcReviewCoinsTest {
                     offline = null,
                     onBack = {},
                     onLock = {},
-                    confirm = coinsConfirm(plan, tickedFor) { ticked -> tickedFor = if (ticked) plan else null },
+                    confirms = listOfNotNull(coinsConfirm(plan, tickedFor) { ticked -> tickedFor = if (ticked) plan else null }),
                 )
             }
         }

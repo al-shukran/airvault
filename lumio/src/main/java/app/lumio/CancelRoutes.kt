@@ -321,6 +321,7 @@ internal fun EvmCancelFlow(
                 offline = offline,
                 onBack = onLeave,
                 onLock = onLock,
+                refusal = EvmCancel.refusal(cancel),
             )
             SendFeeSheet(
                 visible = sheetOpen,

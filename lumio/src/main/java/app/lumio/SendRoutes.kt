@@ -90,6 +90,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.EvmPaymentCode
+import app.lumio.send.FeeCheck
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.tokens.TokenBalanceCache
@@ -599,7 +600,9 @@ internal fun SendRoute(
             } else {
                 null
             }
-            val canShow = ownPending == false || (ownPending == true && ownPendingTicked)
+            var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
+            val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
+            val canShow = (ownPending == false || (ownPending == true && ownPendingTicked)) && feeRow?.ticked != false
             SendReviewPage(
                 heading = reviewHeading(now.send, fromName, nameWithEnds(notes, now.send.to)),
                 toTitle = toName,
@@ -616,7 +619,7 @@ internal fun SendRoute(
                     notice = null
                     step = SendStep.Amount
                 },
-                confirm = confirmRow,
+                confirms = listOfNotNull(confirmRow, feeRow),
                 canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,
@@ -821,6 +824,17 @@ internal fun notesDetail(notes: AddressNotes): String {
 
 /** The line under the label of an EVM entry: the same account is on every EVM network. */
 internal const val SAVED_FOR_ALL_EVM = "Saved for all EVM networks"
+
+/**
+ * The fee confirm of [send] on the Review page (#1895), or null when its Max Fee needs no tick ([FeeCheck]). The box is ticked only for the send
+ * [tickedFor] names, so a fee changed in the fee sheet, which makes a new send, clears it.
+ */
+internal fun evmFeeConfirm(send: PreparedSend, tickedFor: PreparedSend?, onTick: (Boolean) -> Unit): SendConfirm? {
+    val finding = FeeCheck.check(send.maxFeeWei, send.balanceWei, send.valueWei.takeIf { send.token == null }) ?: return null
+    val fee = EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)
+    val text = FeeCheck.warning("The fee can be up to $fee.", finding, amountText(send), send.chain.symbol)
+    return SendConfirm(text, FeeCheck.TICK, FeeCheck.HINT, ticked = tickedFor === send, onTick = onTick)
+}
 
 private fun amountText(send: PreparedSend): String {
     val token = send.token
