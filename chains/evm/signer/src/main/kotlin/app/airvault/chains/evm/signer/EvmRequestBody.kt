@@ -54,6 +54,7 @@ object EvmRequestBody {
         optional(request.sourceFingerprint) { int(it) }
         optional(request.address) { blob(it, ADDRESS_BYTES) }
         optional(request.origin) { text(it, ParserLimits.MAX_ORIGIN_BYTES) }
+        optional(request.cancelSignData) { blob(it, ParserLimits.MAX_CANCEL_SIGN_DATA_BYTES) }
     }
 
     private fun WireReader.requestOf(): EthSignRequest {
@@ -70,7 +71,12 @@ object EvmRequestBody {
         val fingerprint = optional { int() }
         val address = optional { exact(ADDRESS_BYTES) }
         val origin = optional { text(ParserLimits.MAX_ORIGIN_BYTES) }
-        return EthSignRequest(requestId, signData, dataType, chainId, path, fingerprint, address, origin)
+        // The cancel crosses the sandbox with the rules of the eth-sign-request reader: bytes within the cap, for a transaction only (#2806).
+        val cancelSignData = optional { blob(ParserLimits.MAX_CANCEL_SIGN_DATA_BYTES) }?.also {
+            if (it.isEmpty()) throw WireException("cancelSignData is empty")
+            if (dataType != DataType.TRANSACTION && dataType != DataType.TYPED_TRANSACTION) throw WireException("cancelSignData is only for a transaction")
+        }
+        return EthSignRequest(requestId, signData, dataType, chainId, path, fingerprint, address, origin, cancelSignData)
     }
 
 

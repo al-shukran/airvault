@@ -477,7 +477,7 @@ class SignFlowTest {
     fun aRequestOverTheScanLimitIsRefused() {
         val flow = SignFlow(FakePorts(), WALLET_ID)
         scan(flow, framesOf(messageRequest(signData = ByteArray(120 * 1024) { 1 }), FRAGMENT))
-        assertEquals("The request is larger than 232 KiB.", assertIs<SignStep.Refused>(flow.state.value).reason)
+        assertEquals("The request is larger than 234 KiB.", assertIs<SignStep.Refused>(flow.state.value).reason)
     }
 
     @Test

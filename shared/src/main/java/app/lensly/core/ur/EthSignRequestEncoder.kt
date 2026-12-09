@@ -33,6 +33,8 @@ object EthSignRequestEncoder {
         put(5L, keyPathOf(request))
         put(6L, request.address?.let { Cbor.Bytes(it) })
         put(7L, request.origin?.let { Cbor.Text(it) })
+        // Written only when there is a cancel, so a request without one keeps the bytes a released Lensly reads (#2806).
+        put(8L, request.cancelSignData?.let { Cbor.Bytes(it) })
         return Cbor.Dict(fields)
     }
 

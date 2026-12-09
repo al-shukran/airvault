@@ -13,6 +13,8 @@ class EthSignature(
     val signature: ByteArray,
     /** The origin the signer named, such as "Lensly". Null when it named none. */
     val origin: String?,
+    /** Key 4: the cancel's r || s || v when the signer signed one with the request (#2806). Null when it signed none. */
+    val cancelSignature: ByteArray? = null,
 ) {
     /** Outcome of [decode]. Decoding never throws, so every failure comes back as [Rejected]. */
     sealed interface Result {
@@ -46,12 +48,20 @@ class EthSignature(
             }
 
             val requestId = requestIdOf(fields[1L] ?: malformed("requestId is missing"))
-            val signature = (fields[2L] as? Cbor.Bytes ?: malformed("signature must be a byte string")).value
-            if (signature.size !in EthSignatureEncoder.MIN_SIGNATURE_BYTES..EthSignatureEncoder.MAX_SIGNATURE_BYTES) {
-                malformed("signature must be r || s || v")
-            }
+            val signature = signatureOf(fields[2L], "signature")
             val origin = fields[3L]?.let { (it as? Cbor.Text ?: malformed("origin must be text")).value }
-            return EthSignature(requestId, signature, origin)
+            // A cancel signature that is there must have the form of one: a broken key 4 refuses the whole answer (#2806).
+            val cancelSignature = fields[4L]?.let { signatureOf(it, "cancelSignature") }
+            return EthSignature(requestId, signature, origin, cancelSignature)
+        }
+
+        /** r || s || v: a byte string of 65 to 80 bytes. */
+        private fun signatureOf(item: Cbor?, name: String): ByteArray {
+            val bytes = (item as? Cbor.Bytes ?: malformed("$name must be a byte string")).value
+            if (bytes.size !in EthSignatureEncoder.MIN_SIGNATURE_BYTES..EthSignatureEncoder.MAX_SIGNATURE_BYTES) {
+                malformed("$name must be r || s || v")
+            }
+            return bytes
         }
 
         /** The request ID, with or without its tag 37, which must hold 16 bytes. */

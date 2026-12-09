@@ -15,6 +15,15 @@ import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.psbt.Psbt
 
+/**
+ * The limits Bitcoin asks for. The payload cap stays the one Lensly 1.3.0 reads with: the core's grew for the EVM cancel (#2806), which a PSBT
+ * does not carry beside its data. The parser lowers the core's limits to these, so it reads no more than either allows.
+ */
+internal val BITCOIN_LIMITS = ParserLimits(
+    maxSignDataBytes = ParserLimits.MAX_SIGN_DATA_BYTES,
+    maxPayloadBytes = ParserLimits.MAX_SIGN_DATA_BYTES + 4096,
+)
+
 /** The refusal of a PSBT request whose PSBT does not parse. */
 const val NOT_A_PSBT = "The Bitcoin request is not a valid PSBT."
 
@@ -76,16 +85,17 @@ object BitcoinRequestParser : RequestParser {
         if (urType !in BtcPsbt.REQUEST_UR_TYPES) {
             return ParseOutcome.Refused(WRONG_UR_TYPE)
         }
+        val effective = limits.lowerTo(BITCOIN_LIMITS)
         // The size is checked before the PSBT is decoded, as the other parsers do, so an oversized payload is never read.
-        if (cbor.size > limits.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${limits.maxPayloadBytes} bytes")
+        if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val psbt = try {
             BtcPsbt.fromUr(UR(urType, cbor))
         } catch (e: IllegalArgumentException) {
             return ParseOutcome.Refused(NOT_A_PSBT)
         }
         val body = Psbt.write(psbt).toByteArray()
-        if (body.size > limits.maxSignDataBytes) {
-            return ParseOutcome.Refused("The PSBT is larger than ${limits.maxSignDataBytes} bytes.")
+        if (body.size > effective.maxSignDataBytes) {
+            return ParseOutcome.Refused("The PSBT is larger than ${effective.maxSignDataBytes} bytes.")
         }
         val accounts = accountRefsOf(psbt)
         if (accounts.size > MAX_ACCOUNTS) return ParseOutcome.Refused(TOO_MANY_ACCOUNTS)

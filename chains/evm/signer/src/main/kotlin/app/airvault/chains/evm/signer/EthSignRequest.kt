@@ -2,6 +2,7 @@ package app.airvault.chains.evm.signer
 
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.MalformedPayloadException
 import app.lensly.core.ur.PathStep
@@ -43,6 +44,11 @@ class EthSignRequest(
     /** 20-byte address the wallet asks for. Rabby sends it and MetaMask does not. */
     val address: ByteArray?,
     val origin: String?,
+    /**
+     * Key 8: the unsigned cancel the wallet asks Lensly to sign with this request (#2806), of the same [dataType], chain and key path. Null
+     * when the wallet sent none, as every request before #2806 does. At most [MAX_CANCEL_SIGN_DATA_BYTES], and only for a transaction.
+     */
+    val cancelSignData: ByteArray? = null,
 ) {
     /** Outcome of [decode]. Decoding never throws, so every failure comes back as [Rejected]. */
     sealed interface Result {
@@ -60,8 +66,11 @@ class EthSignRequest(
         /** Largest signData accepted: 64 KiB. */
         const val MAX_SIGN_DATA_BYTES = ParserLimits.MAX_SIGN_DATA_BYTES
 
-        // The other fields are small, so the whole payload has a fixed headroom above the sign data.
-        const val MAX_PAYLOAD_BYTES = MAX_SIGN_DATA_BYTES + 4096
+        /** Largest cancel (key 8) accepted: 1 KiB. An EVM cancel (to the sender, value 0, empty data) is about 120 bytes. */
+        const val MAX_CANCEL_SIGN_DATA_BYTES = ParserLimits.MAX_CANCEL_SIGN_DATA_BYTES
+
+        // The other fields are small, so the whole payload has a fixed headroom above the sign data and the cancel.
+        const val MAX_PAYLOAD_BYTES = ParserLimits.MAX_APP_PAYLOAD_BYTES
 
         /** Decodes the CBOR payload of an eth-sign-request UR. */
         fun decode(urCbor: ByteArray): Result {
@@ -111,7 +120,20 @@ class EthSignRequest(
                 malformed("origin exceeds ${ParserLimits.MAX_ORIGIN_BYTES} bytes")
             }
 
-            return EthSignRequest(requestId, signData, dataType, chainId, path, sourceFingerprint, address, origin)
+            val cancelSignData = fields[8L]?.let { cancelSignDataOf(it, dataType) }
+
+            return EthSignRequest(requestId, signData, dataType, chainId, path, sourceFingerprint, address, origin, cancelSignData)
+        }
+
+        /**
+         * Key 8, the cancel to sign with the request. Only a transaction has a cancel, and the cancel must hold bytes within its cap; any
+         * other key 8 refuses the whole request with the reader fallback sentence, so the cancel adds no refusal text (#2806).
+         */
+        private fun cancelSignDataOf(item: Cbor, dataType: DataType): ByteArray {
+            if (dataType != DataType.TRANSACTION && dataType != DataType.TYPED_TRANSACTION) malformed(READER_FALLBACK)
+            val bytes = (item as? Cbor.Bytes)?.value ?: malformed(READER_FALLBACK)
+            if (bytes.isEmpty() || bytes.size > MAX_CANCEL_SIGN_DATA_BYTES) malformed(READER_FALLBACK)
+            return bytes
         }
 
         private fun fieldsOf(root: Cbor): Map<Long, Cbor> {
@@ -119,7 +141,7 @@ class EthSignRequest(
             val fields = HashMap<Long, Cbor>()
             for ((key, value) in dict.entries) {
                 val number = uintOf(key, "map key")
-                if (number !in 1L..7L) malformed(UNKNOWN_REQUEST)
+                if (number !in 1L..8L) malformed(UNKNOWN_REQUEST)
                 if (fields.put(number, value) != null) malformed("duplicate map key")
             }
             return fields
