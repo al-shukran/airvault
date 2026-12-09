@@ -890,9 +890,12 @@ internal suspend fun TxStore?.recordEvmPending(send: PreparedSend, txid: String,
     val store = this ?: return
     afterBroadcast {
         val network = evmNetwork(send.chain)
+        val id = txIdOf(network, txid)
+        // A row the explorer or a receipt has already ended (a retried broadcast of a mined send answers with its hash) is left as it is.
+        if (store.tx(send.from, id)?.let { it.status != TxStatus.PENDING } == true) return@afterBroadcast
         val self = send.to.equals(send.from, ignoreCase = true)
         val row = LumioTx(
-            id = txIdOf(network, txid),
+            id = id,
             network = network,
             account = send.from,
             hash = txid,
@@ -918,7 +921,7 @@ internal suspend fun TxStore?.recordEvmPending(send: PreparedSend, txid: String,
 internal suspend fun TxStore?.recordEvmReceipt(send: PreparedSend, txid: String, receipt: EvmReceipt) {
     val store = this ?: return
     afterBroadcast {
-        store.endPending(send.from, txIdOf(evmNetwork(send.chain), txid), if (receipt.success) TxStatus.CONFIRMED else TxStatus.FAILED)
+        store.endPending(send.from, txIdOf(evmNetwork(send.chain), txid), receipt)
     }
 }
 

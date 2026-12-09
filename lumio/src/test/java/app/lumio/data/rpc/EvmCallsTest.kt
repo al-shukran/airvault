@@ -81,10 +81,20 @@ class EvmCallsTest {
     @Test
     fun aReceiptReadsWhetherTheTransferSucceeded() {
         answers["eth_getTransactionReceipt"] = "{\"status\":\"0x1\",\"blockNumber\":\"0x10\"}"
-        assertEquals(EvmReceipt(success = true), run(TxReceipt(ETH, hash)))
+        assertEquals(EvmReceipt(success = true, blockNumber = 16L), run(TxReceipt(ETH, hash)))
 
         answers["eth_getTransactionReceipt"] = "{\"status\":\"0x0\",\"blockNumber\":\"0x10\"}"
-        assertEquals(EvmReceipt(success = false), run(TxReceipt(ETH, hash)))
+        assertEquals(EvmReceipt(success = false, blockNumber = 16L), run(TxReceipt(ETH, hash)))
+    }
+
+    @Test
+    fun aReceiptReadsTheFeeItPaidAndItsBlock() {
+        answers["eth_getTransactionReceipt"] = "{\"status\":\"0x0\",\"blockNumber\":\"0x10\",\"gasUsed\":\"0x5208\",\"effectiveGasPrice\":\"0x3b9aca00\"}"
+        assertEquals(EvmReceipt(success = false, feeWei = BigInteger.valueOf(21_000L * 1_000_000_000L), blockNumber = 16L), run(TxReceipt(ETH, hash)))
+
+        // Without an effective gas price the fee is left out, not guessed.
+        answers["eth_getTransactionReceipt"] = "{\"status\":\"0x1\",\"gasUsed\":\"0x5208\"}"
+        assertEquals(EvmReceipt(success = true), run(TxReceipt(ETH, hash)))
     }
 
     @Test

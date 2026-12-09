@@ -7,6 +7,7 @@ import app.lumio.data.db.TxDao
 import app.lumio.data.db.TxRow
 import app.lumio.data.db.TxTermRow
 import app.lumio.data.net.NetworkId
+import app.lumio.data.provider.EvmReceipt
 import java.math.BigInteger
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.delay
@@ -61,12 +62,14 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     }
 
     /**
-     * Gives the pending transaction [txId] of [account] the [status] that its receipt shows. A row that is no longer pending, such as the explorer's row
-     * of the same transaction, is left as it is, and so is a transaction the store does not hold.
+     * Ends the pending transaction [txId] of [account] as its [receipt] shows: confirmed, or failed when it reverted, with the fee it paid and its block
+     * when the receipt reads them. A row that is no longer pending, such as the explorer's row of the same transaction, is left as it is, and so is a
+     * transaction the store does not hold.
      */
-    suspend fun endPending(account: String, txId: String, status: TxStatus) {
+    suspend fun endPending(account: String, txId: String, receipt: EvmReceipt) {
         val tx = tx(account, txId)?.takeIf { it.status == TxStatus.PENDING } ?: return
-        put(listOf(tx.copy(status = status)))
+        val status = if (receipt.success) TxStatus.CONFIRMED else TxStatus.FAILED
+        put(listOf(tx.copy(status = status, fee = receipt.feeWei ?: tx.fee, blockNumber = receipt.blockNumber ?: tx.blockNumber)))
     }
 
     /** The pending transactions of [account] on [network]. A row that does not open is left out. */

@@ -23,6 +23,7 @@ import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -154,6 +155,22 @@ class EvmPendingRowTest {
     }
 
     @Test
+    fun aSendWronglyFoundDroppedComesBackWithTheExplorersRow() = runBlocking {
+        // A lagging receipt read can make the watch find a mined send dropped: the explorer's row of it is stored again on the next refresh.
+        store.recordEvmPending(send(), hash)
+        store.recordEvmDropped(send(), hash)
+        val mined = ExplorerTx.Normal(
+            hash = hash, timestampSec = 9L, blockNumber = 100L, confirmations = 3L, from = from.lowercase(), to = to.lowercase(),
+            valueWei = BigInteger.valueOf(4_850_000L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
+            input = "0x", createdContract = null,
+        )
+        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)))
+
+        assertEquals(TxStatus.CONFIRMED, stored()?.status)
+        assertEquals(100L, stored()?.blockNumber)
+    }
+
+    @Test
     fun aDroppedReportLeavesARowThatIsNoLongerPending() = runBlocking {
         store.recordEvmPending(send(), hash)
         store.recordEvmReceipt(send(), hash, EvmReceipt(success = true))
@@ -169,5 +186,43 @@ class EvmPendingRowTest {
         none.recordEvmReceipt(send(), hash, EvmReceipt(success = true))
         none.recordEvmDropped(send(), hash)
         assertNull(stored())
+    }
+    @Test
+    fun aPendingWriteLeavesTheExplorersMinedRow() = runBlocking {
+        // A retried broadcast of a send that was already mined answers with its hash, after a refresh stored the explorer's row of it.
+        val mined = ExplorerTx.Normal(
+            hash = hash, timestampSec = 9L, blockNumber = 100L, confirmations = 3L, from = from.lowercase(), to = to.lowercase(),
+            valueWei = BigInteger.valueOf(4_850_000L), gasUsed = BigInteger.valueOf(21_000L), gasPrice = BigInteger.ONE, failed = false,
+            input = "0x", createdContract = null,
+        )
+        store.put(listOf(mined).toLumioTxs(from, network, TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18)))
+
+        store.recordEvmPending(send(), hash)
+        assertEquals(TxStatus.CONFIRMED, stored()?.status)
+        assertEquals(100L, stored()?.blockNumber)
+        assertEquals(BigInteger.valueOf(21_000L), stored()?.fee)
+    }
+
+    @Test
+    fun aReceiptEndsPendingWithTheFeeItPaidAndItsBlock() = runBlocking {
+        store.recordEvmPending(send(), hash)
+
+        store.recordEvmReceipt(send(), hash, EvmReceipt(success = true, feeWei = BigInteger.valueOf(52_500_000_000_000L), blockNumber = 7_001L))
+        val tx = assertNotNull(stored())
+        assertEquals(TxStatus.CONFIRMED, tx.status)
+        assertEquals(BigInteger.valueOf(52_500_000_000_000L), tx.fee)
+        assertEquals(7_001L, tx.blockNumber)
+    }
+
+    @Test
+    fun theSendRouteWritesEndsAndRemovesThePendingRow() {
+        // The helpers above are what the send route and the history refresh call: these are the calls that make a real send pending and end it.
+        val routes = File("src/main/java/app/lumio/SendRoutes.kt").readText()
+        val app = File("src/main/java/app/lumio/LumioApp.kt").readText()
+
+        assertTrue("vault?.txs.recordEvmPending(send, txid)" in routes, "the broadcast writes the pending row")
+        assertTrue(Regex("""onReceipt = \{ hash, receipt -> .*\.recordEvmReceipt\(now\.send, hash, receipt\)""").containsMatchIn(routes), "the watch ends the row by its receipt")
+        assertTrue(Regex("""onDropped = \{ hash -> .*\.recordEvmDropped\(now\.send, hash\)""").containsMatchIn(routes), "the watch removes a dropped row")
+        assertTrue("pendingReads = evmPendingReads(vault, chains)" in app, "each history refresh settles the pending rows")
     }
 }

@@ -101,7 +101,7 @@ class TxHistory(
                 when {
                     receipt != null -> {
                         dropNoticed.remove(key)
-                        store.endPending(address, tx.id, if (receipt.success) TxStatus.CONFIRMED else TxStatus.FAILED)
+                        store.endPending(address, tx.id, receipt)
                     }
                     !used -> dropNoticed.remove(key)
                     dropNoticed.add(key) -> Unit
