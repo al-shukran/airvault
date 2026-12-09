@@ -182,6 +182,7 @@ internal fun PairWalletRoute(navController: NavHostController, gate: VaultGate, 
         },
         checkPassword = { password -> checkAppPassword(gate, password) },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
+        onUnreadable = { navController.openHidden(HiddenRoute.UNREADABLE_WALLET) },
         onOpenApps = { walletId -> navController.openHidden(HiddenRoute.apps(walletId)) },
         onDone = {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -217,8 +218,10 @@ internal fun PairWizard(
      * password, so a caller that does not check one never shows the code.
      */
     checkPassword: suspend (CharArray) -> PasswordCheck = { PasswordCheck.Rejected },
-    /** The check could not read the vault, or the wallet's secret cannot be read, so the wizard leaves for the unavailable notice. */
+    /** The check could not read the vault, so the wizard leaves for the unavailable notice. */
     onUnavailable: () -> Unit = {},
+    /** The wallet's stored secret cannot be read, so the wizard leaves for the notice that the wallet could not be read. */
+    onUnreadable: () -> Unit = {},
     /** Opens the Apps of the wallet with the id it is given, where the owner installs an App that a code needs. */
     onOpenApps: (walletId: String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -236,7 +239,7 @@ internal fun PairWizard(
     val isMnemonic = chosen?.kind == WalletKind.MNEMONIC
     // The code is built only when the owner reaches it and the App Password is right, from public wallet data. Lumio needs one App of the
     // wallet, and Rabby and MetaMask need the Ethereum App, so a wallet without them has no code, only a notice.
-    // A wallet whose stored secret cannot be read has no code: the wizard leaves for the unavailable notice, as the reveal path does.
+    // A wallet whose stored secret cannot be read has no code: the wizard leaves for the notice that the wallet could not be read.
     val code by produceState<PairCode?>(initialValue = null, chosen, inCode, format, isMnemonic, codeUnlocked) {
         value = try {
             when {
@@ -253,7 +256,7 @@ internal fun PairWizard(
                 }
             }
         } catch (e: UnreadableSecret) {
-            onUnavailable()
+            onUnreadable()
             null
         }
     }

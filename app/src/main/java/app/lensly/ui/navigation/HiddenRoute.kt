@@ -14,6 +14,9 @@ internal object HiddenRoute {
     const val UNLOCK = GateRoutes.UNLOCK
     const val UNAVAILABLE = GateRoutes.UNAVAILABLE
 
+    // The notice for a wallet whose stored secret cannot be read: the unavailable notice, with a line about the wallet.
+    const val UNREADABLE_WALLET = "unreadable-wallet"
+
     // Wallets.
     const val HOME = "home"
     // Every wallet as a card, reached from All wallets on Home or from the dock.

@@ -24,6 +24,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import app.lensly.BuildConfig
@@ -65,6 +66,8 @@ import app.lensly.ui.flow.AccountExportGate
 import app.lensly.ui.flow.PairWalletRoute
 import app.lensly.ui.flow.SignWalletRoute
 import app.lensly.ui.flow.checkAppPassword
+import app.lensly.ui.gate.UNREADABLE_WALLET_MESSAGE
+import app.lensly.ui.gate.UnavailableScreen
 import app.lensly.ui.home.ActivityScreen
 import app.lensly.ui.home.AlgorandAccountsScreen
 import app.lensly.ui.home.BitcoinAccountsScreen
@@ -129,6 +132,10 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
         HiddenBackdrop { PassphraseBackupRoute(navController, gate, entry) }
     }
     vaultComposable(HiddenRoute.WALLETS) { HiddenBackdrop { WalletsRoute(navController, gate) } }
+    // Drawn as the gate draws the unavailable notice, and Close locks the vault and returns to the camera in the same way.
+    composable(HiddenRoute.UNREADABLE_WALLET) {
+        HiddenBackdrop { UnavailableScreen(onClose = { leaveHidden(navController, gate) }, message = UNREADABLE_WALLET_MESSAGE) }
+    }
     vaultComposable(HiddenRoute.PAIR, motion = NavMotion.RISE) { HiddenBackdrop { PairWalletRoute(navController, gate, walletId = null) } }
     vaultComposable(HiddenRoute.DETAIL, arguments = walletIdArguments()) { entry ->
         HiddenBackdrop { DetailRoute(navController, gate, entry.walletId()) }
@@ -1183,7 +1190,7 @@ internal fun RequireDraft(navController: NavHostController, ready: Boolean) {
 
 /**
  * Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. A wallet whose stored secret cannot be read leads to
- * the unavailable notice, as the reveal path does. Cancellation passes through.
+ * the notice that the wallet could not be read, as the reveal path does. Cancellation passes through.
  */
 internal suspend fun whileUnlocked(
     navController: NavHostController,
@@ -1199,7 +1206,7 @@ internal suspend fun whileUnlocked(
         leaveHidden(navController, gate)
     } catch (e: UnreadableSecret) {
         // A wallet whose stored secret cannot be read derives and saves nothing.
-        navController.openHidden(HiddenRoute.UNAVAILABLE)
+        navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
     }
 }
 

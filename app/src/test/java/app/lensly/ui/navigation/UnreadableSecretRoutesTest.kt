@@ -36,9 +36,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Every hidden screen that reads a wallet's seed, with a wallet whose stored secret cannot be read (a raw 00 byte in its passphrase, a form
- * writeUTF never writes). Each one leads to the unavailable notice, as the reveal path does, derives nothing and saves nothing, and the app
- * does not crash (#2996).
+ * Every hidden screen that reads a wallet's seed, with a wallet whose stored secret cannot be read: a raw 00 byte in its passphrase (a form
+ * writeUTF never writes), a sealed file that does not open, or twelve words that make no seed. Each one leads to the notice that the wallet
+ * could not be read, derives nothing and saves nothing, and the app does not crash (#2996).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h640dp-port-mdpi")
@@ -71,7 +71,7 @@ class UnreadableSecretRoutesTest {
     }
 
     @Test
-    fun addingASolanaAccountLeadsToTheUnavailableNotice() {
+    fun addingASolanaAccountLeadsToTheUnreadableWalletNotice() {
         val id = walletWith(WalletApp.SOLANA)
         val nav = show(HiddenRoute.app(id, WalletApp.SOLANA))
         waitForText("Solana Accounts")
@@ -79,12 +79,12 @@ class UnreadableSecretRoutesTest {
 
         compose.onNodeWithText("Add Account").performClick()
 
-        assertUnavailable(nav)
+        assertUnreadable(nav)
         assertEquals(1, store.solanaKeys(id).size, "nothing is saved")
     }
 
     @Test
-    fun addingAnAlgorandAccountLeadsToTheUnavailableNotice() {
+    fun addingAnAlgorandAccountLeadsToTheUnreadableWalletNotice() {
         val id = walletWith(WalletApp.ALGORAND)
         val nav = show(HiddenRoute.app(id, WalletApp.ALGORAND))
         waitForText("Algorand Accounts")
@@ -92,12 +92,12 @@ class UnreadableSecretRoutesTest {
 
         compose.onNodeWithText("Add Account").performClick()
 
-        assertUnavailable(nav)
+        assertUnreadable(nav)
         assertEquals(1, store.algorandKeys(id).size, "nothing is saved")
     }
 
     @Test
-    fun addingAnEthereumAccountLeadsToTheUnavailableNotice() {
+    fun addingAnEthereumAccountLeadsToTheUnreadableWalletNotice() {
         val id = walletWith(WalletApp.ETHEREUM)
         val nav = show(HiddenRoute.app(id, WalletApp.ETHEREUM))
         waitForText("Ethereum Accounts")
@@ -105,13 +105,13 @@ class UnreadableSecretRoutesTest {
 
         compose.onNodeWithText("Add Account").performClick()
 
-        assertUnavailable(nav)
+        assertUnreadable(nav)
         assertEquals(1, store.meta(id)?.accountCount, "nothing is saved")
     }
 
     /** The install reads the seed for the App's first account. A secret that cannot be read is not a failed save. */
     @Test
-    fun installingAnAppLeadsToTheUnavailableNoticeAndNotToAFailedSave() {
+    fun installingAnAppLeadsToTheUnreadableWalletNoticeAndNotToAFailedSave() {
         val id = newWallet()
         makeSecretUnreadable(id)
         val nav = show(HiddenRoute.apps(id))
@@ -119,14 +119,14 @@ class UnreadableSecretRoutesTest {
 
         compose.onAllNodesWithText("Install").onFirst().performClick()
 
-        assertUnavailable(nav)
+        assertUnreadable(nav)
         compose.onNodeWithText("The change could not be saved. Try again.").assertDoesNotExist()
         assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(id), "nothing is installed")
     }
 
     /** A bulk run reads the seed. A secret that cannot be read is not shown as a failed run. */
     @Test
-    fun aBulkRunLeadsToTheUnavailableNotice() {
+    fun aBulkRunLeadsToTheUnreadableWalletNotice() {
         val id = walletWith(WalletApp.SOLANA)
         makeSecretUnreadable(id)
         val nav = show(HiddenRoute.bulk(id, WalletApp.SOLANA))
@@ -135,9 +135,52 @@ class UnreadableSecretRoutesTest {
         compose.onNode(hasSetTextAction()).performTextInput("2")
         compose.onNodeWithText("Generate 2 Accounts").performClick()
 
-        assertUnavailable(nav)
+        assertUnreadable(nav)
         compose.onNodeWithText("Run failed. Nothing was saved").assertDoesNotExist()
         assertEquals(1, store.solanaKeys(id).size, "nothing is saved")
+    }
+
+    /** The secret file is there but does not open, so the store reads no secret from it. That is an unreadable wallet, not a missing one. */
+    @Test
+    fun addingAnAccountOfAWalletWhoseSecretFileDoesNotOpenLeadsToTheUnreadableWalletNotice() {
+        val id = walletWith(WalletApp.SOLANA)
+        val nav = show(HiddenRoute.app(id, WalletApp.SOLANA))
+        waitForText("Solana Accounts")
+        damageSealedSecret(id)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        assertUnreadable(nav)
+        assertEquals(1, store.solanaKeys(id).size, "nothing is saved")
+    }
+
+    /** Twelve words decode, but they make no seed. */
+    @Test
+    fun addingAnAccountOfAWalletWhoseSecretMakesNoSeedLeadsToTheUnreadableWalletNotice() {
+        val id = walletWith(WalletApp.SOLANA)
+        val nav = show(HiddenRoute.app(id, WalletApp.SOLANA))
+        waitForText("Solana Accounts")
+        storeTwelveWords(id)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        assertUnreadable(nav)
+        assertEquals(1, store.solanaKeys(id).size, "nothing is saved")
+    }
+
+    /** Twelve words make no seed, so the install cannot add the App's first account. That is not a wallet whose Apps cannot change. */
+    @Test
+    fun installingAnAppOfAWalletWhoseSecretMakesNoSeedLeadsToTheUnreadableWalletNotice() {
+        val id = newWallet()
+        storeTwelveWords(id)
+        val nav = show(HiddenRoute.apps(id))
+        waitForText("Install")
+
+        compose.onAllNodesWithText("Install").onFirst().performClick()
+
+        assertUnreadable(nav)
+        compose.onNodeWithText("This wallet's Apps cannot be changed.").assertDoesNotExist()
+        assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(id), "nothing is installed")
     }
 
     /** A wallet with its Bitcoin account and the first account of [app]. */
@@ -151,6 +194,19 @@ class UnreadableSecretRoutesTest {
         val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag
         val passphrase = listOf(0x61.toByte(), 0x00.toByte())
         session.putRecord(id, WalletRecords.SECRET, (head + 1.toByte() + 0.toByte() + passphrase.size.toByte() + passphrase).toByteArray())
+    }
+
+    /** Changes one byte of the sealed secret file of wallet [id], so it no longer opens. */
+    private fun damageSealedSecret(id: String) {
+        val file = VaultLayout(tmp.root).walletRecordFile(id, WalletRecords.SECRET)
+        val sealed = file.readBytes()
+        sealed[sealed.size / 2] = (sealed[sealed.size / 2].toInt() xor 1).toByte()
+        file.writeBytes(sealed)
+    }
+
+    /** Overwrites the stored secret of wallet [id] with twelve words, which decode but make no seed. */
+    private fun storeTwelveWords(id: String) {
+        session.putRecord(id, WalletRecords.SECRET, WalletRecords.encodeSecret(words.take(12), null))
     }
 
     /** Shows the hidden graph over the camera and opens [route] in it. Returns the controller, for the back stack. */
@@ -172,8 +228,11 @@ class UnreadableSecretRoutesTest {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
-    private fun assertUnavailable(nav: NavHostController) {
-        compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == HiddenRoute.UNAVAILABLE }
-        waitForText("Lensly cannot open on this device.")
+    /** The unavailable notice with the line about the wallet, not the line about the device. */
+    private fun assertUnreadable(nav: NavHostController) {
+        compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == HiddenRoute.UNREADABLE_WALLET }
+        waitForText("This wallet could not be read.")
+        compose.onNodeWithText("Not Available", ignoreCase = true).assertExists()
+        compose.onNodeWithText("Lensly cannot open on this device.").assertDoesNotExist()
     }
 }

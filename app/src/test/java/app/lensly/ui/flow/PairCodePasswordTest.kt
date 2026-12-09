@@ -188,32 +188,82 @@ class PairCodePasswordTest {
         assertEquals(listOf(wallet.id), opened)
     }
 
-    /** The AirVault code derives the seed. A wallet whose stored secret cannot be read has no code: the wizard leaves for the notice (#2996). */
+    /** The AirVault code derives the seed. A wallet whose stored secret cannot be read has no code: the wizard leaves for the notice that the wallet could not be read (#2996). */
     @Test
-    fun aLumioCodeOfAWalletWhoseSecretCannotBeReadLeavesForTheUnavailableNotice() = withUnreadableSecret { store, id ->
+    fun aLumioCodeOfAWalletWhoseSecretCannotBeReadLeavesForTheUnreadableWalletNotice() = withUnreadableSecret { store, id ->
+        var unreadable = 0
         var unavailable = 0
-        showCode(check = { PasswordCheck.Accepted }, onUnavailable = { unavailable++ }, lumioParts = { store.pairingParts(id, brotli = null) })
+        showCode(
+            check = { PasswordCheck.Accepted },
+            onUnavailable = { unavailable++ },
+            onUnreadable = { unreadable++ },
+            lumioParts = { store.pairingParts(id, brotli = null) },
+        )
         type(APP_PASSWORD)
         pressDone()
 
-        compose.waitUntil(timeoutMillis = 5_000) { unavailable == 1 }
+        compose.waitUntil(timeoutMillis = 5_000) { unreadable == 1 }
+        assertEquals(0, unavailable, "the notice is about the wallet, not the device")
         compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
     }
 
     /** A Rabby code first completes the last page of accounts, which derives the seed. A secret that cannot be read leaves for the notice. */
     @Test
-    fun aRabbyCodeOfAWalletWhoseSecretCannotBeReadLeavesForTheUnavailableNotice() = withUnreadableSecret { store, id ->
+    fun aRabbyCodeOfAWalletWhoseSecretCannotBeReadLeavesForTheUnreadableWalletNotice() = withUnreadableSecret { store, id ->
+        var unreadable = 0
         var unavailable = 0
         showCode(
             RABBY_OPTION,
             check = { PasswordCheck.Accepted },
             onUnavailable = { unavailable++ },
+            onUnreadable = { unreadable++ },
             ethereumParts = { store.ethereumPairingParts(id, "MAIN") },
         )
         type(APP_PASSWORD)
         pressDone()
 
-        compose.waitUntil(timeoutMillis = 5_000) { unavailable == 1 }
+        compose.waitUntil(timeoutMillis = 5_000) { unreadable == 1 }
+        assertEquals(0, unavailable, "the notice is about the wallet, not the device")
+        compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
+        assertEquals(1, store.meta(id)?.accountCount, "no account is added")
+    }
+
+    /** The secret file is there but does not open: an unreadable wallet, not a missing one. */
+    @Test
+    fun aLumioCodeOfAWalletWhoseSecretFileDoesNotOpenLeavesForTheUnreadableWalletNotice() = withUnreadableSecret(Damage.SEALED_FILE) { store, id ->
+        var unreadable = 0
+        var unavailable = 0
+        showCode(
+            check = { PasswordCheck.Accepted },
+            onUnavailable = { unavailable++ },
+            onUnreadable = { unreadable++ },
+            lumioParts = { store.pairingParts(id, brotli = null) },
+        )
+        type(APP_PASSWORD)
+        pressDone()
+
+        compose.waitUntil(timeoutMillis = 5_000) { unreadable == 1 }
+        assertEquals(0, unavailable, "the notice is about the wallet, not the device")
+        compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
+    }
+
+    /** Twelve words decode, but they make no seed. */
+    @Test
+    fun aRabbyCodeOfAWalletWhoseSecretMakesNoSeedLeavesForTheUnreadableWalletNotice() = withUnreadableSecret(Damage.TWELVE_WORDS) { store, id ->
+        var unreadable = 0
+        var unavailable = 0
+        showCode(
+            RABBY_OPTION,
+            check = { PasswordCheck.Accepted },
+            onUnavailable = { unavailable++ },
+            onUnreadable = { unreadable++ },
+            ethereumParts = { store.ethereumPairingParts(id, "MAIN") },
+        )
+        type(APP_PASSWORD)
+        pressDone()
+
+        compose.waitUntil(timeoutMillis = 5_000) { unreadable == 1 }
+        assertEquals(0, unavailable, "the notice is about the wallet, not the device")
         compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
         assertEquals(1, store.meta(id)?.accountCount, "no account is added")
     }
@@ -266,6 +316,7 @@ class PairCodePasswordTest {
         paired: WalletMeta = wallet,
         check: suspend (CharArray) -> PasswordCheck,
         onUnavailable: () -> Unit = {},
+        onUnreadable: () -> Unit = {},
         lumioParts: suspend (WalletMeta) -> List<String> = { meta ->
             built += meta
             listOf("ur:x-airvault-pairing/1-1/aa")
@@ -288,6 +339,7 @@ class PairCodePasswordTest {
                     ethereumParts = ethereumParts,
                     checkPassword = check,
                     onUnavailable = onUnavailable,
+                    onUnreadable = onUnreadable,
                     onOpenApps = onOpenApps,
                 )
             }
@@ -322,20 +374,42 @@ class PairCodePasswordTest {
         compose.waitForIdle()
     }
 
-    /**
-     * Runs [block] on a vault holding one wallet with every App installed, whose stored secret was then overwritten with one whose passphrase
-     * holds a raw 00 byte, a form writeUTF never writes.
-     */
-    private fun withUnreadableSecret(block: (WalletStore, String) -> Unit) {
-        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+    /** How a test makes a stored secret unreadable. */
+    private enum class Damage {
+        /** A raw 00 byte in the passphrase, a form writeUTF never writes. */
+        RAW_ZERO,
+
+        /** One changed byte in the sealed file, so the record does not open. */
+        SEALED_FILE,
+
+        /** Twelve words, which decode but make no seed. */
+        TWELVE_WORDS,
+    }
+
+    /** Runs [block] on a vault holding one wallet with every App installed, whose stored secret was then made unreadable as [damage] says. */
+    private fun withUnreadableSecret(damage: Damage = Damage.RAW_ZERO, block: (WalletStore, String) -> Unit) {
+        val layout = VaultLayout(tmp.root)
+        val session = VaultSession(layout, MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
         try {
             val store = WalletStore(session)
             val words = List(23) { "abandon" } + "art"
             val id = store.create(name = "MAIN", deviceGenerated = false, words = words, passphrase = null, nowMs = 1L)
             store.installAll(id)
-            val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag
-            val passphrase = listOf(0x61.toByte(), 0x00.toByte())
-            session.putRecord(id, WalletRecords.SECRET, (head + 1.toByte() + 0.toByte() + passphrase.size.toByte() + passphrase).toByteArray())
+            when (damage) {
+                Damage.RAW_ZERO -> {
+                    val head = WalletRecords.encodeSecret(words, null).dropLast(1) // the last byte is the "no passphrase" flag
+                    val passphrase = listOf(0x61.toByte(), 0x00.toByte())
+                    val bytes = (head + 1.toByte() + 0.toByte() + passphrase.size.toByte() + passphrase).toByteArray()
+                    session.putRecord(id, WalletRecords.SECRET, bytes)
+                }
+                Damage.SEALED_FILE -> {
+                    val file = layout.walletRecordFile(id, WalletRecords.SECRET)
+                    val sealed = file.readBytes()
+                    sealed[sealed.size / 2] = (sealed[sealed.size / 2].toInt() xor 1).toByte()
+                    file.writeBytes(sealed)
+                }
+                Damage.TWELVE_WORDS -> session.putRecord(id, WalletRecords.SECRET, WalletRecords.encodeSecret(words.take(12), null))
+            }
             block(store, id)
         } finally {
             session.close()

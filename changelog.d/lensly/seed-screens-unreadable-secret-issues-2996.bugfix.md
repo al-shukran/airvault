@@ -1,1 +1,1 @@
-Lensly shows its unavailable notice, instead of closing or saying the change could not be saved, when Add Account, Install, Bulk Generate or a pairing code needs the recovery words of a wallet whose stored words cannot be read.
+Lensly shows the notice "This wallet could not be read.", instead of closing, saying the change could not be saved, or saying Lensly cannot open on this device, when Add Account, Install, Bulk Generate, a pairing code or Show Secret needs the secret of a wallet whose stored secret cannot be read.
