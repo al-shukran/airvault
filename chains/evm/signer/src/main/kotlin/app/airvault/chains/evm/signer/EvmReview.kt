@@ -165,7 +165,9 @@ class EvmReviewBuilder(
             request.origin?.let { origin ->
                 val field = FieldPath("evm.origin")
                 decoded += field
-                header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field)
+                // A claimed origin with a character outside basic Latin can look the same as another origin, so its row says so.
+                val notes = if (outsideBasicLatin(origin)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
+                header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field, notes = notes)
             }
         }
 

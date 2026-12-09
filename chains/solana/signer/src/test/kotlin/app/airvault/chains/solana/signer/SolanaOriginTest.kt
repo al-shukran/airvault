@@ -46,6 +46,15 @@ class SolanaOriginTest {
         assertTrue(review.warnings.none { it.level == Danger.BLOCK })
     }
 
+    /** A claimed origin with a letter outside basic Latin can look like another origin: its row carries that note after the origin note (#2942). */
+    @Test
+    fun anOriginOutsideBasicLatinHasTheBasicLatinNote() {
+        val row = assertIs<SolanaRequestCheck.Result.Ok>(checked("\u0430pple.com")).review.toReview()
+            .sections.flatMap { it.rows }.single { it.label == "Claimed by Request (Not Verified)" }
+
+        assertEquals(listOf("Named by the wallet. Lensly cannot verify it.", "Has letters or marks outside basic Latin. Other text can look the same."), row.notes)
+    }
+
     @Test
     fun anOriginWithAControlOrInvisibleCharacterIsRefused() {
         assertEquals(SolanaRequestCheck.UNREADABLE_ORIGIN, assertIs<SolanaRequestCheck.Result.Refused>(checked("sol\u0007flare")).reason)

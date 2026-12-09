@@ -204,7 +204,7 @@ private fun AlgorandRequestReview.accounting(chain: ChainId): List<Accounted> {
     val (sender, signed) = signedFields().map { accounted(it, chain) }.partition { it.path == Fields.sender }
     // The claimed origin from the request, not signed: shown after the sender. The review counts it as decoded.
     val claimedOrigin = origin?.let {
-        Accounted(Fields.origin, listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))))
+        Accounted(Fields.origin, listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE) + basicLatinNotes(DisplayValue.Text(it)))))
     }
     return sender + listOfNotNull(claimedOrigin) + signed
 }
