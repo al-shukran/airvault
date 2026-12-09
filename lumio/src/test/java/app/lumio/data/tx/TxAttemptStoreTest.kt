@@ -421,6 +421,7 @@ class TxAttemptStoreTest {
         assertEquals(TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6), attempt.asset)
         assertEquals(plan.toAddress, attempt.recipient)
         assertEquals(AttemptFeeDetail.Algorand, attempt.feeDetail)
+        assertEquals(plan.fromAddress, attempt.account)
     }
 
     @Test
