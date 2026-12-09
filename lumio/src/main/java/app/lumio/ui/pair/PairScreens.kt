@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +50,9 @@ import app.lumio.ui.scan.rememberCameraAccess
  * The camera scan for a pairing code: the Pair with Lensly page, with the live camera in its frame. [progress] fills the bar for an animated code, [status]
  * says what the scan is doing, and [complete] shows the check. The page draws the whole frame, so the scanner draws none of its own: while the scanner
  * cannot read, the status line says so in place of [status], unless [status] is a refusal ([refused]): a refusal is the only text that says why the
- * pairing did not open, so it outranks the scanner's notice and is spoken when it appears (issue #2939). [frameSource] is for tests, which pass their
- * own frames.
+ * pairing did not open, so it outranks the scanner's notice and is spoken when it appears (issue #2939). The Camera Denied note takes the camera's
+ * place and shows no refusal, so a refusal it would hide is handed to [onRefusalHidden], which clears it: the scan never holds a refusal it does not
+ * show (issue #3012). [frameSource] is for tests, which pass their own frames.
  */
 @Composable
 fun PairScanScreen(
@@ -60,12 +62,14 @@ fun PairScanScreen(
     onText: (String) -> Unit,
     complete: Boolean = false,
     refused: Boolean = false,
+    onRefusalHidden: () -> Unit = {},
     frameSource: FrameSource? = null,
 ) {
     val camera = rememberCameraAccess(frameSource)
     val context = LocalContext.current
     val denied = camera.refused && !camera.granted
     var unreadable by remember { mutableStateOf(false) }
+    LaunchedEffect(denied, refused) { if (denied && refused) onRefusalHidden() }
     PairWithLensly(
         chrome = chrome,
         progress = progress,
