@@ -87,10 +87,18 @@ private const val CAPTION_ALPHA = 1f
  * The viewfinder of the pairing scan, as the mock draws its frame: the camera in [viewport] over a dark backdrop, with rounded corners, four paper
  * corner brackets, the [caption] on one line under them and, under it, a bar of 20 segments that fills with [progress] (all of it when the code is
  * [complete]). The tick per part and the success haptic are the same as the other viewfinders'. The art is drawn over the camera and takes no part in
- * reading the code.
+ * reading the code. A screen reader speaks the caption when it appears if it is a notice: the decode failure, the stall hint, or any caption the caller
+ * marks as an [alert] (a refusal).
  */
 @Composable
-fun SegmentedViewfinder(progress: Float?, complete: Boolean, caption: String, modifier: Modifier = Modifier, viewport: @Composable (Modifier) -> Unit) {
+fun SegmentedViewfinder(
+    progress: Float?,
+    complete: Boolean,
+    caption: String,
+    modifier: Modifier = Modifier,
+    alert: Boolean = false,
+    viewport: @Composable (Modifier) -> Unit,
+) {
     ScanFeedback(progress = progress, complete = complete)
     val filled = if (complete) SEGMENTS else ((progress ?: 0f) * SEGMENTS).roundToInt().coerceIn(0, SEGMENTS)
     val paper = LocalClearAirPalette.current.paper
@@ -99,7 +107,7 @@ fun SegmentedViewfinder(progress: Float?, complete: Boolean, caption: String, mo
         Box(modifier = Modifier.fillMaxSize().drawBehind { drawCameraScrim(); drawCameraBrackets(paper) })
         Text(
             text = caption,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = CAPTION_BOTTOM).semantics { if (isAlert(caption)) liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = CAPTION_BOTTOM).semantics { if (alert || isAlert(caption)) liveRegion = LiveRegionMode.Polite },
             style = ClearAirType.time,
             color = paper.copy(alpha = CAPTION_ALPHA),
             textAlign = TextAlign.Center,

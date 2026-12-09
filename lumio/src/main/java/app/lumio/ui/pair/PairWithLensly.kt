@@ -68,8 +68,8 @@ sealed interface PairChrome {
 /**
  * The Pair with Lensly page (mock step 10, and K6 when the camera is refused): the two steps, the camera, what the scan says, and what Lumio reads,
  * with Where Is Pair on Lensly? at the foot. The first run and the manual pairing both show this page, so they cannot drift apart: only the [chrome]
- * around it differs. [progress] is how much of an animated code is in, and [status] says what the scan is doing. The camera is [viewport], or the
- * Camera Denied note when it is [denied], and then Open Settings joins the foot.
+ * around it differs. [progress] is how much of an animated code is in, and [status] says what the scan is doing; [alert] speaks it when it appears.
+ * The camera is [viewport], or the Camera Denied note when it is [denied], and then Open Settings joins the foot.
  */
 @Composable
 fun PairWithLensly(
@@ -79,6 +79,7 @@ fun PairWithLensly(
     complete: Boolean,
     denied: Boolean,
     onOpenSettings: () -> Unit,
+    alert: Boolean = false,
     viewport: @Composable (Modifier) -> Unit,
 ) {
     var help by remember { mutableStateOf(false) }
@@ -93,7 +94,7 @@ fun PairWithLensly(
                 textWidth = PAIR_CAMERA_DENIED_WIDTH,
             )
         } else {
-            SegmentedViewfinder(progress = progress, complete = complete, caption = status, viewport = viewport)
+            SegmentedViewfinder(progress = progress, complete = complete, caption = status, alert = alert, viewport = viewport)
             Spacer(Modifier.height(12.dp))
             Text(text = PAIR_PUBLIC_ONLY, style = PageSmall, color = LocalClearAirPalette.current.ink2)
         }

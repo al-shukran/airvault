@@ -24,6 +24,16 @@ const val RECIPIENT_NOT_TOKEN_ACCOUNT = "The recipient's token account address b
  */
 object SolanaSplSend {
     /**
+     * The priority fee of a token send when the Priority Fee switch is [priority]: the nonce advance, the price instruction itself (both builtins), the
+     * token transfer, and the token account's creation when [recipientAccountExists] is false. Zero when the switch is off.
+     */
+    fun sendPriorityFee(priority: Boolean, recipientAccountExists: Boolean): Long {
+        if (!priority) return 0L
+        val units = 2 * SolanaPriorityFee.SYSTEM_UNITS + SolanaPriorityFee.PROGRAM_UNITS + if (recipientAccountExists) 0L else SolanaPriorityFee.PROGRAM_UNITS
+        return SolanaPriorityFee.lamports(units)
+    }
+
+    /**
      * Whether the recipient already has a token account for the mint, from the account read at its address: null when no account is there. Throws
      * IllegalArgumentException, with the owner's words, when an account is there that the token program does not own. Such an account blocks the
      * new token account, so the send would fail on the network after it is signed.
@@ -57,10 +67,7 @@ object SolanaSplSend {
         require(amount > 0UL) { "Enter an amount above 0" }
         require(balance.amount >= BigInteger(amount.toString())) { "This account does not hold enough of this token." }
         val rent = if (recipientAccountExists) 0L else rentLamports
-        // The units the priority fee pays for: the nonce advance, the price instruction itself (both builtins), the token transfer, and the token
-        // account's creation when it is made.
-        val units = 2 * SolanaPriorityFee.SYSTEM_UNITS + SolanaPriorityFee.PROGRAM_UNITS + if (recipientAccountExists) 0L else SolanaPriorityFee.PROGRAM_UNITS
-        val priorityFee = if (priority) SolanaPriorityFee.lamports(units) else 0L
+        val priorityFee = sendPriorityFee(priority, recipientAccountExists)
         val needed = BigInteger.valueOf(SOLANA_FEE_LAMPORTS + priorityFee + SOLANA_RENT_RESERVE_LAMPORTS + rent)
         require(sol >= needed) { "This account does not hold enough SOL for the fee, the rent reserve and any new token account." }
         return SolanaSendPlan(

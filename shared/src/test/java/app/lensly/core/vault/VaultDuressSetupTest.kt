@@ -2,8 +2,10 @@ package app.lensly.core.vault
 
 import app.lensly.ui.camera.PhotoStore
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -89,6 +91,90 @@ class VaultDuressSetupTest {
         real.close()
         key.fill(0)
     }
+
+    @Test
+    fun oneReleaseTriesEveryFolderWhenEachHasAStrayThatCannotBeOverwritten() {
+        // #2956: the first folder whose stray could not be overwritten ended the release, so the later folders kept their wallets.
+        val real = unlocked(P1)
+        val ids = listOf(real.createWallet(), real.createWallet())
+        val key = real.copyOfVaultKey()
+        val side = real.side
+        real.close()
+        val strays = ids.map { strayThatCannotBeOverwritten(layout.walletDir(it)) }
+        val pad = WalletPad(layout, keys, key, side)
+
+        assertFailsWith<IOException> { pad.release(ids) }
+
+        assertTrue(strays.none { it.exists() }, "a stray survived")
+        for (id in ids) {
+            assertNull(WalletFolder.walletKeyOf(keys, layout.walletDir(id), key, id), "the Vault Key still opens $id")
+            assertTrue(WalletFolder.isUnused(layout.walletDir(id)), "$id is an unused slot")
+        }
+        // A folder whose release threw is not listed as free, so the next cleanup releases it again.
+        assertEquals(emptySet(), pad.freeSlots() intersect ids.toSet())
+        key.fill(0)
+    }
+
+    @Test
+    fun aPromotionCleanupReleasesEveryOldWalletAndShredsThePoolWhenEachFolderHasAStrayThatCannotBeOverwritten() {
+        // #2956: the first old wallet folder that failed ended the cleanup, so the later folders kept the old wallet and the pool was not shredded.
+        val real = unlocked(P1)
+        val ids = listOf(real.createWallet(), real.createWallet())
+        setDuress(real).fill(0)
+        val realKey = real.copyOfVaultKey()
+        real.close()
+        val strays = ids.map { strayThatCannotBeOverwritten(layout.walletDir(it)) }
+        val poolStray = File(layout.reviewPool.apply { mkdirs() }, "stray.bin").apply { writeBytes(ByteArray(64)) }
+
+        val promoted = unlocked(P2)
+        awaitCleanup()
+        promoted.close()
+
+        assertTrue(strays.none { it.exists() }, "a stray survived")
+        for (id in ids) {
+            assertNull(WalletFolder.walletKeyOf(keys, layout.walletDir(id), realKey, id), "the old Vault Key still opens $id")
+            assertTrue(WalletFolder.isUnused(layout.walletDir(id)), "$id is an unused slot")
+        }
+        assertFalse(poolStray.exists(), "the step after the wallets ran")
+        realKey.fill(0)
+    }
+
+    @Test
+    fun removingTheDuressPasswordReleasesEveryDecoyWalletAndShredsThePoolWhenEachFolderHasAStrayThatCannotBeOverwritten() {
+        // #2956: the first decoy folder that failed ended the purge, so the later folders kept the decoy's wallet and the pool was not shredded.
+        val real = unlocked(P1)
+        val ids = mutableListOf<String>()
+        var decoyKey = ByteArray(0)
+        val result = runBlocking {
+            vault.setDuress(real, P2.toCharArray()) { decoy ->
+                ids += decoy.createWallet()
+                ids += decoy.createWallet()
+                decoyKey = decoy.copyOfVaultKey()
+            }
+        }
+        assertEquals(DuressResult.Enabled, result)
+        runBlocking { vault.awaitPhotoCopies() }
+        val strays = ids.map { strayThatCannotBeOverwritten(layout.walletDir(it)) }
+        val poolStray = File(layout.reviewPool.apply { mkdirs() }, "stray.bin").apply { writeBytes(ByteArray(64)) }
+
+        runBlocking { vault.removeDuress(real) }
+        real.close()
+
+        assertTrue(strays.none { it.exists() }, "a stray survived")
+        for (id in ids) {
+            assertNull(WalletFolder.walletKeyOf(keys, layout.walletDir(id), decoyKey, id), "the decoy's Vault Key still opens $id")
+            assertTrue(WalletFolder.isUnused(layout.walletDir(id)), "$id is an unused slot")
+        }
+        assertFalse(poolStray.readBytes().all { it == 0.toByte() }, "the step after the wallets ran")
+        decoyKey.fill(0)
+    }
+
+    /** A file in [dir] that is not in the wallet layout and cannot be opened for writing, so its overwrite throws. */
+    private fun strayThatCannotBeOverwritten(dir: File): File =
+        File(dir, "stray").apply {
+            writeBytes(ByteArray(16) { 7 })
+            assertTrue(setWritable(false))
+        }
 
     @Test
     fun aDecoyThatAKillLeftWithoutRecordFilesGetsThemInThePromotion() {

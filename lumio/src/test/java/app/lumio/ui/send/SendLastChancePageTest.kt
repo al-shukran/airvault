@@ -28,7 +28,7 @@ class SendLastChancePageTest {
                         address = "0x1020000000000000000000000000000000001234",
                         amount = "0.25 MON",
                         remaining = 0,
-                        total = 0,
+                        total = 2,
                         sending = false,
                         onSendNow = {},
                         onStop = {},

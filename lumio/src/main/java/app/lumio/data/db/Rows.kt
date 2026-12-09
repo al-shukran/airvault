@@ -6,6 +6,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 
 /**
  * One cache entry. [k] is the HMAC that names it, [v] is its sealed value, [policy] is the policy code, and [atMs] is when it was stored or,
@@ -34,7 +36,11 @@ interface KvDao {
     suspend fun touch(k: ByteArray, atMs: Long)
 
     @Query("DELETE FROM kv WHERE k = :k")
-    suspend fun delete(k: ByteArray)
+    suspend fun delete(k: ByteArray): Int
+
+    /** Runs the checkpoint of [query], which truncates the log (see [truncateLog]). */
+    @RawQuery
+    suspend fun truncateLog(query: SupportSQLiteQuery): Int
 
     @Query("SELECT COALESCE(SUM(LENGTH(v)), 0) FROM kv WHERE policy = :policy")
     suspend fun totalBytes(policy: Int): Long
@@ -65,5 +71,9 @@ interface ScanJobDao {
     suspend fun updatePayload(id: Long, payload: ByteArray)
 
     @Query("DELETE FROM scan_job WHERE id = :id")
-    suspend fun delete(id: Long)
+    suspend fun delete(id: Long): Int
+
+    /** Runs the checkpoint of [query], which truncates the log (see [truncateLog]). */
+    @RawQuery
+    suspend fun truncateLog(query: SupportSQLiteQuery): Int
 }

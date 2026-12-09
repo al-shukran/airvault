@@ -1,0 +1,209 @@
+package app.lumio
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import app.airvault.chains.evm.ethereumMainnet
+import app.airvault.core.model.Curve
+import app.lensly.app.EntryGestureHolder
+import app.lensly.app.VaultApplication
+import app.lensly.app.VaultGate
+import app.lensly.app.export.PairingAccount
+import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.accountSteps
+import app.lensly.app.export.keyExport
+import app.lensly.app.testVaultGate
+import app.lensly.core.ur.framesOf
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairScan
+import app.lumio.pair.PairedWallets
+import app.lumio.pair.ScanStep
+import app.lumio.ui.pair.PairChrome
+import com.sparrowwallet.hummingbird.UR
+import com.sparrowwallet.hummingbird.UREncoder
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+
+/**
+ * A refusal on the pair scan stays on screen: the stall hint, which comes when no new part is read for 6 s, never replaces it (issue #2939). One case
+ * per refusal path: a code that the scan refuses, and a pairing that gives an account of a paired wallet another key. The scan reads the code through
+ * the debug fixture extra, and the test clock runs 7 s past the refusal. A refusal is spoken when it appears, and the next code read clears it.
+ */
+@RunWith(CborRobolectricRunner::class)
+class PairScanRefusalHoldTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @Test
+    fun aRefusedCodeStaysAfterTheStallTime() {
+        val code = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(code)).reason
+
+        showScan(testVaultGate(newVault()), listOf(code))
+
+        assertRefusalHolds(refusal)
+    }
+
+    @Test
+    fun aChangedKeyRefusalStaysAfterTheStallTime() {
+        val vault = newVault()
+        val gate = testVaultGate(vault)
+        val attack = runBlocking {
+            val unlocked = assertIs<UnlockResult.Unlocked>(vault.unlock(PASSWORD.toCharArray()))
+            gate.adopt(unlocked.session, gate.unlockEpoch())
+            PairedWallets.save(unlocked.session, PairFixtures.payloadOf(listOf(ethereum(PairFixtures.seed))), nowMs = 1L)
+            PairFixtures.payloadOf(listOf(ethereum(PairFixtures.otherSeed)))
+        }
+        val refusal = assertNotNull(PairedWallets.refusalOf(assertNotNull(gate.openSession()), attack))
+
+        showScan(gate, PairingCodec.urParts(attack, brotli = null))
+
+        assertRefusalHolds(refusal)
+    }
+
+    /** A whole code read after a refusal clears it in place: the caption is the scan hint while the check shows, and then the review opens. */
+    @Test
+    fun aValidCodeAfterARefusalClearsIt() {
+        val refused = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(refused)).reason
+        val payload = PairFixtures.payloadOf(listOf(ethereum(PairFixtures.seed)))
+        val valid = UREncoder.encode(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, brotli = null)))
+        assertIs<ScanStep.Complete>(PairScan().onText(valid))
+
+        showScan(testVaultGate(newVault()), listOf(refused, valid))
+
+        waitFor(refusal)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText(SCAN_HINT).assertExists()
+        waitFor(REVIEW)
+    }
+
+    /** A part of an animated code read after a refusal clears it: the stall hint shows again once no new part comes for 6 s. */
+    @Test
+    fun aPartOfAnAnimatedCodeAfterARefusalClearsIt() {
+        val refused = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(refused)).reason
+        val payload = PairFixtures.payloadOf(listOf(ethereum(PairFixtures.seed)))
+        val part = framesOf(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, brotli = null)), maxFragment = 52).first()
+        assertIs<ScanStep.Reading>(PairScan().onText(part))
+
+        showScan(testVaultGate(newVault()), listOf(refused, part))
+
+        waitFor(refusal)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** With no refusal on screen, the stall hint still shows when no part comes. */
+    @Test
+    fun withoutARefusalTheStallHintShows() {
+        showScan(testVaultGate(newVault()), emptyList())
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** Waits for [refusal] to show, then runs the clock past the stall time in small steps and checks that the refusal is still the status. */
+    private fun assertRefusalHolds(refusal: String) {
+        waitFor(refusal)
+        compose.onNodeWithText(refusal).assert(isPolite)
+        repeat((HOLD_MS / STEP_MS).toInt()) { compose.mainClock.advanceTimeBy(STEP_MS) }
+        compose.onNodeWithText(refusal).assertExists()
+        assertEquals(0, compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().size)
+    }
+
+    private fun waitFor(text: String) = compose.waitUntil(timeoutMillis = WAIT_MS) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** The scan route of the first run, reading [parts] in place of the camera, with [gate] as the vault the route reads, and a stand-in review. */
+    private fun showScan(gate: VaultGate, parts: List<String>) {
+        compose.mainClock.autoAdvance = false
+        // The extra goes on the activity's own intent: ActivityScenario finds its activity by that intent, and a new one hangs the teardown.
+        compose.activity.intent.putExtra("debugPairParts", parts.joinToString(" "))
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides GateContext(LocalContext.current, gate)) {
+                ClearAirTheme {
+                    val navController = rememberNavController()
+                    NavHost(navController, startDestination = ROUTE) {
+                        composable(ROUTE) { PairScanRoute(navController, PairDraft(), ROUTE, PairChrome.Onboarding) }
+                        composable(LumioRoute.PAIR_REVIEW) { Text(REVIEW) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun newVault(): Vault {
+        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, runBlocking { vault.create(PASSWORD.toCharArray()) })
+        return vault
+    }
+
+    private fun ethereum(seed: ByteArray) = PairingAccount(
+        keyExport(ethereumMainnet, PairFixtures.fingerprint(PairFixtures.seed), accountSteps(44, 60, 0, 0, 0), Curve.SECP256K1, PairFixtures.ethereumKey(seed, 0)),
+        "Demo 0",
+        null,
+        null,
+    )
+
+    /** The context the route reads its vault gate from. */
+    private class GateContext(base: Context, override val vaultGate: VaultGate) : ContextWrapper(base), VaultApplication {
+        override val entryGestureHolder: EntryGestureHolder get() = error("The scan does not read the entry gesture.")
+        override fun getApplicationContext(): Context = this
+    }
+
+    private companion object {
+        const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val ROUTE = "pair-scan"
+        const val WAIT_MS = 20_000L
+        const val HOLD_MS = 7_000L
+        const val STEP_MS = 100L
+        const val REVIEW = "Review"
+        val isPolite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    }
+}

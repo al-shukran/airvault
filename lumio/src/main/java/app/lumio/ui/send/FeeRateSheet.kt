@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -57,8 +60,17 @@ fun SendFeeRateSheet(
             if (value != null) onApply(text)
             onClose()
         },
+        // As the approved frame us-sheet-btc draws it: the sheet starts 112 dp below the screen's top and runs to the bottom.
+        top = 112.dp,
+        fill = true,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(ClearAirSpacing.lg)) {
+        // The content scrolls when it is taller than the sheet, so the closing line stays reachable on a short screen.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = ClearAirSpacing.lg, top = 12.dp, end = ClearAirSpacing.lg, bottom = ClearAirSpacing.lg),
+        ) {
             LabelAmount(modifier = Modifier.fillMaxWidth(), baseline = false) {
                 Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(text = networkFee.orEmpty(), style = ClearAirType.rowValue, color = palette.ink)

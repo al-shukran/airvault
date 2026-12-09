@@ -31,6 +31,7 @@ import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.evm.Secp256k1
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
+import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.Cbor
@@ -103,6 +104,39 @@ class EvmSignerTest {
         assertContentEquals(TxSigner.signatureOf(unsigned, EvmSigned(tx.signedFields()), keySigner(KEY)), signature)
     }
 
+    /**
+     * #2933: a transaction that does not decode is refused at signing with the reader's reason, with or without the chain field, never as
+     * naming no network, and no key signs.
+     */
+    @Test
+    fun aTransactionThatDoesNotDecodeIsRefusedWithTheReadersReasonWithOrWithoutTheChainField() {
+        val type3 = byteArrayOf(0x03) + legacyPayload()
+        val steps = account(0).flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
+        val path = Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1) to Cbor.Arr(steps))))
+        for (chainField in listOf(null, 1L)) {
+            val cbor = Cbor.encode(
+                Cbor.Dict(
+                    listOfNotNull(
+                        Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(REQUEST_ID)),
+                        Cbor.Uint(2) to Cbor.Bytes(type3),
+                        Cbor.Uint(3) to Cbor.Uint(DataType.TYPED_TRANSACTION.wire.toLong()),
+                        chainField?.let { Cbor.Uint(4) to Cbor.Uint(it) },
+                        Cbor.Uint(5) to path,
+                    ),
+                ),
+            )
+            val request = assertIs<ParseOutcome.Parsed>(EvmRequestParser.parse(EthSignRequest.UR_TYPE, cbor, ParserLimits())).request
+            val keys = FakeKeys(KEY)
+
+            val refusal = assertFailsWith<IllegalArgumentException>("chain field $chainField") {
+                EvmSigner.sign(EvmSigner.decode(request), approvalOf(1L, senderOf(KEY)), keys)
+            }
+
+            assertEquals("only EIP-2930 (type 0x01) and EIP-1559 (type 0x02) typed transactions are supported", refusal.message, "chain field $chainField")
+            assertEquals(0, keys.publicKeyReads, "A refused request reads no key (chain field $chainField)")
+        }
+    }
+
     /** The key signs at the path the request names, so account 3 of the wallet is signed with m/44'/60'/3'/0/0. */
     @Test
     fun aRequestIsSignedWithTheKeyOfTheAccountItsPathNames() {
@@ -172,6 +206,51 @@ class EvmSignerTest {
 
         assertEquals("The approval is for another chain.", refusal.message)
         assertTrue(keys.signedPaths.isEmpty(), "A refused request signs nothing")
+    }
+
+    /**
+     * Each refusal that the request and the approved review give alone comes before the account's public key is read, so a request the signer
+     * refuses reads no key (#2955). Each decoded value is built by hand, as a caller that skips the app's prepare would build it.
+     */
+    @Test
+    fun aRefusalThatNeedsNoKeyReadsNoKey() {
+        val typedRequest = requestOf(agentJson(MONAD), MONAD, dataType = DataType.TYPED_DATA)
+        val typedParsed = EvmRequestBody.decode(typedRequest.body)
+        val typedApproval = tickedApproval(reviewOf(typedRequest), typedRequest)
+        val txRequest = requestOf(legacyPayload(), MONAD)
+        val txParsed = EvmRequestBody.decode(txRequest.body)
+        val txApproval = approvalOf(MONAD, senderOf(KEY))
+        val otherTx = UnsignedTx.decode(TransactionEncoder.encode(legacyTx(nonce = 4), MONAD), DataType.TRANSACTION)
+        val noSender = txApproval.review.withRows { if (it.label == FROM_LABEL) null else it }
+        val cases = listOf(
+            Triple(
+                "typed data the parser rejected",
+                EvmDecoded(typedRequest, typedParsed.copy(typed = TypedDataParser.Result.Rejected("x"))) to typedApproval,
+                EvmRefusals.shown("x"),
+            ),
+            Triple("typed data with no parse result", EvmDecoded(typedRequest, typedParsed.copy(typed = null)) to typedApproval, CANNOT_BE_READ),
+            Triple(
+                "a transaction the parser rejected",
+                EvmDecoded(txRequest, txParsed.copy(tx = UnsignedTx.Result.Rejected("x"))) to txApproval,
+                EvmRefusals.shown("x"),
+            ),
+            Triple("a transaction with no parse result", EvmDecoded(txRequest, txParsed.copy(tx = null)) to txApproval, CANNOT_BE_READ),
+            Triple("a transaction that is not its signData", EvmDecoded(txRequest, txParsed.copy(tx = otherTx)) to txApproval, CANNOT_BE_READ),
+            Triple(
+                "a review that names no sender",
+                EvmSigner.decode(txRequest) to requireNotNull(Approval.of(noSender, emptySet(), "wallet", 0, ByteArray(0))),
+                "The approved review names no sender.",
+            ),
+        )
+        for ((name, signed, reason) in cases) {
+            val keys = FakeKeys(KEY)
+
+            val refusal = assertFailsWith<IllegalArgumentException>(name) { EvmSigner.sign(signed.first, signed.second, keys) }
+
+            assertEquals(reason, refusal.message, name)
+            assertEquals(0, keys.publicKeyReads, name)
+            assertTrue(keys.signedPaths.isEmpty(), name)
+        }
     }
 
     @Test
@@ -366,6 +445,7 @@ class EvmSignerTest {
         val refusal = assertFailsWith<IllegalArgumentException> { EvmSigner.sign(EvmSigner.decode(request), approval, keys) }
 
         assertEquals(HASHES_REFUSAL, refusal.message)
+        assertEquals(0, keys.publicKeyReads, "A refusal that needs no key reads none (#2955)")
         assertTrue(keys.signedPaths.isEmpty(), "A refused request signs nothing")
     }
 
@@ -378,8 +458,8 @@ class EvmSignerTest {
 
     private fun legacyPayload(): ByteArray = TransactionEncoder.encode(legacyTx(), MONAD)
 
-    private fun legacyTx(): RawTransaction = RawTransaction.createTransaction(
-        BigInteger.valueOf(3),
+    private fun legacyTx(nonce: Long = 3): RawTransaction = RawTransaction.createTransaction(
+        BigInteger.valueOf(nonce),
         BigInteger.valueOf(20_000_000_000L),
         BigInteger.valueOf(60_000),
         TO,
@@ -397,7 +477,13 @@ class EvmSignerTest {
     private class FakeKeys(private val key: ByteArray) : KeyAccess {
         val signedPaths = mutableListOf<Path>()
 
-        override fun publicKey(curve: Curve, path: Path): PublicKey = PublicKey(curve, compressed(key))
+        /** How many times a public key was read. */
+        var publicKeyReads = 0
+
+        override fun publicKey(curve: Curve, path: Path): PublicKey {
+            publicKeyReads++
+            return PublicKey(curve, compressed(key))
+        }
 
         override fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature {
             signedPaths += path

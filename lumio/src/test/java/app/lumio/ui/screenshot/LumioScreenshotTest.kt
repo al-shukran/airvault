@@ -300,7 +300,7 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsTransactionsSpamShownSendAtOnce() = compose.lumioSnapshot("settings_transactions_spam_shown") {
+    fun settingsTransactionsSpamShownWaitsForSendNow() = compose.lumioSnapshot("settings_transactions_spam_shown") {
         TransactionsSettingsPage(
             settings = TransactionSettings(hideSpam = false, lastChanceSeconds = 0),
             notice = null,
