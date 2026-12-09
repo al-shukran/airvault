@@ -3,11 +3,17 @@ package app.lumio.demo
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.AddressTxHistory
 import app.lumio.data.provider.GasFees
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.NativePrice
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.TxReceipt
+import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.tx.TxStore
+import app.lumio.data.tx.transfersOf
 import java.io.IOException
 import java.math.BigInteger
 import kotlinx.coroutines.runBlocking
@@ -50,6 +56,21 @@ class DemoProviderTest {
         val quote = run(DemoProfile.FULL, GasFees(monad))
         val maxFeePerGas = quote.baseFee * BigInteger.TWO + quote.priorityFee
         assertEquals(BigInteger.valueOf(3_399_900_000_000_000L), maxFeePerGas * BigInteger.valueOf(21_000))
+    }
+
+    /** #3071: each demo history row's receipt is in the row's block, a token row's holds its transfer, and the head settles them, so demo history is confirmed. */
+    @Test
+    fun eachDemoHistoryRowHasAReceiptInItsBlockThatSettlesIt() {
+        val rows = run(DemoProfile.FULL, AddressTxHistory(ethereum, DemoFixtures.evmAddresses[0], 1, 20))
+        val head = run(DemoProfile.FULL, HeadBlock(ethereum))
+        assertTrue(rows.any { it is ExplorerTx.Token })
+        for (row in rows) {
+            val receipt = run(DemoProfile.FULL, TxReceipt(ethereum, row.hash))!!
+            assertEquals(row.blockNumber, receipt.blockNumber)
+            assertEquals(row.blockHash, receipt.blockHash)
+            if (row is ExplorerTx.Token) assertTrue(receipt.transfersOf(row.contract, row.from, row.to!!, row.amount) > row.ordinal)
+            assertTrue(head - row.blockNumber >= TxStore.finalityOf(ethereum))
+        }
     }
 
     @Test

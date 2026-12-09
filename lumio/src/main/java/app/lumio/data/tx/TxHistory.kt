@@ -7,9 +7,12 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.MAX_TX_PAGE
 import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.Request
 import app.lumio.data.provider.TipHeight
+import app.lumio.data.provider.TxReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
@@ -53,9 +56,10 @@ class TxHistory(
      * first page, until a page holds fewer than [MAX_TX_PAGE] transactions; each page is stored as it arrives, so a failed page keeps the pages before it.
      * A Bitcoin history has one page.
      *
-     * An explorer row is stored as confirmed (or failed) only when the network's RPC endpoint reports the block that the row names as the block at its
-     * number (#3062), as a Bitcoin row is (#2931); until then, and when that read fails, it is stored as pending and checked again on the next read. A
-     * row the store already holds as settled is not read again. Each block is read once per refresh.
+     * An explorer row is stored as confirmed (or failed) only when the network's RPC endpoint shows its transaction in the block the row names (#3071):
+     * see [Inclusions]. Until then, and when a read fails, it is stored as pending and checked again on the next read. Its confirmations are the
+     * endpoint's depth, never the explorer's count, so it settles at [TxStore.finalityOf] blocks below the endpoint's head. A row the store already
+     * holds as settled is not read again.
      * @throws ProviderError when the providers cannot serve the history now, and [ProviderError.Unsupported] when none can serve it at all.
      */
     suspend fun refresh(net: NetworkId, address: String, priority: Priority = Priority.VISIBLE): Int {
@@ -68,17 +72,46 @@ class TxHistory(
         val native = nativeAsset(net) ?: throw ProviderError.Unsupported()
         var stored = 0
         var page = 1
-        val checked = HashMap<Pair<Long, String>, Boolean>()
+        val inclusions = Inclusions(net, priority)
         while (true) {
             val rows = scheduler.run(AddressTxHistory(net, address, page, MAX_TX_PAGE), priority)
-            val inItsBlock = rows.filterTo(HashSet()) { row ->
-                val hash = row.blockHash ?: return@filterTo false
-                store.isSettled(address, txIdOf(net, row.hash, row as? ExplorerTx.Token)) ||
-                    checked.getOrPut(row.blockNumber to hash) { scheduler.isBlockAt(net, row.blockNumber, hash, priority) }
-            }
-            stored += write(address, rows.toLumioTxs(address, net, native) { it in inItsBlock })
+            val shown = rows.associateWith { inclusions.of(address, it) }
+            stored += write(address, rows.toLumioTxs(address, net, native) { shown[it] })
             if (rows.size < MAX_TX_PAGE) return stored
             page++
+        }
+    }
+
+    /**
+     * The endpoint reads of one EVM refresh. A row is shown in its block when the receipt of its transaction names the row's block number and block hash,
+     * and, for a token transfer, holds a log of that transfer (contract, parties, amount; the row's ordinal counts identical ones). Its depth is the
+     * endpoint's head block minus the receipt's block. No receipt, another block, no matching log, or a failed read shows nothing, and the row stays
+     * pending. Each transaction's receipt and the head are read at most once per refresh, and only for a row that names a block and is not settled yet.
+     */
+    private inner class Inclusions(private val net: NetworkId, private val priority: Priority) {
+        private val receipts = HashMap<String, EvmReceipt?>()
+        private var head: Long? = null
+        private var headRead = false
+
+        suspend fun of(address: String, row: ExplorerTx): Inclusion? {
+            val blockHash = row.blockHash ?: return null
+            if (store.isSettled(address, txIdOf(net, row.hash, row as? ExplorerTx.Token))) return null
+            val receipt = receipts.getOrElse(row.hash) { read(TxReceipt(net, row.hash)).also { receipts[row.hash] = it } } ?: return null
+            val block = receipt.blockNumber
+            if (block != row.blockNumber || !blockHash.equals(receipt.blockHash, ignoreCase = true)) return null
+            if (row is ExplorerTx.Token && receipt.transfersOf(row.contract, row.from, row.to ?: return null, row.amount) <= row.ordinal) return null
+            if (!headRead) {
+                head = read(HeadBlock(net))
+                headRead = true
+            }
+            val top = head ?: return null
+            return Inclusion(confirmations = (top - block).coerceAtLeast(0L), failed = !receipt.success)
+        }
+
+        private suspend fun <T> read(req: Request<T>): T? = try {
+            scheduler.run(req, priority)
+        } catch (e: ProviderError) {
+            null
         }
     }
 

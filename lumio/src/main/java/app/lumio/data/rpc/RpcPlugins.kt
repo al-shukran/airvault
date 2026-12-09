@@ -17,8 +17,10 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The operations an EVM RPC provider serves: balances, nonces, fees, gas estimates, broadcasts, receipts and block hashes. */
-private val EVM_OPS = setOf(Ops.EVM_NATIVE_BALANCE, Ops.EVM_NONCE, Ops.EVM_CALL, Ops.EVM_GAS_FEES, Ops.EVM_BROADCAST, Ops.EVM_RECEIPT, Ops.EVM_BLOCK)
+/** The operations an EVM RPC provider serves: balances, nonces, fees, gas estimates, broadcasts, receipts, block hashes and the head block. */
+private val EVM_OPS = setOf(
+    Ops.EVM_NATIVE_BALANCE, Ops.EVM_NONCE, Ops.EVM_CALL, Ops.EVM_GAS_FEES, Ops.EVM_BROADCAST, Ops.EVM_RECEIPT, Ops.EVM_BLOCK, Ops.EVM_HEAD_BLOCK,
+)
 
 /** A key as it goes into a URL path. Only letters, digits, '-' and '_' pass, so a key can never change the host or the path. */
 private val KEY = Regex("[A-Za-z0-9_-]{1,128}")

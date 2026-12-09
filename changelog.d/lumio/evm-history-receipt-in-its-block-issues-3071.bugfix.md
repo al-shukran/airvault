@@ -1,0 +1,1 @@
+An Ethereum-family history entry shows as confirmed only once the network shows the transaction itself (and a token transfer's own event) in the block the explorer names, and it counts confirmations from the network's newest block rather than the explorer's count.

@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import org.junit.Test
+import org.web3j.crypto.Hash
 
 /** The EVM rows of the explorers, mapped to [LumioTx]: direction, fee, status, token identity, and the memo. */
 class EvmTxMappingTest {
@@ -54,17 +55,29 @@ class EvmTxMappingTest {
         ordinal = ordinal,
     )
 
-    private fun map(vararg rows: ExplorerTx, account: String = me): List<LumioTx> = rows.toList().toLumioTxs(account, ETH, native) { true }
+    private fun map(vararg rows: ExplorerTx, account: String = me): List<LumioTx> = rows.toList().toLumioTxs(account, ETH, native) { Inclusion(it.confirmations, it is ExplorerTx.Normal && it.failed) }
 
     /** #3062: the explorer alone does not confirm a row. One whose block was not checked is pending, with no block and no confirmations. */
     @Test
     fun aRowWhoseBlockWasNotCheckedIsPendingWithNoBlockAndNoConfirmations() {
         val rows = listOf(normal(from = me, to = other), normal(from = me, to = other, failed = true), token(from = other, to = me))
-        for (tx in rows.toLumioTxs(me, ETH, native) { false }) {
+        for (tx in rows.toLumioTxs(me, ETH, native) { null }) {
             assertEquals(TxStatus.PENDING, tx.status)
             assertEquals(0L, tx.confirmations)
             assertNull(tx.blockNumber)
         }
+    }
+
+    /** #3071: a row's confirmations are the depth that the endpoint showed, not the explorer's count. */
+    @Test
+    fun aShownRowTakesTheEndpointsDepthAsItsConfirmations() {
+        val rows = listOf(normal(from = other, to = me), token(from = other, to = me))
+        assertEquals(listOf(12L, 12L), rows.toLumioTxs(me, ETH, native) { Inclusion(12L, failed = false) }.map { it.confirmations })
+    }
+
+    @Test
+    fun theTransferTopicIsTheHashOfTheErc20TransferEvent() {
+        assertEquals(Hash.sha3String("Transfer(address,address,uint256)"), TRANSFER_TOPIC)
     }
 
     @Test

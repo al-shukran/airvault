@@ -5,9 +5,11 @@ import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EstimateGas
+import app.lumio.data.provider.EvmLog
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
 import app.lumio.data.provider.NonceCounts
@@ -51,6 +53,7 @@ internal object EvmCalls {
             is Nonce -> nonce(address(req.address), req.pending) { method, params -> call(method, params) }
             is PendingNonce -> counts(address(req.address)) { method, params -> call(method, params) }
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
+            is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -113,7 +116,8 @@ internal object EvmCalls {
 
     /**
      * The receipt, or null for a `null` answer: the network has not included the transaction. A receipt without a status is a malformed answer. Its fee
-     * (gas used times effective gas price) and block are read when the receipt holds them, and are left out, not guessed, when it does not.
+     * (gas used times effective gas price), block number, block hash and logs are read when the receipt holds them, and are left out, not guessed, when
+     * it does not: a log without a contract address, hash-shaped topics or hex data, or one marked removed, is dropped.
      */
     private fun receipt(element: JsonElement): EvmReceipt? {
         if (element is JsonNull) return null
@@ -122,8 +126,27 @@ internal object EvmCalls {
         val gasUsed = optionalQuantity(fields["gasUsed"])
         val price = optionalQuantity(fields["effectiveGasPrice"])
         val block = optionalQuantity(fields["blockNumber"])?.takeIf { it.bitLength() <= MAX_LONG_BITS }?.toLong()
-        return EvmReceipt(success = quantity(status) == BigInteger.ONE, feeWei = if (gasUsed != null && price != null) gasUsed * price else null, blockNumber = block)
+        return EvmReceipt(
+            success = quantity(status) == BigInteger.ONE,
+            feeWei = if (gasUsed != null && price != null) gasUsed * price else null,
+            blockNumber = block,
+            blockHash = optionalText(fields["blockHash"])?.lowercase()?.takeIf { HASH.matches(it) },
+            logs = (fields["logs"] as? JsonArray).orEmpty().mapNotNull { log(it) },
+        )
     }
+
+    /** One log of a receipt in lower case, or null when it does not read as a log. */
+    private fun log(element: JsonElement): EvmLog? {
+        val fields = element as? JsonObject ?: return null
+        if ((fields["removed"] as? JsonPrimitive)?.content == "true") return null
+        val address = optionalText(fields["address"])?.lowercase()?.takeIf { ADDRESS.matches(it) } ?: return null
+        val topics = (fields["topics"] as? JsonArray)?.map { topic -> optionalText(topic)?.lowercase()?.takeIf { HASH.matches(it) } ?: return null } ?: return null
+        val data = optionalText(fields["data"])?.lowercase()?.takeIf { HEX_DATA.matches(it) } ?: return null
+        return EvmLog(address, topics, data)
+    }
+
+    /** The text [element] holds, or null when it is missing or not a string. */
+    private fun optionalText(element: JsonElement?): String? = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /** The hash of a block from eth_getBlockByNumber. A `null` answer (no block at that number yet) is not found; a block without a hash is malformed. */
     private fun blockHash(element: JsonElement): String {

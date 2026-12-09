@@ -1,7 +1,10 @@
 package app.lumio.data.tx
 
 import app.lumio.data.net.NetworkId
+import app.lumio.data.provider.EvmLog
+import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
+import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
@@ -14,10 +17,11 @@ private const val MAX_MEMO_CHARS = 1_000
  * it sent to itself is SELF. The fee is the gas of a transaction the account sent. It is set on the normal transaction only, so a token transfer of that
  * transaction does not count the fee a second time. Rows must already name the account, as [involving][app.lumio.data.provider.explorer.involving] checks.
  *
- * [inItsBlock] says that the network reported the block the row names as the block at its number. Only then is the row confirmed (or failed): a row
- * whose block was not checked so is pending, with no block and no confirmations, as the explorer alone does not show that it is in the chain (#3062).
+ * [inclusionOf] gives what the network's RPC endpoint showed of a row (#3071): its transaction in the row's block, and for a token transfer the transfer
+ * among the receipt's logs. Only then is the row confirmed (or failed, as the receipt says), with the endpoint's depth as its confirmations. A row with
+ * none is pending, with no block and no confirmations, as the explorer alone does not show that it is in the chain (#3062).
  */
-fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset, inItsBlock: (ExplorerTx) -> Boolean): List<LumioTx> {
+fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset, inclusionOf: (ExplorerTx) -> Inclusion?): List<LumioTx> {
     val me = account.lowercase()
     return map { row ->
         val direction = when {
@@ -25,8 +29,9 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
             row.from == me -> TxDirection.OUT
             else -> TxDirection.IN
         }
-        val checked = inItsBlock(row)
-        val confirmations = if (checked) row.confirmations else 0L
+        val inclusion = inclusionOf(row)
+        val checked = inclusion != null
+        val confirmations = inclusion?.confirmations ?: 0L
         val blockNumber = row.blockNumber.takeIf { checked }
         when (row) {
             is ExplorerTx.Normal -> LumioTx(
@@ -41,8 +46,8 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 fee = if (row.from == me) row.gasUsed * row.gasPrice else null,
                 counterparty = counterpartyOf(direction, row.from, row.to ?: row.createdContract),
                 status = when {
-                    !checked -> TxStatus.PENDING
-                    row.failed -> TxStatus.FAILED
+                    inclusion == null -> TxStatus.PENDING
+                    inclusion.failed -> TxStatus.FAILED
                     else -> TxStatus.CONFIRMED
                 },
                 confirmations = confirmations,
@@ -70,6 +75,36 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
         }
     }
 }
+
+/**
+ * What the network's RPC endpoint showed of an explorer row: its transaction's receipt is in the row's block, [confirmations] blocks below the endpoint's
+ * head, and [failed] is true when the receipt says the transaction reverted.
+ */
+class Inclusion(val confirmations: Long, val failed: Boolean)
+
+/** The topic of the ERC-20 `Transfer(address,address,uint256)` event: the Keccak-256 hash of that signature. */
+internal const val TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+
+/**
+ * The number of logs of this receipt that are the ERC-20 transfer of [amount] base units of [contract] from [from] to [to]: a Transfer event that
+ * [contract] emitted, with both parties as its indexed topics and the amount as its data. A log in any other shape shows no transfer.
+ */
+internal fun EvmReceipt.transfersOf(contract: String, from: String, to: String, amount: BigInteger): Int {
+    val expected = transferLog(contract, from, to, amount)
+    return logs.count { log ->
+        log.address.equals(expected.address, ignoreCase = true) &&
+            log.topics.size == expected.topics.size &&
+            log.topics.zip(expected.topics).all { (a, b) -> a.equals(b, ignoreCase = true) } &&
+            log.data.equals(expected.data, ignoreCase = true)
+    }
+}
+
+/** The log that an ERC-20 contract emits for a transfer of [amount] from [from] to [to], in lower case. */
+internal fun transferLog(contract: String, from: String, to: String, amount: BigInteger): EvmLog =
+    EvmLog(contract.lowercase(), listOf(TRANSFER_TOPIC, wordOf(from), wordOf(to)), "0x" + amount.toString(16).padStart(WORD_DIGITS, '0'))
+
+/** An address as a 32-byte word: 12 zero bytes, then its 20 bytes, in lower-case hex. */
+private fun wordOf(address: String): String = "0x" + address.lowercase().removePrefix("0x").padStart(WORD_DIGITS, '0')
 
 /**
  * The id of an EVM transaction: `EVM:{chain}:{hash}`. An ERC-20 transfer adds its contract, parties, amount and ordinal, because the explorers name
@@ -107,4 +142,5 @@ internal fun memoOf(input: String): String? {
 }
 
 private const val EMPTY_INPUT = "0x"
+private const val WORD_DIGITS = 64
 private const val MILLIS = 1_000L

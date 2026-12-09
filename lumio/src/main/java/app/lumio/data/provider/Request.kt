@@ -53,9 +53,22 @@ class TxReceipt(net: NetworkId, val hash: String) : Request<EvmReceipt?>(net, Op
 
 /**
  * How an EVM transaction ended: [success] is false when the network included it and the transfer reverted. [feeWei] is the gas it paid (gas used times
- * the effective gas price) and [blockNumber] the block that holds it, each null when the receipt does not read it.
+ * the effective gas price), and [blockNumber] and [blockHash] (lower case) the block that holds it, each null when the receipt does not read it. [logs]
+ * are the events it emitted, in order; a log that does not read is left out.
  */
-data class EvmReceipt(val success: Boolean, val feeWei: BigInteger? = null, val blockNumber: Long? = null)
+data class EvmReceipt(
+    val success: Boolean,
+    val feeWei: BigInteger? = null,
+    val blockNumber: Long? = null,
+    val blockHash: String? = null,
+    val logs: List<EvmLog> = emptyList(),
+)
+
+/** One event of a receipt: the contract [address] that emitted it, its [topics] and its [data], all in lower-case hex. */
+data class EvmLog(val address: String, val topics: List<String>, val data: String)
+
+/** The number of the newest block the endpoint holds (`eth_blockNumber`). An EVM history row's confirmations are counted from it (#3071). */
+class HeadBlock(net: NetworkId) : Request<Long>(net, Ops.EVM_HEAD_BLOCK)
 
 /**
  * The gas that a call of [to] with [valueWei] and [data] from [from] uses, as the endpoint estimates it. A native transfer has no data; an ERC-20
