@@ -1,0 +1,1 @@
+TalkBack and switch access can now sign with Hold to Sign. Its long-press action ("double tap and hold" in TalkBack) fills the bar over the same 1.2 seconds as a held finger before it signs, and stops if the request can no longer be approved. A double tap alone signs nothing.
