@@ -32,6 +32,9 @@ import java.util.UUID
  *
  * With no [token] the send moves the native coin: [valueWei] goes to [to]. With a [token] it moves that ERC-20 token: the transaction calls the
  * token contract with transfer([to], [valueWei]) and no value, so [valueWei] is in the token's base units.
+ *
+ * A [SendKind.REVOKE] moves nothing (#2762): the transaction calls the [token] contract with approve([to], 0) and no value, so [to] is the spender
+ * whose allowance becomes 0, and [valueWei] must be 0 ([EvmRevoke]).
  */
 class PreparedSend(
     val chain: EvmChain,
@@ -61,8 +64,10 @@ class PreparedSend(
     val sendId: String = UUID.randomUUID().toString(),
     /** The confirmed transaction count of [from], read with the pending count from the same endpoint. Each nonce below it is used up. */
     val confirmedNonce: Long = 0L,
+    /** What the transaction does: a transfer of [valueWei] to [to], or a revoke of [to]'s allowance on [token]. */
+    val kind: SendKind = SendKind.TRANSFER,
 ) {
-    private val call = callOf(to, valueWei, token)
+    private val call = callOf(to, valueWei, token, kind)
 
     /** The unsigned transaction. */
     val tx: UnsignedTx = UnsignedTx(
@@ -90,23 +95,38 @@ class PreparedSend(
      */
     val maxCostWei: BigInteger get() = (if (token == null) valueWei else BigInteger.ZERO) + maxFeeWei
 
-    /** This send with the nonce, the gas limit and the fees replaced, as the owner edits them. The amount and the parties stay. */
+    /** This send with the nonce, the gas limit and the fees replaced, as the owner edits them. The amount, the parties and the kind stay. */
     fun withFees(nonce: Long, gasLimit: BigInteger, maxFeePerGas: BigInteger, maxPriorityFeePerGas: BigInteger): PreparedSend = PreparedSend(
         chain, index, from, to, valueWei, nonce, gasLimit, maxFeePerGas, maxPriorityFeePerGas, balanceWei, token, tokenBalance,
         confirmedNonce = confirmedNonce,
+        kind = kind,
     )
 }
+
+/** What a [PreparedSend] does: moves the native coin or a token, or revokes a spender's allowance on a token (#2762). */
+enum class SendKind { TRANSFER, REVOKE }
 
 /** The call a send makes: the [target] address, the native [value] it carries, and the [data]. */
 private class Call(val target: String, val value: BigInteger, val data: String)
 
-/** The call of a send of [valueWei] to [to]: a native transfer, or the token contract's transfer(to, amount) when a [token] is sent. */
-private fun callOf(to: String, valueWei: BigInteger, token: Token?): Call =
-    if (token == null) {
+/**
+ * The call of a send of [valueWei] to [to]: a native transfer, or the token contract's transfer(to, amount) when a [token] is sent. A
+ * [SendKind.REVOKE] is the [token] contract's approve(to, 0) with no value; it throws IllegalArgumentException without a token, with an amount other
+ * than 0, or with a spender or contract [EvmRevoke.requireRevocable] refuses.
+ */
+private fun callOf(to: String, valueWei: BigInteger, token: Token?, kind: SendKind = SendKind.TRANSFER): Call = when (kind) {
+    SendKind.TRANSFER -> if (token == null) {
         Call(to, valueWei, "0x")
     } else {
         Call(Keys.toChecksumAddress(token.contract), BigInteger.ZERO, Erc20.transfer(to, valueWei))
     }
+    SendKind.REVOKE -> {
+        requireNotNull(token) { "A revoke names its token." }
+        require(valueWei.signum() == 0) { "A revoke moves nothing: its amount is 0." }
+        EvmRevoke.requireRevocable(token, to)
+        Call(Keys.toChecksumAddress(token.contract), BigInteger.ZERO, Erc20.approve(to, BigInteger.ZERO))
+    }
+}
 
 /**
  * What [EvmSend.prepare] gives: a send that is ready, or, when the gas could not be estimated, no send at all until the owner sets its gas limit.
