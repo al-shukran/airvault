@@ -1,9 +1,14 @@
 package app.lumio.evm
 
+import app.airvault.chains.evm.signer.Rlp
+import app.lensly.core.evm.TxSigner
 import app.lumio.DebugEvmFunds
+import app.lumio.data.provider.GasQuote
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxStore
@@ -11,6 +16,7 @@ import app.lumio.send.cancel.EvmFee
 import app.lumio.send.cancel.ReplacementFee
 import java.math.BigInteger
 import java.util.Locale
+import org.web3j.utils.Numeric
 
 /**
  * The cancel of a pending EVM send (#2805): a transaction from the sending account to itself, of 0 in the native coin with no data, in the send's
@@ -138,11 +144,18 @@ object EvmCancel {
     internal fun gasLimitOf(estimate: BigInteger): BigInteger = if (estimate == TRANSFER) TRANSFER else EvmSend.gasLimitOf(estimate)
 
     /**
+     * What the cancel of a send reads before its review opens: [fresh], the cancel Lensly signs now (flow A, #2805); [stored], the cancel Lensly signed
+     * with the send when Lumio uses it ([stored]), else null; and [blocksTake], the latest base fee plus the Normal priority fee, per gas.
+     */
+    class Loaded(val fresh: PreparedSend, val stored: StoredCancel?, val blocksTake: BigInteger)
+
+    /**
      * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
      * starts the fee, and the gas of a 0 transfer to [from]. An estimate above the send's ceiling ([EvmSend.MAX_TRANSFER_ESTIMATE]) builds no cancel:
-     * it throws [RpcFailure] with the words the cancel page shows (#3069). It reads through the RPC scheduler, so the caller runs it off the main thread.
+     * it throws [RpcFailure] with the words the cancel page shows (#3069). The cancel stored with the send is offered only at that gas or more ([stored]).
+     * It reads through the RPC scheduler, so the caller runs it off the main thread.
      */
-    suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, sendId: String, attempts: List<SendAttempt>): PreparedSend {
+    suspend fun load(reads: EvmReads, chain: EvmChain, from: String, index: Int, sendId: String, attempts: List<SendAttempt>): Loaded {
         // Debug builds only: a funded balance, as the send has. Release builds read the network.
         val balance = DebugEvmFunds.balance() ?: reads.balance(chain, from, Priority.FOREGROUND)
         val quote = reads.fees(chain, Priority.FOREGROUND)
@@ -150,6 +163,86 @@ object EvmCancel {
         val estimate = reads.estimateGas(chain, from, from, BigInteger.ZERO, "0x", Priority.FOREGROUND)
         if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
         val gas = gasLimitOf(estimate)
-        return build(chain, index, from, sendId, attempts, fast, gas, balance)
+        val fresh = build(chain, index, from, sendId, attempts, fast, gas, balance)
+        return Loaded(fresh, stored(chain, index, from, attempts, gas, balance), blocksTake(quote))
     }
+
+    /** What blocks take per gas now: the latest base fee plus the Normal priority fee (the fee sheet's Normal stop, NetworkFeeSheet.fieldsFor). */
+    fun blocksTake(quote: GasQuote): BigInteger = quote.baseFee + quote.priorityFee
+
+    /**
+     * Whether the fee of [stored] is low now (#2806, Decision 2026-12-07): what blocks take per gas, [blocksTake], is above its fee cap, so it can wait
+     * too. The cancel review then offers a new cancel signed on Lensly first.
+     */
+    fun isLow(stored: PreparedSend, blocksTake: BigInteger): Boolean = blocksTake > stored.maxFeePerGas
+
+    /**
+     * The cancel Lensly signed with the send whose broadcasts are [attempts] (#2806), ready to send as it is, or null when Lumio does not use it and
+     * Cancel runs flow A instead (Decision 2026-12-07): the send has more than its first attempt, its attempt holds no cancel, the stored bytes are not
+     * a cancel of the send on [chain] signed by [from], its fee is below the replacement minimum over the send, the balance [balanceWei] does not cover
+     * what it can cost (#3049), or its gas limit is below [gasLimit], the gas of the cancel Lumio builds now: a signed gas limit cannot change, and a
+     * network that charges more than it before execution refuses it (#3162, Arbitrum One and zkSync Era for 21,000).
+     */
+    fun stored(chain: EvmChain, index: Int, from: String, attempts: List<SendAttempt>, gasLimit: BigInteger, balanceWei: BigInteger): StoredCancel? {
+        val send = attempts.singleOrNull()?.takeIf { it.kind == AttemptKind.SEND } ?: return null
+        val kept = send.presignedCancel ?: return null
+        val detail = kept.feeDetail as? AttemptFeeDetail.Evm ?: return null
+        val nonce = (send.slot as? AttemptSlot.Evm)?.nonce ?: return null
+        val sendId = send.sendId ?: return null
+        val network = TxStore.networkKey(NetworkId(Networks.evm(chain.chainId), chain.testnet))
+        if (send.chain != network || detail.legacy) return null
+        val cancel = PreparedSend(
+            chain = chain,
+            index = index,
+            from = from,
+            to = from,
+            valueWei = BigInteger.ZERO,
+            nonce = nonce,
+            gasLimit = detail.gasLimit,
+            maxFeePerGas = kept.maxFeePerGas,
+            maxPriorityFeePerGas = detail.maxPriorityFeePerGas,
+            balanceWei = balanceWei,
+            sendId = sendId,
+        )
+        val raw = runCatching { Numeric.hexStringToByteArray(kept.raw) }.getOrNull() ?: return null
+        val signature = signatureOf(raw) ?: return null
+        // The stored bytes must be exactly this cancel with a signature by the sending account, as Lumio kept it (EvmSend.signedCancel).
+        if (cancel.tx.encodeSigned(signature)?.contentEquals(raw) != true) return null
+        if (TxSigner.recoverSigner(cancel.payload, signature) != from) return null
+        val least = runCatching { ReplacementFee.evmMinimum(attempts) }.getOrNull() ?: return null
+        if (cancel.maxFeePerGas < least.maxFeePerGas || cancel.maxPriorityFeePerGas < least.maxPriorityFeePerGas) return null
+        if (refusal(cancel) != null || cancel.gasLimit < gasLimit) return null
+        return StoredCancel(cancel, raw, kept.signedAtMs)
+    }
+
+    /** The signature of the signed EIP-1559 transaction [raw], as r || s || v, or null when [raw] is not one. [stored] checks it re-encodes to [raw]. */
+    private fun signatureOf(raw: ByteArray): ByteArray? {
+        if (raw.isEmpty() || raw[0] != EIP1559_TYPE) return null
+        val fields = (runCatching { Rlp.decode(raw.copyOfRange(1, raw.size)) }.getOrNull() as? Rlp.Lst)?.items ?: return null
+        if (fields.size != SIGNED_FIELDS) return null
+        val (v, r, s) = fields.takeLast(3).map { (it as? Rlp.Str)?.bytes ?: return null }
+        if (v.size > 1 || r.size > WORD || s.size > WORD) return null
+        return ByteArray(WORD - r.size) + r + ByteArray(WORD - s.size) + s + byteArrayOf(v.firstOrNull() ?: 0)
+    }
+
+    /**
+     * Sends [stored] as Lensly signed it, and returns its hash (#2806 T5). It is sent only while the send's nonce is unused: [confirmedNonce] reads the
+     * account's confirmed transaction count, and a count above the nonce means a transaction in that slot confirmed, so nothing is sent. The endpoint
+     * must report the hash of the bytes ([EvmSend.reportedHashOf]). It never changes or signs anything: a refusal leaves the stored bytes as they are.
+     */
+    suspend fun sendStored(stored: StoredCancel, confirmedNonce: suspend () -> Long, broadcast: suspend (ByteArray) -> String): String {
+        val nonce = stored.cancel.nonce
+        if (confirmedNonce() > nonce) throw RpcFailure(RpcFailure.Reason.ERROR, "Nonce $nonce is already used by a confirmed transaction.")
+        return EvmSend.reportedHashOf(stored.raw, broadcast(stored.raw))
+    }
+
+    private const val EIP1559_TYPE: Byte = 0x02
+    private const val SIGNED_FIELDS = 12
+    private const val WORD = 32
 }
+
+/**
+ * The cancel Lensly signed together with a send (#2806), as Lumio stored it and checked it before use ([EvmCancel.stored]): [cancel] is its
+ * transaction, [raw] the signed bytes, whose signature recovers to the sending account, and [signedAtMs] the time Lumio read Lensly's reply.
+ */
+class StoredCancel internal constructor(val cancel: PreparedSend, val raw: ByteArray, val signedAtMs: Long)
