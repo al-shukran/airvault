@@ -33,6 +33,7 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
+import app.lumio.btc.AUTO_CHOICE_SHORT_WORDS
 import app.lumio.btc.AddressStatsCache
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcAdvanced
@@ -42,6 +43,7 @@ import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.BtcSpendable
+import app.lumio.btc.CoinChoiceShort
 import app.lumio.btc.FALLBACK_FEE_RATE_SAT_PER_VB
 import app.lumio.btc.HeldCoins
 import app.lumio.btc.btcText
@@ -232,6 +234,8 @@ internal fun BtcSendRoute(
     var coinTicks by remember { mutableStateOf<Set<String>?>(null) }
     // Why the owner's ticked coins cannot pay the send, in words. Null when they can, or while the choice is automatic.
     var coinRefusal by remember { mutableStateOf<String?>(null) }
+    // Why the automatic coin choice cannot pay the send, in words (#3102). Null when it can, or while the owner's or a pending send's coins are picked.
+    var autoRefusal by remember { mutableStateOf<String?>(null) }
     // The plan whose held coins the owner ticked on the review. Every new plan is a new object, so a changed fee or coin choice clears the tick.
     var coinsTickedFor by remember { mutableStateOf<BtcSendPlan?>(null) }
     // Whether the amount is the one Use Max filled in, so the note names the held coins it left out. Typing an amount clears it.
@@ -301,6 +305,7 @@ internal fun BtcSendRoute(
         val pool = spendable
         planned = null
         coinRefusal = null
+        autoRefusal = null
         replaceMinRate = null
         if (!onSendPage || pool == null) return@LaunchedEffect
         val chosen = chosenCoins(pool)
@@ -308,6 +313,8 @@ internal fun BtcSendRoute(
         planned = outcome
         // A coin choice that cannot pay is refused in words here, as is a send that spends a pending send's coins; a wrong amount or fee is shown by its own field.
         coinRefusal = if (chosen != null || replacing != null) outcome?.exceptionOrNull()?.message else null
+        // The automatic choice's own words can name a Pending Send that Lumio has no attempt for, so the page shows words true in every case instead.
+        autoRefusal = if (outcome?.exceptionOrNull() is CoinChoiceShort) AUTO_CHOICE_SHORT_WORDS else null
         replaceMinRate = replaceable?.let { attempt ->
             withContext(Dispatchers.Default) {
                 runCatching {
@@ -564,7 +571,7 @@ internal fun BtcSendRoute(
                     amount = it
                     usedMax = false
                 },
-                amountError = BtcSendInput.amountError(amount, total) ?: coinRefusal ?: notice,
+                amountError = BtcSendInput.amountError(amount, total) ?: coinRefusal ?: notice ?: autoRefusal,
                 leaves = if (sent != null && total != null && total - sent.amountSats - sent.feeSats >= 0) {
                     "Leaves ${btcText(total - sent.amountSats - sent.feeSats)} after the fee"
                 } else {

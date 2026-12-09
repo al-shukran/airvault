@@ -478,8 +478,7 @@ object BtcSend {
             try {
                 chooseCoins(spendable.coins, amountSats, feeRateSatPerVb, ::vsizeOf, spendable::stateOf)
             } catch (e: IllegalArgumentException) {
-                if (!spendable.heldByPendingSend) throw e
-                throw IllegalArgumentException(PENDING_SPEND_WORDS, e)
+                throw CoinChoiceShort(if (spendable.heldByPendingSend) PENDING_SPEND_WORDS else e.message, e)
             }
         } else {
             payWith(chosen.sortedWith(coinOrder(spendable::stateOf)), amountSats, feeRateSatPerVb, ::vsizeOf) ?: throw IllegalArgumentException(SHORT_CHOICE_WORDS)
@@ -669,6 +668,16 @@ private const val BALANCE_SHORT_WORDS = "The confirmed balance does not cover th
 
 /** The words for a coin choice that cannot pay the amount and the fee. */
 internal const val SHORT_CHOICE_WORDS = "These coins don't cover the amount and the fee."
+
+/**
+ * The words the Amount page shows when the automatic coin choice cannot pay the amount and its fee (#3102). They say what can happen, so they are true
+ * both when the balance is short and when coins are held by a pending send that Lumio has no attempt for.
+ */
+internal const val AUTO_CHOICE_SHORT_WORDS =
+    "These coins cannot cover this amount and its fee right now. Some coins may be held by a send that has not confirmed."
+
+/** The automatic coin choice of [BtcSend.plan] cannot pay the amount and its fee; [message] is the plan's own words, as before. */
+internal class CoinChoiceShort(message: String?, cause: Throwable) : IllegalArgumentException(message, cause)
 
 /**
  * Plain coins first, then unchecked ones, then marked ones, largest first within each, as [stateOf] gives each coin's state; so a coin the

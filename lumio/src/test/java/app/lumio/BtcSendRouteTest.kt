@@ -36,9 +36,12 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.btc.AUTO_CHOICE_SHORT_WORDS
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.BtcSpendable
 import app.lumio.btc.OrdState
+import app.lumio.btc.PENDING_SPEND_WORDS
+import app.lumio.btc.SHORT_CHOICE_WORDS
 import app.lumio.btc.btcText
 import app.lumio.btc.scriptOf
 import app.lumio.data.net.Networks
@@ -165,6 +168,54 @@ class BtcSendRouteTest {
         assertTrue(shown(SHEET_LINE), "The fee sheet opens while the send cannot be planned, so the rate can be changed.")
     }
 
+    @Test
+    fun theAmountPageSaysWhyTheAutomaticChoiceCannotPay() {
+        // #3102: one free coin of 30,000 sat, the others held by a pending send Lumio has no attempt for. The amount is within the free coin, but not
+        // with its fee, at any rate the field accepts.
+        coins = poolOf(30_000L, heldByPendingSend = true)
+        openAmountPage("${btcText(30_000L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0002995")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Not covered") }
+
+        assertTrue(shownPart(AUTO_CHOICE_SHORT_WORDS), "The Amount page says why the send cannot be planned.")
+        assertFalse(shownPart(PENDING_SPEND_WORDS), "The page names a Pending Send that Lumio has no attempt for.")
+        assertTrue(compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isEmpty(), "Review is offered for a send that cannot be planned.")
+    }
+
+    @Test
+    fun anAffordableSendShowsNoReason() {
+        coins = poolOf(30_000L, heldByPendingSend = true)
+        openAmountPage("${btcText(30_000L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0002")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+
+        assertFalse(shownPart(AUTO_CHOICE_SHORT_WORDS), "The page refuses a send the coins pay.")
+    }
+
+    @Test
+    fun aCoinChoiceKeepsItsOwnRefusal() {
+        openAmountPage("${btcText(100_000L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0005")
+        compose.waitUntil(timeoutMillis = 10_000) { shown(spendsRowText(1)) }
+        compose.onNodeWithText(spendsRowText(1)).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Coin Control") }
+        // Unticking the only coin leaves a choice that pays nothing.
+        compose.onNodeWithText(btcText(100_000L)).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(SHORT_CHOICE_WORDS) }
+
+        assertFalse(shownPart(AUTO_CHOICE_SHORT_WORDS), "The coin control page shows the automatic choice's words for the owner's own choice.")
+    }
+
+    private fun openAmountPage(available: String) {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(available) }
+    }
+
+    private fun shownPart(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
     private fun continueToAmount() {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
@@ -194,15 +245,20 @@ class BtcSendRouteTest {
         }
     }
 
-    /** One confirmed plain coin of [sats] at the account's receive address 0. */
-    private fun poolOf(sats: Long): BtcSpendable {
+    /** One confirmed plain coin of [sats] at the account's receive address 0; with [heldByPendingSend], other coins are held by a pending send. */
+    private fun poolOf(sats: Long, heldByPendingSend: Boolean = false): BtcSpendable {
         val funding = Transaction(
             version = 2,
             txIn = listOf(TxIn(OutPoint(TxHash(ByteVector32(ByteArray(32) { sats.toByte() })), 0L), ByteVector.empty, 0xFFFFFFFFL)),
             txOut = listOf(TxOut(Satoshi(sats), ByteVector(scriptOf(BtcNetwork.TESTNET4, account.receiveAddress(0))))),
             lockTime = 0L,
         )
-        return BtcSpendable(listOf(BtcCoin(funding, 0, 0, 0)), nextChangeIndex = 0, states = mapOf((funding.txid.toString() to 0) to OrdState.PLAIN))
+        return BtcSpendable(
+            listOf(BtcCoin(funding, 0, 0, 0)),
+            nextChangeIndex = 0,
+            heldByPendingSend = heldByPendingSend,
+            states = mapOf((funding.txid.toString() to 0) to OrdState.PLAIN),
+        )
     }
 
     /** The send pages need a connection to review, so the test reports one: Robolectric starts with no network. */
