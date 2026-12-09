@@ -194,6 +194,32 @@ class BtcSendRouteTest {
         assertEquals("5", sheetRate(), "The network's estimate replaced a rate typed in the fee sheet.")
     }
 
+    @Test
+    fun aRateTypedInTheOpenFeeSheetIsKeptWhenTheEstimateArrives() {
+        openFeeSheetBeforeTheEstimate()
+        rateField().performTextClearance()
+        rateField().performTextInput("5")
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+        assertEquals("5", sheetRate(), "The estimate replaced a rate typed in the open fee sheet (#3112).")
+        closeFeeSheet()
+
+        openFeeSheet()
+        assertEquals("5", sheetRate(), "The estimate that arrived while the fee sheet was open replaced the rate typed there (#3112).")
+    }
+
+    @Test
+    fun anEstimateThatArrivesWhileTheFeeSheetIsOpenReplacesTheUnchangedRateOnClose() {
+        openFeeSheetBeforeTheEstimate()
+        estimates.complete(mapOf(3 to 12.0))
+        compose.waitForIdle()
+        assertEquals("2", sheetRate(), "The open fee sheet keeps what it shows while the estimate arrives.")
+        closeFeeSheet()
+
+        openFeeSheet()
+        assertEquals("12", sheetRate(), "A close with no change kept the fallback rate over the estimate that arrived while the sheet was open.")
+    }
+
     /** The Amount page planned at the fallback rate, with its fee sheet open, while the fee estimates are still being read. */
     private fun openFeeSheetBeforeTheEstimate() {
         showSend(openVaultWithBitcoinWallet())
