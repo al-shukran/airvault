@@ -2,12 +2,18 @@ package app.lumio.ui.send
 
 import app.lumio.DebugDemoData
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,7 +21,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,6 +40,8 @@ import app.lumio.evm.EvmField
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
 import app.lumio.ui.kit.ClearAirAlertNote
+import app.lumio.ui.kit.ClearAirEyebrow
+import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
@@ -52,6 +64,9 @@ internal const val NO_ESTIMATE_SHEET_NOTE =
  * for the fee cap and the priority fee. The stops scale the suggested priority fee by one half, one and two; the fee cap moves by the same amount, so it
  * never falls below the priority fee, and the nonce and the gas limit stay as they are. Nothing is saved: when the sheet closes, the send with the owner's valid fees is passed to
  * [onApply], and an edit that is refused is dropped. With [noEstimate] the gas could not be estimated, and a note says the gas limit is a starting point.
+ * While [inUse] holds a pending send of the account, Advanced lists the nonces in use under the Nonce field, as the approved frame us-sheet-eth draws it
+ * (#2988): Next Nonce, then each pending send, highest nonce first. A tap on a row puts its nonce in the field, and the row whose nonce the field holds is
+ * selected. The nonce's warning then sits under the list instead of with the fee warnings.
  */
 @Composable
 fun SendFeeSheet(
@@ -61,6 +76,7 @@ fun SendFeeSheet(
     timing: String,
     initiallyAdvanced: Boolean = DebugDemoData.flag("fee:advanced"),
     noEstimate: Boolean = false,
+    inUse: NoncesInUse? = null,
     onApply: (PreparedSend) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -71,6 +87,8 @@ fun SendFeeSheet(
     val valid = check as? EvmAdvancedCheck.Valid
     val errors = (check as? EvmAdvancedCheck.Invalid)?.errors.orEmpty()
     val stop = stopOf(suggested, fields)
+    val listed = inUse?.takeIf { advanced && it.pending.isNotEmpty() }
+    val nonceWarning = valid?.let { EvmAdvanced.nonceWarning(suggested, it.send.nonce) }
     ClearAirSheet(
         visible = visible,
         onClose = {
@@ -121,6 +139,9 @@ fun SendFeeSheet(
                     keyboard = KeyboardType.Number,
                     modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
                 )
+                listed?.let { list ->
+                    NoncesInUseSection(list, next = suggested.nonce, typed = fields.nonce, warning = nonceWarning) { nonce -> fields = fields.copy(nonce = nonce.toString()) }
+                }
                 ClearAirField(
                     label = "Gas Limit",
                     value = fields.gasLimit,
@@ -149,7 +170,7 @@ fun SendFeeSheet(
                 )
             }
             // An alert note wraps in full: a nonce warning is longer than one line, and a one-line mark would cut the sentence.
-            valid?.warnings?.forEach { warning ->
+            valid?.warnings?.filterNot { listed != null && it == nonceWarning }?.forEach { warning ->
                 ClearAirAlertNote(text = warning, modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs))
             }
             valid?.let { ok ->
@@ -160,6 +181,72 @@ fun SendFeeSheet(
             }
             Spacer(Modifier.height(ClearAirSpacing.md))
             Text(text = "Changes apply when you close this sheet.", style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+        }
+    }
+}
+
+/**
+ * The nonces in use at the account, as the fee sheet lists them: [account] names the account, as the From row does, and [pending] holds one row for each
+ * nonce a pending send of it holds, highest first.
+ */
+data class NoncesInUse(val account: String, val pending: List<PendingNonce>)
+
+/** A pending send in the list of nonces in use: its [nonce], and [line], its amount, recipient, time and fee, such as "1,000 USDC to Bob · sent 14:02 · max fee 2.4 gwei". */
+data class PendingNonce(val nonce: Long, val line: String)
+
+/** The title of the row of the next nonce, the pending count, which a send takes when no nonce is typed. */
+internal fun nextNonceTitle(nonce: Long): String = "Next Nonce · $nonce"
+
+/** The line under the row of the next nonce. */
+internal const val NEXT_NONCE_LINE = "Does not replace anything"
+
+/** The title of the row of a pending send's nonce. */
+internal fun pendingNonceTitle(nonce: Long): String = "Nonce $nonce · Your Pending Send"
+
+/**
+ * The list of nonces in use under the Nonce field, as the approved frame us-sheet-eth draws it: the eyebrow, the row of the [next] nonce, a row for each
+ * pending send, and [warning], the typed nonce's warning, under them. The row whose nonce [typed] holds is selected; a tap on a row passes its nonce to [onPick].
+ */
+@Composable
+private fun NoncesInUseSection(inUse: NoncesInUse, next: Long, typed: String, warning: String?, onPick: (Long) -> Unit) {
+    val palette = LocalClearAirPalette.current
+    val chosen = typed.trim().toLongOrNull()
+    ClearAirEyebrow(text = "Nonce in Use at ${inUse.account}", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = ClearAirSpacing.md, bottom = 0.dp)
+    NonceChoice(title = nextNonceTitle(next), line = NEXT_NONCE_LINE, selected = chosen == next) { onPick(next) }
+    inUse.pending.forEach { row ->
+        NonceChoice(title = pendingNonceTitle(row.nonce), line = row.line, selected = chosen == row.nonce) { onPick(row.nonce) }
+    }
+    warning?.let {
+        // The mark hangs: a second line of the sentence starts under its first word, not under the mark.
+        Row(modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter).fillMaxWidth().semantics(mergeDescendants = true) {}) {
+            Text(text = "!", style = ClearAirType.label, color = palette.sparkText)
+            Spacer(Modifier.width(ClearAirSpacing.xxs))
+            Text(text = it, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** One row of the list of nonces in use: a radio, the title and the line. The selected row has a 2 dp ink edge, the others a 1 dp hairline. */
+@Composable
+private fun NonceChoice(title: String, line: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalClearAirPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter)
+            .fillMaxWidth()
+            .clip(shape)
+            .border(if (selected) 2.dp else 1.dp, if (selected) palette.ink else palette.hairline, shape)
+            .background(palette.sheet)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = ClearAirSpacing.md, vertical = 14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        ClearAirRadio(selected = selected)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = line, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
