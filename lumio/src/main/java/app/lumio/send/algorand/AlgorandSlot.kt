@@ -32,9 +32,11 @@ object AlgorandSlot {
     /**
      * Where one attempt of a slot stands. [CONFIRMED] is the attempt the network confirmed; then the attempts sent before it are [REPLACED], by the
      * user's choice, and those sent after it are [DROPPED]. An attempt the network refused before any confirmed is [DROPPED]. Once the network has
-     * passed the last valid round and refused every attempt, all are [EXPIRED].
+     * passed the last valid round and refused every attempt, all are [EXPIRED] when the attempts are known to be every broadcast of the send, and
+     * [NOT_CONFIRMED] otherwise: a broadcast in the slot that has no stored attempt may have confirmed, so funds may have left the account and a
+     * caller never presents [NOT_CONFIRMED] as Expired (#3135).
      */
-    enum class AttemptLanding { PENDING, CONFIRMED, REPLACED, DROPPED, EXPIRED }
+    enum class AttemptLanding { PENDING, CONFIRMED, REPLACED, DROPPED, EXPIRED, NOT_CONFIRMED }
 
     /** The slot that every attempt of the send holds, checked. */
     private class Slot(val sendId: String, val lease: ByteArray, val firstValid: ULong, val lastValid: ULong)
@@ -133,8 +135,19 @@ object AlgorandSlot {
      * Where each of [attempts], the broadcasts of one send, stands at the network's last round [round], by attempt index. [reads] says where one
      * transaction ID stands, as AlgorandSend.landing reads it. Throws IllegalArgumentException when the attempts do not share one send and one slot,
      * and IllegalStateException when more than one reads as confirmed, which one slot cannot hold; nothing is marked then.
+     *
+     * [everyBroadcastStored] is true only when the caller holds evidence that [attempts] are every broadcast of the send: no transaction in the slot
+     * was taken by the network without a stored attempt, and no attempt row of the send failed to open. The store alone never shows this:
+     * recordBroadcast and afterBroadcast drop a failed store, algorandSubmit stores nothing after an answer it cannot read, and
+     * TxAttemptStore.attempts skips rows that do not open. Without it, a window passed with every attempt refused is [AttemptLanding.NOT_CONFIRMED],
+     * never [AttemptLanding.EXPIRED].
      */
-    suspend fun landingOf(attempts: List<SendAttempt>, round: Long, reads: suspend (txid: String) -> Landing): Map<Int, AttemptLanding> {
+    suspend fun landingOf(
+        attempts: List<SendAttempt>,
+        round: Long,
+        everyBroadcastStored: Boolean,
+        reads: suspend (txid: String) -> Landing,
+    ): Map<Int, AttemptLanding> {
         require(attempts.isNotEmpty()) { "This send has no attempt." }
         val sendId = requireNotNull(attempts.first().sendId) { "These attempts are not of one send." }
         require(attempts.all { it.sendId == sendId && it.chain == attempts.first().chain }) { "These attempts are not of one send." }
@@ -157,7 +170,8 @@ object AlgorandSlot {
         val expired = AlgorandSend.expired(round, slot.lastValid.toULong()) && read.values.all { it == Landing.REFUSED }
         return attempts.associate {
             it.index to when {
-                expired -> AttemptLanding.EXPIRED
+                expired && everyBroadcastStored -> AttemptLanding.EXPIRED
+                expired -> AttemptLanding.NOT_CONFIRMED
                 read[it.index] == Landing.REFUSED -> AttemptLanding.DROPPED
                 else -> AttemptLanding.PENDING
             }
