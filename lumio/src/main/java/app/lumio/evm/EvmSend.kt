@@ -128,9 +128,15 @@ sealed interface SendPreparation {
 
 /**
  * A signed transaction that the island accepted for [send]: [raw] is [send]'s transaction with [signature]. The broadcast uses [send]'s chain, so
- * no chain is passed beside it.
+ * no chain is passed beside it. [cancel] is the cancel Lensly signed with it (#2806), or null when none was asked for or none was kept.
  */
-class EvmSignedSend(val send: PreparedSend, val signature: ByteArray, val raw: ByteArray)
+class EvmSignedSend(val send: PreparedSend, val signature: ByteArray, val raw: ByteArray, val cancel: EvmSignedCancel? = null)
+
+/**
+ * The cancel Lensly signed together with a send (#2806): [raw] is [cancel]'s transaction with [signature], which recovers to the sending account.
+ * Lumio read Lensly's reply at [signedAtMs]. It is stored with the send's attempt and never broadcast with the send.
+ */
+class EvmSignedCancel(val cancel: PreparedSend, val signature: ByteArray, val raw: ByteArray, val signedAtMs: Long)
 
 /** A send from one address of a paired wallet, as the owner builds it, and the sign request and answer that go with it. */
 object EvmSend {
@@ -223,8 +229,11 @@ object EvmSend {
     /** The gas limit the fee sheet starts from when the gas could not be estimated: higher for a token, whose transfer runs contract code. */
     private fun suggestedGas(token: Token?): BigInteger = BigInteger.valueOf(if (token == null) SUGGESTED_NATIVE_GAS else SUGGESTED_TOKEN_GAS)
 
-    /** The sign request for [send], for the wallet with master fingerprint [fingerprint], under the request ID [requestId]. */
-    fun request(send: PreparedSend, fingerprint: Long, requestId: ByteArray): EthSignRequest = EthSignRequest(
+    /**
+     * The sign request for [send], for the wallet with master fingerprint [fingerprint], under the request ID [requestId]. A [cancel]
+     * ([EvmCancel.presigned]) goes in key 8, so Lensly signs it with the send; with none the request is the one Lensly 1.3.0 reads.
+     */
+    fun request(send: PreparedSend, fingerprint: Long, requestId: ByteArray, cancel: PreparedSend? = null): EthSignRequest = EthSignRequest(
         requestId = requestId,
         signData = send.payload,
         dataType = DataType.TYPED_TRANSACTION,
@@ -233,6 +242,7 @@ object EvmSend {
         sourceFingerprint = fingerprint.toInt(),
         address = Numeric.hexStringToByteArray(send.from),
         origin = ORIGIN,
+        cancelSignData = cancel?.payload,
     )
 
     /** A signature that Lensly gave for another send: another request ID, or another account. Lumio never broadcasts it. */
@@ -242,9 +252,16 @@ object EvmSend {
      * The raw signed transaction that [ur] answers for [send], with the island's acceptance of the answer. Throws IllegalArgumentException,
      * with the owner's words, when [ur] is not a signature for this request: another type, another request ID, a signature that is not an
      * EIP-1559 signature, or a signer other than the account that sends. A signature for another request or another account throws
-     * [SignatureForAnotherSend].
+     * [SignatureForAnotherSend]. The cancel signature of [ur] is kept only for the [cancel] that the request carried ([signedCancel]); any other is
+     * dropped, and the send goes on without it.
      */
-    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): PairedSignature<EvmSignedSend> {
+    fun signed(
+        send: PreparedSend,
+        requestId: ByteArray,
+        ur: UR,
+        cancel: PreparedSend? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): PairedSignature<EvmSignedSend> {
         val answer = when (val parsed = EthSignature.decode(ur)) {
             is EthSignature.Result.Ok -> parsed.signature
             is EthSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
@@ -256,11 +273,25 @@ object EvmSend {
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = signer != null,
             signerIsPairedAccount = signer == send.from,
-        ) { EvmSignedSend(send, answer.signature, raw ?: throw IllegalArgumentException(NOT_EIP1559)) }
+        ) {
+            val signedRaw = raw ?: throw IllegalArgumentException(NOT_EIP1559)
+            EvmSignedSend(send, answer.signature, signedRaw, signedCancel(send, cancel, answer.cancelSignature, nowMs))
+        }
         return when (verdict) {
             is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons, isEip1559 = raw != null)
         }
+    }
+
+    /**
+     * The signed cancel of [send], or null when it is not one Lumio keeps: no [cancel] was asked for, Lensly gave no [signature] for it, [cancel] is not
+     * a cancel of [send] ([EvmCancel.isCancelOf]), or [signature] is not an EIP-1559 signature of [cancel] by the account that sends.
+     */
+    internal fun signedCancel(send: PreparedSend, cancel: PreparedSend?, signature: ByteArray?, nowMs: Long): EvmSignedCancel? {
+        if (cancel == null || signature == null || !EvmCancel.isCancelOf(cancel, send)) return null
+        val raw = cancel.tx.encodeSigned(signature) ?: return null
+        if (TxSigner.recoverSigner(cancel.payload, signature) != send.from) return null
+        return EvmSignedCancel(cancel, signature, raw, nowMs)
     }
 
     /**

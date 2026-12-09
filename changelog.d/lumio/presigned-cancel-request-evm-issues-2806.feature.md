@@ -1,0 +1,1 @@
+When the paired Lensly signs cancels, an EVM send's request to Lensly also carries the cancel of that send, and Lumio keeps the cancel Lensly signed with the send, sealed in the vault, ready for a later Cancel; a wallet paired with an older Lensly gets the same request as before.
