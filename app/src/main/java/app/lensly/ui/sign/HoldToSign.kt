@@ -73,7 +73,8 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * The control becoming disabled during that fill cancels it, and a touch press that starts takes the bar over and cancels it too.
  * The long-press action carries no touch, so it has no covering-window flags to read. Lensly's window hides other apps' overlay
  * windows (MainActivity), and another app's activity over Lensly pauses it: a paused Lensly refuses the long-press action, and a
- * pause during the fill cancels it, as a covering window cancels a touch hold.
+ * pause during the fill cancels it, as a covering window cancels a touch hold. A window that covers Lensly without pausing it
+ * (another app's picture-in-picture window, a bubble or a floating window) is not seen by the long-press action (#3089).
  */
 @Composable
 internal fun HoldToSignButton(
