@@ -309,6 +309,16 @@ internal object LumioRoute {
             contract?.let { "&$SEND_CONTRACT_ARG=$it" }.orEmpty() +
             if (scan) "&$SEND_SCAN_ARG=true" else ""
 
+    /** The argument of a cancel's route: the ID of the send it cancels. */
+    const val CANCEL_SEND_ARG = "sendId"
+
+    /** The cancel of the pending send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG], on the EVM network [SEND_CHAIN_ARG] (#2805). */
+    const val CANCEL = "cancel/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}?$SEND_CHAIN_ARG={$SEND_CHAIN_ARG}"
+
+    /** The route of the cancel of the send [sendId] from [account] of [walletId], on the network [chainId]. */
+    fun cancel(walletId: String, account: AccountId, chainId: Long, sendId: String): String =
+        "cancel/$walletId/${account.caip10}/$sendId?$SEND_CHAIN_ARG=$chainId"
+
     /** The arguments of a transaction's page: the account that the row is for, and the transaction's id. */
     const val TX_ACCOUNT_ARG = "account"
     const val TX_ID_ARG = "txId"
@@ -914,6 +924,28 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         chainId = chain,
                         scanFirst = scanFirst,
                         initialContract = contract,
+                        onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.CANCEL,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.SEND_CHAIN_ARG) { type = NavType.LongType; defaultValue = NO_CHAIN },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    CancelRoute(
+                        navController = navController,
+                        gate = gate,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        account = entry.accountId(),
+                        mode = selection.mode,
+                        chainId = entry.arguments?.getLong(LumioRoute.SEND_CHAIN_ARG) ?: NO_CHAIN,
+                        sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                         onLock = { lock() },
                     )
                 }

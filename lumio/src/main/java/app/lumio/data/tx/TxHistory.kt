@@ -1,6 +1,7 @@
 package app.lumio.data.tx
 
 import app.lumio.btc.EsploraTx
+import app.lumio.btc.isBlockAt
 import app.lumio.data.Clock
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
@@ -9,6 +10,7 @@ import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.MAX_TX_PAGE
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.TipHeight
+import app.lumio.data.provider.explorer.ExplorerTx
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import kotlinx.coroutines.CancellationException
@@ -50,21 +52,31 @@ class TxHistory(
      * Reads the history of [address] on [net], and stores it. Returns the number of transactions read. An EVM history is read page by page, from the
      * first page, until a page holds fewer than [MAX_TX_PAGE] transactions; each page is stored as it arrives, so a failed page keeps the pages before it.
      * A Bitcoin history has one page.
+     *
+     * An explorer row is stored as confirmed (or failed) only when the network's RPC endpoint reports the block that the row names as the block at its
+     * number (#3062), as a Bitcoin row is (#2931); until then, and when that read fails, it is stored as pending and checked again on the next read. A
+     * row the store already holds as settled is not read again. Each block is read once per refresh.
      * @throws ProviderError when the providers cannot serve the history now, and [ProviderError.Unsupported] when none can serve it at all.
      */
     suspend fun refresh(net: NetworkId, address: String, priority: Priority = Priority.VISIBLE): Int {
         if (net.isBtc) {
             val tip = scheduler.run(TipHeight(net), priority)
-            return storeBitcoin(net, address, scheduler.run(AddressTxs(net, address), priority), tip)
+            return storeBitcoin(net, address, scheduler.run(AddressTxs(net, address), priority), tip, priority)
         }
         if (net.isEvm) settlePending(net, address)
         if (!net.isEvm || preferRpc()) throw ProviderError.Unsupported()
         val native = nativeAsset(net) ?: throw ProviderError.Unsupported()
         var stored = 0
         var page = 1
+        val checked = HashMap<Pair<Long, String>, Boolean>()
         while (true) {
             val rows = scheduler.run(AddressTxHistory(net, address, page, MAX_TX_PAGE), priority)
-            stored += write(address, rows.toLumioTxs(address, net, native))
+            val inItsBlock = rows.filterTo(HashSet()) { row ->
+                val hash = row.blockHash ?: return@filterTo false
+                store.isSettled(address, txIdOf(net, row.hash, row as? ExplorerTx.Token)) ||
+                    checked.getOrPut(row.blockNumber to hash) { scheduler.isBlockAt(net, row.blockNumber, hash, priority) }
+            }
+            stored += write(address, rows.toLumioTxs(address, net, native) { it in inItsBlock })
             if (rows.size < MAX_TX_PAGE) return stored
             page++
         }
@@ -73,10 +85,21 @@ class TxHistory(
     /**
      * Stores the Bitcoin transactions [txs] that an Esplora server lists for [address], at chain tip [tipHeight]. A pending row that [txs] no longer
      * list is removed. Returns the number of transactions stored.
+     *
+     * A transaction is stored as confirmed only when the provider reports the block that [txs] names as the block at its height (#2931); until then, and
+     * when that read fails, it is stored as pending and checked again on the next read. A row the store already holds as settled is not replaced by
+     * [TxStore.put], so its block is not read again. Each block is read once per call.
      */
-    suspend fun storeBitcoin(net: NetworkId, address: String, txs: List<EsploraTx>, tipHeight: Long): Int {
+    suspend fun storeBitcoin(net: NetworkId, address: String, txs: List<EsploraTx>, tipHeight: Long, priority: Priority = Priority.VISIBLE): Int {
         val observedAt = clock.nowMs()
-        val fetched = txs.map { it.toLumioTx(address, net, tipHeight, observedAt) }
+        val checked = HashMap<Pair<Long, String>, Boolean>()
+        val fetched = txs.map { tx ->
+            val height = tx.blockHeight
+            val hash = tx.blockHash?.lowercase()
+            val inItsBlock = height != null && hash != null &&
+                (store.isSettled(address, txIdOf(net, tx.txid)) || checked.getOrPut(height to hash) { scheduler.isBlockAt(net, height, hash, priority) })
+            tx.toLumioTx(address, net, tipHeight, observedAt, inItsBlock)
+        }
         val stored = write(address, fetched)
         store.dropPending(address, net, fetched.mapTo(HashSet()) { it.id })
         return stored

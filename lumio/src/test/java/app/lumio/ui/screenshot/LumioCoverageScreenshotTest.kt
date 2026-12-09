@@ -364,7 +364,7 @@ class LumioCoverageScreenshotTest {
                 offline = null,
                 onBack = {},
                 onLock = {},
-                confirm = coinsConfirm(plan, tickedFor = null) {},
+                confirms = listOfNotNull(coinsConfirm(plan, tickedFor = null) {}),
             )
         }
     }

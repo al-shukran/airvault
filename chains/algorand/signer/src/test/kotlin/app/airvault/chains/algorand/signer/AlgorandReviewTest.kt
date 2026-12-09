@@ -158,6 +158,14 @@ class AlgorandReviewTest {
         assertTrue(review.unaccounted().isEmpty(), "the origin row accounts for the origin field")
     }
 
+    /** A claimed origin with a letter outside basic Latin can look like another origin: its row carries that note after the origin note (#2942). */
+    @Test
+    fun anOriginOutsideBasicLatinHasTheBasicLatinNote() {
+        val row = reviewOf(payment(), origin = "\u0430pple.com").sections.flatMap { it.rows }.single { it.label == "Claimed by Request (Not Verified)" }
+
+        assertEquals(listOf("Named by the wallet. Lensly cannot verify it.", "Has letters or marks outside basic Latin. Other text can look the same."), row.notes)
+    }
+
     @Test
     fun aRequestWithNoOriginHasNoOriginRow() {
         assertTrue("Claimed by Request (Not Verified)" !in reviewOf(payment()).labels())

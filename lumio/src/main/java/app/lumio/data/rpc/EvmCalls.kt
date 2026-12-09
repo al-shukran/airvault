@@ -1,6 +1,7 @@
 package app.lumio.data.rpc
 
 import app.lensly.core.wallet.toHex
+import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EstimateGas
@@ -50,6 +51,7 @@ internal object EvmCalls {
             is Nonce -> nonce(address(req.address), req.pending) { method, params -> call(method, params) }
             is PendingNonce -> counts(address(req.address)) { method, params -> call(method, params) }
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
+            is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
                 address(req.to)
@@ -121,6 +123,15 @@ internal object EvmCalls {
         val price = optionalQuantity(fields["effectiveGasPrice"])
         val block = optionalQuantity(fields["blockNumber"])?.takeIf { it.bitLength() <= MAX_LONG_BITS }?.toLong()
         return EvmReceipt(success = quantity(status) == BigInteger.ONE, feeWei = if (gasUsed != null && price != null) gasUsed * price else null, blockNumber = block)
+    }
+
+    /** The hash of a block from eth_getBlockByNumber. A `null` answer (no block at that number yet) is not found; a block without a hash is malformed. */
+    private fun blockHash(element: JsonElement): String {
+        if (element is JsonNull) throw ProviderError.NotFound()
+        val field = (element as? JsonObject)?.get("hash") ?: throw ProviderError.Fatal("The endpoint sent no block hash.")
+        val hash = stringOf(field).lowercase()
+        if (!HASH.matches(hash)) throw ProviderError.Fatal("The endpoint sent a value that is not a block hash.")
+        return hash
     }
 
     /** The quantity [element] holds, or null when it is missing or not a quantity. */

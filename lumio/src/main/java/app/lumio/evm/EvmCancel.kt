@@ -1,0 +1,96 @@
+package app.lumio.evm
+
+import app.lumio.DebugEvmFunds
+import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
+import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxStore
+import app.lumio.send.cancel.EvmFee
+import app.lumio.send.cancel.ReplacementFee
+import java.math.BigInteger
+
+/**
+ * The cancel of a pending EVM send (#2805): a transaction from the sending account to itself, of 0 in the native coin with no data, in the send's
+ * nonce, at a fee that the network takes as a replacement. A token send's cancel calls no token, so it moves no token. Only one of the send and its
+ * cancel can confirm. The cancel is a [PreparedSend] under the send's own ID, so its broadcast is stored as the next attempt of the send.
+ */
+object EvmCancel {
+    private val TRANSFER = BigInteger.valueOf(EvmSend.TRANSFER_GAS)
+    private val TWO = BigInteger.valueOf(2)
+
+    /**
+     * The cancel of the send [sendId] from [from], the account [index] of its wallet, on [chain], whose broadcasts are [attempts]. Its nonce is the
+     * attempts' slot, and its fee is [fast] raised to the replacement minimum ([ReplacementFee.evmCancelFee]). Throws IllegalArgumentException when the
+     * attempts are not this send's on [chain], hold no common nonce, or do not hold their fee terms.
+     */
+    fun build(
+        chain: EvmChain,
+        index: Int,
+        from: String,
+        sendId: String,
+        attempts: List<SendAttempt>,
+        fast: EvmFee,
+        gasLimit: BigInteger,
+        balanceWei: BigInteger,
+    ): PreparedSend {
+        require(attempts.isNotEmpty()) { "This send has no attempt." }
+        val network = TxStore.networkKey(NetworkId(Networks.evm(chain.chainId), chain.testnet))
+        require(attempts.all { it.chain == network && it.sendId == sendId }) { "These attempts are not this send's." }
+        val nonces = attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet()
+        val nonce = requireNotNull(nonces.singleOrNull()) { "The attempts of this send do not share one nonce." }
+        val fee = ReplacementFee.evmCancelFee(fast, attempts)
+        return PreparedSend(
+            chain = chain,
+            index = index,
+            from = from,
+            to = from,
+            valueWei = BigInteger.ZERO,
+            nonce = nonce,
+            gasLimit = gasLimit,
+            maxFeePerGas = fee.maxFeePerGas,
+            maxPriorityFeePerGas = fee.maxPriorityFeePerGas,
+            balanceWei = balanceWei,
+            sendId = sendId,
+        )
+    }
+
+    /**
+     * [cancel] with the gas limit and the fees of [edited], as the fee sheet applied them. The nonce, the parties, the amount and the send's ID stay the
+     * cancel's, so no edit in the sheet can move the cancel out of the send's slot.
+     */
+    fun withFees(cancel: PreparedSend, edited: PreparedSend): PreparedSend = PreparedSend(
+        chain = cancel.chain,
+        index = cancel.index,
+        from = cancel.from,
+        to = cancel.from,
+        valueWei = BigInteger.ZERO,
+        nonce = cancel.nonce,
+        gasLimit = edited.gasLimit,
+        maxFeePerGas = edited.maxFeePerGas,
+        maxPriorityFeePerGas = edited.maxPriorityFeePerGas,
+        balanceWei = cancel.balanceWei,
+        sendId = cancel.sendId,
+        confirmedNonce = cancel.confirmedNonce,
+    )
+
+    /**
+     * The gas limit of a cancel whose transfer the endpoint estimates at [estimate]: a plain transfer's 21,000 when that is the estimate, since a value
+     * transfer to an account with no code costs exactly that, and otherwise the send's own margin ([EvmSend.gasLimitOf]).
+     */
+    internal fun gasLimitOf(estimate: BigInteger): BigInteger = if (estimate == TRANSFER) TRANSFER else EvmSend.gasLimitOf(estimate)
+
+    /**
+     * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
+     * starts the fee, and the gas of a 0 transfer to [from]. It reads through the RPC scheduler, so the caller runs it off the main thread.
+     */
+    suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, sendId: String, attempts: List<SendAttempt>): PreparedSend {
+        // Debug builds only: a funded balance, as the send has. Release builds read the network.
+        val balance = DebugEvmFunds.balance() ?: reads.balance(chain, from, Priority.FOREGROUND)
+        val quote = reads.fees(chain, Priority.FOREGROUND)
+        val fast = ReplacementFee.evmFast(EvmFee(quote.baseFee * TWO + quote.priorityFee, quote.priorityFee))
+        val gas = gasLimitOf(reads.estimateGas(chain, from, from, BigInteger.ZERO, "0x", Priority.FOREGROUND))
+        return build(chain, index, from, sendId, attempts, fast, gas, balance)
+    }
+}

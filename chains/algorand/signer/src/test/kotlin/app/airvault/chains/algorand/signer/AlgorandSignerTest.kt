@@ -13,6 +13,7 @@ import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.ParseOutcome
 import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKey
+import app.airvault.core.signer.SignerRef
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
@@ -95,6 +96,31 @@ class AlgorandSignerTest {
             assertEquals(reason, refused.message, name)
             assertEquals(0, keys.publicKeyReads, name)
             assertTrue(keys.signed.isEmpty(), name)
+        }
+    }
+
+    /**
+     * A request that [AlgorandSigner.sign] refuses from the request and its header alone, before any key, refuses at decode with the same reason,
+     * so decode reports no success for it (#3060).
+     */
+    @Test
+    fun decodeRefusesWhatSignRefusesFromTheRequestAndItsHeader() {
+        val otherAccount = PATH.take(2) + PathStep(1, true) + PATH.drop(3)
+        val cases = listOf(
+            "a header that names no signer" to request.copy(header = request.header.copy(signers = emptyList())),
+            "a header that names two signers" to request.copy(header = request.header.copy(signers = request.header.signers + request.header.signers)),
+            "a header that names another path" to
+                request.copy(header = request.header.copy(signers = listOf(SignerRef(FINGERPRINT, otherAccount)))),
+        )
+        for ((name, request) in cases) {
+            val algo = assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(request.body), name).request
+            val unchecked = AlgorandDecoded.Ok(request, algo, AlgoTxnDecoder.decode(algo.signData))
+            val keys = FakeKeys(derived = SENDER)
+            val refused = assertFailsWith<IllegalArgumentException>(name) { AlgorandSigner.sign(unchecked, approval, keys) }
+            assertEquals(AlgorandRequestCheck.PATH_REFUSED, refused.message, name)
+            assertEquals(0, keys.publicKeyReads, name)
+
+            assertEquals(AlgorandRequestCheck.PATH_REFUSED, assertIs<AlgorandDecoded.Rejected>(AlgorandSigner.decode(request), name).reason, name)
         }
     }
 

@@ -39,7 +39,9 @@ import app.lumio.ui.settings.CommentBackupRows
 import app.lumio.ui.transactions.AddressInfoSheet
 import app.lumio.ui.transactions.TransactionDetailScreen
 import app.lumio.ui.transactions.unnamedFaceOf
+import app.airvault.core.model.AccountId
 import java.io.IOException
+import org.web3j.crypto.Keys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +93,14 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 onExplorer = { page.detail.explorerUrl?.let { openExplorer(context, it) } },
                 onBack = { navController.popBackStack() },
                 onLock = onLock,
+                onCancelSend = { sendId ->
+                    val tx = page.detail.tx
+                    val chainId = tx.network.chain.caip2.substringAfter(':').toLongOrNull()
+                    if (tx.network.isEvm && chainId != null) {
+                        val account = AccountId.of(tx.network.chain, Keys.toChecksumAddress(tx.account))
+                        navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId))
+                    }
+                },
             )
             sheet?.let { address ->
                 val wallet = page.wallet

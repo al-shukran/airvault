@@ -867,6 +867,7 @@ class WalletStore(
      * public data only, so no App Password is needed for it.
      *
      * @throws BtcRefusedException when a rule refuses the request. Nothing is derived for signing then.
+     * @throws UnreadableWallet if a stored first receive address is not the one the seed gives its account (#3032).
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key, which has no Bitcoin account.
      */
     fun bitcoinReview(
@@ -891,6 +892,11 @@ class WalletStore(
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
+            // The review names the signing account, and every other account of this wallet, by its stored first receive address. It is used
+            // only when the seed gives the same one, so another key's address of the same network and Script Type is refused (#3032).
+            if (stored.zip(accounts).any { (record, account) -> record.firstReceiveAddress != account.receiveAddress(0) }) {
+                throw UnreadableWallet("The Bitcoin record of wallet $id does not match its seed.")
+            }
             // The island decides the wallet, the account and the address from the key paths the inputs name (FS-661). The selection and
             // the review still give the words: a refusal for the wallet or the account raises the selection's own refusal, as before.
             val verdict = islandRefusalSeam() ?: RequestAcceptance.decideForPaths(
