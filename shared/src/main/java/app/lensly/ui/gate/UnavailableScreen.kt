@@ -19,8 +19,9 @@ import app.lensly.ui.theme.LenslySpacing
 
 /**
  * Neutral message for when the vault cannot be opened on this device. It does not say why, so it gives nothing away
- * about the vault. The only action is Close, which locks the vault and returns to the camera. [message] is the line under
- * the title; a wallet whose secret cannot be read gives its own.
+ * about the vault. The only action is Close: on the vault notice it locks the vault and returns to the camera, and on the notice for one
+ * wallet that cannot be read it returns to the wallet list with the vault open (#3026). [message] is the line under the title; a wallet
+ * whose secret cannot be read gives its own.
  */
 @Composable
 fun UnavailableScreen(
