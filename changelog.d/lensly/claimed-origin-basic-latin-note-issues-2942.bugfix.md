@@ -1,0 +1,1 @@
+The "Claimed by Request (Not Verified)" row of an EVM, Solana or Algorand review carries the note "Has letters or marks outside basic Latin. Other text can look the same." when the origin has such a character.

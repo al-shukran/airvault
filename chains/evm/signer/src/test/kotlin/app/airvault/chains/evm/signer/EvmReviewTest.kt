@@ -434,6 +434,18 @@ class EvmReviewTest {
         assertEquals("0x" + Hash.sha3(calldata).toHex(), hash.value.text())
     }
 
+    /** A claimed origin with a letter outside basic Latin (a Cyrillic a in "apple.com") can look like another origin, so its row says so (#2942). */
+    @Test
+    fun aClaimedOriginOutsideBasicLatinHasTheBasicLatinNote() {
+        val origin = { o: String ->
+            reviewOf(personalParsed("hi".toByteArray(), origin = o)).sections.flatMap { it.rows }.single { it.label == "Claimed by Request (Not Verified)" }
+        }
+
+        assertEquals(listOf("Has letters or marks outside basic Latin. Other text can look the same."), origin("\u0430pple.com").notes)
+        assertEquals(listOf("Has letters or marks outside basic Latin. Other text can look the same."), origin("apple\u0301.com").notes)
+        assertEquals(emptyList(), origin("apple.com").notes)
+    }
+
     @Test
     fun anUnverifiedOriginIsLabelledAsAClaimThatTheReviewDoesNotVouchFor() {
         val review = reviewOf(txParsed(SPENDER, ByteArray(0)))
