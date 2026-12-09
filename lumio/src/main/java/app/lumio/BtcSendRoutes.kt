@@ -332,9 +332,7 @@ internal fun BtcSendRoute(
                     val stored = readAttempts()
                     // A send that replaces a pending send is never planned on new coins instead: when that send's coins are no longer pending (it
                     // confirmed, or another transaction took its place), the send is refused and the owner sees the sheet without the choice.
-                    val replaced = replaceTxid?.let { txid ->
-                        BtcSend.replaceableAttempt(pool, stored)?.takeIf { it.txid == txid } ?: throw PendingSendGone(pool, stored)
-                    }
+                    val replaced = replacedAtReview(replaceTxid, pool, stored)
                     Triple(pool, stored, BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool), replaced))
                 }
             }
@@ -539,7 +537,8 @@ internal fun BtcSendRoute(
         )
         BtcSendStep.Amount -> {
             val pool = spendable
-            val total = pool?.availableSats
+            // A send that replaces a pending send may also spend that send's coins, so they count as available while they are picked.
+            val total = pool?.availableSats(replacing)
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val sent = preview
@@ -866,7 +865,15 @@ internal suspend fun TxAttemptStore?.recordBtcBroadcast(plan: BtcSendPlan, txid:
 }
 
 /** The pending send a send was to replace no longer holds its coins, read again at Review, with the coins and attempts read then. */
-private class PendingSendGone(val pool: BtcSpendable, val attempts: List<SendAttempt>) : Exception()
+internal class PendingSendGone(val pool: BtcSpendable, val attempts: List<SendAttempt>) : Exception()
+
+/**
+ * The pending send that the send planned at Review replaces: the one of [replaceTxid], read again from [pool] and [stored]. Null when the owner picked
+ * new coins ([replaceTxid] null). Throws [PendingSendGone] when that send no longer holds its coins, so the send is never planned on new coins instead.
+ */
+internal fun replacedAtReview(replaceTxid: String?, pool: BtcSpendable, stored: List<SendAttempt>): SendAttempt? = replaceTxid?.let { txid ->
+    BtcSend.replaceableAttempt(pool, stored)?.takeIf { it.txid == txid } ?: throw PendingSendGone(pool, stored)
+}
 
 /**
  * The line of a pending send in the fee sheet's Coins section: its amount, to [name] or else its whole recipient address in groups of four in the address

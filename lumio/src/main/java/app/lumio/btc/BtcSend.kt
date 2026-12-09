@@ -153,11 +153,18 @@ class BtcSpendable(
     init {
         // Coins that add up past the coin supply are not real, so they are never shown as an available total (#2276). [BtcSend.spendable]
         // reads such a listing as an unreadable answer before it gets here.
-        require(sumSats(coins.map { it.valueSats }) != null) { "The coins add up past the coin supply." }
+        require(sumSats((coins + pendingCoins.values.flatten()).map { it.valueSats }) != null) { "The coins add up past the coin supply." }
     }
 
     /** The total of [coins] in satoshis. */
     val availableSats: Long get() = checkNotNull(sumSats(coins.map { it.valueSats }))
+
+    /**
+     * The total in satoshis that a send replacing [replacing] may spend: [coins] and the pending coins of [replacing], which such a send spends
+     * first ([BtcSend.plan]). [availableSats] when [replacing] is null, for a send of new coins.
+     */
+    fun availableSats(replacing: SendAttempt?): Long =
+        checkNotNull(sumSats((coins + replacing?.let { pendingCoins[it.txid] }.orEmpty()).map { it.valueSats }))
 
     /** The [OrdState] of [coin]. A coin with no recorded state is never plain: it is marked when it carries the mark, else unchecked. */
     fun stateOf(coin: BtcCoin): OrdState = states[coin.previous.txid.toString() to coin.vout] ?: unrecordedState(coin)
