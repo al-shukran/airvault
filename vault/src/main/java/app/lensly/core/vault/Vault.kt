@@ -1509,22 +1509,22 @@ class Vault constructor(
         // record never adds one. They start with no value under its key. No unlock can repeat this (it holds one key, and the spares are
         // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
         // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
-        try {
-            claimSpareRecords(vaultKey, decoyKey)
-            resetDecoyRecords(decoyKey)
-            val filling = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
-            try {
-                fillRecords(filling)
-            } finally {
-                filling.close()
-            }
-        } catch (e: Exception) {
-            return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
-        }
-        // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's files
-        // for a later one.
         var setupFails = false
         try {
+            try {
+                claimSpareRecords(vaultKey, decoyKey)
+                resetDecoyRecords(decoyKey)
+                val filling = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
+                try {
+                    fillRecords(filling)
+                } finally {
+                    filling.close()
+                }
+            } catch (e: Exception) {
+                return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
+            }
+            // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's
+            // files for a later one.
             bestEffort {
                 // The slots that the decoy did not use go back to the real vault, so none is free in both lists and the real vault keeps its spares.
                 withPadOf(decoyKey, decoySide) { spare -> withPadOf(vaultKey, side) { spare.lend(it, Int.MAX_VALUE) } }
@@ -1588,8 +1588,8 @@ class Vault constructor(
                 }
             }
         } catch (e: Throwable) {
-            // A setup that ends with an exception must not keep the decoy it committed: the Duress Password then opens nothing new. The
-            // exception still reaches the caller.
+            // A setup that ends with an exception (an Error included, which the claim's catch lets through) must not keep the decoy it
+            // committed: the Duress Password then opens nothing new. The exception still reaches the caller.
             try {
                 dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
             } catch (drop: Throwable) {
