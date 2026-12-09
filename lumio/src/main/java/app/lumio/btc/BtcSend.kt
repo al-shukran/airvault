@@ -416,8 +416,8 @@ object BtcSend {
 
     /**
      * The smallest whole fee rate, from 1 to 1,000 sat/vB, at which the send of [amountSats] to [recipient] that replaces [replacing] pays at least
-     * [replacementMinFee] for its own size, before [plan] raises a fee to it; 1,000 when no rate in that range does. Throws as [plan] does when the
-     * coins do not cover a rate it tries.
+     * [replacementMinFee] for its own size, before [plan] raises a fee to it; null when no rate in that range does (#3133), so the fee sheet does not
+     * raise the field to a rate that does not meet it. Throws as [plan] does when the coins do not cover a rate it tries.
      */
     fun replacementRate(
         account: BtcWatchOnlyAccount,
@@ -426,12 +426,13 @@ object BtcSend {
         amountSats: Long,
         replacing: SendAttempt,
         chosen: List<BtcCoin>? = null,
-    ): Double {
+    ): Double? {
         var rate = MIN_FEE_RATE
         while (true) {
             val plan = plan(account, spendable, recipient, amountSats, rate, chosen, replacing, meetReplacementMinimum = false)
             val need = replacementMinFee(replacing, plan.vsize)
-            if (plan.feeSats >= need || rate >= MAX_FEE_RATE) return rate
+            if (plan.feeSats >= need) return rate
+            if (rate >= MAX_FEE_RATE) return null
             // A higher rate can add a coin, which makes the send larger, so the rate is checked again against its new size.
             rate = minOf(MAX_FEE_RATE, maxOf(rate + 1, ceil(need.toDouble() / plan.vsize)))
         }

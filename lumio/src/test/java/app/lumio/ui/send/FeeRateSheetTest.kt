@@ -25,4 +25,12 @@ class FeeRateSheetTest {
         assertEquals(3.0, stopRate(3.0, FeeStop.Normal), 0.0)
         assertEquals(6.0, stopRate(3.0, FeeStop.Fast), 0.0)
     }
+
+    @Test
+    fun noStopExceedsTheFieldLimitOfOneThousandSatPerVb() {
+        // #3133: a suggestion above 500 sat/vB doubled would pass the 1,000 sat/vB the field accepts.
+        assertEquals(1000.0, stopRate(600.0, FeeStop.Fast), 0.0)
+        assertEquals(1000.0, stopRate(1000.0, FeeStop.Fast), 0.0)
+        assertEquals(1000.0, stopRate(1000.0, FeeStop.Normal), 0.0)
+    }
 }
