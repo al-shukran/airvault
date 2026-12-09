@@ -627,9 +627,16 @@ object BtcSend {
     /**
      * The most a send of the plain coins of [spendable] to [recipient] at [feeRateSatPerVb] can pay: every plain coin, no change, less the fee
      * of that request. A held coin, marked or unchecked, is never counted (issue #1924), so the result is null when no coin is plain. Throws
-     * IllegalArgumentException, with the owner's words, when the fee takes all of it.
+     * IllegalArgumentException, with the owner's words, when the fee takes all of it. Those words name Pending Send only when one of [attempts] is the
+     * pending send that holds the other coins ([replaceableAttempt]), since Pending Send can replace or cancel only a send Lumio has an attempt for (#3117).
      */
-    fun maxAmountSats(account: BtcWatchOnlyAccount, spendable: BtcSpendable, recipient: String, feeRateSatPerVb: Double): Long? {
+    fun maxAmountSats(
+        account: BtcWatchOnlyAccount,
+        spendable: BtcSpendable,
+        recipient: String,
+        feeRateSatPerVb: Double,
+        attempts: List<SendAttempt> = emptyList(),
+    ): Long? {
         val coins = spendable.plainCoins
         val recipientScript = scriptOf(account.network, recipient)
         if (coins.isEmpty()) return null
@@ -637,7 +644,13 @@ object BtcSend {
         val outputs = listOf(TxOut(Satoshi(total), recipientScript))
         val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs), account.scriptType)
         val max = total - feeFor(vsize, feeRateSatPerVb)
-        require(max >= DUST_SATS) { if (spendable.heldByPendingSend) PENDING_SPEND_WORDS else "The confirmed balance does not cover the fee." }
+        require(max >= DUST_SATS) {
+            when {
+                !spendable.heldByPendingSend -> "The confirmed balance does not cover the fee."
+                replaceableAttempt(spendable, attempts) != null -> PENDING_SPEND_WORDS
+                else -> AUTO_CHOICE_SHORT_WORDS
+            }
+        }
         return max
     }
 
