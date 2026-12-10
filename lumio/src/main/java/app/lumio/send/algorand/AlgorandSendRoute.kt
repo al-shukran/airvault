@@ -700,13 +700,17 @@ internal fun AlgorandSendRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
-            // An opt-in's row keeps no action: its cancel would read as a send of 0 of the asset (#2797).
-            onCancel = {
-                if (!(current.plan is AsaSendPlan && current.plan.isOptIn)) navController.navigate(LumioRoute.algorandCancel(walletId, account, current.plan.sendId))
-            },
+            onCancel = { algorandCancelRouteOf(walletId, account, current.plan)?.let { navController.navigate(it) } },
         )
     }
 }
+
+/**
+ * The route that the Cancel This Send row of the sent screen of [plan] opens: the Algorand cancel of its send, from [account] of the wallet [walletId].
+ * Null for an opt-in, whose row keeps no action: its cancel would read as a send of 0 of the asset (#2797).
+ */
+internal fun algorandCancelRouteOf(walletId: String, account: AccountId, plan: AlgorandSendPlan): String? =
+    if (plan is AsaSendPlan && plan.isOptIn) null else LumioRoute.algorandCancel(walletId, account, plan.sendId)
 
 /**
  * The wallet of the send and the place of its account in that wallet, read from the [wallets] the vault holds. Null when the wallet is not there or holds
