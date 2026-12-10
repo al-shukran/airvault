@@ -5,6 +5,7 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.IndexedApprovalLogs
 import app.lumio.data.provider.Kind
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.OpKey
@@ -14,6 +15,8 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.Trait
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.provider.explorer.approvalLogsQuery
+import app.lumio.data.provider.explorer.explorerApprovalLogs
 import app.lumio.data.provider.explorer.explorerBalance
 import app.lumio.data.provider.explorer.explorerNormalTxs
 import app.lumio.data.provider.explorer.explorerTokenTxs
@@ -50,7 +53,7 @@ class EtherscanProvider : Provider {
     override val traits: Set<Trait> = setOf(Trait.KEY_REQUIRED)
 
     override fun supports(net: NetworkId, op: OpKey, cfg: ProviderConfig): Boolean =
-        (op == Ops.EVM_NATIVE_BALANCE || op == Ops.EVM_TX_HISTORY) && net.isEvm && !net.testnet && net.name in FREE_CHAINS &&
+        (op == Ops.EVM_NATIVE_BALANCE || op == Ops.EVM_TX_HISTORY || op == Ops.EVM_INDEXED_LOGS) && net.isEvm && !net.testnet && net.name in FREE_CHAINS &&
             keyOf(cfg) != null && providerBase(cfg.baseUrl, BASE) != null
 
     override fun defaultLimits(cfg: ProviderConfig): Limits = LIMITS
@@ -61,6 +64,7 @@ class EtherscanProvider : Provider {
         return when (req) {
             is NativeBalance -> balance(req, cfg, http) as T
             is AddressTxHistory -> txHistory(req, cfg, http) as T
+            is IndexedApprovalLogs -> explorerApprovalLogs(fetchText(http.noRedirects(), approvalLogs(req, cfg), banMs = null), req) as T
             else -> throw ProviderError.Unsupported()
         }
     }
@@ -106,6 +110,18 @@ class EtherscanProvider : Provider {
             .addQueryParameter("apikey", checkNotNull(keyOf(cfg)))
             .build()
         return explorerBalance(fetchText(http.noRedirects(), HttpRequest.Builder().url(url).get().build(), banMs = null))
+    }
+
+    /** The Approval events of the owner as Etherscan indexes them (#2762 D1), on the chain that `chainid` picks, with the key as for every call. */
+    private fun approvalLogs(req: IndexedApprovalLogs, cfg: ProviderConfig): HttpRequest {
+        val url = checkNotNull(providerBase(cfg.baseUrl, BASE)).newBuilder()
+            .addPathSegment("v2")
+            .addPathSegment("api")
+            .addQueryParameter("chainid", req.net.name)
+            .approvalLogsQuery(req)
+            .addQueryParameter("apikey", checkNotNull(keyOf(cfg)))
+            .build()
+        return HttpRequest.Builder().url(url).get().build()
     }
 
     private fun keyOf(cfg: ProviderConfig): String? = cfg.apiKey?.trim()?.takeIf { it.isNotEmpty() }

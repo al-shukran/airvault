@@ -10,6 +10,7 @@ import app.lumio.evm.EvmChain
 import java.math.BigInteger
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,9 +43,16 @@ class ApprovalScanTest {
         val approvedAt = HashMap<Triple<String, String, String>, Long>()
         val allowanceMinBlocks = ArrayList<Long>()
 
+        /** What the outside indexer holds (#2762 D1), apart from [events], and the owners it was asked for. */
+        val indexerEvents = ArrayList<ApprovalLog>()
+        var indexerFails = false
+        val indexerReads = ArrayList<String>()
+
         override suspend fun head(chain: EvmChain): Long = head
 
         override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> {
+            // A real read suspends, so the indexer's proposals run while the events are read.
+            yield()
             val range = fromBlock..toBlock
             windows += range
             if (toBlock > (nodeHead ?: head)) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
@@ -64,6 +72,12 @@ class ApprovalScanTest {
             if (nodeHead < minBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
             if ((approvedAt[key] ?: 0L) > nodeHead) return BigInteger.ZERO
             return allowances[key] ?: BigInteger.ZERO
+        }
+
+        override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog> {
+            indexerReads += owner
+            if (indexerFails) throw ProviderError.Transient()
+            return indexerEvents.filter { it.owner == owner && it.blockNumber <= toBlock }
         }
     }
 
@@ -259,6 +273,7 @@ class ApprovalScanTest {
                 of(chain).logs(chain, tokens, owners, fromBlock, toBlock)
             override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long) =
                 of(chain).allowance(chain, token, owner, spender, minBlock)
+            override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long) = of(chain).indexed(chain, owner, toBlock)
         }
         val states = runBlocking {
             ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, listOf(usdc)), ApprovalTarget(base, listOf(usdc))), listOf(owner)).toList()
@@ -270,5 +285,64 @@ class ApprovalScanTest {
             states.last(),
         )
         assertTrue(states.none { it[8453L] is ApprovalCheck.Done })
+    }
+
+    /** The states of the one network Ethereum, in the order the check sent them. */
+    private fun states(chain: ApprovalReads, tokens: List<String> = listOf(usdc, dai)): List<ApprovalCheck> =
+        runBlocking { ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, tokens)), listOf(owner)).toList().map { it.getValue(1L) } }
+
+    /** #2762 D1: a pair the indexer proposes is shown only once an allowance read over RPC shows it above 0, and never enters the cache. */
+    @Test
+    fun indexerPairsAreShownOnlyOnceAnRpcAllowanceReadShowsThemOpen() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.approve(20L, dai, router, BigInteger.ZERO)
+        val link = "0x" + "51".repeat(20)
+        chain.allowances[Triple(link, owner, router)] = unlimited
+        chain.indexerEvents += ApprovalLog(usdc, owner, permit2, 10L)
+        // Revoked: the RPC reads 0.
+        chain.indexerEvents += ApprovalLog(dai, owner, router, 20L)
+        // Known only to the indexer, and the RPC reads 0.
+        chain.indexerEvents += ApprovalLog(dai, owner, other, 30L)
+        // A token that is not checked here.
+        chain.indexerEvents += ApprovalLog(link, owner, router, 40L)
+
+        val open = ApprovalRow(1L, usdc, owner, permit2, unlimited)
+        assertEquals(
+            listOf(ApprovalCheck.Waiting, ApprovalCheck.Checking(), ApprovalCheck.Checking(listOf(open)), ApprovalCheck.Done(listOf(open))),
+            states(chain),
+        )
+        assertEquals(listOf(owner), chain.indexerReads)
+        // The three proposed pairs on checked tokens were read over RPC first, then the pairs of the RPC's own events.
+        assertEquals(
+            listOf(Triple(usdc, owner, permit2), Triple(dai, owner, router), Triple(dai, owner, other), Triple(usdc, owner, permit2), Triple(dai, owner, router)),
+            chain.allowanceReads,
+        )
+        assertEquals(listOf(ApprovalCandidate(usdc, permit2), ApprovalCandidate(dai, router)), runBlocking { cache.read(1L, owner) }!!.candidates)
+    }
+
+    /** #2762 D1: an indexer failure leaves the check as the RPC scan makes it, with no other state. */
+    @Test
+    fun anIndexerFailureFallsBackToTheRpcScan() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.indexerFails = true
+
+        val open = ApprovalRow(1L, usdc, owner, permit2, unlimited)
+        assertEquals(listOf(ApprovalCheck.Waiting, ApprovalCheck.Checking(), ApprovalCheck.Done(listOf(open))), states(chain))
+        assertEquals(listOf(owner), chain.indexerReads)
+    }
+
+    /** #2762 D1: rows the indexer's pairs showed never make a network complete; the RPC event read still decides. */
+    @Test
+    fun indexerRowsNeverMakeANetworkComplete() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.indexerEvents += ApprovalLog(usdc, owner, permit2, 10L)
+        chain.failWindow = { true }
+
+        val states = states(chain)
+        assertEquals(ApprovalCheck.Checking(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), states[2])
+        assertEquals(ApprovalCheck.Incomplete, states.last())
     }
 }
