@@ -98,16 +98,25 @@ class AlgorandCancelTest {
         assertEquals(2, copy.attempt)
         assertEquals("0.002 ALGO", copy.sendFeeText)
         assertEquals("This cancel also stops the other attempts of this send.", copy.alsoStops, "the cancel takes the lease of both the SEND and the REPLACE attempt")
+        // #3416: the cancel is one of four transactions in the lease, so its first line does not speak of two.
+        assertEquals("Lumio sends 0 ALGO to your own address with your send's lease and rounds, and a higher fee. Only one of the attempts can confirm.", copy.intro)
+        assertEquals("Only one of the attempts can confirm.", copy.confirming)
     }
 
     /** #3382: the line that the cancel also stops other attempts shows only when the send has another attempt that is not a cancel. */
     @Test
     fun aSendWithOneAttemptHasNoLineAboutOtherAttempts() {
         val one = listOf(attempt())
-        assertNull(AlgorandCancel.copyOf(build(one), one, SendAccountName("Algo 0", null), null, "Algorand Testnet").alsoStops)
+        val alone = AlgorandCancel.copyOf(build(one), one, SendAccountName("Algo 0", null), null, "Algorand Testnet")
+        assertNull(alone.alsoStops)
+        assertTrue(alone.intro.endsWith(". Only one of the two can confirm."), alone.intro)
+        assertEquals("Only one can confirm: your send or this cancel.", alone.confirming)
 
+        // A cancel sent before is no attempt of the send, but it holds the lease too: the new cancel is one of three, so the words speak of the attempts (#3416).
         val withCancel = listOf(attempt(), attempt(index = 1, plannedFee = BigInteger.valueOf(5_000L)))
-        assertNull(AlgorandCancel.copyOf(build(withCancel), withCancel, SendAccountName("Algo 0", null), null, "Algorand Testnet").alsoStops)
+        val again = AlgorandCancel.copyOf(build(withCancel), withCancel, SendAccountName("Algo 0", null), null, "Algorand Testnet")
+        assertNull(again.alsoStops)
+        assertTrue(again.intro.endsWith(". Only one of the attempts can confirm."), again.intro)
     }
 
     /**

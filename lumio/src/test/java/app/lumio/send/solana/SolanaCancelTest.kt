@@ -119,6 +119,10 @@ class SolanaCancelTest {
         assertEquals(replacement.recipientAddress, copy.recipient)
         assertEquals("Fee 0.000005 SOL", copy.sendFee)
         assertNotNull(SolanaCancelShape.of(reviewOf(replacement, listOf(key)), reviewOf(cancel, listOf(key))))
+        // #3405: the first send names the same nonce value, so the cancel stops it too, and the cancel is one of three transactions.
+        assertEquals("This cancel also stops the other attempts of this send.", copy.alsoStops)
+        assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the attempts can land.", copy.intro)
+        assertEquals("Only one of the attempts can land.", copy.confirming)
     }
 
     @Test
@@ -129,6 +133,8 @@ class SolanaCancelTest {
         val copy = SolanaCancel.copyOf(cancel, attempts, SendAccountName("Sol 0", "Sol 0"), null, "Solana Devnet")
         assertEquals("Cancel Your 2,400 SOL Send?", copy.heading)
         assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the two can land.", copy.intro)
+        assertNull(copy.alsoStops)
+        assertEquals("Only one can land: your send or this cancel.", copy.confirming)
         assertEquals("Fee 0.0000059 SOL", copy.sendFee)
         assertEquals("0.0000059 SOL", copy.cancelFee)
         assertEquals("Priority fee 0.0000009 SOL", copy.feeDetail)

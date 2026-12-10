@@ -21,6 +21,7 @@ import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.algorand.AlgorandSlot.AttemptLanding
 import app.lumio.send.cancel.ReplacementFee
+import app.lumio.send.cancel.othersStopped
 import app.lumio.send.causes
 import app.lumio.send.solana.SolanaCancel
 import app.lumio.ui.send.AlgorandCancelCopy
@@ -306,7 +307,8 @@ object AlgorandCancel {
             above = attempts.all { cancel.fee > it.plannedFee },
             network = network,
             signedAt = signedAtMs?.let { clockOf(it) },
-            othersStopped = attempts.count { it.kind != AttemptKind.CANCEL } > 1,
+            othersStopped = othersStopped(attempts),
+            pending = attempts.size,
         )
     }
 
