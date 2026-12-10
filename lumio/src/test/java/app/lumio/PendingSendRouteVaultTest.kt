@@ -28,6 +28,7 @@ import app.lensly.app.export.PairingCodec
 import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.vault.FakeClock
+import app.lensly.core.wallet.toHex
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
@@ -105,6 +106,21 @@ class PendingSendRouteVaultTest {
     /** The gas estimate the RPC answers; above 1,000,000 Lumio takes it as no estimate, and the owner sets the gas limit. */
     @Volatile
     private var estimate = 21_000L
+
+    /** Whether the RPC answers eth_getTransactionByHash; while false the read fails (HTTP 400), which is no evidence either way. */
+    @Volatile
+    private var byHashAnswers = false
+
+    /** Whether the RPC fails eth_getTransactionCount (HTTP 400), so the account's confirmed count cannot be read. */
+    @Volatile
+    private var countFails = false
+
+    /** Whether the RPC holds the transactions it is asked about; it holds them once a transaction is sent to it. */
+    @Volatile
+    private var seen = false
+
+    /** The signed bytes sent to the RPC, as hex without 0x. */
+    private val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** The receipt the RPC answers for each transaction hash; any other hash has none yet. */
     private val receipts = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -437,6 +453,117 @@ class PendingSendRouteVaultTest {
         assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
     }
 
+    /**
+     * #3379 (Decision 2026-12-10): once the provider answers that it does not know the send and the send's nonce is still unused, Pending Send offers
+     * Send Again and Cancel This Send. Send Again sends the send's own signed bytes again, and once the provider holds them the page reads as pending.
+     */
+    @Test
+    fun aSendNoProviderSeesOffersSendAgainOfItsOwnBytes() {
+        byHashAnswers = true
+        val opened = openVaultWithPendingSend(raw = SEND_RAW)
+        showRoute(opened)
+
+        awaitText("None of your providers sees this send now, and nonce 41 is still unused. Send Again sends the same signed transaction again.")
+        awaitText("None of your providers sees it now.")
+        awaitText("Cancel This Send")
+        compose.onNodeWithText("Send Again").performClick()
+
+        awaitText("Waiting for a block.")
+        assertEquals(listOf(SEND_RAW.toHex()), posted.toList())
+        assertEquals("Sent again.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals(0, compose.onAllNodesWithText("Send Again").fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3379: with the send and its cancel both gone and the nonce unused, the page offers Send Again, which sends the cancel's bytes (the newest
+     * attempt), and Cancel This Send, for a new cancel above both.
+     */
+    @Test
+    fun withItsCancelGoneThePageOffersSendAgainOfTheCancelAndANewCancel() {
+        byHashAnswers = true
+        val opened = openVaultWithPendingSend(raw = SEND_RAW)
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelOfSend(), cancelTxid, AttemptKind.CANCEL, raw = CANCEL_RAW) }
+        showRoute(opened)
+
+        awaitText("Cancelling Your Send")
+        awaitText("None of your providers sees any of the 2 attempts at nonce 41 now, and the nonce is still unused. Send Again sends attempt 2 again.")
+        awaitText("Cancel This Send")
+        compose.onNodeWithText("Send Again").performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posted.isNotEmpty() }
+        assertEquals(listOf(CANCEL_RAW.toHex()), posted.toList())
+    }
+
+    /** #3379: "no longer seen" needs the provider's answer. A read of the attempt that fails, or a provider that holds it, offers no Send Again. */
+    @Test
+    fun aFailedReadOrAProviderThatHoldsTheSendOffersNoSendAgain() {
+        val opened = openVaultWithPendingSend(raw = SEND_RAW)
+        recordCancel(opened)
+        showRoute(opened)
+        awaitText("Cancelling Your Send")
+        awaitText("Close")
+        assertEquals(0, compose.onAllNodesWithText("Send Again").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+
+        byHashAnswers = true
+        seen = true
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitText("Can confirm until an attempt uses nonce 41.")
+        assertEquals(0, compose.onAllNodesWithText("Send Again").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3379 review: a confirmed count that cannot be read is no evidence that the nonce is unused. With every provider answering that it does not know
+     * the send, the page stays as before and offers no Send Again.
+     */
+    @Test
+    fun anUnreadableConfirmedCountOffersNoSendAgain() {
+        byHashAnswers = true
+        countFails = true
+        val opened = openVaultWithPendingSend(raw = SEND_RAW)
+        showRoute(opened)
+
+        awaitText("Waiting for a block.")
+        awaitText("Cancel This Send")
+        assertEquals(0, compose.onAllNodesWithText("Send Again").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("None of your providers sees", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3379 review: a send no provider sees whose signed bytes are not held (stored before they were kept) gets the note without its Send Again
+     * sentence, and Cancel This Send leads, since there is no Send Again.
+     */
+    @Test
+    fun aSendNoProviderSeesWithoutItsBytesOffersNoSendAgain() {
+        byHashAnswers = true
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+
+        awaitText("None of your providers sees this send now, and nonce 41 is still unused.")
+        awaitText("Cancel This Send")
+        assertEquals(0, compose.onAllNodesWithText("Send Again", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3417: the note of a send with a cancel out counts every transaction of the account at the nonce: with another send placed at nonce 41, three
+     * are signed, not two.
+     */
+    @Test
+    fun theCancellingNoteCountsAnotherSendAtTheNonce() {
+        val opened = openVaultWithPendingSend()
+        recordCancel(opened)
+        val other = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ONE, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(30_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(other, "0x" + "33".repeat(32)) }
+        showRoute(opened)
+
+        awaitText("3 attempts are signed and use nonce 41, so only one can confirm. ")
+    }
+
     /** A cancel of the send at 14 gwei, as Lumio stores one it broadcast. */
     private fun cancelOfSend() = PreparedSend(
         chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
@@ -467,14 +594,14 @@ class PendingSendRouteVaultTest {
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with the test key's first [accounts] Ethereum accounts, holding the pending [pending] (0.25 ETH) of account 0 as its first attempt. */
-    private fun openVaultWithPendingSend(pending: PreparedSend = send, accounts: Int = 1): Opened = runBlocking {
+    private fun openVaultWithPendingSend(pending: PreparedSend = send, accounts: Int = 1, raw: ByteArray? = null): Opened = runBlocking {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
         val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
         val paired = (0 until accounts).map { PairFixtures.ethereumAccount(it, "Art $it", seed = signerSeed) }
         PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(paired), null))), nowMs = 100L)
         val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
         EvmSettingsStore.write(vault.session, settings())
-        vault.attempts.recordEvmBroadcast(pending, sendTxid)
+        vault.attempts.recordEvmBroadcast(pending, sendTxid, raw = raw)
         Opened(vault, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), from))
     }
 
@@ -541,12 +668,26 @@ class PendingSendRouteVaultTest {
             val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
                 "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
                 // The pending count holds the send itself, one above the confirmed count, so a read of the wrong count shows.
-                "eth_getTransactionCount" -> "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
+                "eth_getTransactionCount" -> if (countFails) return MockResponse.Builder().code(400).build() else "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_getBalance" -> "\"0x8ac7230489e80000\""
                 "eth_estimateGas" -> "\"0x" + estimate.toString(16) + "\""
                 "eth_getTransactionReceipt" -> receipts.entries.firstOrNull { body.contains(it.key) }?.value ?: "null"
+                "eth_getTransactionByHash" -> when {
+                    !byHashAnswers -> return MockResponse.Builder().code(400).build()
+                    seen -> {
+                        val hash = Regex("\"params\":\\[\"(0x[0-9a-fA-F]+)\"").find(body)!!.groupValues[1]
+                        """{"hash":"$hash","from":"${from.lowercase()}","to":"${from.lowercase()}","value":"0x0"}"""
+                    }
+                    else -> "null"
+                }
+                "eth_sendRawTransaction" -> {
+                    val hex = Regex("\"params\":\\[\"0x([0-9a-fA-F]+)\"]").find(body)!!.groupValues[1].lowercase()
+                    posted += hex
+                    seen = true
+                    "\"0x" + org.web3j.crypto.Hash.sha3(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()).toHex() + "\""
+                }
                 else -> return MockResponse.Builder().code(400).build()
             }
             return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
@@ -557,6 +698,8 @@ class PendingSendRouteVaultTest {
         const val SEPOLIA_ID = 11_155_111L
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val WAIT_MS = 15_000L
+        val SEND_RAW = ByteArray(40) { (it + 1).toByte() }
+        val CANCEL_RAW = ByteArray(40) { (it + 101).toByte() }
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

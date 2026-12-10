@@ -35,6 +35,7 @@ import app.lumio.data.tx.TxAttemptStore
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmFormat
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSignedSend
@@ -97,6 +98,19 @@ internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFail
 /** True when [error] is the node's own refusal of the broadcast bytes: a JSON-RPC error answered to their broadcast, with no [unknown] outcome before it. */
 internal fun evmNodeRefused(error: Throwable, unknown: Boolean): Boolean =
     !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }
+
+/**
+ * Sends the cancel [raw] of [cancel]'s send with [broadcast], and stores it as a CANCEL attempt of the send, with its bytes, once the network took it or
+ * may hold it after an unknown outcome, as an EVM send is stored ([EvmOwnPending.recordingBroadcast], #3409): a later cancel or replacement then pays
+ * more than it. A refusal stores nothing.
+ */
+internal suspend fun TxAttemptStore.recordingCancel(cancel: PreparedSend, raw: ByteArray, broadcast: suspend () -> String): String {
+    val txid = EvmSend.txidOf(raw)
+    return EvmOwnPending.recordingBroadcast(
+        record = { withContext(Dispatchers.IO) { recordEvmBroadcast(cancel, txid, AttemptKind.CANCEL, raw = raw) } },
+        broadcast = broadcast,
+    )
+}
 
 /** Drops the refused cancel Lensly signed with the send [sendId] from its attempt (#3174). A failure to write is not raised: the refusal still shows. */
 internal suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
@@ -457,8 +471,8 @@ internal fun EvmCancelFlow(
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signed ->
-                            val txid = try {
-                                send(signed)
+                            try {
+                                attempts.recordingCancel(signed.value.send, signed.value.raw) { send(signed) }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -467,7 +481,6 @@ internal fun EvmCancelFlow(
                                 if (evmNodeRefused(e, mayHaveLeft)) withContext(Dispatchers.IO) { attempts.keepRefusedCancel(signed.value.send.sendId, signed.value.raw) }
                                 throw e
                             }
-                            txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, it, AttemptKind.CANCEL) } }
                         },
                         describe = ::cancelFailure,
                     )
@@ -479,7 +492,7 @@ internal fun EvmCancelFlow(
     }
 
     /**
-     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. A refusal that is final for these bytes
+     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it or may hold it (#3409). A refusal that is final for these bytes
      * ([storedCancelFailure]) drops them from the send's attempt, so Cancel never offers them again (#3174).
      */
     fun sendStored(kept: StoredCancel, copy: EvmCancelCopy) {
@@ -488,8 +501,8 @@ internal fun EvmCancelFlow(
         val machine = SubmitMachine(
             signed = kept,
             broadcast = { signed: StoredCancel ->
-                val txid = try {
-                    send(signed)
+                try {
+                    attempts.recordingCancel(signed.cancel, signed.raw) { send(signed) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -497,7 +510,6 @@ internal fun EvmCancelFlow(
                     if (!storedCancelFailure(e, mayHaveLeft).retryable) withContext(Dispatchers.IO) { attempts.dropStoredCancel(signed.cancel.sendId) }
                     throw e
                 }
-                txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
             },
             describe = ::storedCancelFailure,
         )

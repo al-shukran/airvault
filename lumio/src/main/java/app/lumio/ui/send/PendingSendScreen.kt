@@ -69,6 +69,9 @@ const val PENDING_ATTEMPT_TXID_TAG = "pending-attempt-txid"
  * Once an attempt is in a block (#2764 T2), the page shows the [PendingSendView.outcome]: a confirmed cancel leads with Close and offers the explorer
  * (frame cancelled-eth); a send that confirmed before its cancel leads with Copy Transaction ID, with View on Explorer and Close side by side (late-eth).
  * The explorer and the copy then take the attempt in the block. [shown] is false while the wallet hides its amounts, which masks the dollar value.
+ *
+ * While no provider sees the send ([PendingSendView.gone], #3379), Send Again ([onSendAgain]; null when the send's bytes are not held) leads, and
+ * Cancel This Send stays offered with a cancel out, since a new cancel pays above every attempt at the nonce.
  */
 @Composable
 internal fun PendingSendPage(
@@ -81,6 +84,7 @@ internal fun PendingSendPage(
     onLock: () -> Unit,
     shown: Boolean = true,
     onReplace: (() -> Unit)? = null,
+    onSendAgain: (() -> Unit)? = null,
 ) {
     val sendTxid = view.outcomeTxid ?: view.attempts.first().txid
     val copy = rememberCopyAction(value = sendTxid, label = "Transaction ID")
@@ -99,12 +103,13 @@ internal fun PendingSendPage(
                     ClearAirTextAction(text = EvmPendingSend.CLOSE, onClick = onClose, style = ClearAirType.button)
                 }
             } else {
-                val cancel = onCancel?.takeIf { !view.cancelling && view.outcome == null }
+                val cancel = onCancel?.takeIf { (!view.cancelling || view.gone) && view.outcome == null }
                 val replace = onReplace?.takeIf { view.outcome == null }
-                if (cancel != null) {
-                    ClearAirPrimaryButton(text = EvmPendingSend.CANCEL, onClick = cancel)
-                } else {
-                    ClearAirPrimaryButton(text = EvmPendingSend.CLOSE, onClick = onClose)
+                val again = onSendAgain?.takeIf { view.gone && view.outcome == null }
+                when {
+                    again != null -> ClearAirPrimaryButton(text = EvmPendingSend.SEND_AGAIN, onClick = again)
+                    cancel != null -> ClearAirPrimaryButton(text = EvmPendingSend.CANCEL, onClick = cancel)
+                    else -> ClearAirPrimaryButton(text = EvmPendingSend.CLOSE, onClick = onClose)
                 }
                 // The frames set the text actions on one row that wraps, 18 dp apart, each padded 14 dp on either side of its label, across the whole
                 // width of the screen, past the footer's gutters (pend-eth, cancelling-eth).
@@ -112,9 +117,10 @@ internal fun PendingSendPage(
                     modifier = Modifier.padding(top = 2.dp).acrossGutters(ClearAirSpacing.gutter),
                     horizontalArrangement = Arrangement.spacedBy(46.dp, Alignment.CenterHorizontally),
                 ) {
+                    if (again != null && cancel != null) ClearAirTextAction(text = EvmPendingSend.CANCEL, onClick = cancel, style = ClearAirType.button)
                     if (replace != null) ClearAirTextAction(text = EvmPendingSend.REPLACE, onClick = replace, style = ClearAirType.button)
                     if (onExplorer != null) ClearAirTextAction(text = EvmPendingSend.EXPLORER, onClick = { onExplorer(sendTxid) }, style = ClearAirType.button)
-                    if (cancel != null) ClearAirTextAction(text = EvmPendingSend.CLOSE, onClick = onClose, style = ClearAirType.button)
+                    if (again != null || cancel != null) ClearAirTextAction(text = EvmPendingSend.CLOSE, onClick = onClose, style = ClearAirType.button)
                 }
             }
         },

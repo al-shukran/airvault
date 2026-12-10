@@ -48,6 +48,7 @@ import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.clockOf
 import app.lensly.core.wallet.toHex
 import org.web3j.crypto.Hash
+import org.web3j.utils.Numeric
 import kotlin.test.assertContentEquals
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
@@ -415,7 +416,9 @@ class CancelRouteTest {
         val stored = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
         val stop = stored.last()
-        assertEquals(txid, stop.txid)
+        // Stored under the hash of the bytes sent, which a real endpoint reports (EvmSend.reportedHashOf), with those bytes for Send Again (#3379).
+        val raw = checkNotNull(cancel.tx.encodeSigned(TxSigner.signatureOf(cancel.payload, EvmSigned(cancel.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))))
+        assertEquals(listOf("0x" + Hash.sha3(raw).toHex(), raw.toHex()), listOf(stop.txid, stop.raw))
         assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
         assertEquals(from, stop.recipient)
         assertEquals(BigInteger.ZERO, stop.amount)
@@ -683,12 +686,22 @@ class CancelRouteTest {
     }
 
     /** After a failure that says nothing final about the stored cancel's bytes, Try Again keeps them, and Cancel still offers them when opened again. */
-    private fun assertStoredCancelKept() {
+    /**
+     * The stored cancel's bytes stay with the send and Try Again stays offered. After a try with an unknown outcome ([mayHaveLeft]) the network may hold
+     * the cancel, so it is also stored as the send's CANCEL attempt (#3409), and a new cancel then pays above it in place of offering the stored one.
+     */
+    private fun assertStoredCancelKept(mayHaveLeft: Boolean = false) {
         compose.onAllNodesWithText("This signed transaction can no longer be sent", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Try Again").assertExists()
         val attempts = runBlocking { store.attempts(send.sendId) }
-        assertNotNull(attempts.single().presignedCancel)
-        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, emptyList(), BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+        val kept = assertNotNull(attempts.first().presignedCancel)
+        if (mayHaveLeft) {
+            assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+            assertEquals(listOf("0x" + Hash.sha3(Numeric.hexStringToByteArray(kept.raw)).toHex(), kept.raw), listOf(attempts[1].txid, attempts[1].raw))
+        } else {
+            assertEquals(listOf(AttemptKind.SEND), attempts.map { it.kind })
+            assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, emptyList(), BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+        }
     }
 
     /**
@@ -764,7 +777,7 @@ class CancelRouteTest {
 
         compose.waitUntil(timeoutMillis = 10_000) { shown(refusal) }
         assertEquals(2, broadcasts.get())
-        assertStoredCancelKept()
+        assertStoredCancelKept(mayHaveLeft = true)
     }
 
     /**
@@ -789,7 +802,7 @@ class CancelRouteTest {
         assertEquals(1, broadcasts.get())
         compose.onAllNodesWithText("Your Send Is No Longer Pending").assertCountEquals(0)
         compose.onAllNodesWithText("The cancel was not sent", substring = true).assertCountEquals(0)
-        assertStoredCancelKept()
+        assertStoredCancelKept(mayHaveLeft = true)
     }
 
     @Test
