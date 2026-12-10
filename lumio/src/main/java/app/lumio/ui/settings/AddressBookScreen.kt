@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
+import app.lensly.app.plainName
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -125,12 +126,14 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
 private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry) -> Unit) {
     entries.forEachIndexed { index, entry ->
         val network = entry.label ?: addressChainLabel(entry.address)
+        // The name as plain text, or the address in groups when the name has nothing visible left, as the address sheet shows it.
+        val name = entry.plainName()
         ClearAirRow(
-            title = entry.name,
+            title = name,
             description = network,
             descriptionAddress = AddressGroups.frameShort(canonicalAddress(entry.address)),
             descriptionSpoken = listOfNotNull(network, spokenAddress(entry.address).text).joinToString(" · "),
-            leading = { ClearAirMonogram(text = monogramOf(entry.name, named = true)) },
+            leading = { ClearAirMonogram(text = monogramOf(name, named = true)) },
             divider = index > 0,
             onClick = { onOpen(entry) },
         )
