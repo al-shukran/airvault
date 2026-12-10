@@ -23,8 +23,8 @@ internal object AlgoReviewCorpus {
     )
 
     /**
-     * Transactions the review tests build that no reviewed vector carries: a payment with a lease and a group, and an opt-in with both. The
-     * production encoder writes them, so their bytes are what the signer would sign.
+     * Transactions the review tests build that no reviewed vector carries: a payment with a lease and a group, an opt-in with both, and a cancel
+     * as Lumio builds one (#2798). The production encoder writes them, so their bytes are what the signer would sign.
      */
     fun constructed(): List<Pair<String, ByteArray>> = listOf(
         "a payment with a lease, a group, a note and a close-to" to AlgoTxnEncoder.encodePayment(
@@ -61,6 +61,23 @@ internal object AlgoReviewCorpus {
                 receiver = sender,
                 closeTo = null,
                 assetSender = null,
+            ),
+        ),
+        "a cancel: 0 ALGO to the account itself, with a lease" to AlgoTxnEncoder.encodePayment(
+            Payment(
+                sender = sender,
+                fee = 10_000UL,
+                firstValid = 47_811_340UL,
+                lastValid = 47_812_340UL,
+                genesisId = network.genesisId,
+                genesisHash = network.genesisHash,
+                note = ByteArray(0),
+                lease = ByteArray(32) { 3 },
+                group = null,
+                rekeyTo = null,
+                receiver = sender,
+                amount = 0UL,
+                closeTo = null,
             ),
         ),
     )

@@ -24,6 +24,7 @@ import app.airvault.core.model.unsignedText
 import app.airvault.chains.algorand.AlgoAddress
 import java.math.BigInteger
 import java.util.Base64
+import java.util.Locale
 
 /** The characters of the base64 genesis hash that name an Algorand network in a CAIP-2 ID (the manifest's two chain IDs have this form). */
 private const val GENESIS_REFERENCE_CHARS = 32
@@ -79,8 +80,9 @@ fun AlgorandRequestReview.toReview(): Review {
         chain = chain,
         network = NetworkLabel(name = network.displayName, testnet = network.testnet, detail = "Genesis ID ${network.genesisId}"),
         summary = listOf(sentence()),
-        // The fee is a row of the Transaction section. The Review Record keeps the rows, so the fee is recorded once, there.
-        facts = emptyList(),
+        // The fee is a row of the Transaction section. The Review Record keeps the rows, so the fee is recorded once, there. A cancel also shows
+        // its fee, rounds and lease under the sentence, as the approved frame lensly-algo draws it (#2798).
+        facts = if (isCancel) cancelFacts() else emptyList(),
         sections = listOf(ReviewSection("Transaction", items.flatMap { it.rows })),
         warnings = warnings.map { warningOf(it) },
         coverage = Coverage(
@@ -106,6 +108,8 @@ fun AlgorandRequestReview.warningText(warning: AlgorandWarning): String = when (
     AlgorandWarning.GROUP -> "Part of a group: other transactions in the group are not shown"
     AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round ${unsignedText(txn.lastValid)}."
     AlgorandWarning.HIGH_FEE -> "High fee: this transaction pays ${feeText()} ALGO to the network. Lensly warns above 0.1 ALGO."
+    AlgorandWarning.CANCEL -> "This uses a lease and sends 0 ALGO to this same account. A pending transaction with the same lease can no longer confirm " +
+        "if this one confirms first. Until round ${roundText(txn.lastValid)}, no other transaction with this lease can confirm."
 }
 
 /** The fee's number exactly as the Fee row prints it, without the unit, so the warning, its tick and the row show the same digits. */
@@ -118,7 +122,30 @@ private fun AlgorandRequestReview.warningOf(warning: AlgorandWarning): Warning =
     AlgorandWarning.LEASE -> Warning(Danger.CAUTION, "algorand.lease", warningText(warning), Fields.lease)
     AlgorandWarning.HIGH_FEE ->
         Warning(Danger.DANGER, "algorand.high-fee", warningText(warning), Fields.fee, acknowledge = "I understand the fee is ${feeText()} ALGO.")
+    AlgorandWarning.CANCEL -> Warning(Danger.CAUTION, "algorand.cancel", warningText(warning), Fields.lease)
 }
+
+/**
+ * The facts under the sentence of a cancel, as the approved frame lensly-algo draws them (#2798): its fee as the Fee row prints it, its valid rounds,
+ * and the start of its lease in base64, in groups of 4, as Lumio's cancel review shows it. The Transaction section keeps every row in full.
+ */
+private fun AlgorandRequestReview.cancelFacts(): List<ReviewRow> {
+    val lease = txn.lease ?: return emptyList()
+    return listOf(
+        ReviewRow("Fee", algoAmount(txn.fee), Fields.fee),
+        ReviewRow("Valid Rounds", DisplayValue.Text("${roundText(txn.firstValid)} – ${roundText(txn.lastValid)}", mono = true), Fields.lastValid),
+        ReviewRow("Lease", DisplayValue.Text("${leaseStart(lease)} …", mono = true), Fields.lease),
+    )
+}
+
+/** The first [LEASE_SHOWN] characters of [lease] in base64, in groups of [LEASE_GROUP]: the start Lumio's cancel review shows. A lease is no address. */
+private fun leaseStart(lease: ByteArray): String = Base64.getEncoder().encodeToString(lease).take(LEASE_SHOWN).chunked(LEASE_GROUP).joinToString(" ")
+
+private const val LEASE_SHOWN = 8
+private const val LEASE_GROUP = 4
+
+/** A round with its thousands grouped by commas, as the approved frame lensly-algo writes it: 47,812,340. */
+private fun roundText(round: ULong): String = String.format(Locale.ROOT, "%,d", round.toBig())
 
 /**
  * The summary at the top of the review. A payment or an asset transfer to one receiver is a [SummaryPart.Send] of its amount, from the

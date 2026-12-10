@@ -28,6 +28,13 @@ enum class AlgorandWarning {
 
     /** The fee is above [HIGH_FEE_MICRO_ALGOS] (0.1 ALGO). A fee of exactly that much is not warned about. */
     HIGH_FEE,
+
+    /**
+     * The transaction has the shape of a cancel ([AlgorandRequestReview.isCancel], #2798): it sends 0 ALGO from this account to itself with a lease.
+     * Offline, Lensly cannot see whether a pending transaction holds that lease, so the warning says only what can happen. It takes the place of
+     * [LEASE] and names the same round, as the approved frame lensly-algo draws it. The review shows this at CAUTION.
+     */
+    CANCEL,
 }
 
 /** The fee above which the review warns: 100,000 microAlgos (0.1 ALGO). Exactly this fee does not warn (#1955). */
@@ -68,7 +75,25 @@ class AlgorandRequestReview internal constructor(
             if (txn.fee > HIGH_FEE_MICRO_ALGOS) add(AlgorandWarning.HIGH_FEE)
             if (txn is AssetTransfer && asset == null) add(AlgorandWarning.UNKNOWN_ASSET)
             if (txn.group != null) add(AlgorandWarning.GROUP)
-            if (txn.lease != null) add(AlgorandWarning.LEASE)
+            if (txn.lease != null) add(if (isCancel) AlgorandWarning.CANCEL else AlgorandWarning.LEASE)
+        }
+
+    /**
+     * Whether the transaction has the shape of a cancel (#2798), as Lumio builds one (#2797): a payment of 0 microAlgos from the signing account to
+     * the signing account, with a lease, and with no close-to, rekey, group or note. Any other shape is reviewed as before: a replacement (same
+     * lease, another recipient or amount) is an ordinary leased payment to Lensly, which cannot see the transaction it replaces.
+     */
+    val isCancel: Boolean
+        get() {
+            val t = txn as? Payment ?: return false
+            return t.lease != null &&
+                t.amount == 0UL &&
+                t.sender.contentEquals(signer) &&
+                t.receiver.contentEquals(signer) &&
+                t.closeTo == null &&
+                t.rekeyTo == null &&
+                t.group == null &&
+                t.note.isEmpty()
         }
 }
 

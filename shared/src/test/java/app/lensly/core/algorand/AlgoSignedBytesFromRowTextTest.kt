@@ -20,6 +20,7 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.Base64
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,6 +45,9 @@ import org.junit.Test
  * genesis hash come from the network the header names, and an opt-in's receiver is its sender, as the review's exclusion says. A transaction
  * without a genesis ID has no exclusion for it, so none is rebuilt. A Receiver row that shows the zero address is the receiver the encoding
  * leaves out, as it leaves out every zero value.
+ *
+ * The facts under the sentence (a cancel's fee, valid rounds and lease start, #2798) repeat values the rows show. Each is read by its own display
+ * rule and must agree with the value read from its row, so a fact never shows another value than the one signed.
  */
 class AlgoSignedBytesFromRowTextTest {
 
@@ -131,9 +135,34 @@ class AlgoSignedBytesFromRowTextTest {
     /** One row as the screen draws it: its label and the text of its value, with an address grouped as the screen groups it. */
     private class ShownRow(val label: String, val text: String)
 
-    private fun Review.shownRows(): List<ShownRow> = (facts + sections.flatMap { it.rows }).mapNotNull { row ->
+    private fun Review.shownRows(): List<ShownRow> = sections.flatMap { it.rows }.shown()
+
+    private fun List<ReviewRow>.shown(): List<ShownRow> = mapNotNull { row ->
         val value = row.value ?: return@mapNotNull null
         ShownRow(row.label, if (value is DisplayValue.Address) AddressGroups.group(value.address) else value.text())
+    }
+
+    /**
+     * Each fact read by its display rule, checked against the value read from its row: the fee as the Fee row prints it, the valid rounds with
+     * their thousands grouped by commas, and the first 8 characters of the lease's base64 in groups of 4, then an ellipsis.
+     */
+    private fun checkFacts(facts: List<ShownRow>, values: Map<FieldPath, Any?>) {
+        fun value(path: String): Any? = values[FieldPath("algorand.$path")]
+        for (fact in facts) when (fact.label) {
+            "Fee" -> check(unitsOf(fact.text, "ALGO", ALGO_DECIMALS) == value("fee")) { "the Fee fact \"${fact.text}\" differs from the Fee row" }
+            "Valid Rounds" -> {
+                val rounds = fact.text.split(" – ").map {
+                    require(Regex("[0-9]{1,3}(,[0-9]{3})*").matches(it)) { "\"$it\" is not a round grouped by commas" }
+                    uintOf(it.replace(",", ""))
+                }
+                check(rounds == listOf(value("firstValid"), value("lastValid"))) { "the Valid Rounds fact \"${fact.text}\" differs from the round rows" }
+            }
+            "Lease" -> {
+                val lease = Base64.getEncoder().encodeToString(value("lease") as ByteArray)
+                check(fact.text == lease.take(8).chunked(4).joinToString(" ") + " …") { "the Lease fact \"${fact.text}\" is not the start of the Lease row" }
+            }
+            else -> error("no display rule reads the fact \"${fact.label}\"")
+        }
     }
 
     private fun Review.mapRows(change: (ReviewRow) -> ReviewRow): Review = copy(
@@ -195,6 +224,7 @@ class AlgoSignedBytesFromRowTextTest {
                 values[path] = null
             }
         }
+        checkFacts(review.facts.shown(), values)
         return values
     }
 
