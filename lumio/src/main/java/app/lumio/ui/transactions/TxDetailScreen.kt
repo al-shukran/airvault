@@ -238,7 +238,8 @@ data class AccountFace(val title: String, val monogram: String) {
 private fun titleOf(detail: TxDetail, zone: ZoneId, shown: Boolean): String {
     val tx = detail.tx
     val line = ActivityText.line(tx, chain = detail.chain, usd = detail.usd, party = null, zone = zone)
-    if (ActivityText.isOptIn(tx)) return "${line.title} to ${tx.asset.symbol}"
+    // A Not Sent opt-in keeps the Not Sent title with its amount: "Not Sent to USDC" would read as a send to USDC.
+    if (ActivityText.isOptIn(tx) && !line.notSent) return "${line.title} to ${tx.asset.symbol}"
     if (line.title == OTHER_TRANSACTION) return line.title
     val coins = PortfolioFormat.coins(BigDecimal(tx.amount).movePointLeft(tx.asset.decimals))
     return "${line.title} ${Masking.amount(coins, hidden = !shown)} ${tx.asset.symbol}"

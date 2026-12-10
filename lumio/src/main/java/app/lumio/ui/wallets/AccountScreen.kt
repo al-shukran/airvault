@@ -315,7 +315,7 @@ private fun LazyListScope.activityItems(
             Column {
                 Spacer(Modifier.height(ClearAirSpacing.xs))
                 ChainFailureNote(
-                    text = "${familyLabel(account.namespace)} activity could not be read.",
+                    text = activityFailureText(account.namespace),
                     showRetry = true,
                     onRetry = onRetry,
                     modifier = Modifier.heightIn(min = FAILURE_NOTE_HEIGHT),
@@ -341,7 +341,10 @@ private fun LazyListScope.activityItems(
 }
 
 /** The height of the could-not-be-read note, as the approved frame sets it. */
-private val FAILURE_NOTE_HEIGHT = 48.dp
+internal val FAILURE_NOTE_HEIGHT = 48.dp
+
+/** The note of an activity read of [namespace]'s chain that failed, such as "Algorand activity could not be read." */
+internal fun activityFailureText(namespace: String): String = "${familyLabel(namespace)} activity could not be read."
 
 /** The amount and value of an asset at the right of its row. A hidden balance shows only the mask. */
 @Composable

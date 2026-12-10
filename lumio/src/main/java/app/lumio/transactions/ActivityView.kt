@@ -136,12 +136,14 @@ object ActivityText {
             detail = parts.joinToString(" · "),
             amount = when {
                 feeOnly -> "${PortfolioFormat.coins(BigDecimal(fee).movePointLeft(tx.asset.decimals))} ${tx.asset.symbol}"
-                amount.signum() == 0 -> "Fee only"
+                // A send that was never confirmed paid no fee, so it is never "Fee only".
+                amount.signum() == 0 && !notSent -> "Fee only"
                 else -> "$sign${PortfolioFormat.coins(amount)} ${tx.asset.symbol}"
             },
             address = address,
             addressWord = word,
-            usd = if (notSent) null else usd,
+            // A row that moved nothing has no value in dollars: an opt-in reads "Fee only", never "$0.00" under it.
+            usd = if (notSent || tx.amount.signum() == 0) null else usd,
             incoming = incoming,
             pending = pending,
             feeOnly = feeOnly,
