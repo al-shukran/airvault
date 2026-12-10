@@ -5,6 +5,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
+import androidx.compose.material3.Text
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.core.model.AccountId
@@ -189,6 +192,33 @@ class PendingSendRouteVaultTest {
         assertEquals(null to null, recipientOf(null))
     }
 
+    /** PR #3363 review (lane A): once the history holds an attempt of the send in a block, the route opens that transaction's page in its place. */
+    @Test
+    fun anAttemptInABlockOpensItsTransactionPageInPlaceOfPendingSend() {
+        val opened = openVaultWithPendingSend()
+        runBlocking { opened.vault.txs.put(listOf(row(sendTxid, TxStatus.CONFIRMED))) }
+        showRouteInGraph(opened)
+
+        awaitText("Transaction page of " + txIdOf(network, sendTxid))
+        assertEquals(0, compose.onAllNodesWithText("Sending 0.25 ETH").fetchSemanticsNodes().size)
+    }
+
+    /** PR #3363 review (lane A): a send to an own account names it over "Your account" on the screen, not "Not in address book". */
+    @Test
+    fun aSendToAnOwnAccountNamesItOverYourAccount() {
+        val own = PairFixtures.address(signerSeed, 1)
+        val toOwn = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = own, valueWei = send.valueWei, nonce = 41, gasLimit = send.gasLimit,
+            maxFeePerGas = send.maxFeePerGas, maxPriorityFeePerGas = send.maxPriorityFeePerGas, balanceWei = send.balanceWei,
+        )
+        val opened = openVaultWithPendingSend(toOwn, accounts = 2)
+        showRoute(opened, toOwn.sendId)
+
+        awaitText("Art 1")
+        awaitText("Your account")
+        assertEquals(0, compose.onAllNodesWithText("Not in address book").fetchSemanticsNodes().size)
+    }
+
     private fun openedRowOf(hash: String): LumioTx = row(hash, TxStatus.CONFIRMED)
 
     private fun row(hash: String, status: TxStatus): LumioTx = LumioTx(
@@ -211,19 +241,19 @@ class PendingSendRouteVaultTest {
 
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
 
-    /** A vault paired with the test key's Ethereum account 0, holding a pending 0.25 ETH send of that account as its first attempt. */
-    private fun openVaultWithPendingSend(): Opened = runBlocking {
+    /** A vault paired with the test key's first [accounts] Ethereum accounts, holding the pending [pending] (0.25 ETH) of account 0 as its first attempt. */
+    private fun openVaultWithPendingSend(pending: PreparedSend = send, accounts: Int = 1): Opened = runBlocking {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
         val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
-        val account = PairFixtures.ethereumAccount(0, "Art 0", seed = signerSeed)
-        PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))), nowMs = 100L)
+        val paired = (0 until accounts).map { PairFixtures.ethereumAccount(it, "Art $it", seed = signerSeed) }
+        PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(paired), null))), nowMs = 100L)
         val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
         EvmSettingsStore.write(vault.session, settings())
-        vault.attempts.recordEvmBroadcast(send, sendTxid)
+        vault.attempts.recordEvmBroadcast(pending, sendTxid)
         Opened(vault, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), from))
     }
 
-    private fun showRoute(opened: Opened) = compose.setContent {
+    private fun showRoute(opened: Opened, sendId: String = send.sendId) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
                 PendingSendRoute(
@@ -233,10 +263,35 @@ class PendingSendRouteVaultTest {
                     account = opened.accountId,
                     mode = NetworkMode.TESTNET,
                     chainId = SEPOLIA_ID,
-                    sendId = send.sendId,
+                    sendId = sendId,
                     onLock = {},
                     evmReads = reads,
                 )
+            }
+        }
+    }
+
+    /** The route in a graph that also holds the transaction page, which the route opens in its place once an attempt is in a block. */
+    private fun showRouteInGraph(opened: Opened) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                val navController = rememberNavController()
+                NavHost(navController, startDestination = "pending") {
+                    composable("pending") {
+                        PendingSendRoute(
+                            navController = navController,
+                            gate = gate,
+                            walletId = opened.walletId,
+                            account = opened.accountId,
+                            mode = NetworkMode.TESTNET,
+                            chainId = SEPOLIA_ID,
+                            sendId = send.sendId,
+                            onLock = {},
+                            evmReads = reads,
+                        )
+                    }
+                    composable(LumioRoute.TRANSACTION) { entry -> Text("Transaction page of " + entry.arguments?.getString(LumioRoute.TX_ID_ARG)) }
+                }
             }
         }
     }

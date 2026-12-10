@@ -11,7 +11,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
@@ -162,6 +166,23 @@ class CancelRouteVaultTest {
         assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
     }
 
+    /**
+     * PR #3363 review (lane A): the Pending Send card of the sent screen and of the transaction page keeps Cancel This Send while the send is not
+     * confirmed (spec round 3), so the route it opens is what keeps a second cancel from starting. With a cancel of the send out, the route builds no
+     * cancel: Pending Send opens in its place and reads Cancelling Your Send, with no Cancel This Send (frame cancelling-eth).
+     */
+    @Test
+    fun withACancelOutTheRouteOpensPendingSendAndStartsNoSecondCancel() {
+        val opened = openVaultWithPendingSend()
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelOf(opened), "0x" + "22".repeat(32), AttemptKind.CANCEL) }
+        showRouteInGraph(opened)
+
+        awaitText("Cancelling Your Send")
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Show This Cancel to Lensly").fetchSemanticsNodes().size)
+        assertEquals(0, posts.get())
+    }
+
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with the test key's Ethereum account 0, holding a pending 0.25 ETH send of that account as its first attempt. */
@@ -208,6 +229,52 @@ class CancelRouteVaultTest {
                     evmReads = reads,
                     newRequestId = { requestId.copyOf() },
                 )
+            }
+        }
+    }
+
+    /** The route in a graph that also holds Pending Send, which the route opens in its place once a cancel of the send is out. */
+    private fun showRouteInGraph(opened: Opened) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                val navController = rememberNavController()
+                NavHost(navController, startDestination = "cancel") {
+                    composable("cancel") {
+                        CancelRoute(
+                            navController = navController,
+                            gate = gate,
+                            walletId = opened.walletId,
+                            account = opened.accountId,
+                            mode = NetworkMode.TESTNET,
+                            chainId = SEPOLIA_ID,
+                            sendId = send.sendId,
+                            onLock = {},
+                            evmReads = reads,
+                            newRequestId = { requestId.copyOf() },
+                        )
+                    }
+                    composable(
+                        LumioRoute.PENDING_SEND,
+                        arguments = listOf(
+                            navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.SEND_CHAIN_ARG) { type = NavType.LongType; defaultValue = 0L },
+                        ),
+                    ) { entry ->
+                        PendingSendRoute(
+                            navController = navController,
+                            gate = gate,
+                            walletId = opened.walletId,
+                            account = opened.accountId,
+                            mode = NetworkMode.TESTNET,
+                            chainId = entry.arguments?.getLong(LumioRoute.SEND_CHAIN_ARG) ?: 0L,
+                            sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
+                            onLock = {},
+                            evmReads = reads,
+                        )
+                    }
+                }
             }
         }
     }

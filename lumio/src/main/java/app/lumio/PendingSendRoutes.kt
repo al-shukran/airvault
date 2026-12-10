@@ -115,7 +115,7 @@ internal fun PendingSendRoute(
     var reading by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { reading++ } }
-    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, chainId, sendId, reading) {
+    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, mode, chainId, sendId, reading) {
         if (reading == 0) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
