@@ -14,6 +14,11 @@ class AlgoSignature(
     val signature: ByteArray,
     /** The 32-byte Ed25519 public key, when the signer sent one. Null otherwise. */
     val publicKey: ByteArray?,
+    /**
+     * Key 4: the 64-byte Ed25519 signature of the cancel the request carried (#2806), or null when the answer holds none, or holds anything but 64 bytes
+     * there. The caller checks it against the cancel's bytes; a null keeps no cancel and leaves the send's own signature as it is.
+     */
+    val cancelSignature: ByteArray? = null,
 ) {
     /** Outcome of [decode]. Decoding never throws, so every failure comes back as [Rejected]. */
     sealed interface Result {
@@ -43,7 +48,7 @@ class AlgoSignature(
             val fields = HashMap<Long, Cbor>()
             for ((key, value) in dict.entries) {
                 val number = (key as? Cbor.Uint ?: malformed("map key must be an unsigned integer")).value
-                if (number !in 1L..3L) malformed("unknown map key")
+                if (number !in 1L..4L) malformed("unknown map key")
                 if (fields.put(number, value) != null) malformed("duplicate map key")
             }
 
@@ -57,7 +62,8 @@ class AlgoSignature(
                 if (bytes.size != AlgoSignatureEncoder.PUBLIC_KEY_BYTES) malformed("publicKey must be 32 bytes")
                 bytes
             }
-            return AlgoSignature(requestId, signature, publicKey)
+            val cancelSignature = (fields[4L] as? Cbor.Bytes)?.value?.takeIf { it.size == AlgoSignatureEncoder.SIGNATURE_BYTES }
+            return AlgoSignature(requestId, signature, publicKey, cancelSignature)
         }
 
         /** The request ID, which must carry tag 37 and hold 16 bytes. */

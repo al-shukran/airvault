@@ -226,7 +226,9 @@ class AlgorandCancelRouteVaultTest {
     /** The cancel the route builds: the same attempts, account and network answers give the same transaction. */
     private fun cancelOf(opened: Opened): AlgorandPaymentPlan = runBlocking {
         val attempts = opened.vault.attempts.attempts(opened.sendId)
-        AlgorandCancel.prepare(scheduler(), AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, opened.fingerprint, 0), attempts)
+        val reads = scheduler()
+        val funds = AlgorandSend.funds(reads, ALGORAND_TESTNET, address)
+        AlgorandCancel.build(attempts, AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, opened.fingerprint, 0), funds, AlgorandCancel.landingReads(reads, ALGORAND_TESTNET, attempts))
     }
 
     private fun sign(message: ByteArray): ByteArray {
