@@ -74,6 +74,16 @@ class PlainNameTest {
         assertEquals("Alice", entry.copy(name = "\u202EAlice").plainName())
     }
 
+    /** A screen says why a name is not used only when the address check dropped it, not when it is blank (#3264). */
+    @Test
+    fun onlyAnAddressLikeNameIsDroppedAsAnAddress() {
+        assertTrue(isAddressLikeName("0x71C7 656E \u2026 976F"))
+        assertTrue(isAddressLikeName("\u202E0x71C7656EC7ab88b098defB751B7401B5f6d8976F"))
+        assertFalse(isAddressLikeName("Alice"))
+        assertFalse(isAddressLikeName(" \u202E "))
+        assertFalse(isAddressLikeName(null))
+    }
+
     @Test
     fun anAddressLikeNameIsRecognised() {
         assertTrue(looksLikeAddressName("0x71C7 656E \u2026 976F"))
