@@ -207,7 +207,7 @@ object BtcCancel {
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
             recipientName = recipientName,
             ownName = own.label,
-            lenslyName = own.lenslyName,
+            backTo = cancel.recipient,
             coins = cancel.coins.size,
             cancelAmount = btcText(cancel.amountSats),
             cancelFee = btcText(cancel.feeSats),

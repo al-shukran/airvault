@@ -415,21 +415,28 @@ fun SendAmountPage(
     }
 }
 
-/** The Review hint of a page whose heading is the sentence Lensly's review shows (EVM and Bitcoin). */
-const val SAME_SENTENCE_HINT = "Lensly shows this same sentence, address and fee next."
-
 /**
- * The Review hint of a page whose heading is not Lensly's sentence: the Solana and Algorand headings name no sending account, and Lensly's sentence
- * does (#3278). Lensly's review shows the amount, the recipient's address and the fee of these sends too.
+ * The Review hint of a send. It promises no sentence: the EVM and Bitcoin headings name the sending account by the name the pairing carried, which a
+ * rename on Lensly after the pairing makes stale (#3277), and the Solana and Algorand headings name no sending account, where Lensly's sentence does
+ * (#3278). Lensly's review shows the amount, the recipient's address and the fee of each of these sends.
  */
 const val SAME_AMOUNT_HINT = "Lensly shows this same amount, address and fee next."
+
+/** The Review hint of an Algorand opt-in: Lensly's review shows its asset and fee, and no amount and no receiver (#3280). */
+const val OPT_IN_HINT = "Lensly shows this same asset and fee next."
+
+/**
+ * The Review hint of a Solana token send: Lensly's review shows its amount and fee, and shows the send to the recipient's token account, where this
+ * page shows the recipient's wallet address (#3280). Lensly names that wallet only as the owner of a token account the send creates.
+ */
+const val TOKEN_SEND_HINT = "Lensly shows this same amount and fee next. It shows the send to the recipient's token account, not to this address."
 
 /**
  * The Review page, step 3 of 5, in order of risk: the heading, then the recipient with the full address in groups of four,
  * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
  * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. Each of [confirms] adds its warning and tick row at
  * the end of the page, and Show to Lensly stays disabled, with the hint of the first unticked one under it, until every box is ticked.
- * [lenslyShows] is the hint above Show to Lensly: [SAME_SENTENCE_HINT] where the heading is Lensly's own sentence, else [SAME_AMOUNT_HINT].
+ * [lenslyShows] is the hint above Show to Lensly, naming only what Lensly's review of the same request shows: [SAME_AMOUNT_HINT] for a send.
  */
 @Composable
 fun SendReviewPage(
@@ -451,7 +458,7 @@ fun SendReviewPage(
     onLock: () -> Unit,
     confirms: List<SendConfirm> = emptyList(),
     canShow: Boolean = true,
-    lenslyShows: String = SAME_SENTENCE_HINT,
+    lenslyShows: String = SAME_AMOUNT_HINT,
 ) {
     val palette = LocalClearAirPalette.current
     val waitsFor = confirms.firstOrNull { !it.ticked }

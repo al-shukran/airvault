@@ -116,7 +116,7 @@ class CancelScreenshotTest {
         recipient = "4Nd1aNSTVAdHGB5BWaTNzFS8oQ8zBiBNggZY6CEGDB4T",
         recipientName = null,
         ownName = "Sol 0",
-        lenslyName = null,
+        ownAddress = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
         nonceAccount = "HnS18W5oKc2vRt7LpQ4dXy9ZbWm3NfJh6GsAmQwT3pZr",
         cancelFee = "0.000105 SOL",
         priorityFee = "0.0001 SOL",

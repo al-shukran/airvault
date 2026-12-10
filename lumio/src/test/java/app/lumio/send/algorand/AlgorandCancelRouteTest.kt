@@ -149,6 +149,8 @@ class AlgorandCancelRouteTest {
     private fun scanReply(reply: String) {
         compose.onNodeWithText("Cancel This Send").performClick()
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
+        // The code page says what Lensly shows (PR #3292 review).
+        compose.onNodeWithText("Lensly shows: send 0 ALGO, fee", substring = true).assertExists()
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
     }
