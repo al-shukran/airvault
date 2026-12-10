@@ -50,6 +50,7 @@ import app.lumio.btc.SHORT_CHOICE_WORDS
 import app.lumio.btc.btcText
 import app.lumio.btc.outpointOf
 import app.lumio.btc.scriptOf
+import app.lumio.data.db.LumioDatabase
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -78,11 +79,13 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
 /** The Bitcoin Amount page and its Use Max work from the newest read of the coins: the one made when the page opened, or the one a review made. */
@@ -94,6 +97,13 @@ class BtcSendRouteTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
+
+    private val database by lazy { LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "lumio.db")) }
+
+    @After
+    fun closeDatabase() {
+        database.close()
+    }
 
     private val account: BtcWatchOnlyAccount = BtcWatchOnly.accounts(PairFixtures.seed, BtcNetwork.TESTNET4).first()
 
@@ -536,6 +546,23 @@ class BtcSendRouteTest {
         )
     }
 
+    @Test
+    fun aReviewWithNoOpenVaultIsRefusedBeforeItPlans() {
+        // #3226: a broadcast is stored in the vault the route's gate holds. A route whose gate holds no open vault refuses at Review and plans nothing.
+        showSend(openVaultWithBitcoinWallet(attached = false))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0002")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(PREPARE_FAILED) || shownPart("Send ${btcText(20_000L)} from") }
+
+        assertTrue(shownPart(PREPARE_FAILED), "The Amount page says the send could not be prepared.")
+        assertFalse(shownPart("Send ${btcText(20_000L)} from"), "Review opens for a send whose attempt has no open vault to be stored in.")
+    }
+
     /** A coin of [sats] at the account's receive address 0 that a pending send spends. */
     private fun pendingCoin(sats: Long): BtcCoin {
         val funding = Transaction(
@@ -575,11 +602,11 @@ class BtcSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has the testnet4 Bitcoin account [account]. */
-    private fun openVaultWithBitcoinWallet(): OpenWallet {
+    private fun openVaultWithBitcoinWallet(attached: Boolean = true): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = testVaultGate(vault)
+            val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.bitcoinAccount(account, "Bitcoin")))
@@ -600,6 +627,7 @@ class BtcSendRouteTest {
     private companion object {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val READ_FAILED = "The Bitcoin network could not be read. Try again."
+        const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val SHEET_LINE = "Changes apply when you close this sheet."
         const val USE_MAX_SHORT = "The confirmed balance does not cover the fee."
         val PENDING_TXID = "b".repeat(64)

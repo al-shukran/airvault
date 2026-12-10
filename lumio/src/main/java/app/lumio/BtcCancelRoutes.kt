@@ -250,7 +250,7 @@ internal fun BtcCancelFlow(
     suggestedRate: Double,
     copyOf: (BtcSendPlan) -> BtcCancelCopy,
     broadcast: suspend (PairedSignature<BtcSignedSend>) -> String,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
     sendConfirmed: suspend () -> Boolean,
     onExplorer: (String) -> Unit,
     onLeave: () -> Unit,
@@ -444,7 +444,7 @@ internal fun <S> btcCancelMachine(
     cancel: BtcSendPlan,
     broadcast: suspend (S) -> String,
     sendConfirmed: suspend () -> Boolean,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
 ): SubmitMachine<S, String> = SubmitMachine(
     signed = signed,
     broadcast = { now ->
@@ -464,7 +464,7 @@ internal fun btcStoredCancelMachine(
     stored: BtcSignedCancel,
     broadcast: suspend (BtcSignedCancel) -> String,
     sendConfirmed: suspend () -> Boolean,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
 ): SubmitMachine<BtcSignedCancel, String> {
     var mayHaveLeft = false
     return SubmitMachine(
@@ -477,7 +477,7 @@ internal fun btcStoredCancelMachine(
                     throw e
                 } catch (e: Exception) {
                     mayHaveLeft = mayHaveLeft || BtcSend.mayHaveBroadcast(e)
-                    if (!BtcCancel.storedFailure(e, mayHaveLeft).retryable) attempts?.dropStoredCancel(now.plan.sendId)
+                    if (!BtcCancel.storedFailure(e, mayHaveLeft).retryable) attempts.dropStoredCancel(now.plan.sendId)
                     throw e
                 }
                 txid.also { attempts.recordBtcBroadcast(now.plan, it, AttemptKind.CANCEL) }

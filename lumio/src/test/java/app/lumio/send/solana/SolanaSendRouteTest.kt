@@ -33,6 +33,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
+import app.lumio.LumioVault
+import app.lumio.data.db.LumioDatabase
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.config.ProviderConfigStore
@@ -84,6 +87,13 @@ class SolanaSendRouteTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
+
+    private val database by lazy { LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "lumio.db")) }
+
+    @After
+    fun closeDatabase() {
+        database.close()
+    }
 
     private val server = MockWebServer()
     private val blockhashReads = AtomicInteger()
@@ -153,6 +163,27 @@ class SolanaSendRouteTest {
         assertFalse(rebuilt, "The setup on screen was rebuilt at a new blockhash, so the request Lensly answers is no longer the one shown.")
         assertEquals(1, blockhashReads.get())
     }
+
+    @Test
+    fun aReviewWithNoOpenVaultIsRefusedBeforeItPlans() {
+        // #3226: a broadcast is stored in the vault the route's gate holds. A route whose gate holds no open vault refuses at Review and plans nothing.
+        val wallet = openVaultWithSolanaWallet(attached = false)
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownAny(PREPARE_FAILED) || shownAny("Show to Lensly") }
+
+        assertTrue(shownAny(PREPARE_FAILED), "The Amount page says the send could not be prepared.")
+        assertFalse(shownAny("Show to Lensly"), "Review opens for a send whose attempt has no open vault to be stored in.")
+        assertEquals(0, blockhashReads.get(), "The send was planned with no open vault to store its attempt in.")
+    }
+
+    private fun shownAny(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun aSendOpenedOnAHeldTokenStartsOnThatTokenNotOnSol() {
@@ -299,11 +330,11 @@ class SolanaSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId, val key: ByteArray)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
-    private fun openVaultWithSolanaWallet(): OpenWallet {
+    private fun openVaultWithSolanaWallet(attached: Boolean = true): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = testVaultGate(vault)
+            val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))
@@ -366,6 +397,7 @@ class SolanaSendRouteTest {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val BALANCE = "Balance 5 SOL"
         const val READ_FAILED = "The Solana network could not be read. Try again."
+        const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val CLASSIC_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         val MINT: String = Base58.encode(ByteArray(32) { 7 })

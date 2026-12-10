@@ -16,6 +16,7 @@ import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lumio.approvals.SpenderNames
 import app.lumio.btc.networkId
 import app.lumio.btc.publicElectrumFor
 import app.lumio.btc.scanJob
@@ -99,6 +100,9 @@ class LumioApp : Application(), VaultApplication {
 
     /** The five major tokens of each mainnet chain, from the bundled list `assets/tokens/default-tokens.json`. */
     val defaultTokens: List<Token> by lazy { TokenCatalog.parse(assets.open("tokens/default-tokens.json").bufferedReader().use { it.readText() }) }
+
+    /** The spenders the Token Approvals screen names, from the bundled list `assets/approvals/spenders.json` (#2762 D3). */
+    val spenderNames: Map<Pair<Long, String>, String> by lazy { SpenderNames.parse(assets.open("approvals/spenders.json").bufferedReader().use { it.readText() }) }
 
     /** The HTTP stack that every RPC call shares: no redirects, and each call is bounded by a timeout. */
     val rpcHttp: Http by lazy { JsonRpc.newHttp() }

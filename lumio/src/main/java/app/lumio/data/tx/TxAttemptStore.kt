@@ -319,9 +319,9 @@ internal inline fun afterBroadcast(record: () -> Unit) {
 
 /**
  * Stores the broadcast of a send that the network accepted. The network holds the transaction by then, so a failure to store its attempt is not raised:
- * the send still reads as sent and only its history lacks the attempt. A null store, which is no open vault, stores nothing.
+ * the send still reads as sent and only its history lacks the attempt.
  */
-internal suspend fun TxAttemptStore?.recordBroadcast(
+internal suspend fun TxAttemptStore.recordBroadcast(
     sendId: String,
     account: String,
     network: NetworkId,
@@ -336,9 +336,8 @@ internal suspend fun TxAttemptStore?.recordBroadcast(
     maxFeePerGas: BigInteger? = null,
     presignedCancel: PresignedCancel? = null,
 ) {
-    val store = this ?: return
     try {
-        store.record(
+        record(
             sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail, maxFeePerGas,
             presignedCancel,
         )

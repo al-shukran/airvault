@@ -28,7 +28,7 @@ class ApprovalsPageTest {
         val three = NETWORKS.take(3)
         for (a in states) for (b in states) for (c in states) {
             val checks = mapOf(three[0].chainId to a, three[1].chainId to b, three[2].chainId to c)
-            val shown = ApprovalsPages.pageOf(three, ACCOUNTS, checks, ApprovalsFixture::tokenOf, { null }, checkedAt = "12:41")
+            val shown = ApprovalsPages.pageOf(three, ACCOUNTS, checks, ApprovalsFixture::tokenOf, { _, _ -> null }, checkedAt = "12:41")
             val allDone = listOf(a, b, c).all { it is ApprovalCheck.Done }
             assertEquals("$a $b $c", allDone, shown is ApprovalsPage.Clear)
         }
@@ -36,7 +36,7 @@ class ApprovalsPageTest {
 
     @Test
     fun aNetworkWithNoStateYetIsWaiting() {
-        val shown = ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, done(emptyList(), NETWORKS.dropLast(1)), ApprovalsFixture::tokenOf, { null })
+        val shown = ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, done(emptyList(), NETWORKS.dropLast(1)), ApprovalsFixture::tokenOf, { _, _ -> null })
         assertTrue(shown is ApprovalsPage.Checking)
         assertEquals(ApprovalCheck.Waiting, (shown as ApprovalsPage.Checking).networks.last().check)
     }
@@ -158,7 +158,7 @@ class ApprovalsPageTest {
             listOf(PULSAR),
             mapOf(999L to ApprovalCheck.Done(emptyList())),
             ApprovalsFixture::tokenOf,
-            { null },
+            { _, _ -> null },
             checkedAt = "12:41",
         ) as ApprovalsPage.Clear
         assertEquals("None of your 1 wallet has an open approval for the 1 token Lumio knows on your 1 network.", clear(1).body)
@@ -211,7 +211,7 @@ class ApprovalsPageTest {
         // Incomplete also covers an RPC that answered and Lumio refused the answer (#3185): no sentence may say the RPC did not answer.
         val failed = FAILED + (OPTIMISM.chainId to ApprovalCheck.Incomplete)
         for (checkedAt in listOf("12:41", null)) {
-            val shown = ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, failed, ApprovalsFixture::tokenOf, { null }, checkedAt = checkedAt) as ApprovalsPage.Listed
+            val shown = ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, failed, ApprovalsFixture::tokenOf, { _, _ -> null }, checkedAt = checkedAt) as ApprovalsPage.Listed
             val words = shown.notes.map { it.body } + shown.footnote
             assertFalse(words.joinToString("\n"), words.any { "RPC did not answer" in it || "could not reach" in it })
             assertEquals(
@@ -233,7 +233,7 @@ class ApprovalsPageTest {
 
     @Test
     fun nothingToCheckSaysOnlyWhatIsNotChecked() {
-        assertTrue(ApprovalsPages.pageOf(emptyList(), ACCOUNTS, emptyMap(), ApprovalsFixture::tokenOf, { null }) is ApprovalsPage.Unchecked)
-        assertTrue(ApprovalsPages.pageOf(listOf(BASE), emptyList(), emptyMap(), ApprovalsFixture::tokenOf, { null }) is ApprovalsPage.Unchecked)
+        assertTrue(ApprovalsPages.pageOf(emptyList(), ACCOUNTS, emptyMap(), ApprovalsFixture::tokenOf, { _, _ -> null }) is ApprovalsPage.Unchecked)
+        assertTrue(ApprovalsPages.pageOf(listOf(BASE), emptyList(), emptyMap(), ApprovalsFixture::tokenOf, { _, _ -> null }) is ApprovalsPage.Unchecked)
     }
 }

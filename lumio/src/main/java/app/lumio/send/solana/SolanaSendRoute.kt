@@ -35,6 +35,7 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.LocalSendStartKey
 import app.lumio.LumioApp
+import app.lumio.LumioVault
 import app.lumio.backLabel
 import app.lumio.chains.ChainHoldings
 import app.lumio.data.net.NetworkId
@@ -193,6 +194,7 @@ internal fun SolanaSendRoute(
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
     if (session == null) return
+    val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
     val scope = rememberCoroutineScope()
     val scheduler = remember(session) { app.nativeSchedulerFor(session) }
     val network = if (mode == NetworkMode.TESTNET) SOLANA_DEVNET else SOLANA_MAINNET
@@ -269,7 +271,7 @@ internal fun SolanaSendRoute(
     // that the account holds. A failed token read leaves SOL alone.
     LaunchedEffect(account) {
         val from = account ?: return@LaunchedEffect
-        val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
+        val attempts = vault?.attempts
         val read = withContext(io) {
             val sol = runCatching { scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND) }.getOrNull()
             val tokens = runCatching { scheduler.run(SplTokenBalances(network, from.address), Priority.FOREGROUND) }.getOrDefault(emptyList())
@@ -310,6 +312,10 @@ internal fun SolanaSendRoute(
      * setup's rent of the read the plan used replace the page's, whether the plan is made or refused, so the page's Use Max then comes from that read.
      */
     fun review() {
+        if (vault == null) {
+            notice = PREPARE_FAILED
+            return
+        }
         val from = account ?: return
         val asset = selected
         val priority = priorityFee
@@ -377,6 +383,10 @@ internal fun SolanaSendRoute(
     /** The setup at the latest blockhash, fetched now, so that the request Lensly signs names a blockhash that is as recent as the network allows. */
     fun prepareSetup(current: SolanaSendStep.SetupReview) {
         val from = account ?: return
+        if (vault == null) {
+            notice = PREPARE_FAILED
+            return
+        }
         busy = true
         notice = null
         scope.launch {
@@ -412,6 +422,10 @@ internal fun SolanaSendRoute(
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until the owner sends it on the next page. */
     fun applySignature(current: SolanaSendStep.Scanning, ur: UR) {
+        val store = vault ?: run {
+            scanNotice = PREPARE_FAILED
+            return
+        }
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
@@ -424,7 +438,7 @@ internal fun SolanaSendRoute(
                     scanNotice = ownerWords(error, SIGNATURE_FAILED)
                 },
                 onSuccess = { send ->
-                    val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
+                    val attempts = store.attempts
                     val machine = SubmitMachine(
                         signed = send,
                         broadcast = { signedSend ->
@@ -890,7 +904,7 @@ private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
  * place, so it is stored as that send's next attempt, of the kind REPLACE. A token send's asset is the token, by its mint, named as [shown] names it, or by
  * its mint when [shown] is another coin; a SOL send's asset is SOL.
  */
-internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset) {
+internal suspend fun TxAttemptStore.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset) {
     if (setup) return
     afterBroadcast {
         val token = plan.token
@@ -901,7 +915,7 @@ internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan,
             TxAsset(contract = token.mint, symbol = symbol, name = symbol, decimals = token.decimals)
         }
         val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
-        val replaced = this?.let { store -> reusedNonceAttempt(store.attemptsOf(plan.senderAddress).filter { it.sendId != plan.sendId }, plan.blockhash) }?.sendId
+        val replaced = reusedNonceAttempt(attemptsOf(plan.senderAddress).filter { it.sendId != plan.sendId }, plan.blockhash)?.sendId
         recordBroadcast(
             replaced ?: plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
             kind = if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,

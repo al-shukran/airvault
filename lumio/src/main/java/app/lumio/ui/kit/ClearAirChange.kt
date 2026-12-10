@@ -15,22 +15,6 @@ import app.lumio.portfolio.PortfolioFormat
 val ClearAirChangeLineStyle: TextStyle
     get() = ClearAirType.rowValue.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = (-0.02).em)
 
-/** A change over 24 hours in percent with its arrow, such as "▼ 1.15%": rose when it fell, vault blue when it rose, and ink2 when it did not move. */
-@Composable
-fun ClearAirChangePercent(percent: Double, modifier: Modifier = Modifier) {
-    val palette = LocalClearAirPalette.current
-    Text(
-        text = PortfolioFormat.change(percent),
-        modifier = modifier,
-        style = ClearAirType.body,
-        color = when {
-            percent < 0 -> palette.rose
-            percent > 0 -> palette.vaultBlue
-            else -> palette.ink2
-        },
-    )
-}
-
 /**
  * A change over 24 hours with its amount in dollars and the word "Today", such as "▼ 1.15% · −$1,728.13 Today". It is rose when the dollars fell, and
  * vault blue otherwise. Nothing shows unless both figures are known. A hidden [shown] masks the dollars, and the percent stays.
