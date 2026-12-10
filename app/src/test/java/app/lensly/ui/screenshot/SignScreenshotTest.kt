@@ -26,6 +26,11 @@ import androidx.compose.ui.unit.dp
 import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
+import app.airvault.chains.algorand.AlgoAddress
+import app.airvault.chains.algorand.AlgorandNetwork
+import app.airvault.chains.algorand.Payment
+import app.airvault.chains.algorand.signer.AlgorandRequestCheck
+import app.airvault.chains.algorand.signer.toReview as algorandReview
 import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
@@ -64,6 +69,7 @@ import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.UNKNOWN_REQUEST
+import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.AddressNotes
 import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.EVM_FAMILY
@@ -76,6 +82,7 @@ import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
 import app.lensly.app.sign.SolanaSplFixtures
 import app.lensly.app.sign.WalletView
+import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.parse.ScanReply
@@ -808,6 +815,52 @@ private fun CancelBtcReviewScreen(review: Review = cancelBtcSample(), signsBoth:
     )
 }
 
+/** The account that signs the cancel frame lensly-algo (#2798): Algo 0 in wallet Air 1, at the address of the Algorand SDK vectors' sender. */
+private val CANCEL_ALGO_SIGNER = SigningAccount(name = "Algo 0", walletName = "Air 1", address = AlgoAddress.encode(hexOf("7491ae7345271b581e36e46aba59dd0179b9bd1467c72e3c660fc8c2bd2c6538")))
+
+/**
+ * The cancel that the approved frame lensly-algo draws (#2798), as the real [AlgorandRequestCheck] reviews it: 0 ALGO from the account to itself
+ * on mainnet, at a fee of 0.01 ALGO, in the frame's rounds, with a lease whose base64 starts as the frame's (K7f2 Qm9x).
+ */
+private fun cancelAlgoSample(): Review {
+    val signer = AlgoAddress.decode(CANCEL_ALGO_SIGNER.address)
+    val network = AlgorandNetwork.MAINNET
+    val txn = Payment(
+        sender = signer,
+        fee = 10_000UL,
+        firstValid = 47_811_340UL,
+        lastValid = 47_812_340UL,
+        genesisId = network.genesisId,
+        genesisHash = network.genesisHash,
+        note = ByteArray(0),
+        lease = hexOf("2bb7f6426f71") + ByteArray(26) { 0x11 },
+        group = null,
+        rekeyTo = null,
+        receiver = signer,
+        amount = 0UL,
+        closeTo = null,
+    )
+    val checked = AlgorandRequestCheck.checkSigner(AlgoTxnEncoder.encodePayment(txn), 0, signer)
+    return assertIs<AlgorandRequestCheck.Result.Ok>(checked).review.algorandReview()
+}
+
+private fun hexOf(hex: String): ByteArray = ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+
+/** The Algorand cancel review as the approved frame lensly-algo draws it: the app names the account Algo 0. */
+@Composable
+private fun CancelAlgoReviewScreen() {
+    ReviewScreen(
+        review = cancelAlgoSample(),
+        signer = CANCEL_ALGO_SIGNER,
+        addressNotes = mapOf(
+            addressKeyOf(CANCEL_ALGO_SIGNER.address) to AddressNotes(InternalAccount(displayName = null, autoName = "Algo 0", label = null), entry = null),
+        ),
+        addressChain = ALGORAND_FAMILY,
+        onApprove = {},
+        onReject = {},
+    )
+}
+
 /** The account that signs the approved cancel frame lensly-sol (#2807): Sol 0 in wallet Air 1, at the frame's address. */
 private val CANCEL_SOL_SIGNER = SigningAccount(name = "Sol 0", walletName = "Air 1", address = "9wQdKwHVP9aWLTHvWMMSBKtMaHtmWZw1L2TosqBAVb8a")
 
@@ -1309,6 +1362,13 @@ class SignScreenshotTest {
 
     @Test
     fun lenslyCancelSolStress() = compose.snapshotStress("lensly_cancel_sol_stress", null) { CancelSolReviewScreen() }
+
+    // The approved cancel frame lensly-algo (#2798), at the phone size and at 360 dp, font 1.3.
+    @Test
+    fun lenslyCancelAlgo() = compose.snapshotFramed("lensly_cancel_algo", REVIEW_FRAME, 1f, {}) { CancelAlgoReviewScreen() }
+
+    @Test
+    fun lenslyCancelAlgoStress() = compose.snapshotStress("lensly_cancel_algo_stress", null) { CancelAlgoReviewScreen() }
 
     // The approved EIP-712 Batch with an empty array (#1855), and the Permit deadline, Address and non-printable rows of the approved
     // row strips (#1997 O1, O2 and #2055 O3). Each frame is the real review of its fixture, at the phone size and at 360 dp, font 1.3.
