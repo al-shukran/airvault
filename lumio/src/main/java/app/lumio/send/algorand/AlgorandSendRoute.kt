@@ -105,10 +105,16 @@ import app.lumio.ui.send.SendReadingPage
 import app.lumio.ui.send.SendRecipientPage
 import app.lumio.ui.send.OPT_IN_HINT
 import app.lumio.ui.send.SAME_AMOUNT_HINT
+import app.lumio.ui.send.SAME_AS_PENDING
+import app.lumio.ui.send.SlotAttempt
+import app.lumio.ui.send.SlotAttempts
+import app.lumio.ui.send.SlotCard
+import app.lumio.ui.kit.hashLineText
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.DroppedSend
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.send.rememberSendOffline
@@ -330,6 +336,8 @@ internal fun AlgorandSendRoute(
     var leaseSends by remember { mutableStateOf<List<List<SendAttempt>>>(emptyList()) }
     var leaseSendId by rememberSaveable { mutableStateOf<String?>(null) }
     var leaseSheet by remember { mutableStateOf(false) }
+    // The attempts of the pending send the last review placed this send in, and where each stood at that review's read (#3320).
+    var reviewedSlot by remember { mutableStateOf<Pair<List<SendAttempt>, Map<Int, AlgorandSlot.AttemptLanding>>?>(null) }
     val slotAccount = AlgorandSlot.Account(network, address, signer, wallet.fingerprint, accountIndex)
 
     /**
@@ -438,17 +446,20 @@ internal fun AlgorandSendRoute(
         val replaced = leaseSend?.first()?.sendId
         busy = true
         notice = null
+        reviewedSlot = null
         scope.launch {
             val name = nameOrAddress(addressNotesOf(recipient, ALGORAND_FAMILY, own, wallet.addressBook), recipient)
+            var replacing: List<SendAttempt>? = null
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     // The chosen send's attempts are read from the store now, not from the Amount page's read.
-                    val replacing = replaced?.let { vault.attempts.attempts(it) }
+                    replacing = replaced?.let { vault.attempts.attempts(it) }
                     reviewPlan(scheduler, network, address, asset, recipient, amount, wallet.fingerprint, accountIndex, signer, name, replacing)
                 }
             }
             busy = false
             outcome.onSuccess { read ->
+                reviewedSlot = replacing?.let { attempts -> read.slot?.let { attempts to it } }
                 funds = read.funds
                 // The page's lease sends follow the same read, so a send the review found past its last valid round is no longer offered or chosen.
                 offerLeaseSends(leaseSends.flatten(), read.funds.params.lastRound)
@@ -698,8 +709,9 @@ internal fun AlgorandSendRoute(
             loaded?.let { read ->
                 val rows = remember(leaseSends, read, own, wallet.addressBook) {
                     leaseSends.map { send ->
-                        val name = send.first().recipient?.let { addressNotesOf(it, ALGORAND_FAMILY, own, wallet.addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                        pendingLeaseRow(send, name, read.params.lastRound, ZoneId.systemDefault())
+                        pendingLeaseRow(send, read.params.lastRound, ZoneId.systemDefault()) { to ->
+                            addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                        }
                     }
                 }
                 AlgorandLeaseSheet(
@@ -734,6 +746,12 @@ internal fun AlgorandSendRoute(
             var feeTickedFor by remember { mutableStateOf<AlgorandSendPlan?>(null) }
             val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
             val canShow = balance != null && feeRow?.ticked != false
+            // A send placed in a pending send's lease is planned under that send's ID: only then does the review show the card, rows and attempts.
+            val slot = remember(reviewedSlot, current.plan, own, wallet.addressBook) {
+                algorandSlotReviewOf(reviewedSlot, current.plan.sendId, ZoneId.systemDefault()) { to ->
+                    addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                }
+            }
             SendReviewPage(
                 heading = algorandReviewHeading(current.plan, selected, notes),
                 toTitle = toName,
@@ -742,7 +760,12 @@ internal fun AlgorandSendRoute(
                 toAddress = toAddress,
                 validLine = "Address is valid on $networkLabel",
                 firstTime = if (!optIn && isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
-                rows = algorandRows(current.plan, selected.symbol, selected.decimals, networkLabel),
+                rows = algorandRows(current.plan, selected.symbol, selected.decimals, networkLabel, slot) {
+                    // Change on the Lease row opens the Lease sheet over the Amount page, where the send is planned again (Decision 2026-12-10).
+                    notice = null
+                    step = AlgorandSendStep.Amount
+                    leaseSheet = true
+                },
                 warnings = lookalikeWarnings(notes),
                 notice = notice,
                 onShow = { if (canShow) confirm(current.plan) },
@@ -754,6 +777,8 @@ internal fun AlgorandSendRoute(
                 onBack = { backToStart() },
                 onLock = onLock,
                 lenslyShows = algorandReviewHint(current.plan),
+                replaces = slot?.card,
+                slotAttempts = slot?.attempts,
             )
         }
         is AlgorandSendStep.Request -> SendShowPage(
@@ -815,6 +840,7 @@ internal fun AlgorandSendRoute(
             offline = offline,
             onLock = onLock,
             onCancel = { algorandCancelRouteOf(walletId, account, current.plan)?.let { navController.navigate(it) } },
+            droppedWords = if (current.plan is AsaSendPlan && current.plan.isOptIn) DroppedSend.OPT_IN else DroppedSend.SEND,
         )
     }
 }
@@ -863,8 +889,20 @@ internal suspend fun algorandReplacePlan(
     units: BigInteger,
     recipientOptedIn: Boolean,
     reads: suspend (String) -> Landing,
+): AlgorandSendPlan =
+    algorandReplacePlan(attempts, account, funds, asset, to, units, recipientOptedIn, AlgorandSlot.landingOf(attempts, funds.params.lastRound, everyBroadcastStored = false, reads))
+
+/** [algorandReplacePlan] with the send's attempts already read: [landing] is where each attempt stands ([AlgorandSlot.landingOf]). */
+internal fun algorandReplacePlan(
+    attempts: List<SendAttempt>,
+    account: AlgorandSlot.Account,
+    funds: AlgorandFunds,
+    asset: AlgorandAsset,
+    to: ByteArray,
+    units: BigInteger,
+    recipientOptedIn: Boolean,
+    landing: Map<Int, AlgorandSlot.AttemptLanding>,
 ): AlgorandSendPlan {
-    val landing = AlgorandSlot.landingOf(attempts, funds.params.lastRound, everyBroadcastStored = false, reads)
     require(AlgorandSlot.AttemptLanding.CONFIRMED !in landing.values) { AlgorandCancel.CONFIRMED }
     val slotAsset = asset.assetId?.let { id -> AlgorandSlot.Asset(id, requireNotNull(asset.held) { AsaSend.NOT_HELD }, recipientOptedIn) }
     val fee = AlgorandSlot.replaceFeeOf(attempts, account, funds, to, units, slotAsset, ReplacementFee.algorandCancelFee(funds.params.minFee, attempts))
@@ -880,18 +918,99 @@ internal fun algorandSlotFee(send: List<SendAttempt>, account: AlgorandSlot.Acco
 }
 
 /**
- * The Lease sheet's row of the pending send whose broadcasts are [send] ([AlgorandSlot.leaseSendsOf]), with the network at [lastRound]: the send's line
- * ([pendingLeaseLine], its recipient named [name]), the start of its lease, its valid rounds, and the sentence on its last valid round, with about how
- * many minutes remain until it at [ROUND_SECONDS] a round.
+ * What the review of a send placed in the lease of the pending send whose broadcasts are [send] shows of that send (approved frame us-review-algo,
+ * #3320): the [card], the [lease] and [rounds] rows, and the [attempts] already sent with the lease.
  */
-internal fun pendingLeaseRow(send: List<SendAttempt>, name: String?, lastRound: Long, zone: ZoneId): PendingLeaseRow {
+internal class AlgorandSlotReview(val card: SlotCard, val lease: String, val rounds: String, val attempts: SlotAttempts)
+
+/**
+ * The [AlgorandSlotReview] of the pending send whose attempts and landings the review read ([reviewed]), or null when the reviewed plan's [sendId] is
+ * not that send's: only a send placed in the pending send's lease is planned under its ID, so a send with a new lease shows no card, rows or list.
+ */
+internal fun algorandSlotReviewOf(
+    reviewed: Pair<List<SendAttempt>, Map<Int, AlgorandSlot.AttemptLanding>>?,
+    sendId: String,
+    zone: ZoneId,
+    names: (String) -> String?,
+): AlgorandSlotReview? =
+    reviewed?.takeIf { (attempts, _) -> attempts.first().sendId == sendId }?.let { (attempts, landing) -> algorandSlotReview(attempts, landing, zone, names) }
+
+/**
+ * The [AlgorandSlotReview] of the pending send whose broadcasts are [send], each standing as [landing] says at the review's read. The card names the
+ * send's newest attempt that is not a cancel, the transaction the new send competes with (as #3253 decided for cancels): its amount, its recipient by
+ * [names] or else the short form of the address, its fee and the time it was sent in [zone]. With more than one attempt the card counts every signed
+ * one and names no amount that reaches a recipient, since any of them can be the one that confirms.
+ * Only an attempt the read finds pending is marked "Pending" with the round it can confirm until. A part an attempt does not hold is left out.
+ */
+internal fun algorandSlotReview(send: List<SendAttempt>, landing: Map<Int, AlgorandSlot.AttemptLanding>, zone: ZoneId, names: (String) -> String?): AlgorandSlotReview {
+    val slot = send.first().slot as AttemptSlot.Algorand
+    val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val until = roundText(slot.lastValid)
+    val newest = AlgorandCancel.sendOf(send) ?: send.maxBy { it.index }
+    val what = slotAmountOf(newest)
+    val to = slotRecipientOf(newest, names)
+    val title = listOfNotNull("Send", what, to?.let { "to $it" }).joinToString(" ")
+    val reaches = if (what != null && to != null) ", and $what reaches $to." else "."
+    val card = SlotCard(
+        eyebrow = "REPLACES YOUR PENDING SEND · SAME LEASE",
+        title = title,
+        line = "Attempt ${newest.index + 1} · Fee ${AlgorandFormat.amount(newest.plannedFee)} · sent ${clockOf(newest, zone)}",
+        sentence = if (send.size == 1) {
+            "Both are signed. Only one can confirm, until round $until. If your send confirms first, this one is refused and costs nothing$reaches"
+        } else {
+            "All ${send.size + 1} are signed. Only one can confirm, until round $until. If one of the others confirms first, this one is refused and costs nothing."
+        },
+    )
+    val attempts = send.map { attempt ->
+        val pending = landing[attempt.index] == AlgorandSlot.AttemptLanding.PENDING
+        val line = listOfNotNull(slotAmountOf(attempt), slotRecipientOf(attempt, names)?.let { "to $it" }).joinToString(" ")
+        SlotAttempt(
+            number = attempt.index + 1,
+            kind = if (attempt.kind == AttemptKind.CANCEL) "Cancel" else "Send",
+            lines = listOfNotNull(
+                line.takeIf { it.isNotEmpty() },
+                "Fee ${AlgorandFormat.amount(attempt.plannedFee)}",
+                "Sent ${clockOf(attempt, zone)} · ${hashLineText(attempt.txid)}",
+            ),
+            pending = pending,
+            until = if (pending) "Can confirm until round $until." else null,
+        )
+    }
+    return AlgorandSlotReview(
+        card = card,
+        lease = "${AlgorandCancel.leaseStartOf(lease)} …",
+        rounds = "${roundText(slot.firstValid)} – $until",
+        attempts = SlotAttempts("ALREADY SENT WITH THIS LEASE · ${send.size}", attempts),
+    )
+}
+
+/** The amount and asset of [attempt], as "250 ALGO", or null when it holds neither. */
+private fun slotAmountOf(attempt: SendAttempt): String? {
+    val amount = attempt.amount ?: return null
+    val asset = attempt.asset ?: return null
+    return "${AlgorandAssets.text(amount, asset.decimals)} ${asset.symbol}"
+}
+
+/** The recipient of [attempt] by its name in [names], isolated, or else the short form of its address. */
+private fun slotRecipientOf(attempt: SendAttempt, names: (String) -> String?): String? =
+    attempt.recipient?.let { names(it)?.let(::isolated) ?: AddressGroups.compact(it) }
+
+private fun clockOf(attempt: SendAttempt, zone: ZoneId): String = PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))
+
+/**
+ * The Lease sheet's row of the pending send whose broadcasts are [send] ([AlgorandSlot.leaseSendsOf]), with the network at [lastRound]: the line
+ * ([pendingLeaseLine]) of its newest attempt that is not a cancel ([AlgorandCancel.sendOf], as the cancel review names it, #3360), its recipient named
+ * by [names], the start of its lease, its valid rounds, and the sentence on its last valid round, with about how many minutes remain until it at
+ * [ROUND_SECONDS] a round.
+ */
+internal fun pendingLeaseRow(send: List<SendAttempt>, lastRound: Long, zone: ZoneId, names: (String) -> String?): PendingLeaseRow {
     val first = send.first()
     val slot = first.slot as AttemptSlot.Algorand
     val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val minutes = Math.round((slot.lastValid - lastRound) * ROUND_SECONDS / SECONDS_PER_MINUTE).coerceAtLeast(1L)
     return PendingLeaseRow(
         sendId = checkNotNull(first.sendId),
-        line = pendingLeaseLine(send.firstOrNull { it.kind == AttemptKind.SEND } ?: first, name, zone),
+        line = (AlgorandCancel.sendOf(send) ?: first).let { shown -> pendingLeaseLine(shown, shown.recipient?.let(names), zone) },
         lease = "${AlgorandCancel.leaseStartOf(lease)} …",
         rounds = "${roundText(slot.firstValid)} – ${roundText(slot.lastValid)}",
         note = leaseNote(roundText(slot.lastValid), minutes),
@@ -933,7 +1052,7 @@ internal fun algorandRequestCancel(plan: AlgorandSendPlan, funds: AlgorandFunds?
 private fun newSendRequestId(): ByteArray = ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) }
 
 /** What a review read: the funds of the account at review, and the plan made from them, or the reason there is none. */
-internal class AlgorandReviewRead(val funds: AlgorandFunds, val plan: Result<AlgorandSendPlan>)
+internal class AlgorandReviewRead(val funds: AlgorandFunds, val plan: Result<AlgorandSendPlan>, val slot: Map<Int, AlgorandSlot.AttemptLanding>? = null)
 
 /**
  * The plan of a send of [asset] to [recipient] for [amount], from the funds of [address] read now: the balance, the parameters of the next
@@ -959,6 +1078,7 @@ internal suspend fun reviewPlan(
     val key = AlgorandSend.recipientKey(recipient)
     val units = AlgorandAssets.units(amount, asset.decimals, asset.symbol)
     val funds = AlgorandSend.funds(scheduler, network, address)
+    var slot: Map<Int, AlgorandSlot.AttemptLanding>? = null
     val plan = runCatching {
         val recipientOptedIn = asset.assetId?.let { id ->
             AlgorandAssets.optedIn(id, optedInAssets(scheduler, network, AlgorandAccount.addressOf(key)))
@@ -968,11 +1088,13 @@ internal suspend fun reviewPlan(
             AlgorandAssets.plan(asset, network, funds, fingerprint, accountIndex, signer, key, units, recipientOptedIn)
         } else {
             val account = AlgorandSlot.Account(network, address, signer, fingerprint, accountIndex)
-            algorandReplacePlan(replacing, account, funds, asset, key, units, recipientOptedIn, AlgorandCancel.landingReads(scheduler, network, replacing))
+            val landing = AlgorandSlot.landingOf(replacing, funds.params.lastRound, everyBroadcastStored = false, AlgorandCancel.landingReads(scheduler, network, replacing))
+            slot = landing
+            algorandReplacePlan(replacing, account, funds, asset, key, units, recipientOptedIn, landing)
         }
     }
     plan.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-    return AlgorandReviewRead(funds, plan)
+    return AlgorandReviewRead(funds, plan, slot)
 }
 
 /**
@@ -986,14 +1108,28 @@ internal fun algorandFeeConfirm(plan: AlgorandSendPlan, balance: BigInteger, tic
     return SendConfirm(text, FeeCheck.TICK, FeeCheck.HINT, ticked = tickedFor === plan, onTick = onTick)
 }
 
-/** The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. */
-private fun algorandRows(plan: AlgorandSendPlan, symbol: String, decimals: Int, networkLabel: String): List<SummaryRow> = buildList {
+/**
+ * The rows under the recipient on the Review page: the amount, or the asset of an opt-in, then the fee, the network and the sender. A send in a pending
+ * send's lease ([slot]) also shows the Lease, with Change ([onLease]), and the Valid Rounds, each the same as the pending send's.
+ */
+internal fun algorandRows(
+    plan: AlgorandSendPlan,
+    symbol: String,
+    decimals: Int,
+    networkLabel: String,
+    slot: AlgorandSlotReview? = null,
+    onLease: () -> Unit = {},
+): List<SummaryRow> = buildList {
     if (plan is AsaSendPlan && plan.isOptIn) {
         add(SummaryRow("Asset", symbol))
     } else {
         add(SummaryRow("Amount", AlgorandAssets.amountText(plan, symbol, decimals)))
     }
     add(SummaryRow("Network Fee", AlgorandFormat.amount(plan.fee)))
+    slot?.let {
+        add(SummaryRow("Lease", it.lease, detail = SAME_AS_PENDING, onChange = onLease))
+        add(SummaryRow("Valid Rounds", it.rounds, detail = SAME_AS_PENDING))
+    }
     add(SummaryRow("Network", networkLabel))
     add(SummaryRow("From", groupAddress(plan.fromAddress)))
 }

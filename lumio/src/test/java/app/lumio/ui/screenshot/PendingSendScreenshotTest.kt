@@ -1,0 +1,113 @@
+package app.lumio.ui.screenshot
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import app.lumio.transactions.PendingSendFrames
+import app.lumio.transactions.PendingSendView
+import app.lumio.ui.send.PendingSendPage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The goldens of Pending Send (#2764 T1), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
+ * the light one: an ETH send (pend-eth), a USDC send (pend-usdc), and an ETH send with its cancel out (cancelling-eth, #2805 T6), and the outcomes (#2764 T2): the cancel confirmed
+ * (cancelled-eth) and the send confirmed before it (late-eth). Recorded with `record-goldens.yml`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PendingSendScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    /** The frames' 360 dp phone, at 130 % font. */
+    private val small = DpSize(360.dp, 800.dp)
+
+    @Composable
+    private fun Page(view: PendingSendView) = PendingSendPage(
+        view = view,
+        onCancel = {},
+        onExplorer = {},
+        onClose = {},
+        backLabel = "",
+        onBack = {},
+        onLock = {},
+    )
+
+    @Test
+    fun pendEth() = compose.lumioSnapshot("pend_eth") { Page(PendingSendFrames.pendEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendEthLight() = compose.lumioSnapshot("pend_eth_light") { Page(PendingSendFrames.pendEth()) }
+
+    @Test
+    fun pendEthLargeFont() = compose.lumioSnapshot("pend_eth_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.pendEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendEthLargeFontLight() = compose.lumioSnapshot("pend_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.pendEth()) }
+
+    @Test
+    fun pendUsdc() = compose.lumioSnapshot("pend_usdc") { Page(PendingSendFrames.pendUsdc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendUsdcLight() = compose.lumioSnapshot("pend_usdc_light") { Page(PendingSendFrames.pendUsdc()) }
+
+    @Test
+    fun pendUsdcLargeFont() = compose.lumioSnapshot("pend_usdc_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.pendUsdc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendUsdcLargeFontLight() = compose.lumioSnapshot("pend_usdc_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.pendUsdc()) }
+
+    @Test
+    fun cancellingEth() = compose.lumioSnapshot("cancelling_eth") { Page(PendingSendFrames.cancellingEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancellingEthLight() = compose.lumioSnapshot("cancelling_eth_light") { Page(PendingSendFrames.cancellingEth()) }
+
+    @Test
+    fun cancellingEthLargeFont() = compose.lumioSnapshot("cancelling_eth_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancellingEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancellingEthLargeFontLight() =
+        compose.lumioSnapshot("cancelling_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancellingEth()) }
+
+    @Test
+    fun cancelledEth() = compose.lumioSnapshot("cancelled_eth") { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelledEthLight() = compose.lumioSnapshot("cancelled_eth_light") { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    fun cancelledEthLargeFont() = compose.lumioSnapshot("cancelled_eth_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelledEthLargeFontLight() = compose.lumioSnapshot("cancelled_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    fun lateEth() = compose.lumioSnapshot("late_eth") { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateEthLight() = compose.lumioSnapshot("late_eth_light") { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    fun lateEthLargeFont() = compose.lumioSnapshot("late_eth_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateEthLargeFontLight() = compose.lumioSnapshot("late_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.lateEth()) }
+}

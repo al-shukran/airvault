@@ -675,9 +675,9 @@ private fun CancelOutcome(title: String, body: AnnotatedString, wanted: Boolean)
 }
 
 /**
- * Your Cancel Is on Its Way (frames csent-eth, csent-algo): the cancel's steps, with the send still able to confirm first, and the Pending Send row, which takes no
- * action until the Pending Send screen is built (#2764). [signedAtMs] and [sentAtMs] are the clock times of the first two steps. Done leaves; the
- * explorer link is offered when the chain has one.
+ * Your Cancel Is on Its Way (frames csent-eth, csent-algo): the cancel's steps, with the send still able to confirm first, and the Pending Send row, which
+ * opens Pending Send ([onPendingSend], #2764); null leaves it with no action, on a chain whose Pending Send is not built. [signedAtMs] and [sentAtMs]
+ * are the clock times of the first two steps. Done leaves; the explorer link is offered when the chain has one.
  */
 @Composable
 internal fun CancelSentPage(
@@ -689,6 +689,7 @@ internal fun CancelSentPage(
     onDone: () -> Unit,
     backLabel: String,
     onLock: () -> Unit,
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -734,6 +735,7 @@ internal fun CancelSentPage(
                 .fillMaxWidth()
                 .clip(CARD)
                 .background(palette.raised)
+                .then(if (onPendingSend != null) Modifier.clickable(role = Role.Button, onClick = onPendingSend) else Modifier)
                 .padding(start = 18.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

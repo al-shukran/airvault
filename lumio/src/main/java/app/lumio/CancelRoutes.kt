@@ -29,6 +29,7 @@ import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.evm.EvmAdvanced
@@ -156,6 +157,12 @@ private sealed interface CancelLoad {
     ) : CancelLoad
 
     class Failed(val notice: String) : CancelLoad
+
+    /**
+     * A cancel of the send is out already, or a confirmed transaction uses its nonce: the route builds no cancel, and Pending Send opens in its place,
+     * which says which (PR #3363 review).
+     */
+    data object PendingSendInstead : CancelLoad
 }
 
 /**
@@ -163,7 +170,8 @@ private sealed interface CancelLoad {
  * This Cancel to Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the
  * open vault and the network's fee, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends only a signature
  * that answers its own request from the account that sends. When Lensly signed a cancel with the send and Lumio can use it ([EvmCancel.stored], #2806),
- * the review sends that one the moment the owner taps, with no trip to Lensly.
+ * the review sends that one the moment the owner taps, with no trip to Lensly. Once a cancel of the send is out, or a confirmed transaction uses its
+ * nonce, it builds no cancel and opens Pending Send in its place (frame cancelling-eth, or Your Send Is No Longer Pending), whichever row opened it.
  */
 @Composable
 internal fun CancelRoute(
@@ -196,6 +204,9 @@ internal fun CancelRoute(
                 val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId)
+                val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
+                val used = nonce != null && nonceUsed(reads, chain, ready.from, nonce)
+                if (used || attempts.any { it.kind == AttemptKind.CANCEL }) return@runCatching CancelLoad.PendingSendInstead
                 val loaded = EvmCancel.load(reads, chain, ready.from, ready.index, sendId, attempts)
                 val cancel = loaded.fresh
                 val fromName = fromNameOf(ready)
@@ -218,8 +229,16 @@ internal fun CancelRoute(
             Toast.makeText(context, NO_BROWSER, Toast.LENGTH_SHORT).show()
         }
     }
+    fun openPendingSend() {
+        // Pending Send in place of the cancel: the one under it, when the cancel was opened from there, takes the new attempt on its next read.
+        navController.navigate(LumioRoute.pendingSend(walletId, account, chainId, sendId)) {
+            popUpTo(LumioRoute.CANCEL) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+    if (load == CancelLoad.PendingSendInstead) LaunchedEffect(Unit) { openPendingSend() }
     when (val now = load) {
-        null, is CancelLoad.Failed -> {
+        null, CancelLoad.PendingSendInstead, is CancelLoad.Failed -> {
             BackHandler { navController.popBackStack() }
             SendReadingPage(
                 title = EvmCancelCopy.TITLE,
@@ -259,6 +278,7 @@ internal fun CancelRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            onPendingSend = ::openPendingSend,
         )
     }
 }
@@ -347,6 +367,7 @@ private sealed interface CancelStep {
  * No cancel the review shows is the transaction of [refused], the signed bytes of every cancel of the send the node refused, or of the stored cancel
  * once the node refused it in this flow: the cancel the review opens with, a fee the sheet applies, or the cancel Try Again opens, that would be one of
  * them has a higher fee cap, 1 wei per step ([EvmCancel.unlike], #3294). The node's refusal of a cancel signed on Lensly here keeps its bytes with the send.
+ * [onPendingSend] opens Pending Send from the sent page's Pending Send row (#2764).
  */
 @Composable
 internal fun EvmCancelFlow(
@@ -368,6 +389,7 @@ internal fun EvmCancelFlow(
     storedCopy: EvmCancelCopy? = null,
     broadcastStored: suspend (StoredCancel) -> String = { error("No cancel was stored with this send.") },
     refused: List<ByteArray> = emptyList(),
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(EvmCancel.unlike(start, refused)) }
@@ -621,6 +643,7 @@ internal fun EvmCancelFlow(
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,
+                    onPendingSend = onPendingSend,
                 )
                 is SubmitState.Failed -> SendFailedPage(
                     failed = sent,

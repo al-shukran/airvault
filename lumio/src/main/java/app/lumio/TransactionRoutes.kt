@@ -97,6 +97,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 onBack = { navController.popBackStack() },
                 onLock = onLock,
                 onCancelSend = { sendId -> cancelRouteOf(walletId, page.detail.tx, page.detail.attempt, sendId)?.let { navController.navigate(it) } },
+                onOpenPending = pendingRouteOf(walletId, page.detail.tx)?.let { routeOf -> { sendId -> navController.navigate(routeOf(sendId)) } },
             )
             sheet?.let { address ->
                 val wallet = page.wallet
@@ -138,6 +139,14 @@ internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttemp
         network.isAlgo -> LumioRoute.algorandCancel(walletId, AccountId.of(network.chain, tx.account), sendId)
         else -> null
     }
+}
+
+/** The route of Pending Send of a send of [tx], of the wallet [walletId], by its send's ID: on an EVM chain only, whose Pending Send is built (#2764 T1). */
+internal fun pendingRouteOf(walletId: String, tx: LumioTx): ((String) -> String)? {
+    val network = tx.network
+    if (!network.isEvm) return null
+    val account = AccountId.of(network.chain, Keys.toChecksumAddress(tx.account))
+    return { sendId -> LumioRoute.pendingSend(walletId, account, Networks.evmIdOf(network.chain), sendId) }
 }
 
 /** The state of [TransactionDetailRoute]: the transaction page, or missing when the store does not hold the transaction. */

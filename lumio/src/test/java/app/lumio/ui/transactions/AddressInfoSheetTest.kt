@@ -1,10 +1,13 @@
 package app.lumio.ui.transactions
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.ui.theme.ClearAirTheme
 import kotlin.test.assertEquals
@@ -93,8 +96,37 @@ class AddressInfoSheetTest {
         compose.onNodeWithText("Monad test buddy").assertIsDisplayed()
         compose.onNodeWithText("Splits test MON").assertIsDisplayed()
         compose.onNodeWithText("Edit on Lensly").performScrollTo().performClick()
+        compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).assertDoesNotExist()
 
         assertEquals(listOf("edit"), actions)
+    }
+
+    /** An entry whose name reads as an address shows the address in its place, and the sheet says why (#3316). */
+    @Test
+    fun anAddressLikeNameIsNotShownAndTheSheetSaysWhy() {
+        val entry = AddressBookEntry(id = "entry-1", address = address, name = "0x71C7 656E \u2026 976F", label = null)
+        compose.setContent {
+            ClearAirTheme {
+                AddressInfoSheet(address = address, entry = entry, walletName = "Air 1", seenIn = null, onEdit = {}, onAdd = {}, onClose = {})
+            }
+        }
+
+        compose.onAllNodesWithText("0x71C7", substring = true).assertCountEquals(0)
+        compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).performScrollTo().assertIsDisplayed()
+    }
+
+    /** A label that reads as an address is dropped, and the sheet says why, as for a name (#3326). */
+    @Test
+    fun anAddressLikeLabelIsNotShownAndTheSheetSaysWhy() {
+        val entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "0x71C7 656E")
+        compose.setContent {
+            ClearAirTheme {
+                AddressInfoSheet(address = address, entry = entry, walletName = "Air 1", seenIn = null, onEdit = {}, onAdd = {}, onClose = {})
+            }
+        }
+
+        compose.onAllNodesWithText("0x71C7", substring = true).assertCountEquals(0)
+        compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).performScrollTo().assertIsDisplayed()
     }
 
     @Test

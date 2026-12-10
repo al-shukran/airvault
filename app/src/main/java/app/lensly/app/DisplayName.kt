@@ -32,6 +32,22 @@ fun displayNameOf(raw: String): String {
 }
 
 /**
+ * [displayNameOf] of a name the owner types. A name that looks like part of an address is refused with [ADDRESS_LIKE_NAME_REASON], since every
+ * screen drops it and shows the address or the Auto-Name in its place (#3316). Stored names are read with [displayNameOf], so a name saved before
+ * this check still loads and is shown as before.
+ *
+ * @throws IllegalArgumentException if the trimmed name is not a valid Display Name, or looks like part of an address.
+ */
+fun typedDisplayNameOf(raw: String): String = displayNameOf(raw).also { requireNotAddressLike(it) }
+
+/**
+ * Refuses [name] with [ADDRESS_LIKE_NAME_REASON] when it looks like part of an address, unless it is [stored], the name it replaces: a name saved
+ * before the check is kept when the rest of its profile changes.
+ */
+internal fun requireNotAddressLike(name: String?, stored: String? = null) =
+    require(name == stored || !isAddressLikeName(name)) { ADDRESS_LIKE_NAME_REASON }
+
+/**
  * The longest base name a batch rename of accounts [indices] can give. Each account gets "<base> <index>", which must still
  * be a Display Name, so the base gives up one character for the space and the digits of the largest index.
  */

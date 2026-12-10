@@ -110,7 +110,7 @@ class RevokeLanding(
         val last = reads.receipt(send.chain, hash)
         if (last != null) return confirmed(last)
         report(RevokeState.Dropped)
-        return Landing.REFUSED
+        return Landing.DROPPED
     }
 
     private suspend fun confirmed(receipt: EvmReceipt): Landing {
