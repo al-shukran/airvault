@@ -48,7 +48,6 @@ import app.lumio.ui.send.SendReadingPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.math.BigDecimal
 
 /** The words of Pending Send when the send's attempts do not hold what the screen shows, such as an attempt stored before they were kept. */
 internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this send."
@@ -119,7 +118,8 @@ internal fun PendingSendRoute(
     var reading by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { reading++ } }
-    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, chainId, sendId, reading) {
+    val hidden = !display.showAssets
+    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, chainId, sendId, reading, hidden) {
         if (reading == 0) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -129,7 +129,7 @@ internal fun PendingSendRoute(
                 val attempts = vault.attempts.attempts(sendId).filter { it.account.equals(ready.from, ignoreCase = true) }
                 val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
                 endedRow(vault, ready.from, chain, attempts)?.let { row ->
-                    return@runCatching outcomeOrNull(attempts, row, chain, fromNameOf(ready), name, line)
+                    return@runCatching outcomeOrNull(attempts, row, chain, fromNameOf(ready), name, line, hidden)
                         ?.let { PendingLoad.Ready(it.copy(usd = usdOrNull(app, chain, row, it)), chain) }
                         ?: PendingLoad.Ended(row)
                 }
@@ -137,7 +137,7 @@ internal fun PendingSendRoute(
                 if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching PendingLoad.Used(nonce)
                 val blocksTake = blocksTakeOrNull(reads, chain)
                 val view = try {
-                    EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis())
+                    EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis(), hidden = hidden)
                 } catch (e: IllegalArgumentException) {
                     return@runCatching PendingLoad.Failed(PENDING_UNREADABLE)
                 }
@@ -196,8 +196,16 @@ internal fun PendingSendRoute(
  * The outcome of the send whose broadcasts are [attempts] once [row], one of them, is in a block ([EvmPendingSend.outcomeOf]), or null when no frame
  * draws it or the attempts do not hold what the page shows: the page of [row] then opens in its place, as before #2764 T2.
  */
-internal fun outcomeOrNull(attempts: List<SendAttempt>, row: LumioTx, chain: EvmChain, ownName: String, name: String?, line: String?): PendingSendView? = try {
-    EvmPendingSend.outcomeOf(attempts, row, chain, ownName, name, line)
+internal fun outcomeOrNull(
+    attempts: List<SendAttempt>,
+    row: LumioTx,
+    chain: EvmChain,
+    ownName: String,
+    name: String?,
+    line: String?,
+    hidden: Boolean,
+): PendingSendView? = try {
+    EvmPendingSend.outcomeOf(attempts, row, chain, ownName, name, line, hidden = hidden)
 } catch (e: IllegalArgumentException) {
     null
 }
@@ -210,7 +218,7 @@ private suspend fun usdOrNull(app: LumioApp, chain: EvmChain, row: LumioTx, view
     if (view.outcome != PendingOutcome.LATE || chain.testnet) return null
     return try {
         val asset = assetIdOf(row)
-        app.prices.assetPrices(listOf(asset))[asset]?.let { BigDecimal(row.amount).movePointLeft(row.asset.decimals).toDouble() * it.usd }
+        EvmPendingSend.usdOf(view, row, chain.testnet, app.prices.assetPrices(listOf(asset))[asset]?.usd)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

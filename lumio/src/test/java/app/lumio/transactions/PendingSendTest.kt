@@ -16,6 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Test
 
 /** The words of Pending Send of an EVM send, word for word as the approved frames pend-eth, pend-usdc and cancelling-eth write them (#2764 T1, #2805 T6). */
@@ -227,5 +228,36 @@ class PendingSendTest {
             late.attempts.drop(1).map { it.line },
         )
         assertEquals(listOf("Confirmed", "Dropped", "Dropped"), late.attempts.map { it.tag })
+    }
+
+    @Test
+    fun whileTheWalletHidesAmountsEveryPageMasksTheSendsAmount() {
+        val mask = "••••••"
+        val pending = EvmPendingSend.viewOf(listOf(send(), cancel()), PendingSendFrames.ethereum, "PulsarNova", null, null, null, CANCEL_MS, PendingSendFrames.utc, hidden = true)
+        assertEquals("Cancelling Your Send", pending.heading)
+        assertEquals(
+            "Both are signed and use nonce 41, so only one can confirm. If the cancel confirms first, your $mask ETH stays in PulsarNova.",
+            pending.note?.text,
+        )
+        assertEquals("Sending $mask ETH", EvmPendingSend.viewOf(listOf(send()), PendingSendFrames.ethereum, "PulsarNova", null, null, null, CANCEL_MS, hidden = true).heading)
+        val late = assertNotNull(
+            EvmPendingSend.outcomeOf(listOf(send(), cancel()), PendingSendFrames.rowOf(send(), CANCEL_MS), PendingSendFrames.ethereum, "PulsarNova", null, null, hidden = true),
+        )
+        assertEquals("Sent $mask ETH", late.heading)
+        val cancelled = assertNotNull(
+            EvmPendingSend.outcomeOf(listOf(send(), cancel()), PendingSendFrames.rowOf(cancel(), CANCEL_MS), PendingSendFrames.ethereum, "PulsarNova", null, null, hidden = true),
+        )
+        assertTrue(cancelled.notes.single().text.contains("The $mask ETH is still in PulsarNova."))
+        assertFalse(listOf(pending, late, cancelled).any { view -> (listOf(view.heading) + view.notes.map { it.text } + listOfNotNull(view.note?.text)).any { "4.85" in it } })
+    }
+
+    @Test
+    fun theDollarValueShowsOnlyForASendThatConfirmedFirstOnAMainnetWithAPrice() {
+        val row = PendingSendFrames.rowOf(send(), CANCEL_MS)
+        assertEquals(9.7, assertNotNull(EvmPendingSend.usdOf(PendingSendFrames.lateEth(), row, testnet = false, price = 2.0)), 1e-9)
+        assertNull(EvmPendingSend.usdOf(PendingSendFrames.lateEth(), row, testnet = true, price = 2.0))
+        assertNull(EvmPendingSend.usdOf(PendingSendFrames.lateEth(), row, testnet = false, price = null))
+        assertNull(EvmPendingSend.usdOf(PendingSendFrames.cancelledEth(), row, testnet = false, price = 2.0))
+        assertNull(EvmPendingSend.usdOf(pendEth(), row, testnet = false, price = 2.0))
     }
 }

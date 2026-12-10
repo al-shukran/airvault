@@ -10,6 +10,7 @@ import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.groupedAmount
+import app.lumio.home.Masking
 import app.lumio.ui.kit.hashLineText
 import app.lumio.ui.send.clockOf
 import java.math.BigDecimal
@@ -122,8 +123,9 @@ object EvmPendingSend {
         blocksTake: BigInteger?,
         nowMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
+        hidden: Boolean = false,
     ): PendingSendView {
-        val (nonce, amount, recipient) = sendOf(attempts)
+        val (nonce, amount, recipient) = sendOf(attempts, hidden)
         val send = attempts.first()
         val cancels = attempts.filter { it.kind == AttemptKind.CANCEL }
         val several = attempts.size > 1
@@ -175,8 +177,9 @@ object EvmPendingSend {
         recipientName: String?,
         recipientLine: String?,
         zone: ZoneId = ZoneId.systemDefault(),
+        hidden: Boolean = false,
     ): PendingSendView? {
-        val (nonce, amount, recipient) = sendOf(attempts)
+        val (nonce, amount, recipient) = sendOf(attempts, hidden)
         if (row.status != TxStatus.CONFIRMED) return null
         val won = attempts.indexOfFirst { it.txid.equals(row.hash, ignoreCase = true) }.takeIf { it >= 0 } ?: return null
         val outcome = when {
@@ -248,18 +251,28 @@ object EvmPendingSend {
     }
 
     /**
-     * The nonce, the amount with its symbol and the recipient of the send whose broadcasts are [attempts]. Throws IllegalArgumentException when the
-     * attempts are not one EVM send's, in one nonce, whose first attempt holds what the screen shows.
+     * The nonce, the amount with its symbol, masked while the wallet hides its amounts ([hidden]) as the transaction page masks it, and the recipient
+     * of the send whose broadcasts are [attempts]. Throws IllegalArgumentException when the attempts are not one EVM send's, in one nonce, whose first
+     * attempt holds what the screen shows.
      */
-    private fun sendOf(attempts: List<SendAttempt>): Triple<Long, String, String> {
+    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean): Triple<Long, String, String> {
         require(attempts.isNotEmpty()) { "This send has no attempt." }
         val send = attempts.first()
         require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
         val nonce = requireNotNull(attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet().singleOrNull()) { "The attempts do not share one nonce." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
-        val amount = "${groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)} ${asset.symbol}"
+        val coins = groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)
         val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }
-        return Triple(nonce, amount, recipient)
+        return Triple(nonce, "${Masking.amount(coins, hidden)} ${asset.symbol}", recipient)
+    }
+
+    /**
+     * The value in dollars that the hero of [view] shows next to its status: the confirmed send's [row] at [price] dollars a coin, as the transaction
+     * page counts it, only for a send that confirmed before its cancel (frame late-eth). Null for any other page, on a [testnet], or without a price.
+     */
+    fun usdOf(view: PendingSendView, row: LumioTx, testnet: Boolean, price: Double?): Double? {
+        if (view.outcome != PendingOutcome.LATE || testnet || price == null) return null
+        return BigDecimal(row.amount).movePointLeft(row.asset.decimals).toDouble() * price
     }
 
     /**
