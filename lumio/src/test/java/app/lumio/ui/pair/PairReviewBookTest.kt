@@ -148,6 +148,35 @@ class PairReviewBookTest {
         compose.onAllNodesWithText(AddressGroups.group(blank.address)).assertCountEquals(2)
     }
 
+    /** An old name shows as plain text, and an old name with nothing visible left says so (issue #3234). */
+    @Test
+    fun theWasNamedLineShowsAPlainOldNameOrSaysItHadNoName() {
+        val bidiOld = ADDRESS_BOOK_ALICE.copy(name = "Alice\u202E")
+        val blankOld = ADDRESS_BOOK_COLD.copy(name = " \u202E ")
+        val stored = listOf(bidiOld, blankOld)
+        val scanned = listOf(ADDRESS_BOOK_ALICE.copy(name = "Carol"), ADDRESS_BOOK_COLD.copy(name = "Dana"))
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(stored, scanned),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Was named Alice").assertExists()
+        compose.onNodeWithText("Had no name before.").assertExists()
+    }
+
     private companion object {
         const val ATTACKER = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
     }

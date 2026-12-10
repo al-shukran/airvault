@@ -5,6 +5,8 @@ import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.lensly.app.autoAccountName
 import app.lensly.app.export.PairingPayload
+import app.lensly.app.plainNameOf
+import app.lensly.app.plainNameOrNull
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.PathStep
@@ -55,28 +57,43 @@ object PairAccountDiff {
 
     private fun storedAccounts(wallet: PairedWallet): List<Held> = buildList {
         wallet.evmAccounts.forEach { account ->
-            val name = account.name ?: autoAccountName(wallet.autoNameBase, account.index)
-            add(evm(account.index, account.address, name))
+            val auto = autoAccountName(wallet.autoNameBase, account.index)
+            add(evm(account.index, account.address, shownName(account.name ?: auto, auto)))
         }
         wallet.bitcoin.forEachIndexed { index, account ->
-            val name = wallet.bitcoinNameAt(index) ?: wallet.bitcoinAutoNameAt(index)
+            val auto = wallet.bitcoinAutoNameAt(index)
+            val name = shownName(wallet.bitcoinNameAt(index) ?: auto, auto)
             add(bitcoin(account.path.path, account.xpub.publickeybytes.toByteArray(), account.xpub.chaincode.toByteArray(), name))
         }
-        wallet.solana.forEachIndexed { index, key -> add(solana(index, key, wallet.solanaNameAt(index) ?: autoAccountName(wallet.autoNameBase, index))) }
-        wallet.algorand.forEachIndexed { index, key -> add(algorand(index, key, wallet.algorandNameAt(index) ?: autoAccountName(wallet.autoNameBase, index))) }
+        wallet.solana.forEachIndexed { index, key ->
+            val auto = autoAccountName(wallet.autoNameBase, index)
+            add(solana(index, key, shownName(wallet.solanaNameAt(index) ?: auto, auto)))
+        }
+        wallet.algorand.forEachIndexed { index, key ->
+            val auto = autoAccountName(wallet.autoNameBase, index)
+            add(algorand(index, key, shownName(wallet.algorandNameAt(index) ?: auto, auto)))
+        }
     }
 
     /** The accounts of [pairing] at the places [PairedWallets.save] stores them: an Ethereum, Solana or Algorand account by its place on its chain. */
     private fun scannedAccounts(pairing: PairingPayload): List<Held> = buildList {
         val ethereum = PairImport.accountsOf(pairing, Networks.EIP155)
-        PairImport.ethereumAddressesOf(pairing).forEachIndexed { index, address -> add(evm(index, address, ethereum[index].name)) }
+        PairImport.ethereumAddressesOf(pairing).forEachIndexed { index, address ->
+            add(evm(index, address, shownName(ethereum[index].name, autoAccountName(pairing.autoNameBase, index))))
+        }
         PairImport.bitcoinAccountsOf(pairing).zip(PairImport.accountsOf(pairing, Networks.BIP122)) { account, sent ->
-            add(bitcoin(account.path.path, account.xpub.publickeybytes.toByteArray(), account.xpub.chaincode.toByteArray(), sent.name))
+            val place = (account.path.path[PairedWallet.ACCOUNT_STEP] and INDEX_MASK).toInt()
+            val name = shownName(sent.name, autoAccountName(pairing.autoNameBase, place))
+            add(bitcoin(account.path.path, account.xpub.publickeybytes.toByteArray(), account.xpub.chaincode.toByteArray(), name))
         }
         val solana = PairImport.accountsOf(pairing, Networks.SOLANA)
-        PairImport.solanaPublicKeysOf(pairing).forEachIndexed { index, key -> add(solana(index, key, solana[index].name)) }
+        PairImport.solanaPublicKeysOf(pairing).forEachIndexed { index, key ->
+            add(solana(index, key, shownName(solana[index].name, autoAccountName(pairing.autoNameBase, index))))
+        }
         val algorand = PairImport.accountsOf(pairing, Networks.ALGORAND)
-        PairImport.algorandPublicKeysOf(pairing).forEachIndexed { index, key -> add(algorand(index, key, algorand[index].name)) }
+        PairImport.algorandPublicKeysOf(pairing).forEachIndexed { index, key ->
+            add(algorand(index, key, shownName(algorand[index].name, autoAccountName(pairing.autoNameBase, index))))
+        }
     }
 
     // An Ethereum address is compared in one case: Lumio 1.1.0 kept the address in the case it was given.
@@ -91,6 +108,9 @@ object PairAccountDiff {
 
     private fun algorand(index: Int, key: ByteArray, name: String) =
         Held(key.toHex(), DiffAccount(PairChain.ALGORAND, name, pathText(AlgorandWallet.pathOf(index)), AlgorandAccount.addressOf(key)))
+
+    /** The name an account row shows: its name as plain text, or its Auto-Name when the name has nothing visible left. */
+    private fun shownName(name: String, auto: String): String = plainNameOrNull(name) ?: plainNameOf(auto)
 
     /** A path as m/44'/60'/0'/0/0, a hardened step with its mark. */
     private fun pathText(steps: List<PathStep>): String = "m/" + steps.joinToString("/") { if (it.hardened) "${it.index}'" else "${it.index}" }
