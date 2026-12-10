@@ -21,7 +21,9 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.app.ADDRESS_NOTES_MAX_LENGTH
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainName
 import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
@@ -146,6 +148,11 @@ fun AddressInfoSheet(
                 ClearAirEyebrow(text = "Address", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = EYEBROW_TOP, bottom = EYEBROW_BOTTOM)
                 ClearAirAddressGrid(address = address, modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), style = SHEET_ADDRESS, cells = SHEET_CELLS)
                 Spacer(Modifier.height(NOTE_TOP))
+                // An entry whose name reads as an address shows its address as the title, and the sheet says why (#3316).
+                if (isAddressLikeName(entry?.name)) {
+                    ClearAirNote(text = ADDRESS_LIKE_NAME_REASON, textStyle = ClearAirType.small.inLineBox())
+                    Spacer(Modifier.height(NOTE_TOP))
+                }
                 ClearAirNote(text = "Address-book entries are made on Lensly. Add or edit it there, then re-pair to update Lumio.", textStyle = ClearAirType.small.inLineBox())
             }
             Column(

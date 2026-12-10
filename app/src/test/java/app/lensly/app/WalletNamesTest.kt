@@ -18,6 +18,9 @@ import org.web3j.utils.Numeric
  * Display Names and Auto-Names of wallets and accounts: the names a wallet gives its accounts at creation, the names the
  * owner gives, and their survival across a lock. Reopening the vault with the same key is the unlock that follows a lock.
  */
+/** A name that reads as an address: every screen drops it. */
+private const val ADDRESS_LIKE = "0x71C7 656E \u2026 976F"
+
 class WalletNamesTest {
     private val keys = MemoryKeystore()
 
@@ -204,6 +207,48 @@ class WalletNamesTest {
         session.putRecord(id, WalletRecords.accountRecord(0), byteArrayOf(9, 0, 1, 'x'.code.toByte()))
 
         assertNull(store.accountName(id, 0))
+    }
+
+    /** A typed name that reads as an address is refused with the reason on every path that saves a name, and nothing is written (#3316). */
+    @Test
+    fun aTypedAddressLikeNameIsRefusedWithTheReasonAndNothingIsWritten() {
+        val id = newWallet()
+        store.addAccount(id)
+        val saves = listOf<() -> Any>(
+            { store.create(name = ADDRESS_LIKE, deviceGenerated = false, words = words, passphrase = null, nowMs = 2L) },
+            { store.createSingleKey(name = ADDRESS_LIKE, privateKey = key, nowMs = 3L) },
+            { store.renameWallet(id, ADDRESS_LIKE) },
+            { store.renameAccount(id, 0, ADDRESS_LIKE) },
+            { store.saveAccountProfile(id, 0, AccountProfile(name = ADDRESS_LIKE)) },
+            // The batch base gives "0x71C7 0" and "0x71C7 1", which read as an address.
+            { store.renameAccounts(id, listOf(0, 1), "0x71C7") },
+        )
+
+        assertEquals(List(saves.size) { ADDRESS_LIKE_NAME_REASON }, saves.map { save -> assertFailsWith<IllegalArgumentException> { save() }.message })
+        assertEquals(listOf(id), store.list().map { it.id })
+        assertEquals("Seed", store.meta(id)?.name)
+        assertEquals(emptyMap(), store.accountNames(id, 2))
+    }
+
+    /** A name saved before the check still loads, and stays when the rest of its profile changes (#3316). */
+    @Test
+    fun anAddressLikeNameSavedBeforeTheCheckStillLoadsAndIsKept() {
+        val id = newWallet()
+        val meta = assertNotNull(store.meta(id))
+        session.putRecords(
+            id,
+            linkedMapOf(
+                WalletRecords.accountRecord(0) to WalletRecords.encodeAccountProfile(AccountProfile(name = ADDRESS_LIKE)),
+                WalletRecords.META to WalletRecords.encodeMeta(meta.copy(name = ADDRESS_LIKE, accountProfileRecords = setOf(0))),
+            ),
+            emptyList(),
+        )
+        val reopened = reopen()
+
+        assertEquals(ADDRESS_LIKE, reopened.meta(id)?.name)
+        assertEquals(ADDRESS_LIKE, reopened.accountName(id, 0))
+        reopened.saveAccountProfile(id, 0, AccountProfile(name = ADDRESS_LIKE, colour = ProfileColour.TEAL))
+        assertEquals(AccountProfile(name = ADDRESS_LIKE, colour = ProfileColour.TEAL), reopened.accountProfile(id, 0))
     }
 
     @Test
