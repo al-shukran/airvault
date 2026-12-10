@@ -139,6 +139,23 @@ class WalletStoreProfilePresenceTest {
     }
 
     @Test
+    fun aNamedWalletProfileRecordThatDoesNotDecodeLeavesTheWalletUnreadableAndNoWriteReplacesIt() {
+        val id = walletWithThreeEthereumAccounts()
+        store.saveWalletProfile(id, WalletProfile(label = "Cold", groups = listOf("Savings")))
+        // The record opens, but holds a version no build writes.
+        val damaged = byteArrayOf(9, 0)
+        session.putRecord(id, WalletRecords.PROFILE, damaged)
+
+        assertNull(store.meta(id))
+        assertEquals(emptyList(), store.list().map { it.id })
+        assertFailsWith<UnreadableWallet> { store.walletProfile(id) }
+        assertFailsWith<UnreadableWallet> { store.saveWalletProfile(id, WalletProfile(label = "Hot")) }
+        assertFailsWith<UnreadableWallet> { store.saveWalletProfile(id, WalletProfile()) }
+        assertFailsWith<UnreadableWallet> { store.renameAccount(id, 0, "Renamed") }
+        assertContentEquals(damaged, session.getRecord(id, WalletRecords.PROFILE))
+    }
+
+    @Test
     fun aProfileRecordTheMetaRecordDoesNotNameReadsAsTheDefault() {
         session.close()
         val pad = WalletPad(layout, keys, vaultKey, section = 0).also { it.ensure() }
