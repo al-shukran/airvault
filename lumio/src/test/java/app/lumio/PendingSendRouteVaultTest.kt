@@ -111,6 +111,10 @@ class PendingSendRouteVaultTest {
     @Volatile
     private var byHashAnswers = false
 
+    /** Whether the RPC fails eth_getTransactionCount (HTTP 400), so the account's confirmed count cannot be read. */
+    @Volatile
+    private var countFails = false
+
     /** Whether the RPC holds the transactions it is asked about; it holds them once a transaction is sent to it. */
     @Volatile
     private var seen = false
@@ -511,6 +515,38 @@ class PendingSendRouteVaultTest {
     }
 
     /**
+     * #3379 review: a confirmed count that cannot be read is no evidence that the nonce is unused. With every provider answering that it does not know
+     * the send, the page stays as before and offers no Send Again.
+     */
+    @Test
+    fun anUnreadableConfirmedCountOffersNoSendAgain() {
+        byHashAnswers = true
+        countFails = true
+        val opened = openVaultWithPendingSend(raw = SEND_RAW)
+        showRoute(opened)
+
+        awaitText("Waiting for a block.")
+        awaitText("Cancel This Send")
+        assertEquals(0, compose.onAllNodesWithText("Send Again").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("None of your providers sees", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3379 review: a send no provider sees whose signed bytes are not held (stored before they were kept) gets the note without its Send Again
+     * sentence, and Cancel This Send leads, since there is no Send Again.
+     */
+    @Test
+    fun aSendNoProviderSeesWithoutItsBytesOffersNoSendAgain() {
+        byHashAnswers = true
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+
+        awaitText("None of your providers sees this send now, and nonce 41 is still unused.")
+        awaitText("Cancel This Send")
+        assertEquals(0, compose.onAllNodesWithText("Send Again", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /**
      * #3417: the note of a send with a cancel out counts every transaction of the account at the nonce: with another send placed at nonce 41, three
      * are signed, not two.
      */
@@ -632,7 +668,7 @@ class PendingSendRouteVaultTest {
             val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
                 "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
                 // The pending count holds the send itself, one above the confirmed count, so a read of the wrong count shows.
-                "eth_getTransactionCount" -> "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
+                "eth_getTransactionCount" -> if (countFails) return MockResponse.Builder().code(400).build() else "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_getBalance" -> "\"0x8ac7230489e80000\""

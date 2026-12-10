@@ -17,7 +17,10 @@ import app.lumio.data.provider.Request
 import app.lumio.data.route.ProviderState
 import app.lumio.data.route.Router
 import app.lumio.data.route.isEligible
+import app.lumio.data.route.offeredOf
 import java.io.IOException
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -27,6 +30,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,6 +38,23 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
+
+/**
+ * Whether a [Broadcast] run in a context that holds this element may have reached a provider (#3409): the scheduler sets [queued] when it takes the
+ * broadcast and [asked] right before it hands the bytes to a provider. A broadcast the scheduler took and never handed to a provider did not leave.
+ */
+class BroadcastDeparture : AbstractCoroutineContextElement(Key) {
+    @Volatile
+    internal var queued = false
+
+    @Volatile
+    internal var asked = false
+
+    /** False only when the scheduler took the broadcast and gave it to no provider. */
+    val mayHaveLeft: Boolean get() = !queued || asked
+
+    companion object Key : CoroutineContext.Key<BroadcastDeparture>
+}
 
 /**
  * How urgent a provider call is. When a slot frees, the most urgent waiting call takes it. [deadlineMs] is how long one request of this priority may
@@ -143,18 +164,20 @@ class Scheduler(
     }
 
     /**
-     * Serves [req] at [priority] on each enabled provider that can serve it by its settings and traits, one call per provider, all at once, and returns
-     * each one's outcome: its answer, or the [ProviderError] it ended with. A call to one provider fails over to no other, and fails as [run] fails
-     * (a [Broadcast] is never sent twice to one provider). Empty when no enabled provider can serve the request.
+     * Serves [req] at [priority] on each enabled provider that can serve it by its settings and traits and that the router's rules offer ([offeredOf]:
+     * an owner's server alone, MEV-protected providers alone for an EVM broadcast, FALLBACK_ONLY ones only when no other can serve), one call per
+     * provider, all at once, and returns each one's outcome: its answer, or the [ProviderError] it ended with. A call to one provider fails over to no
+     * other, and fails as [run] fails (a [Broadcast] is never sent twice to one provider). Empty when no enabled provider can serve the request.
      */
     suspend fun <T> runOnEach(req: Request<T>, priority: Priority = Priority.VISIBLE): List<Result<T>> {
         val current = configs()
-        val each = all.filter { isEligible(it, req.net, req.op, current) }.map { it.id }
+        val each = offeredOf(all.filter { isEligible(it, req.net, req.op, current) }, req.net, req.op).map { it.id }
+        val ids = all.mapTo(HashSet()) { it.id }
         return coroutineScope {
             each.map { id ->
                 async {
                     try {
-                        Result.success(call(req, priority, excludedFirst = each.toSet() - id))
+                        Result.success(call(req, priority, excludedFirst = ids - id))
                     } catch (e: ProviderError) {
                         Result.failure(e)
                     }
@@ -164,12 +187,15 @@ class Scheduler(
     }
 
     private suspend fun <T> call(req: Request<T>, priority: Priority, excludedFirst: Set<String> = emptySet()): T {
+        val departure = if (req is Broadcast) currentCoroutineContext()[BroadcastDeparture] else null
+        departure?.queued = true
         val tried = HashSet<String>()
         val excluded = HashSet(excludedFirst)
         var failedAttempts = 0
         var lastError: ProviderError? = null
         while (true) {
             val grant = acquire(req, priority, excluded, tried, lastError)
+            departure?.asked = true
             val started = clock.nowMs()
             val result = try {
                 val value = withTimeout(priority.deadlineMs) {
