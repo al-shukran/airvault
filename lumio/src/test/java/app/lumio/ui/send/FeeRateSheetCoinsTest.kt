@@ -2,6 +2,7 @@ package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -127,6 +128,55 @@ class FeeRateSheetCoinsTest {
         compose.onNodeWithText("New Coins").assertIsSelected()
         close()
         assertEquals(listOf(false), replaced)
+    }
+
+    @Test
+    fun aTypedRateBelowThePendingSendsMinimumIsRefusedAndNotAppliedWhileItsCoinsArePicked() {
+        show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0))
+        pick("Coins of Your Pending Send")
+        compose.onNode(hasSetTextAction() and hasText("18")).performTextReplacement("5")
+        compose.waitForIdle()
+        compose.onNodeWithText("Any whole number from 18 to 1,000").assertExists()
+        compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
+        close()
+        // A refused rate applies nothing, the pick included, so the send is never planned to replace the pending send at a rate the sheet refused.
+        assertEquals(emptyList<String>(), applied)
+        assertEquals(emptyList<Boolean>(), replaced)
+    }
+
+    @Test
+    fun aPendingSendWithNoReplacementRateKeepsTheRangeFromOne() {
+        show(PendingCoinsRow(AnnotatedString(line), minRate = null))
+        pick("Coins of Your Pending Send")
+        compose.onNodeWithText("Any whole number from 1 to 1,000").assertExists()
+        compose.onNode(hasSetTextAction() and hasText("3")).assertExists()
+        close()
+        assertEquals(listOf("3"), applied)
+    }
+
+    @Test
+    fun aSliderStopBelowThePendingSendsMinimumIsRefusedAndNotAppliedWhileItsCoinsArePicked() {
+        show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0))
+        pick("Coins of Your Pending Send")
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.waitForIdle()
+        compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
+        close()
+        assertEquals(emptyList<String>(), applied)
+        assertEquals(emptyList<Boolean>(), replaced)
+    }
+
+    @Test
+    fun aSheetThatOpensWithThePendingCoinsPickedRaisesARateBelowTheMinimumToIt() {
+        // The page's rate can be under the pending send's minimum while its coins are picked: the minimum rises when the send grows. The sheet then opens
+        // at the minimum, as a pick does, and not at a rate it would refuse.
+        show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0), rate = 3.0, replace = true)
+        compose.onNode(hasSetTextAction() and hasText("18")).assertExists()
+        compose.onAllNodesWithText("The fee rate must be from", substring = true).assertCountEquals(0)
+        close()
+        assertEquals(listOf("18"), applied)
+        assertEquals(listOf(true), replaced)
     }
 
     /** A rate typed with decimals is shown and applied as typed when the sheet opens again and closes with no edit, so the review's "You chose" names it (#1925). */
