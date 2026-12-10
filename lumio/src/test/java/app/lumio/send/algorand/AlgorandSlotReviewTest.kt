@@ -2,12 +2,14 @@ package app.lumio.send.algorand
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import app.lensly.app.isolated
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -47,6 +49,7 @@ class AlgorandSlotReviewTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val lena = "Lena Park"
+    private val bob = "Bob"
     private val review = algorandSlotReview(listOf(SLOT_SEND), mapOf(0 to AlgorandSlot.AttemptLanding.PENDING), ZoneOffset.UTC) { lena.takeIf { _ -> it == LENA } }
 
     @Test
@@ -80,6 +83,55 @@ class AlgorandSlotReviewTest {
         val attempt = dropped.attempts.attempts.single()
         assertFalse(attempt.pending)
         assertNull(attempt.until)
+    }
+
+    /**
+     * After a replacement in the lease, the card names the newest attempt (the transaction the new send competes with), not the first one, and says
+     * how many are signed: the review of PR #3351 found it named the first SEND attempt and said "Both are signed" for three.
+     */
+    @Test
+    fun theCardAfterAReplacementNamesTheNewestAttemptAndCountsEverySignedOne() {
+        val pending = mapOf(0 to AlgorandSlot.AttemptLanding.PENDING, 1 to AlgorandSlot.AttemptLanding.PENDING)
+        val replaced = algorandSlotReview(listOf(SLOT_SEND, SLOT_REPLACE), pending, ZoneOffset.UTC, ::nameOf)
+        assertEquals("Send 100 ALGO to ${isolated(bob)}", replaced.card.title)
+        assertEquals("Attempt 2 · Fee 0.002 ALGO · sent 14:10", replaced.card.line)
+        assertEquals(
+            "All 3 are signed. Only one can confirm, until round 47,812,340. If one of the others confirms first, this one is refused and costs nothing.",
+            replaced.card.sentence,
+        )
+        assertEquals("ALREADY SENT WITH THIS LEASE · 2", replaced.attempts.eyebrow)
+    }
+
+    /** A cancel sent in the lease is counted, but the card names the newest attempt that is not a cancel (as #3253 decided for cancels). */
+    @Test
+    fun theCardSkipsACancelAndCountsIt() {
+        val cancel = SLOT_SEND.copy(index = 2, kind = AttemptKind.CANCEL, txid = "C".repeat(52), amount = null, recipient = null)
+        val slot = algorandSlotReview(listOf(SLOT_SEND, SLOT_REPLACE, cancel), emptyMap(), ZoneOffset.UTC, ::nameOf)
+        assertEquals("Send 100 ALGO to ${isolated(bob)}", slot.card.title)
+        assertEquals("Attempt 2 · Fee 0.002 ALGO · sent 14:10", slot.card.line)
+        assertEquals(
+            "All 4 are signed. Only one can confirm, until round 47,812,340. If one of the others confirms first, this one is refused and costs nothing.",
+            slot.card.sentence,
+        )
+    }
+
+    /**
+     * The route shows the card, rows and list only when the reviewed plan carries the pending send's ID: a send with a new lease gets none of them,
+     * even when the review read the attempts of a pending send (#3351 review: no test pinned the gate).
+     */
+    @Test
+    fun aPlanWithANewLeaseGetsNoSlotReview() {
+        val reviewed = listOf(SLOT_SEND) to mapOf(0 to AlgorandSlot.AttemptLanding.PENDING)
+        val plan = algorandPlan()
+        assertNull(algorandSlotReviewOf(reviewed, plan.sendId, ZoneOffset.UTC, ::nameOf))
+        assertNull(algorandSlotReviewOf(null, SLOT_SEND.sendId!!, ZoneOffset.UTC, ::nameOf))
+        assertEquals(review.card.title, algorandSlotReviewOf(reviewed, SLOT_SEND.sendId!!, ZoneOffset.UTC, ::nameOf)?.card?.title)
+    }
+
+    private fun nameOf(address: String): String? = when (address) {
+        LENA -> lena
+        BOB -> bob
+        else -> null
     }
 
     private fun algorandPlan(): AlgorandSendPlan {
@@ -150,7 +202,8 @@ class AlgorandSlotReviewTest {
         }
         compose.onAllNodesWithText("Same as your pending send").assertCountEquals(2)
         compose.onAllNodesWithText("Can confirm until round 47,812,340.", substring = true).assertCountEquals(1)
-        compose.onNodeWithText("Change").performScrollTo().performClick()
+        // The Change link is a full 48 dp touch target (#3351 review).
+        compose.onNodeWithText("Change").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(1, changes)
     }
 
@@ -165,6 +218,7 @@ class AlgorandSlotReviewTest {
     internal companion object {
         const val LENA = "IJBEEQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4AM"
         val TXID = "CGP365EA" + "A".repeat(36) + "XPBPXFW5"
+        const val BOB = "BOBEEQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4BB"
         private val LEASE = java.util.Base64.getDecoder().decode("K7f2Qm9x" + "A".repeat(36))
 
         /** The pending send of the frame: 250 ALGO to Lena Park, sent at 14:02 with a fee of 0.001 ALGO, valid in rounds 47,811,340 to 47,812,340. */
@@ -181,6 +235,17 @@ class AlgorandSlotReviewTest {
             asset = TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6),
             recipient = LENA,
             sendId = "send-1",
+        )
+
+        /** A replacement placed in the same lease at 14:10: 100 ALGO to Bob, with a fee of 0.002 ALGO. */
+        val SLOT_REPLACE = SLOT_SEND.copy(
+            index = 1,
+            kind = AttemptKind.REPLACE,
+            txid = "D".repeat(52),
+            plannedFee = BigInteger.valueOf(2_000L),
+            sentAtMs = LocalDateTime.of(2026, 12, 7, 14, 10).toInstant(ZoneOffset.UTC).toEpochMilli(),
+            amount = BigInteger.valueOf(100_000_000L),
+            recipient = BOB,
         )
     }
 }

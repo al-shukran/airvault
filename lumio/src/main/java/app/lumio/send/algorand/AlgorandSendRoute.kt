@@ -740,10 +740,8 @@ internal fun AlgorandSendRoute(
             val canShow = balance != null && feeRow?.ticked != false
             // A send placed in a pending send's lease is planned under that send's ID: only then does the review show the card, rows and attempts.
             val slot = remember(reviewedSlot, current.plan, own, wallet.addressBook) {
-                reviewedSlot?.takeIf { (attempts, _) -> attempts.first().sendId == current.plan.sendId }?.let { (attempts, landing) ->
-                    algorandSlotReview(attempts, landing, ZoneId.systemDefault()) { to ->
-                        addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                    }
+                algorandSlotReviewOf(reviewedSlot, current.plan.sendId, ZoneId.systemDefault()) { to ->
+                    addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
                 }
             }
             SendReviewPage(
@@ -914,24 +912,42 @@ internal fun algorandSlotFee(send: List<SendAttempt>, account: AlgorandSlot.Acco
 internal class AlgorandSlotReview(val card: SlotCard, val lease: String, val rounds: String, val attempts: SlotAttempts)
 
 /**
+ * The [AlgorandSlotReview] of the pending send whose attempts and landings the review read ([reviewed]), or null when the reviewed plan's [sendId] is
+ * not that send's: only a send placed in the pending send's lease is planned under its ID, so a send with a new lease shows no card, rows or list.
+ */
+internal fun algorandSlotReviewOf(
+    reviewed: Pair<List<SendAttempt>, Map<Int, AlgorandSlot.AttemptLanding>>?,
+    sendId: String,
+    zone: ZoneId,
+    names: (String) -> String?,
+): AlgorandSlotReview? =
+    reviewed?.takeIf { (attempts, _) -> attempts.first().sendId == sendId }?.let { (attempts, landing) -> algorandSlotReview(attempts, landing, zone, names) }
+
+/**
  * The [AlgorandSlotReview] of the pending send whose broadcasts are [send], each standing as [landing] says at the review's read. The card names the
- * send's first SEND attempt: its amount, its recipient by [names] or else the short form of the address, its fee and the time it was sent in [zone].
+ * send's newest attempt that is not a cancel, the transaction the new send competes with (as #3253 decided for cancels): its amount, its recipient by
+ * [names] or else the short form of the address, its fee and the time it was sent in [zone]. With more than one attempt the card counts every signed
+ * one and names no amount that reaches a recipient, since any of them can be the one that confirms.
  * Only an attempt the read finds pending is marked "Pending" with the round it can confirm until. A part an attempt does not hold is left out.
  */
 internal fun algorandSlotReview(send: List<SendAttempt>, landing: Map<Int, AlgorandSlot.AttemptLanding>, zone: ZoneId, names: (String) -> String?): AlgorandSlotReview {
     val slot = send.first().slot as AttemptSlot.Algorand
     val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val until = roundText(slot.lastValid)
-    val first = send.firstOrNull { it.kind == AttemptKind.SEND } ?: send.first()
-    val what = slotAmountOf(first)
-    val to = slotRecipientOf(first, names)
+    val newest = send.filter { it.kind != AttemptKind.CANCEL }.maxByOrNull { it.index } ?: send.maxBy { it.index }
+    val what = slotAmountOf(newest)
+    val to = slotRecipientOf(newest, names)
     val title = listOfNotNull("Send", what, to?.let { "to $it" }).joinToString(" ")
     val reaches = if (what != null && to != null) ", and $what reaches $to." else "."
     val card = SlotCard(
         eyebrow = "REPLACES YOUR PENDING SEND · SAME LEASE",
         title = title,
-        line = "Attempt ${first.index + 1} · Fee ${AlgorandFormat.amount(first.plannedFee)} · sent ${clockOf(first, zone)}",
-        sentence = "Both are signed. Only one can confirm, until round $until. If your send confirms first, this one is refused and costs nothing$reaches",
+        line = "Attempt ${newest.index + 1} · Fee ${AlgorandFormat.amount(newest.plannedFee)} · sent ${clockOf(newest, zone)}",
+        sentence = if (send.size == 1) {
+            "Both are signed. Only one can confirm, until round $until. If your send confirms first, this one is refused and costs nothing$reaches"
+        } else {
+            "All ${send.size + 1} are signed. Only one can confirm, until round $until. If one of the others confirms first, this one is refused and costs nothing."
+        },
     )
     val attempts = send.map { attempt ->
         val pending = landing[attempt.index] == AlgorandSlot.AttemptLanding.PENDING
