@@ -213,7 +213,7 @@ private fun BookSections(book: BookDiff) {
         BookSection(title = "CHANGED · ${book.changed.size}", entries = book.changed.map { it.entry }, eyebrowColor = palette.sparkText) { index ->
             val change = book.changed[index]
             change.wasAddress?.let { address -> BookNote(caption = "Was", address = AddressGroups.group(address)) }
-            change.wasName?.let { name -> BookNote(caption = plainNameOf(name).takeIf { it.isNotEmpty() }?.let { "Was named $it" } ?: "Had no name before.") }
+            change.wasName?.let { name -> BookNote(caption = wasNamedCaption(name)) }
         }
     }
     if (book.new.isNotEmpty()) BookSection(title = "NEW · ${book.new.size}", entries = book.new)
@@ -226,6 +226,15 @@ private fun BookSections(book: BookDiff) {
             modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = BOOK_NOTE_GAP),
         )
     }
+}
+
+/**
+ * The note on a Changed entry's old [name]: "Was named <name>", or that it had none. An old name that reads as an address is not printed, as it is not
+ * used as a name anywhere else (#3264).
+ */
+private fun wasNamedCaption(name: String): String = when {
+    isAddressLikeName(name) -> "Its old name looks like part of an address, so it is not shown."
+    else -> plainNameOf(name).takeIf { it.isNotEmpty() }?.let { "Was named $it" } ?: "Had no name before."
 }
 
 /**

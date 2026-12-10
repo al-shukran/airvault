@@ -212,6 +212,43 @@ class PairReviewBookTest {
         assertTrue("the note sits under the address-like entry, above the next one: $order", order.zipWithNext().all { (a, b) -> a < b })
     }
 
+    /**
+     * A Changed entry whose old name reads as an address does not print that name as "Was named ...": a note says it is not shown. A Removed entry
+     * whose name reads as an address gets the same note as a New one (#3264).
+     */
+    @Test
+    fun anAddressLikeOldOrRemovedNameIsNotShown() {
+        val renamed = ADDRESS_BOOK_ALICE.copy(name = "Landlord")
+        val removed = AddressBookEntry("5f0c2a1e-0011", "0x52908400098527886E0F7030069857D2E4169EE7", "0x9A3F 12BC \u2026 44E1", null)
+        val stored = listOf(ADDRESS_BOOK_ALICE.copy(name = "0x71C7 656E \u2026 976F"), removed)
+        val scanned = listOf(renamed)
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(stored, scanned),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("CHANGED · 1").assertExists()
+        compose.onNodeWithText("REMOVED · 1").assertExists()
+        compose.onAllNodesWithText("0x71C7", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("0x9A3F", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Was named", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Its old name looks like part of an address, so it is not shown.").assertCountEquals(1)
+        compose.onAllNodesWithText(ADDRESS_LIKE_NAME_REASON).assertCountEquals(1)
+    }
+
     private companion object {
         const val ATTACKER = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
     }
