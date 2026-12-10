@@ -166,6 +166,14 @@ data class WalletMeta(
      * key (#2661). Null for a Mnemonic wallet, whose addresses come from [accountKeys].
      */
     val singleKeyPublicKey: ByteArray? = null,
+    /**
+     * The Apps whose own record the wallet holds: Bitcoin, Solana and Algorand each keep their accounts in a record of their own, and this
+     * set is written with it. A record of an App not in the set is absent, whatever its file holds. A record of an App in the set that does
+     * not open or does not decode cannot be read, and never reads as a record with no accounts: an erased record and one that does not open
+     * are both random bytes on disk (see [app.lensly.core.vault.WalletFolder], #3044). Ethereum keeps its accounts in this record, so the set
+     * never holds it.
+     */
+    val appRecords: Set<WalletApp> = emptySet(),
 ) {
     /**
      * The address of [singleKeyPublicKey], derived from it, so no stored text is shown as the address (#3142). Null for a Mnemonic wallet.
@@ -211,8 +219,9 @@ sealed interface WalletSecret {
  * a profile has one more, and so does a wallet with a profile. All of them use DataOutputStream and DataInputStream behind
  * a version byte. None is JSON.
  *
- * - `meta`, version 6: kind (byte), name (UTF), created-at ms (long), device-generated (boolean), account count (int), seed backed up
- *   (boolean), complete (boolean). A Mnemonic wallet then has master fingerprint hex (UTF), account public key and chain code (each an int
+ * - `meta`, version 7: kind (byte), name (UTF), created-at ms (long), device-generated (boolean), account count (int), seed backed up
+ *   (boolean), complete (boolean), the Apps whose own record the wallet holds (byte: 1 Bitcoin, 2 Solana, 4 Algorand; see
+ *   [WalletMeta.appRecords]). A Mnemonic wallet then has master fingerprint hex (UTF), account public key and chain code (each an int
  *   length, then bytes), and parent fingerprint (int). A Single Key wallet then has the compressed public key of its key (33 bytes), written when it is added; its address is derived from that
  *   key on every read (#3142).
  * - `secret`, version 1 for a Mnemonic wallet: word count (byte), each word (UTF), has-passphrase (boolean), then the
@@ -234,7 +243,8 @@ sealed interface WalletSecret {
  *   the accounts leave: 100 accounts take 7,209 bytes of its 8,192.
  *
  * No record stores which Apps a wallet has installed. An App is installed in a wallet when the wallet holds at least one of its accounts
- * (see [installedApps]).
+ * (see [installedApps]). The `meta` record names the Apps whose own record (Bitcoin, Solana, Algorand) the wallet holds, and each such
+ * record is written or erased in one write with it, so a record it names that does not open reads as unreadable, not as empty (#3044).
  *
  * Encoded bytes are zeroed after they are written or parsed, including the internal buffer of the stream
  * that produced them. The words and the passphrase are read from the record into character arrays, never Strings, and carried in them to
@@ -299,9 +309,9 @@ class WalletStore(
         val bytes = records[WalletRecords.META] ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
-            decodedBitcoinRecord(records[WalletRecords.BITCOIN]) ?: return null
-            decodedSolanaKeys(records[WalletRecordNames.SOLANA]) ?: return null
-            decodedAlgorandKeys(records[WalletRecordNames.ALGORAND]) ?: return null
+            decodedBitcoinRecord(meta, records[WalletRecords.BITCOIN]) ?: return null
+            decodedSolanaKeys(meta, records[WalletRecordNames.SOLANA]) ?: return null
+            decodedAlgorandKeys(meta, records[WalletRecordNames.ALGORAND]) ?: return null
             meta.copy(autoNameBase = decodedBaseName(records[WalletRecords.BASE_NAME]) ?: return null)
         } catch (e: IOException) {
             null
@@ -474,7 +484,7 @@ class WalletStore(
                     val record = bitcoinRecord(id)
                     val kept = record.kept + record.accounts.filterNot { it.profile.isEmpty }.associate { it.key to it.profile }
                     if (kept.isEmpty()) {
-                        session.putRecords(id, emptyMap(), listOf(WalletRecords.BITCOIN))
+                        eraseAppRecord(id, WalletApp.BITCOIN, WalletRecords.BITCOIN)
                     } else {
                         putBitcoinRecord(id, BitcoinRecord(emptyList(), kept))
                     }
@@ -483,8 +493,8 @@ class WalletStore(
                     val cleared = current.copy(accountCount = 0, accountKeys = emptyList())
                     session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(cleared))
                 }
-                WalletApp.SOLANA -> session.putRecords(id, emptyMap(), listOf(WalletRecordNames.SOLANA))
-                WalletApp.ALGORAND -> session.putRecords(id, emptyMap(), listOf(WalletRecordNames.ALGORAND))
+                WalletApp.SOLANA -> eraseAppRecord(id, WalletApp.SOLANA, WalletRecordNames.SOLANA)
+                WalletApp.ALGORAND -> eraseAppRecord(id, WalletApp.ALGORAND, WalletRecordNames.ALGORAND)
             }
         }
     }
@@ -561,26 +571,20 @@ class WalletStore(
     fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = readBitcoinRecord(id)?.accounts.orEmpty()
 
     /**
-     * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A missing record is empty.
+     * The Bitcoin record of wallet [id] for a write of it: its accounts and the profiles kept for uninstalled ones. A record the META record
+     * does not name is empty.
      *
      * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts and profiles.
      */
     private fun bitcoinRecord(id: String): BitcoinRecord = readBitcoinRecord(id) ?: throw UnreadableWallet("The Bitcoin record of wallet $id cannot be read.")
 
-    /** The Bitcoin record of wallet [id]: empty when it is missing, and null when it cannot be read. */
-    private fun readBitcoinRecord(id: String): BitcoinRecord? = decodedBitcoinRecord(session.getRecord(id, WalletRecords.BITCOIN))
+    /** The Bitcoin record of wallet [id]: empty when the wallet holds none, and null when it cannot be read (see [readAppRecord]). */
+    private fun readBitcoinRecord(id: String): BitcoinRecord? =
+        readAppRecord(id, WalletRecords.BITCOIN) { meta, bytes -> decodedBitcoinRecord(meta, bytes) }
 
-    /** The Bitcoin record in [bytes]: empty when there are none, and null when they do not decode. */
-    private fun decodedBitcoinRecord(bytes: ByteArray?): BitcoinRecord? {
-        if (bytes == null) return BitcoinRecord()
-        return try {
-            WalletRecords.decodeBitcoinRecord(bytes)
-        } catch (e: IOException) {
-            null
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
+    /** The Bitcoin record of the wallet [meta] describes, in [bytes]: empty when [meta] names none, and null when it cannot be read. */
+    private fun decodedBitcoinRecord(meta: WalletMeta, bytes: ByteArray?): BitcoinRecord? =
+        decodedAppRecord(meta, WalletApp.BITCOIN, bytes, BitcoinRecord(), WalletRecords::decodeBitcoinRecord)
 
     /**
      * The derivation path m/purpose'/coin'/account' of each Bitcoin account of wallet [id], in the order they were added. A request names the account
@@ -642,26 +646,19 @@ class WalletStore(
     fun solanaKeys(id: String): List<ByteArray> = readSolanaKeys(id).orEmpty()
 
     /**
-     * The Solana keys of wallet [id] for a write of its record. A missing record is empty.
+     * The Solana keys of wallet [id] for a write of its record. A record the META record does not name is empty.
      *
      * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts.
      */
     private fun storedSolanaKeys(id: String): List<ByteArray> = readSolanaKeys(id) ?: throw UnreadableWallet("The Solana record of wallet $id cannot be read.")
 
-    /** The Solana keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
-    private fun readSolanaKeys(id: String): List<ByteArray>? = decodedSolanaKeys(session.getRecord(id, WalletRecordNames.SOLANA))
+    /** The Solana keys of wallet [id]: empty when the wallet holds no Solana record, and null when it cannot be read (see [readAppRecord]). */
+    private fun readSolanaKeys(id: String): List<ByteArray>? =
+        readAppRecord(id, WalletRecordNames.SOLANA) { meta, bytes -> decodedSolanaKeys(meta, bytes) }
 
-    /** The Solana keys in [bytes]: empty when there are none, and null when they do not decode. */
-    private fun decodedSolanaKeys(bytes: ByteArray?): List<ByteArray>? {
-        if (bytes == null) return emptyList()
-        return try {
-            WalletRecords.decodeSolanaKeys(bytes)
-        } catch (e: IOException) {
-            null
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
+    /** The Solana keys of the wallet [meta] describes, in [bytes]: empty when [meta] names no Solana record, and null when it cannot be read. */
+    private fun decodedSolanaKeys(meta: WalletMeta, bytes: ByteArray?): List<ByteArray>? =
+        decodedAppRecord(meta, WalletApp.SOLANA, bytes, emptyList(), WalletRecords::decodeSolanaKeys)
 
     /**
      * A Solana Bulk Run: adds [count] Solana accounts to wallet [id], numbered after the ones it already has, and returns their public keys.
@@ -707,7 +704,7 @@ class WalletStore(
     private fun putSolanaKeys(id: String, keys: List<ByteArray>) {
         val bytes = WalletRecords.encodeSolanaKeys(keys)
         require(bytes.size <= WalletRecordNames.SOLANA_CAPACITY) { NO_ROOM_FOR_SOLANA }
-        session.putRecord(id, WalletRecordNames.SOLANA, bytes)
+        putAppRecord(id, WalletApp.SOLANA, WalletRecordNames.SOLANA, bytes)
     }
 
     /**
@@ -718,25 +715,77 @@ class WalletStore(
     fun algorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id).orEmpty()
 
     /**
-     * The Algorand keys of wallet [id] for a write of its record. A missing record is empty.
+     * The Algorand keys of wallet [id] for a write of its record. A record the META record does not name is empty.
      *
      * @throws UnreadableWallet if the stored record cannot be read, so no write replaces it and loses its accounts.
      */
     private fun storedAlgorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id) ?: throw UnreadableWallet("The Algorand record of wallet $id cannot be read.")
 
-    /** The Algorand keys of wallet [id]: empty when the record is missing, and null when it cannot be read. */
-    private fun readAlgorandKeys(id: String): List<ByteArray>? = decodedAlgorandKeys(session.getRecord(id, WalletRecordNames.ALGORAND))
+    /** The Algorand keys of wallet [id]: empty when the wallet holds no Algorand record, and null when it cannot be read (see [readAppRecord]). */
+    private fun readAlgorandKeys(id: String): List<ByteArray>? =
+        readAppRecord(id, WalletRecordNames.ALGORAND) { meta, bytes -> decodedAlgorandKeys(meta, bytes) }
 
-    /** The Algorand keys in [bytes]: empty when there are none, and null when they do not decode. */
-    private fun decodedAlgorandKeys(bytes: ByteArray?): List<ByteArray>? {
-        if (bytes == null) return emptyList()
+    /**
+     * The Algorand keys of the wallet [meta] describes, in [bytes]: empty when [meta] names no Algorand record, and null when it cannot be
+     * read.
+     */
+    private fun decodedAlgorandKeys(meta: WalletMeta, bytes: ByteArray?): List<ByteArray>? =
+        decodedAppRecord(meta, WalletApp.ALGORAND, bytes, emptyList(), WalletRecords::decodeAlgorandKeys)
+
+    /**
+     * Record [name] of wallet [id], read in one batch with its META record and decoded by [decode]. Null when the META record is missing or
+     * cannot be read, since it alone says whether the record is there.
+     */
+    private fun <T> readAppRecord(id: String, name: String, decode: (WalletMeta, ByteArray?) -> T?): T? {
+        val records = session.getRecords(id, listOf(WalletRecords.META, name))
+        val metaBytes = records[WalletRecords.META] ?: return null
+        val meta = try {
+            WalletRecords.decodeMeta(id, metaBytes)
+        } catch (e: IOException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        return decode(meta, records[name])
+    }
+
+    /**
+     * The record of [app] in [bytes], decoded by [decode], for the wallet [meta] describes: [empty] when [meta] does not name the App's record,
+     * whatever its file holds, and null when [meta] names it and it does not open ([bytes] is null) or does not decode. An erased record and
+     * one that does not open are both random bytes on disk, so only [meta] tells them apart (#3044).
+     */
+    private fun <T> decodedAppRecord(meta: WalletMeta, app: WalletApp, bytes: ByteArray?, empty: T, decode: (ByteArray) -> T): T? {
+        if (app !in meta.appRecords) return empty
+        if (bytes == null) return null
         return try {
-            WalletRecords.decodeAlgorandKeys(bytes)
+            decode(bytes)
         } catch (e: IOException) {
             null
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    /**
+     * Writes record [name] of [app] in wallet [id] as [bytes], and the META record naming the App's record, in one write. The App's record is
+     * written first, so a crash between the two files leaves a record the META record does not name yet, which reads as absent, and never a
+     * named record that is not there (#3044).
+     */
+    private fun putAppRecord(id: String, app: WalletApp, name: String, bytes: ByteArray) = synchronized(session) {
+        val meta = requireMeta(id)
+        val named = WalletRecords.encodeMeta(meta.copy(appRecords = meta.appRecords + app))
+        session.putRecords(id, linkedMapOf(name to bytes, WalletRecords.META to named), emptyList())
+    }
+
+    /**
+     * Erases record [name] of [app] in wallet [id], and drops the App's record from the META record, in one write. The META record is
+     * written first (a put comes before a delete), so a crash between the two files leaves a record the META record no longer names, which
+     * reads as absent, and never a named record that has been erased (#3044).
+     */
+    private fun eraseAppRecord(id: String, app: WalletApp, name: String) = synchronized(session) {
+        val meta = requireMeta(id)
+        val unnamed = WalletRecords.encodeMeta(meta.copy(appRecords = meta.appRecords - app))
+        session.putRecords(id, mapOf(WalletRecords.META to unnamed), listOf(name))
     }
 
     /**
@@ -784,7 +833,7 @@ class WalletStore(
     private fun putAlgorandKeys(id: String, keys: List<ByteArray>) {
         val bytes = WalletRecords.encodeAlgorandKeys(keys)
         require(bytes.size <= WalletRecordNames.ALGORAND_CAPACITY) { NO_ROOM_FOR_ALGORAND }
-        session.putRecord(id, WalletRecordNames.ALGORAND, bytes)
+        putAppRecord(id, WalletApp.ALGORAND, WalletRecordNames.ALGORAND, bytes)
     }
 
     /**
@@ -818,7 +867,7 @@ class WalletStore(
             bytes = WalletRecords.encodeBitcoinRecord(record.copy(kept = kept.toMap()))
         }
         require(bytes.size <= WalletRecordNames.BITCOIN_CAPACITY) { NO_ROOM_FOR_BITCOIN }
-        session.putRecord(id, WalletRecords.BITCOIN, bytes)
+        putAppRecord(id, WalletApp.BITCOIN, WalletRecords.BITCOIN, bytes)
     }
 
     /**
@@ -1438,7 +1487,10 @@ internal object WalletRecords {
     private const val ALGORAND_KEY_BYTES = 32
 
     /** The version of a meta record. */
-    private const val META_VERSION = 6
+    private const val META_VERSION = 7
+
+    /** The bit of each App whose own record a meta record names (see [WalletMeta.appRecords]). Ethereum has none. */
+    private val APP_RECORD_BITS = mapOf(WalletApp.BITCOIN to 1, WalletApp.SOLANA to 2, WalletApp.ALGORAND to 4)
 
     /** The secret version of a Mnemonic wallet. A Single Key wallet's secret is version 2. */
     private const val MNEMONIC_SECRET_VERSION = 1
@@ -1693,6 +1745,7 @@ internal object WalletRecords {
         out.writeInt(meta.accountCount)
         out.writeBoolean(meta.seedBackedUp)
         out.writeBoolean(meta.complete)
+        out.writeByte(meta.appRecords.sumOf { app -> requireNotNull(APP_RECORD_BITS[app]) { "${app.label} has no record of its own." } })
         when (meta.kind) {
             WalletKind.MNEMONIC -> {
                 require(meta.accountKeys.size == meta.accountCount) { "A Mnemonic wallet needs a public key for each account." }
@@ -1706,8 +1759,8 @@ internal object WalletRecords {
             }
             WalletKind.SINGLE_KEY -> {
                 require(
-                    meta.accountCount == 1 && meta.accountKeys.isEmpty() && meta.masterFingerprintHex == null,
-                ) { "A Single Key wallet has one account and no account public key." }
+                    meta.accountCount == 1 && meta.accountKeys.isEmpty() && meta.masterFingerprintHex == null && meta.appRecords.isEmpty(),
+                ) { "A Single Key wallet has one account, no account public key and no App record." }
                 val publicKey = requireNotNull(meta.singleKeyPublicKey) { "A Single Key wallet stores the public key of its key." }
                 out.write(publicKey)
             }
@@ -1724,6 +1777,9 @@ internal object WalletRecords {
         val accountCount = input.readInt()
         val seedBackedUp = input.readBoolean()
         val complete = input.readBoolean()
+        val appBits = input.readUnsignedByte()
+        require(appBits and APP_RECORD_BITS.values.sum().inv() == 0) { "Unknown App record." }
+        val appRecords = APP_RECORD_BITS.filterValues { appBits and it != 0 }.keys
         when (kind) {
             WalletKind.MNEMONIC -> {
                 val fingerprintHex = input.readUTF()
@@ -1745,10 +1801,11 @@ internal object WalletRecords {
                     kind = kind,
                     seedBackedUp = seedBackedUp,
                     complete = complete,
+                    appRecords = appRecords,
                 )
             }
             WalletKind.SINGLE_KEY -> {
-                require(accountCount == 1) { "A Single Key wallet has one account." }
+                require(accountCount == 1 && appRecords.isEmpty()) { "A Single Key wallet has one account and no App record." }
                 val publicKey = ByteArray(SINGLE_KEY_PUBLIC_KEY_BYTES).also { input.readFully(it) }
                 WalletMeta(
                     id = id,

@@ -220,7 +220,7 @@ class InternalAccountsTest {
         val real = AccountAddresses.addressOfPrivateKey(secret)
         val foreign = AccountAddresses.addressOfPrivateKey(ByteArray(32) { (it + 2).toByte() })
         val withAddress = WalletRecords.writeBytes { out ->
-            out.writeByte(6)
+            out.writeByte(7)
             out.writeByte(WalletKind.SINGLE_KEY.wire)
             out.writeUTF("Key")
             out.writeLong(1L)
@@ -228,6 +228,7 @@ class InternalAccountsTest {
             out.writeInt(1)
             out.writeBoolean(true)
             out.writeBoolean(true)
+            out.writeByte(0)
             out.writeUTF(foreign)
         }
         session.putRecord(id, WalletRecords.META, withAddress)
