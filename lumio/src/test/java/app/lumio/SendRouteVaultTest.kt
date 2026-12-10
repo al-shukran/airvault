@@ -1,0 +1,206 @@
+package app.lumio
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
+import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import app.airvault.core.model.AccountId
+import app.lensly.app.VaultGate
+import app.lensly.app.export.PairingCodec
+import app.lensly.app.testVaultGate
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.data.db.LumioDatabase
+import app.lumio.data.net.Networks
+import app.lumio.evm.EvmSettings
+import app.lumio.evm.EvmSettingsStore
+import app.lumio.evm.rpcInUse
+import app.lumio.network.NetworkMode
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairImport
+import app.lumio.pair.PairedWallets
+import com.sparrowwallet.hummingbird.UR
+import java.io.File
+import java.math.BigInteger
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * The EVM send route and the vault its gate holds (#3226): a send is prepared only while the gate holds this session's LumioVault, the store its
+ * broadcast is recorded in. Lumio's own gate always attaches one (LumioApp.openVault), so the refusal is fail-closed defence for a gate without it.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LumioApp::class, qualifiers = "w411dp-h2000dp-port-420dpi")
+class SendRouteVaultTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val server = MockWebServer()
+
+    /** The RPC calls the route made, of any method. */
+    private val calls = AtomicInteger()
+    private val database by lazy { LumioDatabase.open(ApplicationProvider.getApplicationContext(), File(tmp.root, "lumio.db")) }
+
+    @Before
+    fun start() {
+        server.dispatcher = rpc()
+        server.start()
+        goOnline()
+    }
+
+    @After
+    fun stop() {
+        server.close()
+        database.close()
+    }
+
+    @Test
+    fun anAmountWithNoOpenVaultIsRefusedBeforeItIsPrepared() {
+        showSend(openVaultWithEthereumWallet(attached = false))
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown(PREPARE_FAILED) || reviewEnabled() }
+
+        assertTrue(shown(PREPARE_FAILED), "The Amount page says the send could not be prepared.")
+        assertFalse(reviewEnabled(), "Review is offered for a send whose attempt has no open vault to be stored in.")
+        assertEquals(0, calls.get(), "The send was prepared on the network with no open vault to store its attempt in.")
+    }
+
+    @Test
+    fun anAmountWithTheOpenVaultIsPreparedOnTheNetwork() {
+        // The control: the same page with the gate's LumioVault attached prepares the send, so the refusal above comes from the missing vault.
+        showSend(openVaultWithEthereumWallet(attached = true))
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown(PREPARE_FAILED) || reviewEnabled() }
+
+        assertTrue(reviewEnabled(), "Review is offered once the send is prepared. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertTrue(calls.get() > 0, "The send is prepared on the network.")
+    }
+
+    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
+
+    /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
+    private fun openVaultWithEthereumWallet(attached: Boolean): OpenWallet = runBlocking {
+        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
+        assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
+        val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
+        val unlocked = vault.unlock(OPENER.toCharArray())
+        assertIs<UnlockResult.Unlocked>(unlocked)
+        val session = unlocked.session
+        gate.adopt(session, gate.unlockEpoch())
+        val account = PairFixtures.ethereumAccount(0, "Main")
+        PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))), nowMs = 100L)
+        val wallet = PairedWallets.list(session).single()
+        EvmSettingsStore.write(session, EvmSettings(addressCount = 1, enabled = setOf(SEPOLIA_ID), rpc = mapOf(SEPOLIA_ID to rpcInUse(server.url("/").toString()))))
+        OpenWallet(gate, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), wallet.evmAccounts[0].address))
+    }
+
+    private fun showSend(wallet: OpenWallet) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                SendRoute(
+                    navController = rememberNavController(),
+                    gate = wallet.gate,
+                    walletId = wallet.walletId,
+                    account = wallet.accountId,
+                    mode = NetworkMode.TESTNET,
+                    chainId = SEPOLIA_ID,
+                    initialContract = null,
+                    scanFirst = false,
+                    onLock = {},
+                )
+            }
+        }
+    }
+
+    /** Types the recipient, goes on to the Amount page and types an amount the account holds. */
+    private fun typeAmount() {
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Review")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.01")
+    }
+
+    private fun shown(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun reviewEnabled(): Boolean = compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+
+    /** Answers as the RPC of Sepolia does for a plain ETH send from an account that holds 1 ETH. */
+    private fun rpc(): Dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            calls.incrementAndGet()
+            val body = request.body?.utf8().orEmpty()
+            val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
+                "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
+                "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
+                "eth_getTransactionCount" -> "\"0x29\""
+                "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
+                "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                "eth_estimateGas" -> "\"0x5208\""
+                "eth_getCode" -> "\"0x\""
+                else -> return MockResponse.Builder().code(400).build()
+            }
+            return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
+        }
+    }
+
+    /** The send pages need a connection, so the test reports one: Robolectric starts with no network. */
+    private fun goOnline() {
+        val manager = ApplicationProvider.getApplicationContext<Context>().getSystemService(ConnectivityManager::class.java)
+        shadowOf(manager).setDefaultNetworkActive(true)
+        val network = checkNotNull(manager.activeNetwork)
+        val internet = NetworkCapabilities()
+        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType)
+            .invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(network, internet)
+    }
+
+    private companion object {
+        const val SEPOLIA_ID = 11_155_111L
+        const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val RECIPIENT = "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2"
+        const val PREPARE_FAILED = "The send could not be prepared. Try again."
+        const val WAIT_MS = 10_000L
+        val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
+    }
+}

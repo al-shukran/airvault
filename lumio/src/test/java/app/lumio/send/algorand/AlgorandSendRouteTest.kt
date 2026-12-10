@@ -60,6 +60,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -146,6 +147,22 @@ class AlgorandSendRouteTest {
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("1")
         awaitText(AlgorandFormat.amount(checkNotNull(valuesOf(fundsNow(), "1").fee)))
         awaitText(checkNotNull(valuesOf(fundsNow(), "1").leaves))
+    }
+
+    @Test
+    fun aReviewWithNoOpenVaultIsRefusedBeforeItPlans() {
+        // #3226: a broadcast is stored in the vault the route's gate holds. A route whose gate holds no open vault refuses at Review and plans nothing.
+        val wallet = openVaultWithAlgorandWallet(attached = false)
+        showSend(wallet)
+        openAmountPage()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("1")
+        compose.onNodeWithText("Review").performClick()
+        awaitOn("the refusal or the review") {
+            compose.onAllNodesWithText(PREPARE_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        assertTrue(compose.onAllNodesWithText(PREPARE_FAILED, substring = true).fetchSemanticsNodes().isNotEmpty(), "The Amount page says the send could not be prepared.")
+        assertEquals(0, compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().size, "Review opens for a send whose attempt has no open vault to be stored in.")
     }
 
     @Test
@@ -316,11 +333,11 @@ class AlgorandSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has Algorand account 0. */
-    private fun openVaultWithAlgorandWallet(): OpenWallet {
+    private fun openVaultWithAlgorandWallet(attached: Boolean = true): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
+            val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
             val result = vault.unlock(OPENER.toCharArray())
             assertIs<UnlockResult.Unlocked>(result)
             val session: VaultSession = result.session
@@ -342,6 +359,7 @@ class AlgorandSendRouteTest {
         const val GENESIS_HASH = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="
         const val ROUND = 61_000_000L
         const val WAIT_MS = 10_000L
+        const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val SETTLE_MS = 500L
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
