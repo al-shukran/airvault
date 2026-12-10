@@ -89,6 +89,7 @@ import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendRecipientPage
+import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
@@ -696,6 +697,7 @@ internal fun SolanaSendRoute(
                     step = SolanaSendStep.Amount
                 },
                 onLock = onLock,
+                lenslyShows = SAME_AMOUNT_HINT,
             )
         }
         is SolanaSendStep.SetupReview -> SendReviewPage(
@@ -725,6 +727,7 @@ internal fun SolanaSendRoute(
                 step = SolanaSendStep.Amount
             },
             onLock = onLock,
+            lenslyShows = SAME_AMOUNT_HINT,
         )
         is SolanaSendStep.Request -> SendShowPage(
             parts = current.parts,

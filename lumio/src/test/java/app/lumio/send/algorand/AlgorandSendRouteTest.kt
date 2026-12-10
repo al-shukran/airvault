@@ -221,6 +221,25 @@ class AlgorandSendRouteTest {
         awaitField(AlgorandAssets.text(freshMax, 6))
     }
 
+    /**
+     * The send Review heading names no sending account and Lensly's sentence does, so the page says only the amount, address and fee are the ones
+     * Lensly shows next (#3278).
+     */
+    @Test
+    fun theReviewSaysLenslyShowsTheSameAmountAddressAndFeeNotTheSameSentence() {
+        val wallet = openVaultWithAlgorandWallet()
+        showSend(wallet)
+        openAmountPage()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("1")
+        awaitText(checkNotNull(valuesOf(fundsNow(), "1").leaves))
+        compose.onNodeWithText("Review").performClick()
+        awaitText("Show to Lensly")
+
+        assertEquals(1, compose.onAllNodes(hasText("Send 1 ALGO to ", substring = true)).fetchSemanticsNodes().size, "The send's Review page is shown.")
+        assertEquals(1, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size, "The page says Lensly shows this same sentence, which names the sender.")
+    }
+
     /** The funds the local algod answers now, as [AlgorandSend.funds] reads them. */
     private fun fundsNow(): AlgorandFunds = AlgorandFunds(
         balance = BigInteger.valueOf(balance),
@@ -361,6 +380,8 @@ class AlgorandSendRouteTest {
         const val WAIT_MS = 10_000L
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val SETTLE_MS = 500L
+        const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
+        const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

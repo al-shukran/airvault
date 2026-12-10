@@ -25,7 +25,8 @@ internal fun sendAccountNameOf(wallet: PairedWallet, names: List<String?>, index
 }
 
 /**
- * The heading of a Solana or Algorand send of [amount] to [recipient], in the sentence Lensly shows. It names no sending account: a released Lensly
+ * The heading of a Solana or Algorand send of [amount] to [recipient]: Lensly's sentence without its sender, so its Review page says only the amount,
+ * address and fee are the same ([app.lumio.ui.send.SAME_AMOUNT_HINT]). It names no sending account: a released Lensly
  * pairs these accounts with their Auto-Name whatever Display Name its review shows, and a name the pairing carries can be renamed on Lensly after
  * the pairing (#3155), so no name in it is known to be the one Lensly shows.
  */

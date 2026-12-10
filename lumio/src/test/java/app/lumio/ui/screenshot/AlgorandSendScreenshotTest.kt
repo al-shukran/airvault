@@ -16,6 +16,7 @@ import app.lumio.send.algorand.AlgorandSend
 import app.lumio.send.algorand.AsaSend
 import app.lensly.ui.components.groupAddress
 import app.lumio.ui.send.SendAmountPage
+import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.send.SummaryRow
@@ -198,6 +199,7 @@ class AlgorandSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 
@@ -224,6 +226,7 @@ class AlgorandSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 
@@ -250,6 +253,7 @@ class AlgorandSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 

@@ -294,6 +294,48 @@ class SolanaSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(READ_FAILED, substring = true).fetchSemanticsNodes().size, "The page says the network could not be read next to the balance it read")
     }
 
+    /**
+     * The send Review heading names no sending account and Lensly's sentence does, so the page says only the amount, address and fee are the ones
+     * Lensly shows next (#3278).
+     */
+    @Test
+    fun theSendReviewSaysLenslyShowsTheSameAmountAddressAndFeeNotTheSameSentence() {
+        val wallet = openVaultWithSolanaWallet()
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodes(hasText("Send 0.1 SOL to ", substring = true)).fetchSemanticsNodes().size, "The send's own Review page is shown.")
+        assertEquals(1, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size, "The page says Lensly shows this same sentence, which names the sender.")
+    }
+
+    /** The nonce setup's Review heading is not Lensly's sentence either, so its page makes the same claim as a send's (#3278). */
+    @Test
+    fun theSetupReviewSaysLenslyShowsTheSameAmountAddressAndFeeNotTheSameSentence() {
+        val wallet = openVaultWithSolanaWallet()
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodesWithText("Offline Signing").fetchSemanticsNodes().size, "The nonce setup's Review page is shown.")
+        assertEquals(1, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size)
+    }
+
     private fun maxText(balance: Long): String = SolanaSendInput.format(BigInteger.valueOf(checkNotNull(SolanaSend.maxLamports(BigInteger.valueOf(balance)))))
 
     private fun showSend(wallet: OpenWallet, startKey: String) = compose.setContent {
@@ -398,6 +440,8 @@ class SolanaSendRouteTest {
         const val BALANCE = "Balance 5 SOL"
         const val READ_FAILED = "The Solana network could not be read. Try again."
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
+        const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
+        const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
         const val CLASSIC_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         val MINT: String = Base58.encode(ByteArray(32) { 7 })

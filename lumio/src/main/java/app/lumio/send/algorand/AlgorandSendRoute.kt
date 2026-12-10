@@ -87,6 +87,7 @@ import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendReadingPage
 import app.lumio.ui.send.SendRecipientPage
+import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
@@ -657,6 +658,7 @@ internal fun AlgorandSendRoute(
                 offline = offline,
                 onBack = { backToStart() },
                 onLock = onLock,
+                lenslyShows = SAME_AMOUNT_HINT,
             )
         }
         is AlgorandSendStep.Request -> SendShowPage(

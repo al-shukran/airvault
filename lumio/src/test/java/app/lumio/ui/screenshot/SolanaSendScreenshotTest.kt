@@ -21,6 +21,7 @@ import fr.acinq.bitcoin.Base58
 import app.lensly.ui.components.groupAddress
 import app.lumio.send.solana.SETUP_SIGN_TEXT
 import app.lumio.ui.send.SendAmountPage
+import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.send.SummaryRow
@@ -163,6 +164,7 @@ class SolanaSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 
@@ -189,6 +191,7 @@ class SolanaSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 
@@ -241,6 +244,7 @@ class SolanaSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 }
