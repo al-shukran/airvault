@@ -96,7 +96,7 @@ internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFail
 }
 
 /** Drops the refused cancel Lensly signed with the send [sendId] from its attempt (#3174). A failure to write is not raised: the refusal still shows. */
-private suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
+internal suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
     try {
         dropPresignedCancel(sendId)
     } catch (e: CancellationException) {

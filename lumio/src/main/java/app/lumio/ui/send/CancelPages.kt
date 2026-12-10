@@ -55,6 +55,16 @@ internal const val CANCEL_SCAN_BODY = "Lumio sends the cancel the moment it read
  * What the review, the code and the sent page of a cancel say, as text, whatever its chain: the send it cancels, the cancel's slot row ([slotLabel],
  * [slotValue], [slotDetail]), its fee and the line on which one can confirm ([fact]).
  */
+/** The fee line of a cancel Lensly signed with the send at [signedAt] (frames presign-cancel and presign-low, #2806). */
+internal fun presignedFeeDetail(signedAt: String?): String = "Set at ${signedAt}, when Lensly signed it"
+
+/** The line above the review's primary action: a new cancel when the stored one's fee is [low], else the cancel Lensly signed at [signedAt], if any. */
+internal fun presignedNext(signedAt: String?, low: Boolean): String = when {
+    low -> EvmCancelCopy.LOW_NEXT
+    signedAt != null -> "Lensly signed this cancel with your send at ${signedAt}. Lumio sends it the moment you tap."
+    else -> EvmCancelCopy.NEXT
+}
+
 internal interface CancelCopy {
     val amount: String
     val recipient: String
@@ -78,6 +88,21 @@ internal interface CancelCopy {
     val lenslyShows: String
     val sentSummary: String
     val staysTitle: String
+
+    /** The cancel Lensly signed with the send, which Lumio sends the moment the owner taps (#2806): its fee is fixed, so there is no Change Fee. */
+    val presigned: Boolean get() = false
+
+    /** The stored cancel's fee is low now: the review offers a new cancel signed on Lensly first (frame presign-low). */
+    val low: Boolean get() = false
+
+    /** The line above the review's primary action: what happens when it is tapped. */
+    val next: String get() = EvmCancelCopy.NEXT
+
+    /** The review's primary action. */
+    val primary: String get() = EvmCancelCopy.PRIMARY
+
+    /** The note of a stored cancel whose fee is low now; shown only when [low]. */
+    val lowBody: String get() = ""
 }
 
 /**
@@ -107,11 +132,9 @@ internal class EvmCancelCopy(
     val signedAt: String? = null,
     val blocksGwei: String? = null,
 ) : CancelCopy {
-    /** The cancel Lensly signed with the send, which Lumio sends the moment the owner taps (#2806). */
-    val presigned: Boolean get() = signedAt != null
+    override val presigned: Boolean get() = signedAt != null
 
-    /** The stored cancel's fee is low now: the review offers a new cancel signed on Lensly first (frame presign-low). */
-    val low: Boolean get() = presigned && blocksGwei != null
+    override val low: Boolean get() = presigned && blocksGwei != null
 
     override val heading: String get() = "Cancel Your ${amount} Send?"
     /** The review's first line. It says the fee is higher only while the cancel's fee cap is above the send's, as [feeDetail] does. */
@@ -131,17 +154,11 @@ internal class EvmCancelCopy(
 
     /** The fee's line. It names the send's fee as lower only while the cancel's fee cap is above it, so the line is true for every fee the sheet applies. */
     override val feeDetail: String
-        get() = if (presigned) "Set at ${signedAt}, when Lensly signed it" else "At most · ${cancelGwei} gwei" + if (above) ", above your send's ${sendGwei} gwei" else ""
+        get() = if (presigned) presignedFeeDetail(signedAt) else "At most · ${cancelGwei} gwei" + if (above) ", above your send's ${sendGwei} gwei" else ""
 
-    /** The line above the review's primary action: what happens when it is tapped. */
-    val next: String
-        get() = when {
-            low -> LOW_NEXT
-            presigned -> "Lensly signed this cancel with your send at ${signedAt}. Lumio sends it the moment you tap."
-            else -> NEXT
-        }
-    val primary: String get() = if (low) SIGN_NEW else PRIMARY
-    val lowBody: String
+    override val next: String get() = presignedNext(signedAt, low)
+    override val primary: String get() = if (low) SIGN_NEW else PRIMARY
+    override val lowBody: String
         get() = "Fees rose since ${signedAt}. Blocks take about ${blocksGwei} gwei now, above this cancel's ${cancelGwei} gwei, so it can wait too. " +
             "A new cancel signed on Lensly can pay more."
     override val cancelWins: String get() = "Your ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, at most ${cancelFee}."
@@ -274,7 +291,19 @@ internal class BtcCancelCopy(
     val lenslyFee: String,
     override val network: String,
     val coinsRow: String? = null,
+    val signedAt: String? = null,
+    val blocksRate: String? = null,
 ) : CancelCopy {
+    override val presigned: Boolean get() = signedAt != null
+    override val low: Boolean get() = presigned && blocksRate != null
+    override val next: String get() = presignedNext(signedAt, low)
+    override val primary: String get() = if (low) EvmCancelCopy.SIGN_NEW else EvmCancelCopy.PRIMARY
+
+    /** The note of frame presign-low in sat/vB (Decision 2026-12-07, #2806). */
+    override val lowBody: String
+        get() = "Fees rose since ${signedAt}. Blocks take about ${blocksRate} sat/vB now, above this cancel's ${cancelRate} sat/vB, so it can wait too. " +
+            "A new cancel signed on Lensly can pay more."
+
     /** The coins as a count: "1 coin" or "2 coins". */
     private val coinCount: String get() = if (coins == 1) "1 coin" else "${coins} coins"
 
@@ -300,7 +329,8 @@ internal class BtcCancelCopy(
     override val slotLabel: String get() = "Same Coins"
     override val slotValue: String get() = if (coins == 1) "1 Coin" else "${coins} Coins"
     override val slotDetail: String get() = if (coins == 1) "The coin your send spends" else "The coins your send spends"
-    override val feeDetail: String get() = "${cancelRate} sat/vB" + if (above) ", above your send's ${sendRate} sat/vB" else ""
+    override val feeDetail: String
+        get() = if (presigned) presignedFeeDetail(signedAt) else "${cancelRate} sat/vB" + if (above) ", above your send's ${sendRate} sat/vB" else ""
     override val cancelWins: String
         get() = "The ${amount} stays with you: ${cancelAmount} comes back to ${isolated(ownName)}, ${allCoins.lowercase()} less the cancel's fee."
     override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
@@ -343,7 +373,6 @@ internal fun CancelReviewPage(
     busy: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
-    val evm = copy as? EvmCancelCopy
     SendPage(
         title = EvmCancelCopy.TITLE,
         backLabel = backLabel,
@@ -352,14 +381,14 @@ internal fun CancelReviewPage(
         onLock = onLock,
         bottomAction = {
             Text(
-                text = evm?.next ?: EvmCancelCopy.NEXT,
+                text = copy.next,
                 style = ClearAirType.small,
                 color = palette.ink2,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
             )
-            ClearAirPrimaryButton(text = evm?.primary ?: EvmCancelCopy.PRIMARY, onClick = onCancel, enabled = offline == null && refusal == null && !busy)
-            if (evm?.low == true) {
+            ClearAirPrimaryButton(text = copy.primary, onClick = onCancel, enabled = offline == null && refusal == null && !busy)
+            if (copy.low) {
                 // The frame sets 18 dp between the two actions, each padded 14 dp on either side of its label.
                 FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(46.dp, Alignment.CenterHorizontally)) {
                     ClearAirTextAction(text = EvmCancelCopy.SEND_SIGNED, onClick = onSendSigned, enabled = offline == null && !busy)
@@ -391,13 +420,13 @@ internal fun CancelReviewPage(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        if (evm?.low == true) LowFeeNote(body = evm.lowBody)
+        if (copy.low) LowFeeNote(body = copy.lowBody)
         CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo)
         CancelFact(label = copy.slotLabel, value = copy.slotValue, detail = copy.slotDetail)
         // The held coins the send spent, which the owner confirmed for it: the send review's Coins row, with no tick (Decision 2026-12-10).
         (copy as? BtcCancelCopy)?.coinsRow?.let { CancelFact(label = "Coins", value = it, detail = null, mono = false) }
         CancelFact(label = EvmCancelCopy.FEE, value = copy.cancelFee, detail = copy.feeDetail) {
-            if (evm?.presigned == true) return@CancelFact
+            if (copy.presigned) return@CancelFact
             onChangeFee?.let { change ->
                 Text(
                     text = EvmCancelCopy.CHANGE_FEE,

@@ -230,6 +230,30 @@ class EsploraProtocolTest {
         }
     }
 
+    /**
+     * PR #3265 review (lane B, finding 2): only a 400 whose body is the node's own error (sendrawtransaction's RPC error with its code) is the node's refusal of
+     * the bytes, which drops a stored cancel. A 400 with any other body (a proxy page, an empty body, a request the server could not read) says nothing about
+     * the transaction, so it is the provider's refusal, as before #2806, and the stored cancel is kept for Try Again.
+     */
+    @Test
+    fun onlyTheNodesOwnErrorIsItsRefusalOfABroadcast(): Unit = runBlocking {
+        val raw = Transaction.write(witnessTx())
+        for (wording in listOf(
+            "sendrawtransaction RPC error -26: min relay fee not met, 100 < 141",
+            "sendrawtransaction RPC error: {\"code\":-26,\"message\":\"insufficient fee, rejecting replacement\"}",
+            "sendrawtransaction RPC error: {\"code\":-22,\"message\":\"TX decode failed\"}",
+        )) {
+            reply(400, wording)
+            assertFailsWith<ProviderError.BroadcastRefused>(wording) { EsploraProtocol.execute(Broadcast(testnet4, raw), base(), http) }
+        }
+        for (wording in listOf("", "Bad Request", "<html><body><h1>400 Bad Request</h1></body></html>", "Request body too large", "RPC error")) {
+            reply(400, wording)
+            val failure = assertFailsWith<ProviderError.Fatal>(wording) { EsploraProtocol.execute(Broadcast(testnet4, raw), base(), http) }
+            assertFalse(failure is ProviderError.BroadcastRefused, wording)
+            assertEquals("The provider answered HTTP 400.", failure.message, wording)
+        }
+    }
+
     @Test
     fun theWordsOfADuplicateAreReadForABroadcastOnly(): Unit = runBlocking {
         reply(400, "Transaction already in block chain")

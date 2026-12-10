@@ -24,6 +24,7 @@ import app.lumio.btc.BtcReadException
 import app.lumio.btc.BtcReadStep
 import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendPlan
+import app.lumio.btc.BtcSignedCancel
 import app.lumio.btc.BtcSpendable
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.provider.ProviderError
@@ -283,5 +284,164 @@ class BtcCancelRouteTest {
         compose.onAllNodesWithText(COINS_TICK).assertCountEquals(0)
         compose.onNodeWithText("Cancel This Send").performClick()
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
+    }
+
+    /** The send stored as its first attempt with [signed], the cancel Lensly signed with it (#2806), and the review's words for that cancel. */
+    private fun storedCancelOfStoredSend(): Triple<BtcSignedCancel, List<SendAttempt>, app.lumio.ui.send.BtcCancelCopy> {
+        val plan = checkNotNull(BtcCancel.presigned(send, 0, 11.0, signsCancel = true))
+        // The route does not check the bytes again (BtcCancel.stored does, in BtcCancelPresignedTest), so the unsigned transaction stands in for them.
+        val signed = BtcSignedCancel(plan, plan.tx, 0L)
+        runBlocking { store.recordBtcBroadcast(send, sendTxid, cancel = signed) }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        return Triple(signed, attempts, BtcCancel.copyOf(plan, attempts, SendAccountName("Savings", null), null, "Bitcoin Testnet4", signedAtMs = 0L))
+    }
+
+    /** The cancel flow of the send with its stored cancel [signed], sent through [network]. */
+    private fun storedFlow(signed: BtcSignedCancel, attempts: List<SendAttempt>, copy: app.lumio.ui.send.BtcCancelCopy, network: () -> String, confirmed: () -> Boolean = { false }) {
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BtcCancelFlow(
+                        start = signed.plan,
+                        planAt = { signed.plan },
+                        leastRate = 1.0,
+                        suggestedRate = 11.0,
+                        copyOf = { copyOf(it, attempts) },
+                        broadcast = { error("flow A is not used") },
+                        attempts = store,
+                        sendConfirmed = { confirmed() },
+                        onExplorer = {},
+                        onLeave = {},
+                        backLabel = "Back",
+                        offline = null,
+                        onLock = {},
+                        stored = signed,
+                        storedCopy = copy,
+                        broadcastStored = { network() },
+                    )
+                }
+            }
+        }
+    }
+
+    /** #2806 T6: Cancel This Send sends the cancel Lensly signed with the send at once, with no Lensly trip, and stores it as the send's CANCEL attempt. */
+    @Test
+    fun cancelThisSendSendsTheStoredCancelAtOnce() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        storedFlow(signed, attempts, copy, network = { broadcasts.incrementAndGet(); cancelTxid })
+
+        compose.onNodeWithText("Lensly signed this cancel with your send at", substring = true).assertExists()
+        compose.onNodeWithText("Set at", substring = true).assertExists()
+        compose.onAllNodesWithText("Change Fee").assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        compose.onAllNodesWithText("Show This Cancel to Lensly").assertCountEquals(0)
+        assertEquals(1, broadcasts.get())
+        val stored = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+        assertEquals(cancelTxid, stored.last().txid)
+        assertEquals(signed.plan.feeSats, stored.last().plannedFee.toLong())
+    }
+
+    /** #2806 T6: the node's own refusal of the stored bytes drops them from the send's attempt, and Try Again opens a new cancel for Lensly to sign. */
+    @Test
+    fun theNodesRefusalDropsTheStoredCancelAndTryAgainSignsANewOne() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        storedFlow(signed, attempts, copy, network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused()) })
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.onNodeWithText(EvmCancelCopy.START_NEW, substring = true).assertExists()
+        compose.waitUntil(timeoutMillis = 10_000) { runBlocking { store.attempts(send.sendId) }.single().presignedCancel == null }
+        compose.onNodeWithText("Try Again").performClick()
+        compose.onNodeWithText("Change Fee").assertExists()
+    }
+
+    /** The words of the stored cancel [signed] when Blocks take 1,000 sat/vB now: its fee is low (frame presign-low). */
+    private fun lowCopyOf(signed: BtcSignedCancel, attempts: List<SendAttempt>) =
+        BtcCancel.copyOf(signed.plan, attempts, SendAccountName("Savings", null), null, "Bitcoin Testnet4", signedAtMs = 0L, blocksRate = 1_000.0)
+
+    /**
+     * PR #3265 review (lane A, finding 1): a stored cancel whose fee is low now shows the presign-low page with the sat/vB sentence, and its primary action
+     * opens a new cancel for Lensly to sign (the Change Fee review), sending nothing.
+     */
+    @Test
+    fun aLowStoredCancelOffersANewCancelSignedOnLenslyFirst() {
+        val (signed, attempts, _) = storedCancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        storedFlow(signed, attempts, lowCopyOf(signed, attempts), network = { broadcasts.incrementAndGet(); cancelTxid })
+
+        compose.onNodeWithText("Blocks take about 1000 sat/vB now, above this cancel's", substring = true).assertExists()
+        compose.onNodeWithText(EvmCancelCopy.SEND_SIGNED).assertExists()
+        compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
+        compose.onNodeWithText(EvmCancelCopy.SIGN_NEW).performClick()
+
+        compose.onNodeWithText("Change Fee").assertExists()
+        compose.onNodeWithText("Cancel This Send").assertExists()
+        assertEquals(0, broadcasts.get())
+    }
+
+    /** PR #3265 review (lane A, finding 1): on the presign-low page, Send the Signed Cancel Now sends the stored bytes at once. */
+    @Test
+    fun aLowStoredCancelIsSentAtOnceFromSendTheSignedCancelNow() {
+        val (signed, attempts, _) = storedCancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        storedFlow(signed, attempts, lowCopyOf(signed, attempts), network = { broadcasts.incrementAndGet(); cancelTxid })
+        compose.onNodeWithText(EvmCancelCopy.SEND_SIGNED).performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, broadcasts.get())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * PR #3265 review (lane A, finding 3): a first try that never left (no network at all) is no unknown outcome, so the node's refusal of the second try is
+     * final, as the page says, and drops the stored cancel; it is not offered again.
+     */
+    @Test
+    fun theNodesRefusalAfterATryThatNeverLeftDropsTheStoredCancel() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        val tries = AtomicInteger()
+        storedFlow(signed, attempts, copy, network = {
+            if (tries.incrementAndGet() == 1) throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.Transient(app.lumio.data.provider.NotSent("no network")))
+            throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused())
+        })
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { tries.get() == 1 && shown("Try Again") }
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { tries.get() == 2 && shown(EvmCancelCopy.START_NEW) }
+        compose.waitUntil(timeoutMillis = 10_000) { runBlocking { store.attempts(send.sendId) }.single().presignedCancel == null }
+    }
+
+    /** A refusal that says nothing about the bytes (a rejected key) keeps the stored cancel and Try Again sends the same bytes again. */
+    @Test
+    fun aRefusalByTheProviderKeepsTheStoredCancel() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        storedFlow(signed, attempts, copy, network = {
+            broadcasts.incrementAndGet()
+            throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.Fatal("The provider rejected the request."))
+        })
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        assertEquals(signed.signedAtMs, runBlocking { store.attempts(send.sendId) }.single().presignedCancel?.signedAtMs)
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { broadcasts.get() == 2 }
+    }
+
+    /** The send confirmed before the stored cancel reached the node: the page says the send is no longer pending. */
+    @Test
+    fun aStoredCancelRefusedAfterTheSendConfirmedShowsTheSendIsNoLongerPending() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        storedFlow(signed, attempts, copy, network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused()) }, confirmed = { true })
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.USED_HEADING) }
+        compose.onNodeWithText(BtcCancel.CONFIRMED).assertExists()
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
     }
 }

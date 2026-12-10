@@ -29,6 +29,7 @@ import app.lumio.btc.BtcPortfolio
 import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.BtcSendPlan
+import app.lumio.btc.BtcSignedCancel
 import app.lumio.btc.BtcSignedSend
 import app.lumio.btc.btcText
 import app.lumio.btc.indexerOf
@@ -46,6 +47,7 @@ import app.lumio.pair.ownAccountsOf
 import app.lumio.send.Landing
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.outcomeUnknown
 import app.lumio.send.algorand.AlgorandCancel
 import app.lumio.send.cancel.ReplacementFee
 import app.lumio.send.sendAccountNameOf
@@ -69,6 +71,7 @@ import app.lumio.ui.send.rememberSendOffline
 import app.lumio.ui.send.stopRate
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +95,8 @@ private sealed interface BtcCancelLoad {
         val copyOf: (BtcSendPlan) -> BtcCancelCopy,
         val store: TxAttemptStore,
         val confirmed: suspend () -> Boolean,
+        val stored: BtcSignedCancel?,
+        val storedCopy: BtcCancelCopy?,
     ) : BtcCancelLoad
 
     class Failed(val notice: String) : BtcCancelLoad
@@ -157,7 +162,12 @@ internal fun BtcCancelRoute(
                 val network = btcNetworkName(selected.network)
                 val copyOf = { plan: BtcSendPlan -> BtcCancel.copyOf(plan, attempts, own, recipientName, network) }
                 copyOf(cancel)
-                BtcCancelLoad.Ready(cancel, planAt, least, suggested, copyOf, open.attempts, confirmed)
+                // The cancel Lensly signed with the send (#2806), when Lumio uses it; its fee is low now when the Normal stop is above its rate.
+                val stored = BtcCancel.stored(selected, spendable, attempts)
+                val storedCopy = stored?.let {
+                    runCatching { BtcCancel.copyOf(it.plan, attempts, own, recipientName, network, it.signedAtMs, stopRate(suggested, FeeStop.Normal)) }.getOrNull()
+                }
+                BtcCancelLoad.Ready(cancel, planAt, least, suggested, copyOf, open.attempts, confirmed, stored.takeIf { storedCopy != null }, storedCopy)
             }.getOrElse { error -> BtcCancelLoad.Failed(if (error is IllegalArgumentException) error.message ?: CANCEL_PREPARE_FAILED else CANCEL_PREPARE_FAILED) }
         }
     }
@@ -186,11 +196,17 @@ internal fun BtcCancelRoute(
             suggestedRate = now.suggestedRate,
             copyOf = now.copyOf,
             broadcast = { signed ->
-                val net = signed.value.plan.network.networkId()
-                BtcCancel.send(signed, vault.addressStatsOf(net)) { BtcSend.broadcast(app.scheduler, signed) }
+                val plan = signed.value.plan
+                BtcCancel.send(plan.recipient, vault.addressStatsOf(plan.network.networkId())) { BtcSend.broadcast(app.scheduler, signed) }
             },
             attempts = now.store,
             sendConfirmed = now.confirmed,
+            stored = now.stored,
+            storedCopy = now.storedCopy,
+            broadcastStored = { kept ->
+                val plan = kept.plan
+                BtcCancel.send(plan.recipient, vault.addressStatsOf(plan.network.networkId())) { BtcSend.broadcastTx(app.scheduler, plan.network, kept.tx) }
+            },
             onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(now.cancel.network, txid)) },
             onLeave = { navController.popBackStack() },
             backLabel = backLabel,
@@ -208,7 +224,11 @@ private sealed interface BtcCancelStep {
 
     class Scanning(val cancel: BtcSendPlan, val parts: List<String>) : BtcCancelStep
 
-    class Sending(val machine: SubmitMachine<*, String>, val copy: BtcCancelCopy) : BtcCancelStep
+    /** [machine] sends a cancel that Lensly signed at [signedAtMs]; [stored] is true for the cancel Lensly signed with the send (#2806). */
+    class Sending(val machine: SubmitMachine<*, String>, val copy: BtcCancelCopy, val signedAtMs: Long, val stored: Boolean = false) : BtcCancelStep
+
+    /** The review of the cancel Lensly signed with the send (#2806), which Lumio sends the moment the owner taps. */
+    data object Presigned : BtcCancelStep
 }
 
 /**
@@ -218,6 +238,10 @@ private sealed interface BtcCancelStep {
  * and nothing to tap. Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. When the network refuses it,
  * [sendConfirmed] reads whether an attempt of the send confirmed meanwhile ([BtcCancel.broadcast]); then the page says the send is no longer pending and
  * offers no Try Again. [onLeave] leaves the flow.
+ *
+ * [stored], the cancel Lensly signed with the send (#2806), opens first with its words [storedCopy]: Cancel This Send sends it at once through
+ * [broadcastStored], with no Lensly trip. When its fee is low now, the review offers a new cancel signed on Lensly first, and Send the Signed Cancel Now
+ * sends the stored one. The node's own refusal of the stored bytes drops them from the send's attempt, and Try Again opens a new cancel signed on Lensly.
  */
 @Composable
 internal fun BtcCancelFlow(
@@ -234,12 +258,15 @@ internal fun BtcCancelFlow(
     backLabel: String,
     offline: String?,
     onLock: () -> Unit,
+    stored: BtcSignedCancel? = null,
+    storedCopy: BtcCancelCopy? = null,
+    broadcastStored: suspend (BtcSignedCancel) -> String = { error("No cancel was stored with this send.") },
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(start) }
     // Why the rate the fee sheet applied cannot be planned, such as an output below the dust limit; the review keeps the last cancel that could.
     var refusal by remember { mutableStateOf<String?>(null) }
-    var step by remember { mutableStateOf<BtcCancelStep>(BtcCancelStep.Review) }
+    var step by remember { mutableStateOf<BtcCancelStep>(if (stored != null && storedCopy != null) BtcCancelStep.Presigned else BtcCancelStep.Review) }
     var sheetOpen by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var scan by remember { mutableStateOf(SignatureScan()) }
@@ -267,11 +294,18 @@ internal fun BtcCancelFlow(
                 },
                 onSuccess = { paired ->
                     val machine = btcCancelMachine(paired, scanning.cancel, broadcast, sendConfirmed, attempts)
-                    step = BtcCancelStep.Sending(machine, copyOf(scanning.cancel))
+                    step = BtcCancelStep.Sending(machine, copyOf(scanning.cancel), machine.signedAtMs)
                     machine.submit()
                 },
             )
         }
+    }
+
+    /** Sends the cancel Lensly signed with the send, as it is ([btcStoredCancelMachine]). */
+    fun sendStored(kept: BtcSignedCancel, copy: BtcCancelCopy) {
+        val machine = btcStoredCancelMachine(kept, broadcastStored, sendConfirmed, attempts)
+        step = BtcCancelStep.Sending(machine, copy, kept.signedAtMs, stored = true)
+        scope.launch { machine.submit() }
     }
 
     fun onSignatureText(scanning: BtcCancelStep.Scanning, text: String) {
@@ -299,7 +333,7 @@ internal fun BtcCancelFlow(
 
     BackHandler {
         when (val now = step) {
-            BtcCancelStep.Review -> onLeave()
+            BtcCancelStep.Presigned, BtcCancelStep.Review -> onLeave()
             is BtcCancelStep.Show -> step = BtcCancelStep.Review
             is BtcCancelStep.Scanning -> step = BtcCancelStep.Show(now.cancel, now.parts)
             is BtcCancelStep.Sending -> if (now.machine.state.value !is SubmitState.Submitting) onLeave()
@@ -307,6 +341,20 @@ internal fun BtcCancelFlow(
     }
 
     when (val now = step) {
+        BtcCancelStep.Presigned -> {
+            val kept = checkNotNull(stored)
+            val copy = checkNotNull(storedCopy)
+            CancelReviewPage(
+                copy = copy,
+                onCancel = { if (copy.low) step = BtcCancelStep.Review else sendStored(kept, copy) },
+                onChangeFee = {},
+                backLabel = backLabel,
+                offline = offline,
+                onBack = onLeave,
+                onLock = onLock,
+                onSendSigned = { sendStored(kept, copy) },
+            )
+        }
         BtcCancelStep.Review -> {
             CancelReviewPage(
                 copy = copyOf(cancel),
@@ -375,11 +423,14 @@ internal fun BtcCancelFlow(
             machine = now.machine,
             copy = now.copy,
             scanReading = scanReading,
-            onTryAgain = { scope.launch { now.machine.submit() } },
+            // A failure with no Try Again on these bytes is the node's refusal of the stored cancel: a new cancel is signed on Lensly.
+            onTryAgain = { if (now.machine.state.value.let { it is SubmitState.Failed && !it.retryable }) step = BtcCancelStep.Review else scope.launch { now.machine.submit() } },
             onExplorer = onExplorer,
             onLeave = onLeave,
             backLabel = backLabel,
             onLock = onLock,
+            signedAtMs = now.signedAtMs,
+            stored = now.stored,
         )
     }
 }
@@ -406,6 +457,38 @@ internal fun <S> btcCancelMachine(
 )
 
 /**
+ * The submission of [stored], the cancel Lensly signed with the send (#2806), as it is, at once: as [btcCancelMachine], and a refusal that is final for
+ * these bytes ([BtcCancel.storedFailure]: the node's own refusal, with no unknown outcome before it) drops them from the send's attempt in [attempts], so
+ * Cancel never offers them again.
+ */
+internal fun btcStoredCancelMachine(
+    stored: BtcSignedCancel,
+    broadcast: suspend (BtcSignedCancel) -> String,
+    sendConfirmed: suspend () -> Boolean,
+    attempts: TxAttemptStore,
+): SubmitMachine<BtcSignedCancel, String> {
+    var mayHaveLeft = false
+    return SubmitMachine(
+        signed = stored,
+        broadcast = { now ->
+            withContext(Dispatchers.IO) {
+                val txid = try {
+                    BtcCancel.broadcast(sendConfirmed) { broadcast(now) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
+                    if (!BtcCancel.storedFailure(e, mayHaveLeft).retryable) attempts.dropStoredCancel(now.plan.sendId)
+                    throw e
+                }
+                txid.also { attempts.recordBtcBroadcast(now.plan, it, AttemptKind.CANCEL) }
+            }
+        },
+        describe = BtcCancel::storedFailure,
+    )
+}
+
+/**
  * The pages of a cancel being sent by [machine]: the scan page while it is sent, Your Cancel Is on Its Way once the network took it, and the failure
  * page. A refusal after an attempt of the send confirmed says the send is no longer pending and offers no Try Again; any other failure keeps Try Again
  * ([onTryAgain]), which sends the same signed cancel again, and never says that the send is unchanged.
@@ -420,25 +503,32 @@ internal fun BtcCancelSending(
     onLeave: () -> Unit,
     backLabel: String,
     onLock: () -> Unit,
+    signedAtMs: Long = machine.signedAtMs,
+    stored: Boolean = false,
 ) {
     val state by machine.state.collectAsState()
     when (val sent = state) {
-        SubmitState.Idle, SubmitState.Submitting -> SignatureScanScreen(
-            reading = scanReading,
-            notice = null,
-            onText = {},
-            onBack = {},
-            onCancel = {},
-            backLabel = backLabel,
-            onLock = onLock,
-            body = CANCEL_SCAN_BODY,
-            step = CANCEL_STEP_SIGN,
-            steps = CANCEL_STEPS,
-            leaveLabel = GO_BACK,
-        )
+        // The cancel Lensly signed with the send keeps its review, every action off, while it is sent (#2806).
+        SubmitState.Idle, SubmitState.Submitting -> if (stored) {
+            CancelReviewPage(copy = copy, onCancel = {}, onChangeFee = {}, backLabel = backLabel, offline = null, onBack = {}, onLock = onLock, busy = true)
+        } else {
+            SignatureScanScreen(
+                reading = scanReading,
+                notice = null,
+                onText = {},
+                onBack = {},
+                onCancel = {},
+                backLabel = backLabel,
+                onLock = onLock,
+                body = CANCEL_SCAN_BODY,
+                step = CANCEL_STEP_SIGN,
+                steps = CANCEL_STEPS,
+                leaveLabel = GO_BACK,
+            )
+        }
         is SubmitState.Sent -> CancelSentPage(
             copy = copy,
-            signedAtMs = machine.signedAtMs,
+            signedAtMs = signedAtMs,
             sentAtMs = sent.sentAtMs,
             explorerLabel = "View on Explorer",
             onExplorer = { onExplorer(sent.id) },
@@ -446,8 +536,9 @@ internal fun BtcCancelSending(
             backLabel = backLabel,
             onLock = onLock,
         )
-        is SubmitState.Failed -> if (sent.retryable) {
-            // The cancel pays its coins back to the account, so only its fee can have left it: that is the amount the page names.
+        is SubmitState.Failed -> if (sent.retryable || sent.message != BtcCancel.CONFIRMED) {
+            // The cancel pays its coins back to the account, so only its fee can have left it: that is the amount the page names. A failure with no Try
+            // Again on these bytes is the node's refusal of the stored cancel (#2806): Try Again opens a new cancel for Lensly to sign.
             SendFailedPage(
                 failed = sent,
                 amount = copy.cancelFee,
@@ -458,6 +549,7 @@ internal fun BtcCancelSending(
                 onLock = onLock,
                 notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
                 notTaken = EvmCancelCopy.NOT_SENT,
+                startAgain = EvmCancelCopy.START_NEW,
             )
         } else {
             // A final failure is a refusal after an attempt of the send confirmed ([BtcCancel.SendConfirmed]): nothing is left to cancel.

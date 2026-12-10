@@ -189,6 +189,7 @@ object EvmCancel {
         val send = attempts.singleOrNull()?.takeIf { it.kind == AttemptKind.SEND } ?: return null
         val kept = send.presignedCancel ?: return null
         val detail = kept.feeDetail as? AttemptFeeDetail.Evm ?: return null
+        val cap = kept.maxFeePerGas ?: return null
         val nonce = (send.slot as? AttemptSlot.Evm)?.nonce ?: return null
         val sendId = send.sendId ?: return null
         val network = TxStore.networkKey(NetworkId(Networks.evm(chain.chainId), chain.testnet))
@@ -201,7 +202,7 @@ object EvmCancel {
             valueWei = BigInteger.ZERO,
             nonce = nonce,
             gasLimit = detail.gasLimit,
-            maxFeePerGas = kept.maxFeePerGas,
+            maxFeePerGas = cap,
             maxPriorityFeePerGas = detail.maxPriorityFeePerGas,
             balanceWei = balanceWei,
             sendId = sendId,

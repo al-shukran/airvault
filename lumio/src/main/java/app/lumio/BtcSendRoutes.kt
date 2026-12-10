@@ -34,15 +34,18 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
+import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.lumio.btc.AUTO_CHOICE_SHORT_WORDS
 import app.lumio.btc.AddressStatsCache
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcAdvanced
+import app.lumio.btc.BtcCancel
 import app.lumio.btc.BtcPortfolio
 import app.lumio.btc.BtcReadException
 import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.BtcSendPlan
+import app.lumio.btc.BtcSignedCancel
 import app.lumio.btc.BtcSpendable
 import app.lumio.btc.CoinChoiceShort
 import app.lumio.btc.FALLBACK_FEE_RATE_SAT_PER_VB
@@ -138,15 +141,16 @@ private sealed interface BtcSendStep {
 
     class Review(val plan: BtcSendPlan) : BtcSendStep
 
-    class Request(val plan: BtcSendPlan, val parts: List<String>) : BtcSendStep
+    /** Lensly Signs: [parts] is the request of [plan], carrying [cancel], the cancel Lensly signs with it (#2806), when there is one. */
+    class Request(val plan: BtcSendPlan, val parts: List<String>, val cancel: BtcSendPlan?) : BtcSendStep
 
-    class Scanning(val plan: BtcSendPlan, val parts: List<String>) : BtcSendStep
+    class Scanning(val plan: BtcSendPlan, val parts: List<String>, val cancel: BtcSendPlan?) : BtcSendStep
 
     /** The owner ended the send before Lensly's signature was scanned, so nothing reached Lumio. */
     class Declined(val plan: BtcSendPlan) : BtcSendStep
 
     /** The signed transaction, held in memory until the owner sends it. Leaving the page discards it. */
-    class Submit(val plan: BtcSendPlan, val parts: List<String>, val machine: SubmitMachine<*, String>) : BtcSendStep
+    class Submit(val plan: BtcSendPlan, val parts: List<String>, val machine: SubmitMachine<*, String>, val cancel: BtcSendPlan?) : BtcSendStep
 }
 
 private const val SCAN_READ = "Signature read. Check the transaction, then send it."
@@ -419,10 +423,17 @@ internal fun BtcSendRoute(
     }
 
     fun confirm(plan: BtcSendPlan) {
-        runCatching { plan.parts() }
+        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. A cancel
+        // that cannot be built leaves the send without one.
+        val signsCancel = wallets.firstOrNull { it.id == walletId }?.signsCancel == true
+        val changeIndex = plan.changeIndex ?: spendable?.nextChangeIndex
+        val cancel = changeIndex?.let { index ->
+            runCatching { BtcCancel.presigned(plan, index, suggestedRate ?: FALLBACK_FEE_RATE_SAT_PER_VB, signsCancel) }.getOrNull()
+        }
+        runCatching { BtcPsbt.encodeUrParts(BtcCancel.requestOf(plan, cancel)) }
             .onSuccess { parts ->
                 notice = null
-                step = BtcSendStep.Request(plan, parts)
+                step = BtcSendStep.Request(plan, parts, cancel)
             }
             .onFailure { notice = REQUEST_FAILED }
     }
@@ -432,7 +443,7 @@ internal fun BtcSendRoute(
         scanReading = null
         scanNotice = null
         notice = null
-        step = BtcSendStep.Scanning(current.plan, current.parts)
+        step = BtcSendStep.Scanning(current.plan, current.parts, current.cancel)
     }
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until the owner sends it on the next page. */
@@ -444,7 +455,9 @@ internal fun BtcSendRoute(
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
-            val signed = withContext(Dispatchers.IO) { runCatching { BtcSend.signed(current.plan, ur) } }
+            val signed = withContext(Dispatchers.IO) {
+                runCatching { BtcSend.signed(current.plan, ur) to BtcCancel.signedCancel(current.cancel, ur, System.currentTimeMillis()) }
+            }
             scanBusy = false
             signed.fold(
                 onFailure = { error ->
@@ -452,7 +465,7 @@ internal fun BtcSendRoute(
                     scanReading = null
                     scanNotice = ownerWords(error, SIGNATURE_FAILED)
                 },
-                onSuccess = { paired ->
+                onSuccess = { (paired, cancel) ->
                     val planNetwork = current.plan.network
                     val attempts = store.attempts
                     val machine = SubmitMachine(
@@ -460,14 +473,14 @@ internal fun BtcSendRoute(
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
                                 BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
-                                    attempts.recordBtcBroadcast(current.plan, txid)
+                                    attempts.recordBtcBroadcast(current.plan, txid, cancel = cancel)
                                 }
                             }
                         },
                         describe = ::btcFailure,
                     )
                     notice = null
-                    step = BtcSendStep.Submit(current.plan, current.parts, machine)
+                    step = BtcSendStep.Submit(current.plan, current.parts, machine, current.cancel)
                 },
             )
         }
@@ -518,14 +531,14 @@ internal fun BtcSendRoute(
                 notice = null
                 step = BtcSendStep.Review(current.plan)
             }
-            is BtcSendStep.Scanning -> step = BtcSendStep.Request(current.plan, current.parts)
+            is BtcSendStep.Scanning -> step = BtcSendStep.Request(current.plan, current.parts, current.cancel)
             is BtcSendStep.Declined -> navController.popBackStack()
             is BtcSendStep.Submit -> when (current.machine.state.value) {
                 SubmitState.Submitting -> Unit
                 is SubmitState.Sent -> navController.popBackStack()
                 else -> {
                     notice = null
-                    step = BtcSendStep.Request(current.plan, current.parts)
+                    step = BtcSendStep.Request(current.plan, current.parts, current.cancel)
                 }
             }
         }
@@ -728,7 +741,7 @@ internal fun BtcSendRoute(
             reading = scanReading,
             notice = scanNotice,
             onText = { text -> onSignatureText(current, text) },
-            onBack = { step = BtcSendStep.Request(current.plan, current.parts) },
+            onBack = { step = BtcSendStep.Request(current.plan, current.parts, current.cancel) },
             onCancel = { step = BtcSendStep.Declined(current.plan) },
             backLabel = backLabel,
             onLock = onLock,
@@ -948,9 +961,10 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 /**
  * Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. A send that spends the coins of
  * a pending send ([BtcSendPlan.replacing]) takes that send's place, so it is stored as that send's next attempt, of the kind REPLACE. A cancel
- * ([app.lumio.btc.BtcCancel]) is planned under its send's ID and stored with [kind] CANCEL.
+ * ([app.lumio.btc.BtcCancel]) is planned under its send's ID and stored with [kind] CANCEL. [cancel], the cancel Lensly signed with the send, is kept in
+ * the attempt and not broadcast (#2806).
  */
-internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: String, kind: AttemptKind? = null) {
+internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: String, kind: AttemptKind? = null, cancel: BtcSignedCancel? = null) {
     afterBroadcast {
         val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
         val replaced = plan.replacing?.sendId
@@ -958,6 +972,7 @@ internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: 
             replaced ?: plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
             kind = kind ?: if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
             amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
+            presignedCancel = cancel?.let(BtcCancel::presignedCancelOf),
         )
     }
 }
