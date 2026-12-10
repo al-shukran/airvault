@@ -129,7 +129,7 @@ class SendArrivalsTest {
         runCurrent()
 
         assertEquals(1, reads)
-        assertEquals(Landing.REFUSED, landing.value)
+        assertEquals(Landing.DROPPED, landing.value)
     }
 
     @Test
@@ -262,7 +262,7 @@ class SendArrivalsTest {
     @Test
     fun evmIsPendingUntilItsNonceIsUsedWithoutAReceipt() {
         assertEquals(Landing.PENDING, evmLanding(null, nonceUsed = false))
-        assertEquals(Landing.REFUSED, evmLanding(null, nonceUsed = true))
+        assertEquals(Landing.DROPPED, evmLanding(null, nonceUsed = true))
     }
 
     @Test
@@ -365,7 +365,7 @@ class SendArrivalsTest {
     @Test
     fun solanaWithoutAStatusIsPendingUntilTheNetworkCanNoLongerIncludeIt() {
         assertEquals(Landing.PENDING, solanaLanding(null, dropped = false))
-        assertEquals(Landing.REFUSED, solanaLanding(null, dropped = true))
+        assertEquals(Landing.DROPPED, solanaLanding(null, dropped = true))
     }
 
     @Test
@@ -380,7 +380,7 @@ class SendArrivalsTest {
 
         assertEquals(Landing.PENDING, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = ""), null, valid))
         assertEquals(Landing.LANDED, algorandLanding(AlgorandPendingInfo(confirmedRound = 12L, poolError = ""), null, valid))
-        assertEquals(Landing.REFUSED, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = "overspend"), null, valid))
+        assertEquals(Landing.DROPPED, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = "overspend"), null, valid))
     }
 
     @Test
@@ -401,7 +401,7 @@ class SendArrivalsTest {
     fun algorandOutOfThePoolIsDroppedOnceTheIndexerPassesTheLastValidRound() {
         val dropped = AlgorandIndexed(confirmedRound = null, indexerRound = 100L)
 
-        assertEquals(Landing.REFUSED, algorandLanding(pool = null, indexed = dropped, lastValid = 100UL))
+        assertEquals(Landing.DROPPED, algorandLanding(pool = null, indexed = dropped, lastValid = 100UL))
     }
 
     @Test

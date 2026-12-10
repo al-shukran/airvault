@@ -522,7 +522,7 @@ internal fun SolanaSendRoute(
         val from = account ?: return
         notice = when (sentSignature?.let { app.arrivalsOf(session)?.landingNow(network, it) }) {
             Landing.LANDED -> SETUP_DONE
-            Landing.REFUSED -> SETUP_FAILED
+            Landing.REFUSED, Landing.DROPPED -> SETUP_FAILED
             else -> SETUP_PENDING
         }
         step = SolanaSendStep.Recipient

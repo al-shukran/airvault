@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import app.lensly.app.isolated
+import app.lumio.data.net.NetworkId
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
 import app.lumio.send.NO_LONGER_SENDABLE
@@ -96,15 +97,20 @@ internal fun SignedSendSteps(
             }
             val landing by remember(now.id) { arrival?.landingOf(now.id) ?: MutableStateFlow(Landing.PENDING) }.collectAsState()
             ArrivalHaptic(arrived = landing == Landing.LANDED, id = now.id, haptics = haptics)
-            if (landing == Landing.REFUSED) {
+            if (landing.failed) {
                 LaunchedEffect(now.id) { haptics.failure() }
+                val dropped = landing == Landing.DROPPED
                 SendOutcomePage(
-                    heading = "It Did Not Go Through",
-                    body = "The network did not complete this transaction, so the amount did not arrive.",
-                    notes = listOf(
-                        "What Happened" to "The network took the transaction, then did not complete it.",
-                        "What You Can Do" to "The explorer shows the reason. A new send shows every detail again before Lensly signs it.",
-                    ),
+                    heading = if (dropped) DroppedSend.HEADING else "It Did Not Go Through",
+                    body = if (dropped) DroppedSend.BODY else "The network did not complete this transaction, so the amount did not arrive.",
+                    notes = if (dropped) {
+                        listOf("What Happened" to DroppedSend.happened(arrival?.network), "What You Can Do" to DroppedSend.NEXT)
+                    } else {
+                        listOf(
+                            "What Happened" to "The network took the transaction, then did not complete it.",
+                            "What You Can Do" to "The explorer shows the reason. A new send shows every detail again before Lensly signs it.",
+                        )
+                    },
                     detail = null,
                     primary = "Back to ${isolated(fromName)}",
                     onPrimary = onDone,
@@ -146,6 +152,23 @@ internal fun SignedSendSteps(
                 onLock = onLock,
             )
         }
+    }
+}
+
+/**
+ * The words of the page of a sent transaction that was dropped (#3321): no block holds it, so no explorer shows a reason and it paid no fee. A send
+ * that replaced it (a cancel, or another send in its nonce or lease) may have moved the amount, so the page says nothing about where the amount is.
+ */
+internal object DroppedSend {
+    const val HEADING = "Your Send Did Not Confirm"
+    const val BODY = "The network did not complete this send."
+    const val NEXT = "Check the account's activity before you send again. A new send shows every detail again before Lensly signs it."
+
+    /** What happened to the send on [network]: EVM drops a send once another transaction used its nonce, Solana once its blockhash or nonce passed. */
+    fun happened(network: NetworkId?): String = when {
+        network?.isEvm == true -> "A confirmed transaction from this account used its nonce, so this send can no longer confirm. You paid no fee for it."
+        network?.isSol == true -> "The network can no longer include this send, so it will not confirm. You paid no fee for it."
+        else -> "No block included this send, so you paid no fee for it."
     }
 }
 

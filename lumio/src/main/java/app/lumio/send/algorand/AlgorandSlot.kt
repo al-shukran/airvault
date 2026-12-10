@@ -168,12 +168,12 @@ object AlgorandSlot {
                 }
             }
         }
-        val expired = AlgorandSend.expired(round, slot.lastValid.toULong()) && read.values.all { it == Landing.REFUSED }
+        val expired = AlgorandSend.expired(round, slot.lastValid.toULong()) && read.values.all { it.failed }
         return attempts.associate {
             it.index to when {
                 expired && everyBroadcastStored -> AttemptLanding.EXPIRED
                 expired -> AttemptLanding.NOT_CONFIRMED
-                read[it.index] == Landing.REFUSED -> AttemptLanding.DROPPED
+                read.getValue(it.index).failed -> AttemptLanding.DROPPED
                 else -> AttemptLanding.PENDING
             }
         }

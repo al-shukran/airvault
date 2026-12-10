@@ -15,8 +15,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-/** Where a sent transaction stands: on its way, in the recipient's account, or refused for good (a transaction the network dropped counts as refused). */
-enum class Landing { PENDING, LANDED, REFUSED }
+/**
+ * Where a sent transaction stands: on its way, in the recipient's account, refused for good in a block that holds it (a reverted EVM receipt or a
+ * failed Solana status, which paid its fee), or dropped: no block holds it and the network will not complete it (#3321).
+ */
+enum class Landing {
+    PENDING,
+    LANDED,
+    REFUSED,
+    DROPPED,
+    ;
+
+    /** True once the transaction will not land: refused or dropped. */
+    val failed: Boolean get() = this == REFUSED || this == DROPPED
+}
 
 /**
  * Posts the arrival notice, which shows only the cover's words. [canPost] is false unless the owner already allows notifications, so an arrival never
@@ -99,7 +111,7 @@ class SendArrivals(
                     if (notify && !foreground() && notice.canPost()) notice.post(id)
                     return
                 }
-                Landing.REFUSED -> return
+                Landing.REFUSED, Landing.DROPPED -> return
                 Landing.PENDING -> Unit
             }
             delay(wait)
@@ -127,7 +139,7 @@ class SendArrivals(
  */
 internal fun evmLanding(receipt: EvmReceipt?, nonceUsed: Boolean): Landing = when {
     receipt != null -> if (receipt.success) Landing.LANDED else Landing.REFUSED
-    nonceUsed -> Landing.REFUSED
+    nonceUsed -> Landing.DROPPED
     else -> Landing.PENDING
 }
 
@@ -140,25 +152,25 @@ internal fun bitcoinLanding(status: EsploraTxStatus, blockAtHeight: Boolean): La
 
 /**
  * Solana: a status that failed on chain is refused, and a confirmed status has landed. Without a status, [dropped] says whether the network can no
- * longer include the transaction, which refuses it. Before that it is pending.
+ * longer include the transaction, which drops it. Before that it is pending.
  */
 internal fun solanaLanding(status: SolanaStatus?, dropped: Boolean): Landing = when {
-    status == null -> if (dropped) Landing.REFUSED else Landing.PENDING
+    status == null -> if (dropped) Landing.DROPPED else Landing.PENDING
     status.failed -> Landing.REFUSED
     status.confirmed -> Landing.LANDED
     else -> Landing.PENDING
 }
 
 /**
- * Algorand: while the pool holds the transaction, its answer decides: a pool error refuses it, and a confirmed round lands it. Once the pool lets go,
+ * Algorand: while the pool holds the transaction, its answer decides: a pool error drops it (no block holds it), and a confirmed round lands it. Once the pool lets go,
  * [indexed] says whether the indexer holds the transaction, which lands it. Otherwise it was dropped once the indexer has read past the last round the
  * transaction was valid in, since no round after that can include it. Before then it is still pending.
  */
 internal fun algorandLanding(pool: AlgorandPendingInfo?, indexed: AlgorandIndexed?, lastValid: ULong): Landing = when {
-    pool != null && pool.poolError.isNotEmpty() -> Landing.REFUSED
+    pool != null && pool.poolError.isNotEmpty() -> Landing.DROPPED
     pool != null && pool.confirmedRound > 0 -> Landing.LANDED
     pool != null -> Landing.PENDING
     indexed?.confirmedRound != null -> Landing.LANDED
-    indexed != null && indexed.indexerRound >= lastValid.toLong() -> Landing.REFUSED
+    indexed != null && indexed.indexerRound >= lastValid.toLong() -> Landing.DROPPED
     else -> Landing.PENDING
 }

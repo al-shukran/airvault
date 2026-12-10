@@ -10,11 +10,19 @@ import androidx.compose.ui.test.performClick
 import app.lensly.app.isolated
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
 import app.lumio.data.provider.ProviderError
+import app.lumio.send.ArrivalWatch
+import app.lumio.send.Landing
+import app.lumio.send.NoArrivalNotice
+import app.lumio.send.SendArrivals
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import java.net.SocketTimeoutException // CI_ALLOW_NETWORK_REFERENCE: exception type only, used as a fixture; no network access
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +46,7 @@ class SignedSendStepsTest {
         clock = { 0L },
     )
 
-    private fun show(machine: SubmitMachine<*, String>, seconds: Int, onStop: () -> Unit = {}) {
+    private fun show(machine: SubmitMachine<*, String>, seconds: Int, onStop: () -> Unit = {}, arrival: ArrivalWatch? = null) {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -51,7 +59,7 @@ class SignedSendStepsTest {
                         network = "Monad Testnet",
                         timing = "About 1 second",
                         fromName = "Account 1",
-                        arrival = null,
+                        arrival = arrival,
                         explorerUrl = { null },
                         onExplorer = {},
                         onSent = {},
@@ -228,5 +236,59 @@ class SignedSendStepsTest {
         compose.mainClock.advanceTimeBy(1_000L)
         compose.waitForIdle()
         assertEquals(1, broadcasts.get())
+    }
+
+    /** A sent transaction whose watch reads [landing] on [network] at once. */
+    private fun sentAndRead(network: NetworkId, landing: Landing) {
+        compose.mainClock.autoAdvance = false
+        val arrivals = SendArrivals(CoroutineScope(Dispatchers.Unconfined), NoArrivalNotice, foreground = { true })
+        show(machine(AtomicInteger()), seconds = 0, arrival = ArrivalWatch(arrivals, network, "Your MON Has Arrived") { landing })
+        compose.waitForIdle()
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.waitForIdle()
+    }
+
+    private fun shows(text: String, count: Int = 1) = compose.onAllNodesWithText(text).assertCountEquals(count)
+
+    /** #3321: a reverted transaction is in a block, so the explorer shows its reason and it paid its fee. */
+    @Test
+    fun aRevertedSendSaysTheExplorerShowsTheReason() {
+        sentAndRead(NetworkId(Networks.evm(10143), testnet = true), Landing.REFUSED)
+        shows("It Did Not Go Through")
+        shows("The network took the transaction, then did not complete it.")
+        shows("The explorer shows the reason. A new send shows every detail again before Lensly signs it.")
+        shows(DroppedSend.HEADING, 0)
+    }
+
+    private fun assertDroppedPage(happened: String) {
+        shows("Your Send Did Not Confirm")
+        shows("The network did not complete this send.")
+        shows(happened)
+        shows("Check the account's activity before you send again. A new send shows every detail again before Lensly signs it.")
+        shows("It Did Not Go Through", 0)
+        compose.onAllNodesWithText("The explorer shows the reason", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("the amount did not arrive", substring = true).assertCountEquals(0)
+    }
+
+    /** #3321: an EVM send whose nonce another transaction used is in no block: no explorer reason, no fee. */
+    @Test
+    fun aDroppedEvmSendSaysItsNonceWasUsedAndNoFeeWasPaid() {
+        sentAndRead(NetworkId(Networks.evm(10143), testnet = true), Landing.DROPPED)
+        assertDroppedPage("A confirmed transaction from this account used its nonce, so this send can no longer confirm. You paid no fee for it.")
+    }
+
+    /** #3321: a Solana send the network can no longer include. */
+    @Test
+    fun aDroppedSolanaSendSaysTheNetworkCanNoLongerIncludeIt() {
+        sentAndRead(NetworkId(Networks.SOL_DEVNET, testnet = true), Landing.DROPPED)
+        assertDroppedPage("The network can no longer include this send, so it will not confirm. You paid no fee for it.")
+    }
+
+    /** #3321: an Algorand send past its last valid round, or out of the pool with an error. */
+    @Test
+    fun aDroppedAlgorandSendSaysNoBlockIncludedIt() {
+        sentAndRead(NetworkId(Networks.ALGO_TESTNET, testnet = true), Landing.DROPPED)
+        assertDroppedPage("No block included this send, so you paid no fee for it.")
     }
 }

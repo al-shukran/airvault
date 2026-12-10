@@ -1,0 +1,1 @@
+A send that the network dropped (its nonce used by another transaction on EVM, no longer includable on Solana, or out of the pool or past its last valid round on Algorand) now shows "Your Send Did Not Confirm" and says no fee was paid for it, in place of the reverted page that pointed to a reason on the explorer.

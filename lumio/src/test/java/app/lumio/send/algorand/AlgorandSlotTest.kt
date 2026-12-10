@@ -263,7 +263,7 @@ class AlgorandSlotTest {
         val last = send.lastValid.toLong()
         assertEquals(
             mapOf(0 to AttemptLanding.EXPIRED, 1 to AttemptLanding.EXPIRED),
-            landing(attempts, last, mapOf("TX0" to Landing.REFUSED, "TX1" to Landing.REFUSED)),
+            landing(attempts, last, mapOf("TX0" to Landing.DROPPED, "TX1" to Landing.DROPPED)),
         )
         // One still unread past the last round (the indexer lags): nothing is called expired yet.
         assertEquals(

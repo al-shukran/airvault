@@ -656,7 +656,7 @@ class SolanaSendTest {
         server.enqueue(nonceAnswer(moved))
         server.enqueue(noStatus)
         server.enqueue(noStatus)
-        assertEquals(Landing.REFUSED, watch.landing(SIGNATURE))
+        assertEquals(Landing.DROPPED, watch.landing(SIGNATURE))
     }
 
     /** One lagging status does not refuse a send: the second poll re-reads the status before it refuses, and here the network now has it. */
@@ -692,7 +692,7 @@ class SolanaSendTest {
         server.enqueue(answer("101"))
         server.enqueue(noStatus)
         server.enqueue(noStatus)
-        assertEquals(Landing.REFUSED, watch.landing(SIGNATURE))
+        assertEquals(Landing.DROPPED, watch.landing(SIGNATURE))
     }
 
     @Test
