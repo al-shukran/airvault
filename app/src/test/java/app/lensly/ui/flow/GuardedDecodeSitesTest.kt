@@ -9,8 +9,8 @@ import org.junit.Test
  * Every main-process decode of request bytes in the files below is a call inside a guardedDecode call, so a decoder that throws an Error refuses
  * the request and does not crash the app (#1910). The check reads the source text, so it sees the calls as they are written. The guard's own
  * behaviour is tested in GuardedDecodeTest. The decodes of the sign path are not listed: each signer decodes in its decode, which runs before the keys
- * open. The scans below cover the key scope of VaultSignPorts, each signer's sign body, BtcSigner and the Solana request check's sign path. The
- * signer-entry and raw-part scans read every Kotlin file under src/main of the app and of :shared.
+ * open. The scans below cover the key scope of VaultSignPorts, each signer's sign body, BtcSigner, the Solana request check's sign path, and the
+ * EVM sign path with the cancel check it calls. The signer-entry and raw-part scans read every Kotlin file under src/main of the app and of :shared.
  */
 class GuardedDecodeSitesTest {
     @Test
@@ -80,6 +80,23 @@ class GuardedDecodeSitesTest {
             val sign = listOf(bodyOf(code, "fun sign("))
             assertEquals(emptyList<String>(), callsWithin(code, signDecoders, sign), "$path decodes inside sign, as line: decoder")
         }
+    }
+
+    /**
+     * EvmSigner reads no request bytes on its sign path: sign and the functions it calls to sign a transaction and its cancel call no decoder, and
+     * CancelShape reads bytes only in its decode, which EvmSigner.decode and the app's prepare call before the keys open (#1910, #2806).
+     */
+    @Test
+    fun evmSignPathDecodesNothing() {
+        val signerPath = "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmSigner.kt"
+        val signer = codeOf(File(signerPath).readText())
+        val signPath = listOf("fun sign(", "private fun signingOf(", "private fun cancelSigningOf(").map { bodyOf(signer, it) }
+        assertEquals(emptyList<String>(), callsWithin(signer, signDecoders, signPath), "$signerPath decodes on its sign path, as line: decoder")
+        val shapePath = "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/CancelShape.kt"
+        val shape = codeOf(File(shapePath).readText())
+        val read = shape.indexOf("fun decode(")..bodyOf(shape, "fun decode(").last
+        val elsewhere = listOf(0 until read.first, read.last + 1 until shape.length)
+        assertEquals(emptyList<String>(), callsWithin(shape, signDecoders, elsewhere), "$shapePath decodes outside its decode, as line: decoder")
     }
 
     /** BtcSigner reads no script on its sign path: sign takes the scripts that BtcParsedScripts read before the keys opened (#1910). */
@@ -337,11 +354,12 @@ class GuardedDecodeSitesTest {
 
     /**
      * The receivers of a decode call in app code that are not a signer: decoders of other bytes, the body decoders that
-     * everyDecodeSiteIsInsideTheGuard checks where they read a request, and the camera-frame decoders of the QR sandbox client, by file.
+     * everyDecodeSiteIsInsideTheGuard checks where they read a request (CancelShape reads the cancel in SignPipeline.prepare, which VaultSignPorts
+     * runs inside guardedDecode), and the camera-frame decoders of the QR sandbox client, by file.
      */
     private val notSignerDecoders = setOf(
         "Cbor", "Base58", "X25519Field", "AbiDecoder", "AlgoTxnDecoder", "ReviewRecordCodec", "newDecoder()",
-        "EthSignRequest", "SolSignRequest", "AlgoSignRequest", "EvmRequestBody",
+        "EthSignRequest", "SolSignRequest", "AlgoSignRequest", "EvmRequestBody", "CancelShape",
         "BinderQrDecodeTransport.kt target", "QrDecodeClient.kt transport", "QrDecodeService.kt decoder", "QrScanner.kt client",
     )
 

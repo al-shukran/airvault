@@ -24,6 +24,7 @@ import app.lensly.app.InternalAccount
 import app.lensly.app.RegistryHolder
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
+import app.lensly.app.sign.AppPrepared
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.gate.PasswordBuffer
@@ -115,18 +116,7 @@ internal fun SignWalletRoute(
             val ready = shown.ready
             // The lookalike scan runs once per change of its inputs, not on every recomposition.
             val notes = remember(ready.addressNotes, book, ownAccounts) { notesNow(ready.addressNotes, ready.counterparties, ready.addressChain, book, ownAccounts) }
-            ReviewScreen(
-                review = ready.review,
-                signer = ready.signer,
-                addressNotes = notes,
-                addressChain = ready.addressChain,
-                networks = networks,
-                ticked = ticked,
-                onTick = flow::tick,
-                onApprove = flow::approve,
-                onReject = flow::leave,
-                onOpenAddress = openAddress,
-            )
+            AppReviewStep(ready, notes, networks, ticked, flow::tick, flow::approve, flow::leave, openAddress)
         }
         is SignStep.AppConfirming -> ConfirmPasswordRoute(busy = shown.busy, gate = gate, onConfirm = flow::confirm)
         is SignStep.Signature -> ShowQrScreen(
@@ -137,6 +127,36 @@ internal fun SignWalletRoute(
         )
         SignStep.Closed, SignStep.Erased -> Unit
     }
+}
+
+/**
+ * The review of [ready] as the sign route shows it. It takes the prepared request whole, so the label of the hold comes from what the hold signs:
+ * "Hold to Sign Both" when [AppPrepared.Ready.signsCancel] is set (#2806).
+ */
+@Composable
+internal fun AppReviewStep(
+    ready: AppPrepared.Ready,
+    addressNotes: Map<String, AddressNotes>,
+    networks: List<NetworkEntry>,
+    ticked: Set<String>,
+    onTick: (String, Boolean) -> Unit,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+    onOpenAddress: (String, ChainId) -> Unit,
+) {
+    ReviewScreen(
+        review = ready.review,
+        signer = ready.signer,
+        addressNotes = addressNotes,
+        addressChain = ready.addressChain,
+        networks = networks,
+        ticked = ticked,
+        onTick = onTick,
+        onApprove = onApprove,
+        onReject = onReject,
+        onOpenAddress = onOpenAddress,
+        signsBoth = ready.signsCancel,
+    )
 }
 
 /**

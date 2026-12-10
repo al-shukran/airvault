@@ -721,7 +721,7 @@ def throwPins : List (String × Option String × String) := [
      "        EvmReviewResult.Ok(Build(parsed, sender, derivationPath, chainId).build().checked())\n"),
   -- `prepare` calls `review` with no catch, and `evmPrepare` calls `prepare` inside `guardedDecode`.
   (signPipelineKt, some "    fun prepare(parsed: ParsedRequest, wallet: WalletView): Prepared {",
-     "        return when (val result = reviews.review(parsed, address, path)) {\n"),
+     "        val built = when (val result = reviews.review(parsed, address, path)) {\n"),
   (vaultSignPortsKt, none, guardedDecodeDecl),
   (vaultSignPortsKt, some evmPrepareHead, evmPrepareGuard),
   (vaultSignPortsKt, none,

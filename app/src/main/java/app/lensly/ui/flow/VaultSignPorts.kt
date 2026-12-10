@@ -496,6 +496,7 @@ internal class VaultSignPorts(
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, EVM_FAMILY),
                     acceptance = prepared.acceptance,
+                    signsCancel = prepared.cancel != null,
                 )
             }
             is Prepared.Refused -> AppPrepared.Refused(prepared.reason, prepared.rows)

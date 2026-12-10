@@ -31,6 +31,7 @@ import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
 import app.airvault.chains.bitcoin.signer.BtcReviewOutput
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
+import app.airvault.chains.evm.signer.CancelShape
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmRequestParser
@@ -668,9 +669,48 @@ private fun cancelEthSample(): Review {
     return (result as? EvmReviewResult.Ok ?: error("the sample is refused: ${(result as? EvmReviewResult.Refused)?.reason}")).review
 }
 
+/**
+ * The send that the approved frame presign-lensly draws (#2806): 4.85 ETH at nonce 41 from [CANCEL_SIGNER], as the real [EvmReviewBuilder] reviews
+ * it, with its cancel at 14 gwei shown as the sign pipeline shows it.
+ */
+private fun presignSample(): Review {
+    val send = UnsignedTx(
+        type = TxType.EIP1559,
+        chainId = BigInteger.ONE,
+        nonce = BigInteger.valueOf(41),
+        to = Keys.toChecksumAddress("0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2"),
+        value = BigInteger("4850000000000000000"),
+        data = "0x",
+        gasLimit = BigInteger.valueOf(21_000),
+        gasPrice = null,
+        maxPriorityFeePerGas = BigInteger.valueOf(1_000_000_000L),
+        maxFeePerGas = BigInteger.valueOf(2_400_000_000L),
+    )
+    val cancel = send.copy(
+        to = CANCEL_SIGNER.address,
+        value = BigInteger.ZERO,
+        maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L),
+        maxFeePerGas = BigInteger.valueOf(14_000_000_000L),
+    )
+    val request = EthSignRequest(
+        requestId = null,
+        signData = checkNotNull(send.encode()),
+        dataType = DataType.TYPED_TRANSACTION,
+        chainId = 1L,
+        derivationPath = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false)),
+        sourceFingerprint = null,
+        address = null,
+        origin = null,
+    )
+    val builder = EvmReviewBuilder(UR_REGISTRY, { data, params -> AbiDecoder.decode(data, params) })
+    val result = builder.review(EvmRequestParser.parsedOf(request), CANCEL_SIGNER.address)
+    val review = (result as? EvmReviewResult.Ok ?: error("the sample is refused: ${(result as? EvmReviewResult.Refused)?.reason}")).review
+    return CancelShape.shownIn(review, cancel, CANCEL_SIGNER.name, UR_NETWORK)
+}
+
 /** The cancel review as the approved frame lensly-eth draws it: PulsarNova, an account of this device, signs it. */
 @Composable
-private fun CancelReviewScreen(review: Review) {
+private fun CancelReviewScreen(review: Review, signsBoth: Boolean = false) {
     ReviewScreen(
         review = review,
         signer = CANCEL_SIGNER,
@@ -682,6 +722,7 @@ private fun CancelReviewScreen(review: Review) {
         onApprove = {},
         onReject = {},
         networks = EVM_NETWORKS,
+        signsBoth = signsBoth,
     )
 }
 
@@ -1140,6 +1181,23 @@ class SignScreenshotTest {
     // The approved cancel frame lensly-eth (#2807): the real review of a cancel of nonce 41, at the phone size and at 360 dp, font 1.3.
     @Test
     fun lenslyCancelEth() = compose.snapshotFramed("lensly_cancel_eth", REVIEW_FRAME, 1f, {}) { CancelReviewScreen(review = cancelEthSample()) }
+
+    // The approved frame presign-lensly (#2806): a send with the cancel Lensly signs with it, scrolled to the cancel's section, at the phone size and
+    // at 360 dp, font 1.3.
+    @Test
+    fun presignLensly() = compose.snapshotFramed("presign_lensly", REVIEW_FRAME, 1f, {}) {
+        CancelReviewScreen(review = presignSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignLenslyEnd() = compose.snapshotFramed("presign_lensly_end", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing(CancelShape.HEADING) } }) {
+        CancelReviewScreen(review = presignSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignLenslyStress() = compose.snapshotStressWith("presign_lensly_stress", { withClock { scrollToEnd() } }) {
+        CancelReviewScreen(review = presignSample(), signsBoth = true)
+    }
 
     @Test
     fun lenslyCancelEthStress() = compose.snapshotStress("lensly_cancel_eth_stress", null) { CancelReviewScreen(review = cancelEthSample()) }

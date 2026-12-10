@@ -81,7 +81,7 @@ class ReviewScreenTest {
         coverage = Coverage(decoded = emptySet(), excluded = emptyMap()),
     )
 
-    private fun setScreen(review: Review, summaryIcon: (@Composable () -> Unit)? = null) {
+    private fun setScreen(review: Review, summaryIcon: (@Composable () -> Unit)? = null, signsBoth: Boolean = false) {
         compose.setContent {
             LumenTheme {
                 var ticked by remember { mutableStateOf(emptySet<String>()) }
@@ -95,9 +95,27 @@ class ReviewScreenTest {
                     onApprove = {},
                     onReject = {},
                     summaryIcon = summaryIcon,
+                    signsBoth = signsBoth,
                 )
             }
         }
+    }
+
+    /** One hold signs a send and the cancel signed with it (#2806), and the control says so. Any other review keeps its label. */
+    @Test
+    fun theHoldNamesBothWhenTheReviewSignsACancelToo() {
+        setScreen(review(), signsBoth = true)
+
+        compose.onAllNodesWithText("Hold to Sign Both").assertCountEquals(1)
+        compose.onAllNodesWithText("Hold to Sign").assertCountEquals(0)
+    }
+
+    @Test
+    fun theHoldKeepsItsLabelWhenTheReviewSignsOneRequest() {
+        setScreen(review())
+
+        compose.onAllNodesWithText("Hold to Sign").assertCountEquals(1)
+        compose.onAllNodesWithText("Hold to Sign Both").assertCountEquals(0)
     }
 
     @Test

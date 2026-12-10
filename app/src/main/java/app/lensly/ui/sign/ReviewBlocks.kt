@@ -460,6 +460,7 @@ internal fun ReviewActions(
     onApprove: () -> Unit,
     onReject: () -> Unit,
     modifier: Modifier = Modifier,
+    holdLabel: String = HOLD_TO_SIGN,
 ) {
     val haptics = rememberKeyHaptics()
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -478,7 +479,7 @@ internal fun ReviewActions(
                 )
             }
         }
-        HoldToSignButton(enabled = approvable, onSign = onApprove, modifier = Modifier.fillMaxWidth())
+        HoldToSignButton(enabled = approvable, onSign = onApprove, modifier = Modifier.fillMaxWidth(), label = holdLabel)
         TextButton(
             onClick = onReject,
             modifier = Modifier

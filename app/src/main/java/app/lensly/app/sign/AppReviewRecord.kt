@@ -49,6 +49,8 @@ sealed interface AppPrepared {
         val acceptance: RequestAcceptance,
         /** What the review of a Bitcoin request showed of its PSBT, which its Review Record keeps. Null for every other app. */
         val bitcoin: BitcoinRecordFacts? = null,
+        /** Whether the request asks to sign a cancel of its send too (#2806), which [review] shows, so one hold signs both. */
+        val signsCancel: Boolean = false,
     ) : AppPrepared
 
     /**
