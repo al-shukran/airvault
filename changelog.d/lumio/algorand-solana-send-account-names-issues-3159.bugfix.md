@@ -1,0 +1,1 @@
+The Algorand and Solana send pages name your accounts as Lensly does, by the name the pairing carries or the Auto-Name such as "Demo 0", never "Account 1". The Review heading names the sending account only when the pairing shows the name Lensly displays for it.

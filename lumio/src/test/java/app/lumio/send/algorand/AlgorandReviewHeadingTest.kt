@@ -52,6 +52,18 @@ class AlgorandReviewHeadingTest {
         assertEquals(0, Bidi(heading, Bidi.DIRECTION_LEFT_TO_RIGHT).getLevelAt(heading.indexOf("from")))
     }
 
+    /** Without the name Lensly shows for the sending account, the heading Lensly is said to show names no account (#3159, #3155). */
+    @Test
+    fun aSendHeadingWithoutLenslysNameNamesNoAccount() {
+        val asset = AlgorandAssets.native
+        val plan = AlgorandAssets.plan(asset, ALGORAND_TESTNET, funds, 1L, 0, signer, recipient, BigInteger("2500000"), recipientOptedIn = true)
+
+        val heading = algorandReviewHeading(plan, asset, null, null).text
+
+        assertTrue(heading, heading.startsWith("Send 2.5 ALGO to "))
+        assertTrue(heading, " from " !in heading && "Account" !in heading)
+    }
+
     @Test
     fun aUnitNameWithNothingVisibleIsNamedByItsIdAndAHoldingIsPlainToo() {
         assertEquals("ASA 123", AlgorandAssets.asset(assetId, AsaInfo(decimals = 0, unitName = "\u202E\u200B", name = "")).symbol)

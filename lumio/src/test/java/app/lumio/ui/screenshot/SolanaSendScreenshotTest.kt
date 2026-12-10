@@ -8,6 +8,8 @@ import app.lensly.core.solana.SolanaTokenAccounts
 import app.lensly.core.wallet.Mnemonic
 import app.lumio.data.provider.SplBalance
 import app.lumio.data.provider.solana.SOLANA_DEVNET
+import app.lensly.app.autoAccountName
+import app.lumio.send.sendHeading
 import app.lumio.send.solana.SolanaAssets
 import app.lumio.send.solana.SolanaSend
 import app.lumio.send.solana.SolanaSendAccount
@@ -85,7 +87,7 @@ class SolanaSendScreenshotTest {
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
-            fromTitle = "Account 1",
+            fromTitle = SENDER_NAME,
             fromDetail = "${SolanaSendInput.format(balance)} SOL available",
             asset = null,
             onAsset = null,
@@ -115,7 +117,7 @@ class SolanaSendScreenshotTest {
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
-            fromTitle = "Account 1",
+            fromTitle = SENDER_NAME,
             fromDetail = "${SolanaAssets.text(usdc.amount, usdcAsset.decimals)} USDC available",
             asset = "USDC",
             onAsset = {},
@@ -141,7 +143,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReview() = compose.lumioSnapshot("solana_send_review") {
         SendReviewPage(
-            heading = AnnotatedString("Send 1.5 SOL from Account 1 to ${groupAddress(recipientText)}?"),
+            heading = sendHeading("1.5 SOL", null, AnnotatedString(groupAddress(recipientText))),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -167,7 +169,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReviewToken() = compose.lumioSnapshot("solana_send_review_token") {
         SendReviewPage(
-            heading = AnnotatedString("Send 1.5 USDC from Account 1 to ${groupAddress(recipientText)}?"),
+            heading = sendHeading("1.5 USDC", null, AnnotatedString(groupAddress(recipientText))),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -242,3 +244,6 @@ class SolanaSendScreenshotTest {
         )
     }
 }
+
+/** The sending account as a released Lensly pairs it: its Auto-Name, which Lensly's review may not show, so the heading names no account (#3159, #3155). */
+private val SENDER_NAME = autoAccountName("Demo", 0)
