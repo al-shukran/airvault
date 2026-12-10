@@ -125,7 +125,7 @@ internal fun AlgorandCancelRoute(
                 val copy = AlgorandCancel.copyOf(cancel, attempts, sendAccountNameOf(wallet, wallet.algorandNames, index), recipientName, networkLabel)
                 val reads = AlgorandCancel.landingReads(scheduler, network, attempts)
                 AlgorandCancelLoad.Ready(cancel, copy, vault.attempts) { AlgorandCancel.anyConfirmed(attempts, reads) }
-            }.getOrElse { error -> AlgorandCancelLoad.Failed(AlgorandSend.ownerWords(error, PREPARE_FAILED)) }
+            }.getOrElse { error -> AlgorandCancelLoad.Failed(AlgorandCancel.notice(error, PREPARE_FAILED)) }
         }
     }
     fun openExplorer(url: String) {

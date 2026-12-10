@@ -29,11 +29,15 @@ class AlgorandReviewTest {
         closeTo: ByteArray? = null,
         note: ByteArray = ByteArray(0),
         fee: ULong = 1_000UL,
+        receiver: ByteArray = this.receiver,
+        amount: ULong = 1_500_000UL,
+        firstValid: ULong = 100UL,
+        lastValid: ULong = 200UL,
     ) = Payment(
         sender = sender,
         fee = fee,
-        firstValid = 100UL,
-        lastValid = 200UL,
+        firstValid = firstValid,
+        lastValid = lastValid,
         genesisId = network.genesisId,
         genesisHash = network.genesisHash,
         note = note,
@@ -41,13 +45,13 @@ class AlgorandReviewTest {
         group = group,
         rekeyTo = null,
         receiver = receiver,
-        amount = 1_500_000UL,
+        amount = amount,
         closeTo = closeTo,
     )
 
     private fun optIn(fee: ULong = 1_000UL) = assetTransfer(fee = fee, amount = 0UL, receiver = sender)
 
-    private fun assetTransfer(fee: ULong = 1_000UL, amount: ULong = 25UL, receiver: ByteArray = this.receiver) = AssetTransfer(
+    private fun assetTransfer(fee: ULong = 1_000UL, amount: ULong = 25UL, receiver: ByteArray = this.receiver, lease: ByteArray? = null) = AssetTransfer(
         sender = sender,
         fee = fee,
         firstValid = 100UL,
@@ -55,7 +59,7 @@ class AlgorandReviewTest {
         genesisId = network.genesisId,
         genesisHash = network.genesisHash,
         note = ByteArray(0),
-        lease = null,
+        lease = lease,
         group = null,
         rekeyTo = null,
         assetId = 31_566_704UL,
@@ -233,5 +237,79 @@ class AlgorandReviewTest {
         val chain = algorandChainId(ByteArray(32) { 0xFB.toByte() })
         assertTrue(chain.caip2.startsWith("algorand:-_v7"), chain.caip2)
         assertTrue(Regex("algorand:[-_a-zA-Z0-9]{1,32}").matches(chain.caip2), chain.caip2)
+    }
+
+    /** A lease whose base64 starts "K7f2Qm9x", the start the approved frame lensly-algo draws. */
+    private val lease = byteArrayOf(0x2b, 0xb7.toByte(), 0xf6.toByte(), 0x42, 0x6f, 0x71) + ByteArray(26) { 0x11 }
+
+    /** The cancel Lumio builds (#2797): 0 ALGO from the account to itself, with the send's lease and rounds. */
+    private fun cancel(fee: ULong = 10_000UL) =
+        payment(lease = lease, receiver = sender, amount = 0UL, fee = fee, firstValid = 47_811_340UL, lastValid = 47_812_340UL)
+
+    private fun Review.codes(): List<String> = warnings.map { it.code }
+
+    /** A cancel shows the banner, the facts and the one warning the approved frame lensly-algo draws, and every field it decodes (#2798). */
+    @Test
+    fun aCancelShowsTheDrawnBannerFactsAndOneWarning() {
+        val review = reviewOf(cancel())
+
+        val warning = review.warnings.single()
+        assertEquals(Danger.CAUTION, warning.level)
+        assertEquals("algorand.cancel", warning.code)
+        assertNull(warning.acknowledge, "a caution has no tick")
+        assertEquals(
+            "This uses a lease and sends 0 ALGO to this same account. A pending transaction with the same lease can no longer confirm if this one " +
+                "confirms first. Until round 47,812,340, no other transaction with this lease can confirm.",
+            warning.message,
+        )
+        assertEquals(
+            listOf("Fee" to "0.010000 ALGO", "Valid Rounds" to "47,811,340 – 47,812,340", "Lease" to "K7f2 Qm9x …"),
+            review.facts.map { it.label to it.value.text() },
+        )
+        assertEquals("Send 0 ALGO from ${AlgoAddress.encode(sender)} to ${AlgoAddress.encode(sender)}?", review.summary.text())
+        assertEquals(listOf("Sender", "Receiver", "Amount", "Fee", "Valid from Round", "Valid until Round", "Lease"), review.labels())
+        assertTrue(review.unaccounted().isEmpty(), "every decoded field is shown or excluded")
+        assertNotNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)), "a cancel needs no tick")
+    }
+
+    /**
+     * A shape near a cancel is reviewed as before, with today's lease caution and no facts: an amount above 0, another recipient (a replacement in
+     * the same lease), a close-to, a group, a note, and an asset transfer of 0 to the account itself.
+     */
+    @Test
+    fun aShapeNearACancelKeepsTheLeaseCaution() {
+        val near = mapOf(
+            "1 microAlgo" to payment(lease = lease, receiver = sender, amount = 1UL),
+            "another recipient" to payment(lease = lease, amount = 0UL),
+            "a replacement" to payment(lease = lease),
+            "a close-to" to payment(lease = lease, receiver = sender, amount = 0UL, closeTo = ByteArray(32) { 5 }),
+            "a group" to payment(lease = lease, receiver = sender, amount = 0UL, group = ByteArray(32) { 2 }),
+            "a note" to payment(lease = lease, receiver = sender, amount = 0UL, note = byteArrayOf(1)),
+            "an asset transfer" to assetTransfer(amount = 0UL, receiver = sender, lease = lease),
+        )
+        for ((name, txn) in near) {
+            val review = reviewOf(txn)
+            assertTrue("algorand.lease" in review.codes(), name)
+            assertTrue("algorand.cancel" !in review.codes(), name)
+            assertEquals(emptyList(), review.facts, name)
+        }
+    }
+
+    /** A payment of 0 ALGO to the account itself without a lease takes no slot: it is no cancel, and it has no lease caution. */
+    @Test
+    fun aSelfPaymentWithoutALeaseIsNotACancel() {
+        val review = reviewOf(payment(receiver = sender, amount = 0UL))
+
+        assertEquals(emptyList(), review.codes())
+        assertEquals(emptyList(), review.facts)
+    }
+
+    /** A cancel with a fee above 0.1 ALGO keeps the fee DANGER and its tick before the cancel caution. */
+    @Test
+    fun aCancelWithAHighFeeKeepsTheFeeDanger() {
+        val review = reviewOf(cancel(fee = 100_001UL))
+
+        assertEquals(listOf("algorand.high-fee", "algorand.cancel"), review.codes())
+        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)), "no approval without the fee tick")
     }
 }
