@@ -1,8 +1,11 @@
 package app.lumio.transactions
 
+import app.lensly.ui.components.groupAddress
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxStatus
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
@@ -14,12 +17,27 @@ import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
 import java.time.ZoneId
+import java.util.Locale
 
-/** The mark of the note on Pending Send: the clock of a fee below what blocks take, or the info mark of a send with more than one attempt. */
-enum class PendingNoteMark { CLOCK, INFO }
+/**
+ * The mark of a note on Pending Send: the clock of a fee below what blocks take, the info mark of a send with more than one attempt, the check of a
+ * cancel that confirmed ([CONFIRMED], frame cancelled-eth), the alert of a cancel that came too late ([TOO_LATE]) and the hand of what the user can do
+ * now ([HAND], frame late-eth).
+ */
+enum class PendingNoteMark { CLOCK, INFO, CONFIRMED, TOO_LATE, HAND }
 
-/** The note on Pending Send, under the To card. */
-data class PendingNote(val mark: PendingNoteMark, val text: String)
+/** A note on Pending Send, under the To card, with its [title] when it has one. */
+data class PendingNote(val mark: PendingNoteMark, val text: String, val title: String? = null)
+
+/**
+ * How Pending Send marks an attempt: still pending; in a block, as the outcome the user wanted ([WON_WANTED], a cancel) or the opposite
+ * ([WON_UNWANTED], the send while a cancel is out); or no longer able to confirm, quietly ([ENDED]) or as the outcome the user did not want
+ * ([ENDED_UNWANTED], a cancel that came too late). Colours follow the outcome (Decision 2026-12-07, #2808).
+ */
+enum class AttemptMark { PENDING, WON_WANTED, WON_UNWANTED, ENDED, ENDED_UNWANTED }
+
+/** What a send came to once an attempt of it is in a block (#2764 T2): its cancel confirmed (frame cancelled-eth), or the send did, before a cancel (late-eth). */
+enum class PendingOutcome { CANCELLED, LATE }
 
 /**
  * One attempt of a send as Pending Send lists it: its [title] ("Attempt 1"), its [kind] after it when the send has more than one attempt ("Your send",
@@ -34,6 +52,7 @@ data class PendingAttemptRow(
     val txid: String,
     val line: String,
     val tag: String,
+    val mark: AttemptMark = AttemptMark.PENDING,
 ) {
     /** The short form of [txid], as the row shows it: "0x9c68 9365 … dba9 957f". */
     val shortTxid: String get() = hashLineText(txid)
@@ -43,6 +62,10 @@ data class PendingAttemptRow(
  * Pending Send of a send whose attempts are all still pending (#2764; frames pend-eth, pend-usdc, cancelling-eth): the [heading], the [status] line
  * under it, the [recipient] with its [recipientName] and the [recipientLine] under the name, null when nothing names it, the [note], its [attempts]
  * oldest first, and whether a cancel is out ([cancelling]), which makes Close the primary action in place of Cancel This Send.
+ *
+ * Once an attempt is in a block (#2764 T2), the page's [title] names the [outcome], its [notes] say what it means, [usd] is the send's value in dollars
+ * when it confirmed (null when unknown or on a testnet), and [outcomeTxid] is the transaction ID of the attempt in the block, which the explorer opens
+ * and Copy Transaction ID copies.
  */
 data class PendingSendView(
     val heading: String,
@@ -53,6 +76,11 @@ data class PendingSendView(
     val note: PendingNote?,
     val attempts: List<PendingAttemptRow>,
     val cancelling: Boolean,
+    val title: String = EvmPendingSend.TITLE,
+    val outcome: PendingOutcome? = null,
+    val notes: List<PendingNote> = emptyList(),
+    val usd: Double? = null,
+    val outcomeTxid: String? = null,
 )
 
 /** The words of Pending Send of an EVM send. */
@@ -66,6 +94,12 @@ object EvmPendingSend {
     const val NOT_IN_BOOK = "Not in address book"
     const val ADDRESS_BOOK = "Address book"
     const val WAITING = "Waiting for a block."
+    const val CONFIRMED = "Confirmed"
+    const val REPLACED = "Replaced"
+    const val DROPPED = "Dropped"
+    const val COPY_TXID = "Copy Transaction ID"
+    const val WAS_GOING_TO = "Was Going To"
+    const val TO = "To"
 
     /** The body of Pending Send once a confirmed transaction uses the send's nonce, before the history holds it: no attempt can still confirm. */
     const val USED_BODY = "Your send, or another transaction in its place, already confirmed."
@@ -89,13 +123,8 @@ object EvmPendingSend {
         nowMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): PendingSendView {
-        require(attempts.isNotEmpty()) { "This send has no attempt." }
+        val (nonce, amount, recipient) = sendOf(attempts)
         val send = attempts.first()
-        require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
-        val nonce = requireNotNull(attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet().singleOrNull()) { "The attempts do not share one nonce." }
-        val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
-        val amount = "${groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)} ${asset.symbol}"
-        val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }
         val cancels = attempts.filter { it.kind == AttemptKind.CANCEL }
         val several = attempts.size > 1
         val status = when {
@@ -129,6 +158,129 @@ object EvmPendingSend {
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
         )
+    }
+
+    /**
+     * Pending Send of the send whose broadcasts are [attempts] once the history holds [row], the transaction of one of them, in a block (#2764 T2): its
+     * cancel confirmed (frame cancelled-eth), or the send confirmed while a cancel was out (frame late-eth). The attempt in the block is Confirmed and
+     * says which block; every other attempt can no longer confirm, as Replaced when it was sent before that one and as Dropped when after it. Null when
+     * no frame draws the case, so the page of [row] opens in its place: [row] is not confirmed (a failed transaction), it is not an attempt of the
+     * send, or a replacement confirmed. Throws IllegalArgumentException as [viewOf] does.
+     */
+    fun outcomeOf(
+        attempts: List<SendAttempt>,
+        row: LumioTx,
+        chain: EvmChain,
+        ownName: String,
+        recipientName: String?,
+        recipientLine: String?,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): PendingSendView? {
+        val (nonce, amount, recipient) = sendOf(attempts)
+        if (row.status != TxStatus.CONFIRMED) return null
+        val won = attempts.indexOfFirst { it.txid.equals(row.hash, ignoreCase = true) }.takeIf { it >= 0 } ?: return null
+        val outcome = when {
+            attempts[won].kind == AttemptKind.CANCEL -> PendingOutcome.CANCELLED
+            attempts[won].kind == AttemptKind.SEND && attempts.any { it.kind == AttemptKind.CANCEL } -> PendingOutcome.LATE
+            else -> return null
+        }
+        val at = clockOf(row.timestampMs, zone)
+        val block = row.blockNumber?.let { "In block ${String.format(Locale.ROOT, "%,d", it)} at $at." } ?: "Confirmed at $at."
+        val cancelled = outcome == PendingOutcome.CANCELLED
+        val rows = attempts.mapIndexed { place, attempt ->
+            PendingAttemptRow(
+                title = "Attempt ${place + 1}",
+                kind = kindOf(attempt.kind),
+                fee = feeLine(attempt, chain),
+                sent = clockOf(attempt.sentAtMs, zone),
+                txid = attempt.txid,
+                line = if (place == won) "$block This one won." else endedLine(attempts, won, place, nonce),
+                tag = when {
+                    place == won -> CONFIRMED
+                    place < won -> REPLACED
+                    else -> DROPPED
+                },
+                mark = when {
+                    place == won && cancelled -> AttemptMark.WON_WANTED
+                    place == won -> AttemptMark.WON_UNWANTED
+                    cancelled -> AttemptMark.ENDED
+                    else -> AttemptMark.ENDED_UNWANTED
+                },
+            )
+        }
+        val notes = if (cancelled) {
+            val cost = row.fee?.let { " The cancel cost ${EvmFormat.amount(it, chain.decimals, chain.symbol)}." }.orEmpty()
+            listOf(
+                PendingNote(
+                    PendingNoteMark.CONFIRMED,
+                    "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in $ownName.$cost",
+                ),
+            )
+        } else {
+            listOf(
+                PendingNote(
+                    PendingNoteMark.TOO_LATE,
+                    "Your send confirmed at $at, just before the cancel. The cancel was refused and cost nothing. A confirmed send cannot be reversed.",
+                    title = "The Cancel Came Too Late",
+                ),
+                PendingNote(
+                    PendingNoteMark.HAND,
+                    "Only whoever holds ${groupAddress(recipient)} can send the ${attempts.first().asset?.symbol} back. If you know who that is, or it is an " +
+                        "exchange's deposit address, contact them and give them the transaction ID.",
+                    title = "What You Can Do Now",
+                ),
+            )
+        }
+        return PendingSendView(
+            heading = if (cancelled) "Send Cancelled" else "Sent $amount",
+            status = if (cancelled) "Cancel confirmed · $at" else "Confirmed · $at",
+            recipient = recipient,
+            recipientName = recipientName,
+            recipientLine = recipientLine,
+            note = null,
+            attempts = rows,
+            cancelling = false,
+            title = if (cancelled) "Cancelled Send" else "Confirmed Send",
+            outcome = outcome,
+            notes = notes,
+            outcomeTxid = attempts[won].txid,
+        )
+    }
+
+    /**
+     * The nonce, the amount with its symbol and the recipient of the send whose broadcasts are [attempts]. Throws IllegalArgumentException when the
+     * attempts are not one EVM send's, in one nonce, whose first attempt holds what the screen shows.
+     */
+    private fun sendOf(attempts: List<SendAttempt>): Triple<Long, String, String> {
+        require(attempts.isNotEmpty()) { "This send has no attempt." }
+        val send = attempts.first()
+        require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
+        val nonce = requireNotNull(attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet().singleOrNull()) { "The attempts do not share one nonce." }
+        val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
+        val amount = "${groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)} ${asset.symbol}"
+        val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }
+        return Triple(nonce, amount, recipient)
+    }
+
+    /**
+     * The line of the attempt at [place] once the attempt at [won] used the send's [nonce]: "The cancel used nonce 41. It can no longer confirm." for an
+     * attempt sent before it, and "Your send used nonce 41 first. The cancel can no longer confirm." for one sent after it (frames cancelled-eth, late-eth).
+     */
+    private fun endedLine(attempts: List<SendAttempt>, won: Int, place: Int, nonce: Long): String = if (place < won) {
+        "${nameOf(attempts, won)} used nonce $nonce. It can no longer confirm."
+    } else {
+        "${nameOf(attempts, won)} used nonce $nonce first. ${nameOf(attempts, place)} can no longer confirm."
+    }
+
+    /** How a line names the attempt at [place]: by its kind ("Your send", "The cancel"), or by its number when another attempt has the same kind. */
+    private fun nameOf(attempts: List<SendAttempt>, place: Int): String {
+        val kind = attempts[place].kind
+        if (attempts.count { it.kind == kind } > 1) return "Attempt ${place + 1}"
+        return when (kind) {
+            AttemptKind.SEND -> "Your send"
+            AttemptKind.CANCEL -> "The cancel"
+            AttemptKind.REPLACE -> "The replacement"
+        }
     }
 
     /** The kind of an attempt after its number, as the frames name it (cancelling-eth, history-btc). */

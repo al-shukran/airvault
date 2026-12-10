@@ -38,6 +38,8 @@ import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSend
 import app.lumio.network.NetworkMode
 import app.lumio.transactions.EvmPendingSend
+import app.lumio.transactions.PendingOutcome
+import app.lumio.transactions.assetIdOf
 import app.lumio.transactions.PendingSendView
 import app.lumio.transactions.evmNetwork
 import app.lumio.ui.send.PendingNonceUsedPage
@@ -46,6 +48,7 @@ import app.lumio.ui.send.SendReadingPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.math.BigDecimal
 
 /** The words of Pending Send when the send's attempts do not hold what the screen shows, such as an attempt stored before they were kept. */
 internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this send."
@@ -111,6 +114,7 @@ internal fun PendingSendRoute(
     }
     if (session == null) return
     val backLabel = navController.backLabel()
+    val display = rememberDisplay(app)
     val reads by lazy { evmReads ?: app.evmReadsFor(session) }
     var reading by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -123,10 +127,14 @@ internal fun PendingSendRoute(
                 val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId).filter { it.account.equals(ready.from, ignoreCase = true) }
-                endedRow(vault, ready.from, chain, attempts)?.let { return@runCatching PendingLoad.Ended(it) }
+                val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
+                endedRow(vault, ready.from, chain, attempts)?.let { row ->
+                    return@runCatching outcomeOrNull(attempts, row, chain, fromNameOf(ready), name, line)
+                        ?.let { PendingLoad.Ready(it.copy(usd = usdOrNull(app, chain, row, it)), chain) }
+                        ?: PendingLoad.Ended(row)
+                }
                 val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
                 if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching PendingLoad.Used(nonce)
-                val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
                 val blocksTake = blocksTakeOrNull(reads, chain)
                 val view = try {
                     EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis())
@@ -179,7 +187,34 @@ internal fun PendingSendRoute(
             backLabel = backLabel,
             onBack = { navController.popBackStack() },
             onLock = onLock,
+            shown = display.showAssets,
         )
+    }
+}
+
+/**
+ * The outcome of the send whose broadcasts are [attempts] once [row], one of them, is in a block ([EvmPendingSend.outcomeOf]), or null when no frame
+ * draws it or the attempts do not hold what the page shows: the page of [row] then opens in its place, as before #2764 T2.
+ */
+internal fun outcomeOrNull(attempts: List<SendAttempt>, row: LumioTx, chain: EvmChain, ownName: String, name: String?, line: String?): PendingSendView? = try {
+    EvmPendingSend.outcomeOf(attempts, row, chain, ownName, name, line)
+} catch (e: IllegalArgumentException) {
+    null
+}
+
+/**
+ * The value in dollars of the send of [view] that confirmed before its cancel, [row], as the transaction page counts it (frame late-eth), or null on a
+ * testnet, for any other outcome, or when no price can be read.
+ */
+private suspend fun usdOrNull(app: LumioApp, chain: EvmChain, row: LumioTx, view: PendingSendView): Double? {
+    if (view.outcome != PendingOutcome.LATE || chain.testnet) return null
+    return try {
+        val asset = assetIdOf(row)
+        app.prices.assetPrices(listOf(asset))[asset]?.let { BigDecimal(row.amount).movePointLeft(row.asset.decimals).toDouble() * it.usd }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }
 

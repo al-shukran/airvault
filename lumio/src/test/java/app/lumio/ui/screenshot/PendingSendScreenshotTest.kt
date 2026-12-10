@@ -16,8 +16,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The goldens of Pending Send (#2764 T1), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
- * the light one: an ETH send (pend-eth), a USDC send (pend-usdc), and an ETH send with its cancel out (cancelling-eth, #2805 T6). Recorded with
- * `record-goldens.yml`.
+ * the light one: an ETH send (pend-eth), a USDC send (pend-usdc), and an ETH send with its cancel out (cancelling-eth, #2805 T6), and the outcomes (#2764 T2): the cancel confirmed
+ * (cancelled-eth) and the send confirmed before it (late-eth). Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -82,4 +82,32 @@ class PendingSendScreenshotTest {
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun cancellingEthLargeFontLight() =
         compose.lumioSnapshot("cancelling_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancellingEth()) }
+
+    @Test
+    fun cancelledEth() = compose.lumioSnapshot("cancelled_eth") { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelledEthLight() = compose.lumioSnapshot("cancelled_eth_light") { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    fun cancelledEthLargeFont() = compose.lumioSnapshot("cancelled_eth_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelledEthLargeFontLight() = compose.lumioSnapshot("cancelled_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.cancelledEth()) }
+
+    @Test
+    fun lateEth() = compose.lumioSnapshot("late_eth") { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateEthLight() = compose.lumioSnapshot("late_eth_light") { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    fun lateEthLargeFont() = compose.lumioSnapshot("late_eth_font_1_3", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateEthLargeFontLight() = compose.lumioSnapshot("late_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.lateEth()) }
 }
