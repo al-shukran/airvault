@@ -115,6 +115,20 @@ class AddressInfoSheetTest {
         compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).performScrollTo().assertIsDisplayed()
     }
 
+    /** A label that reads as an address is dropped, and the sheet says why, as for a name (#3326). */
+    @Test
+    fun anAddressLikeLabelIsNotShownAndTheSheetSaysWhy() {
+        val entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "0x71C7 656E")
+        compose.setContent {
+            ClearAirTheme {
+                AddressInfoSheet(address = address, entry = entry, walletName = "Air 1", seenIn = null, onEdit = {}, onAdd = {}, onClose = {})
+            }
+        }
+
+        compose.onAllNodesWithText("0x71C7", substring = true).assertCountEquals(0)
+        compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).performScrollTo().assertIsDisplayed()
+    }
+
     @Test
     fun aNameWithHiddenCharactersIsShownAsPlainTextAboveTheFullAddress() {
         val entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena\u202E Park\u200B", label = null)

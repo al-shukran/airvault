@@ -556,7 +556,7 @@ private fun NameRoute(navController: NavHostController, gate: VaultGate, entry: 
 }
 
 /** Why [name] cannot be a wallet's name, or null when it can. */
-private fun nameRefusal(name: String): String? = try {
+internal fun nameRefusal(name: String): String? = try {
     typedDisplayNameOf(name)
     null
 } catch (e: IllegalArgumentException) {

@@ -21,6 +21,9 @@ import org.web3j.utils.Numeric
 /** A name that reads as an address: every screen drops it. */
 private const val ADDRESS_LIKE = "0x71C7 656E \u2026 976F"
 
+/** A label that reads as an address: every screen drops it. */
+private const val ADDRESS_LIKE_LABEL = "0x71C7 656E"
+
 class WalletNamesTest {
     private val keys = MemoryKeystore()
 
@@ -228,6 +231,34 @@ class WalletNamesTest {
         assertEquals(listOf(id), store.list().map { it.id })
         assertEquals("Seed", store.meta(id)?.name)
         assertEquals(emptyMap(), store.accountNames(id, 2))
+    }
+
+    /** A batch base that is plain on its own but gives account names that read as an address is refused: the check reads each "<base> <index>" (#3316). */
+    @Test
+    fun aBatchBaseWhoseAccountNamesReadAsAnAddressIsRefused() {
+        val id = newWallet()
+        // "0x71C" alone is a name; "0x71C 0" joins to "0x71C0", which reads as an address.
+        assertEquals("0x71C", typedDisplayNameOf("0x71C"))
+
+        val refused = assertFailsWith<IllegalArgumentException> { store.renameAccounts(id, listOf(0), "0x71C") }
+
+        assertEquals(ADDRESS_LIKE_NAME_REASON, refused.message)
+        assertNull(store.accountName(id, 0))
+    }
+
+    /** A typed label that reads as an address is refused with the reason on every path that saves a label, and nothing is written (#3326). */
+    @Test
+    fun aTypedAddressLikeLabelIsRefusedWithTheReasonAndNothingIsWritten() {
+        val id = newWallet()
+        val saves = listOf<() -> Any>(
+            { store.saveAccountProfile(id, 0, AccountProfile(label = ADDRESS_LIKE_LABEL)) },
+            { store.changeAccountStyles(id, listOf(0), listOf(StyleChange.Label(ADDRESS_LIKE_LABEL))) },
+            { store.saveWalletProfile(id, WalletProfile(label = ADDRESS_LIKE_LABEL)) },
+        )
+
+        assertEquals(List(saves.size) { ADDRESS_LIKE_NAME_REASON }, saves.map { save -> assertFailsWith<IllegalArgumentException> { save() }.message })
+        assertEquals(AccountProfile(), store.accountProfile(id, 0))
+        assertEquals(WalletProfile(), store.walletProfile(id))
     }
 
     /** A name saved before the check still loads, and stays when the rest of its profile changes (#3316). */

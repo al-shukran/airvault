@@ -148,8 +148,8 @@ fun AddressInfoSheet(
                 ClearAirEyebrow(text = "Address", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = EYEBROW_TOP, bottom = EYEBROW_BOTTOM)
                 ClearAirAddressGrid(address = address, modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), style = SHEET_ADDRESS, cells = SHEET_CELLS)
                 Spacer(Modifier.height(NOTE_TOP))
-                // An entry whose name reads as an address shows its address as the title, and the sheet says why (#3316).
-                if (isAddressLikeName(entry?.name)) {
+                // An entry whose name reads as an address shows its address as the title, and one whose label does has no Label row; the sheet says why (#3316, #3326).
+                if (isAddressLikeName(entry?.name) || isAddressLikeName(entry?.label)) {
                     ClearAirNote(text = ADDRESS_LIKE_NAME_REASON, textStyle = ClearAirType.small.inLineBox())
                     Spacer(Modifier.height(NOTE_TOP))
                 }
