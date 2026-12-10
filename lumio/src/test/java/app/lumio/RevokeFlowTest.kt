@@ -40,6 +40,7 @@ import app.lumio.evm.SendKind
 import app.lumio.send.NoArrivalNotice
 import app.lumio.send.SendArrivals
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import app.lumio.tokens.Token
 import com.sparrowwallet.hummingbird.URDecoder
 import java.io.IOException
@@ -114,8 +115,10 @@ class RevokeFlowTest {
             return allowance.get()()
         }
 
-        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
+        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance =
             error("Only a Permit2 revoke reads Permit2.")
+
+        override suspend fun blockTime(chain: EvmChain, height: Long): Long = error("Only a Permit2 revoke reads a block time.")
     }
 
     private val network = Chain()

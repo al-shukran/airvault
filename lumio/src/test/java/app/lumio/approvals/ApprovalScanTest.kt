@@ -59,6 +59,7 @@ class ApprovalScanTest {
         var time = 1_700_000_000L
         var timeFails = false
         val timeReads = ArrayList<Long>()
+        val permit2MinBlocks = ArrayList<Long>()
         var permit2FailWindow: (LongRange) -> Boolean = { false }
 
         override suspend fun head(chain: EvmChain): Long = head
@@ -105,7 +106,10 @@ class ApprovalScanTest {
 
         override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance {
             allowanceReads += Triple(token, owner, spender)
+            permit2MinBlocks += minBlock
             if (allowanceFails) throw ProviderError.Transient()
+            // As EvmCalls refuses a call on an endpoint behind the asked block (#3179).
+            if ((allowanceNodeHead ?: head) < minBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
             return permit2Allowances[Triple(token, owner, spender)] ?: Permit2.Allowance(BigInteger.ZERO, 0L)
         }
 
@@ -419,6 +423,8 @@ class ApprovalScanTest {
         assertEquals(listOf(0L..1_000L), chain.permit2Windows)
         // The time is read once, at the head the allowances were read at.
         assertEquals(listOf(1_000L), chain.timeReads)
+        // Each Permit2 allowance is asked of an endpoint that holds the head: one behind it could read a revoked allowance as open (#3179).
+        assertEquals(listOf(1_000L), chain.permit2MinBlocks)
     }
 
     /** #3341: Permit2 lets no one move an allowance past its expiration, so an expired one is not listed; one that expires at the head's time still is. */

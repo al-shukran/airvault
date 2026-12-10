@@ -299,7 +299,7 @@ class BlockHashAt(net: NetworkId, val height: Long) : Request<String>(net, OpKey
     }
 }
 
-/** The time of the EVM block [height], in seconds, as the block states it. A Permit2 allowance past it can no longer be spent (#3341). */
+/** The time of the EVM block [height], in seconds, as the block states it, from an endpoint that holds it. A Permit2 allowance past it can no longer be spent (#3341). */
 class BlockTimeAt(net: NetworkId, val height: Long) : Request<Long>(net, Ops.EVM_BLOCK) {
     init {
         require(height >= 0) { "Not a block height." }

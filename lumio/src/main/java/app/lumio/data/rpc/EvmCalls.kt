@@ -71,7 +71,9 @@ internal object EvmCalls {
             is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
             is ApprovalLogs -> held(req.toBlock, { method, params -> call(method, params) }) { approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req))))) }
             is Permit2Logs -> held(req.toBlock, { method, params -> call(method, params) }) { permit2Logs(req, call("eth_getLogs", JsonArray(listOf(permit2Filter(req))))) }
-            is BlockTimeAt -> blockTime(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
+            is BlockTimeAt -> held(req.height, { method, params -> call(method, params) }) {
+                blockTime(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
+            }
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -317,9 +319,13 @@ internal object EvmCalls {
         return hash
     }
 
-    /** The time of a block from eth_getBlockByNumber, in seconds. A `null` answer (no block at that number yet) is not found; a block without a time is malformed. */
+    /**
+     * The time of a block from eth_getBlockByNumber, in seconds, asked of an endpoint whose head holds that block ([held]). A `null` answer then comes
+     * from another node behind the same address, so it is malformed, as is a block without a time: the scheduler asks another endpoint, where a not
+     * found answer would end the read.
+     */
     private fun blockTime(element: JsonElement): Long {
-        if (element is JsonNull) throw ProviderError.NotFound()
+        if (element is JsonNull) throw ProviderError.Fatal("The endpoint sent no block at a height it holds.")
         val field = (element as? JsonObject)?.get("timestamp") ?: throw ProviderError.Fatal("The endpoint sent no block time.")
         return count(field)
     }

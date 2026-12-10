@@ -614,16 +614,25 @@ class EvmCallsTest {
         assertThrows(ProviderError.Fatal::class.java) { run(permit2Logs) }
     }
 
-    /** #3341: a block's time is its timestamp in seconds; no block yet is not found, and a block without a time is malformed. */
+    /**
+     * #3341: a block's time is its timestamp in seconds, read from an endpoint that holds the block. An endpoint behind it, or one that answers no block
+     * at a height it holds (another node behind the same address), is refused, so the scheduler asks another endpoint instead of ending the read as not
+     * found. A block without a time is malformed.
+     */
     @Test
-    fun aBlockTimeIsTheTimestampOfTheBlockAtThatNumber() {
+    fun aBlockTimeIsTheTimestampOfTheBlockAtThatNumberFromAnEndpointThatHoldsIt() {
+        answers["eth_blockNumber"] = "\"0x112a880\""
         answers["eth_getBlockByNumber"] = """{"number":"0x112a880","timestamp":"0x6b1b23c7"}"""
         assertEquals(0x6b1b23c7L, run(BlockTimeAt(ETH, 18_000_000L)))
-        assertTrue(bodies.single().contains("\"params\":[\"0x112a880\",false]"))
+        assertTrue(bodies.single { it.contains("eth_getBlockByNumber") }.contains("\"params\":[\"0x112a880\",false]"))
 
         answers["eth_getBlockByNumber"] = "null"
-        assertThrows(ProviderError.NotFound::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
+        assertThrows(ProviderError.Fatal::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
         answers["eth_getBlockByNumber"] = """{"number":"0x112a880"}"""
+        assertThrows(ProviderError.Fatal::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
+        // An endpoint behind the block is refused before the block is read.
+        answers["eth_blockNumber"] = "\"0x112a87f\""
+        answers["eth_getBlockByNumber"] = """{"number":"0x112a880","timestamp":"0x6b1b23c7"}"""
         assertThrows(ProviderError.Fatal::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
     }
 }

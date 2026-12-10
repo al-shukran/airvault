@@ -4,6 +4,7 @@ import app.lensly.core.registry.Amounts
 import app.lensly.ui.components.groupAddress
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
+import app.lumio.tokens.Permit2
 import app.lumio.ui.kit.addressLineText
 import java.math.BigInteger
 
@@ -75,7 +76,12 @@ class RevokeCopy(
     fun noFundsBody(send: PreparedSend): String =
         "This account holds ${Amounts.format(send.balanceWei, coinDecimals)} $coin on $network, and the revoke can cost up to " +
             "${Amounts.format(send.maxFeeWei, coinDecimals)} $coin. Add $coin, then try again."
-    val zeroBody: String get() = "$spenderWithAddress has an allowance of 0 for your $symbol on $network now. There is no fee to pay."
+    /** Nothing to Revoke. A Permit2 allowance that expired reads 0 too, so a Permit2 revoke says what Permit2 lets the spender move, not what it holds. */
+    val zeroBody: String get() = if (permit2) {
+        "$spenderWithAddress can move none of your $symbol through Permit2 on $network now. There is no fee to pay."
+    } else {
+        "$spenderWithAddress has an allowance of 0 for your $symbol on $network now. There is no fee to pay."
+    }
 
     // The sent page (t-revoke-sent, rs-done, rs-unread, rs-notzero).
     val summary: String get() = "$symbol on $network, for $spenderWithAddress"
@@ -91,7 +97,12 @@ class RevokeCopy(
     val unknownBody: String get() = "Your revoke may have reached the network. Until it confirms, $mayStillMove"
 
     // The pages a send shares, in a revoke's words (D4 section 5).
-    val mismatchNext: String get() = "On Lensly, check that it shows $spenderWithAddress and an allowance of 0 for $symbol, then scan its reply again."
+    /** Lensly cannot read a call to Permit2 yet, so for a Permit2 revoke it shows the call to Permit2 and its raw data, not the spender and the 0. */
+    val mismatchNext: String get() = if (permit2) {
+        "On Lensly, check that it shows a call to Permit2 ${groupAddress(Permit2.ADDRESS)}, then scan its reply again."
+    } else {
+        "On Lensly, check that it shows $spenderWithAddress and an allowance of 0 for $symbol, then scan its reply again."
+    }
 
     companion object {
         const val TITLE = "Revoke Approval"
