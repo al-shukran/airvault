@@ -6,6 +6,7 @@ import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lumio.btcRows
+import app.lumio.chosenRateText
 import app.lumio.effectiveRateText
 import app.lumio.pair.PairFixtures
 import app.lumio.ui.send.SummaryRow
@@ -50,7 +51,7 @@ class BtcEffectiveRateTest {
         assertEquals(feeFor(plan.vsize, 12.0) + 330, plan.feeSats)
         val row = effectiveRow(plan)!!
         assertEquals(expectedRate(plan), row.value)
-        assertEquals("Change of 330 sats was too small to send back, so it was added to the fee.", row.note)
+        assertEquals("You chose 12.0 sat/vB. Change of 330 sats was too small to send back, so it was added to the fee.", row.note)
         assertEquals(listOf("Amount", "Fee", "Effective Rate", "Spends"), rowsOf(plan).take(4).map { it.label }, "the row comes after Fee")
     }
 
@@ -105,6 +106,18 @@ class BtcEffectiveRateTest {
         }
     }
 
+    /** The note starts with the chosen rate in the row's one-decimal format, and never rounds a rate typed with more decimals (#1925). */
+    @Test
+    fun theNoteNamesTheChosenRate() {
+        val plan = BtcSend.plan(watch, spendable, other, amountLeaving(330, 12.5), 12.5)
+        assertEquals("You chose 12.5 sat/vB. Change of 330 sats was too small to send back, so it was added to the fee.", effectiveRow(plan)?.note)
+        assertEquals("12.0 sat/vB", chosenRateText(12.0))
+        assertEquals("1.0 sat/vB", chosenRateText(1.0))
+        assertEquals("1000.0 sat/vB", chosenRateText(1000.0))
+        assertEquals("2.5 sat/vB", chosenRateText(2.5))
+        assertEquals("12.35 sat/vB", chosenRateText(12.35), "a rate typed with two decimals is shown as typed")
+    }
+
     @Test
     fun theRowFollowsAnEditedRate() {
         val amount = amountLeaving(330, 12.0)
@@ -112,11 +125,11 @@ class BtcEffectiveRateTest {
         val higher = BtcSend.plan(watch, spendable, other, amount, 13.0)
         val lower = BtcSend.plan(watch, spendable, other, amount, 2.0)
 
-        assertEquals("Change of 330 sats was too small to send back, so it was added to the fee.", effectiveRow(first)?.note)
+        assertEquals("You chose 12.0 sat/vB. Change of 330 sats was too small to send back, so it was added to the fee.", effectiveRow(first)?.note)
         val left = 100_000 - amount - feeFor(higher.vsize, 13.0)
         assertTrue(left in 1 until 330)
         assertEquals(left, higher.droppedChangeSats)
-        assertEquals("Change of $left sats was too small to send back, so it was added to the fee.", effectiveRow(higher)?.note)
+        assertEquals("You chose 13.0 sat/vB. Change of $left sats was too small to send back, so it was added to the fee.", effectiveRow(higher)?.note)
         assertEquals(expectedRate(higher), effectiveRow(higher)?.value)
         assertTrue(lower.changeSats >= DUST_SATS, "at 2 sat/vB the change is kept")
         assertNull(effectiveRow(lower))

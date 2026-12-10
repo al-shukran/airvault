@@ -33,7 +33,7 @@ class AddressCells(val gap: Dp, val pitch: Dp, val centred: Boolean = false)
  * that sets a line of groups, such as the Receive code's five. [style] sets the size and line height. [cells] sets each group in a cell of its own, in
  * place of the pairs, [groupsPerLine] to a line (five when not given). [lastGroupInk] draws the last group in ink, as the Receive frame sets it, where the
  * pairs would dim it. An EVM address is shown in its EIP-55 case, as [canonicalAddress] gives it. A screen reader reads the whole address as one text, in
- * its groups, either way.
+ * its groups, either way. A [dimmed] address without [cells] has every group in ink2, as an entry that leaves a list is drawn.
  */
 @Composable
 fun ClearAirAddressGrid(
@@ -43,14 +43,15 @@ fun ClearAirAddressGrid(
     style: TextStyle = ClearAirType.address.copy(fontSize = 14.5.sp, lineHeight = 22.sp),
     cells: AddressCells? = null,
     lastGroupInk: Boolean = false,
+    dimmed: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val groups = groupAddress(canonicalAddress(address)).split(' ')
     val grouped = buildAnnotatedString {
         groups.forEachIndexed { index, group ->
             if (index > 0) append(if (groupsPerLine != null && index % groupsPerLine == 0) '\n' else ' ')
-            val dimmed = index % 2 == 1 && !(lastGroupInk && index == groups.lastIndex)
-            withStyle(SpanStyle(color = if (dimmed) palette.ink2 else palette.ink)) { append(group) }
+            val ink2 = dimmed || (index % 2 == 1 && !(lastGroupInk && index == groups.lastIndex))
+            withStyle(SpanStyle(color = if (ink2) palette.ink2 else palette.ink)) { append(group) }
         }
     }
     if (cells == null) {

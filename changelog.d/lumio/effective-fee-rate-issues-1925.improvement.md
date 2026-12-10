@@ -1,1 +1,1 @@
-When change on a Bitcoin send is too small to send back and goes to the fee, Lumio's review now shows an Effective Rate row after the fee, rounded up to one decimal, with the note "Change of {n} sats was too small to send back, so it was added to the fee."
+When change on a Bitcoin send is too small to send back and goes to the fee, Lumio's review now shows an Effective Rate row after the fee, rounded up to one decimal, with the note "You chose {rate} sat/vB. Change of {n} sats was too small to send back, so it was added to the fee."
