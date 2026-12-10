@@ -15,6 +15,7 @@ import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.wallet.Ed25519Signer
 import app.lensly.core.wallet.Mnemonic
+import app.lensly.core.wallet.toHex
 import app.lumio.BroadcastRecorder
 import app.lumio.acceptedSignature
 import app.lumio.data.MonotonicClock
@@ -26,6 +27,10 @@ import app.lumio.data.provider.solana.CustomSolanaRpc
 import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.SendAttempt
 import app.lumio.data.sched.Scheduler
 import app.lumio.send.Landing
 import app.lumio.send.NO_LONGER_SENDABLE
@@ -644,11 +649,14 @@ class SolanaSendTest {
         assertFailsWith<IllegalArgumentException> { SolanaSend.noncePath(byOtherAuthority, sender) }
     }
 
-    /** A send whose nonce moved is refused only on the second poll in a row that finds it moved and the network without the transaction. */
+    /**
+     * A send whose nonce its confirmed cancel took is dropped only on the second poll in a row that finds the nonce moved and the network without the
+     * send.
+     */
     @Test
     fun aSendWhoseNonceMovedIsRefusedOnlyOnTheSecondPollThatSeesIt() = runBlocking {
         val moved = ByteArray(32) { 9 }
-        val watch = SolanaSendLanding(scheduler(), plan())
+        val watch = SolanaSendLanding(scheduler(), plan()) { listOf(storedSend(SIGNATURE, blockhash), storedSend(OTHER_SIGNATURE, blockhash)) }
         server.enqueue(nonceAnswer(moved))
         server.enqueue(noStatus)
         assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
@@ -656,8 +664,45 @@ class SolanaSendTest {
         server.enqueue(nonceAnswer(moved))
         server.enqueue(noStatus)
         server.enqueue(noStatus)
+        server.enqueue(confirmed)
         assertEquals(Landing.DROPPED, watch.landing(SIGNATURE))
     }
+
+    /** A stored broadcast of the same nonce with no status, or a confirmed one of another nonce, does not show that another transaction took it. */
+    @Test
+    fun onlyAConfirmedBroadcastOfTheSameNonceDropsASend() = runBlocking {
+        val moved = ByteArray(32) { 9 }
+        val unconfirmed = SolanaSendLanding(scheduler(), plan()) { listOf(storedSend(OTHER_SIGNATURE, blockhash)) }
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, unconfirmed.landing(SIGNATURE))
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, unconfirmed.landing(SIGNATURE))
+
+        val otherNonce = SolanaSendLanding(scheduler(), plan()) { listOf(storedSend(OTHER_SIGNATURE, moved)) }
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, otherNonce.landing(SIGNATURE))
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, otherNonce.landing(SIGNATURE))
+    }
+
+    /** A broadcast of [nonce] that Lumio stored for the account, as [signature]: here a cancel. */
+    private fun storedSend(signature: String, nonce: ByteArray) = SendAttempt(
+        index = 1,
+        kind = AttemptKind.CANCEL,
+        txid = signature,
+        plannedFee = BigInteger.valueOf(5_000L),
+        sentAtMs = 0L,
+        status = AttemptStatus.PENDING,
+        chain = "solana-devnet",
+        slot = AttemptSlot.Solana(nonce.toHex()),
+    )
 
     /** One lagging status does not refuse a send: the second poll re-reads the status before it refuses, and here the network now has it. */
     @Test
@@ -672,6 +717,24 @@ class SolanaSendTest {
         server.enqueue(noStatus)
         server.enqueue(confirmed)
         assertEquals(Landing.LANDED, watch.landing(SIGNATURE))
+    }
+
+    /**
+     * A moved nonce with no status does not show that another transaction took the nonce: the send's own landing moves it too, and a status read can
+     * miss a send that landed. Without a confirmed broadcast of the same nonce, the send stays pending (Decision 2026-12-10).
+     */
+    @Test
+    fun aMovedNonceWithNoStatusAloneDoesNotDropASend() = runBlocking {
+        val moved = ByteArray(32) { 9 }
+        val watch = SolanaSendLanding(scheduler(), plan())
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
     }
 
     @Test
@@ -772,5 +835,6 @@ class SolanaSendTest {
         const val RECIPIENT = "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr"
         const val BLOCKHASH = "3K2oo9odsrvknS7gMzJ4eLBnjd3UG14yPuJc8DiviJqY"
         val SIGNATURE = "B".repeat(88)
+        val OTHER_SIGNATURE = "C".repeat(88)
     }
 }

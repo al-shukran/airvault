@@ -797,7 +797,7 @@ internal fun SolanaSendRoute(
                     arrivals = arrivals,
                     network = current.plan.network,
                     arrivedHeadline = if (current.setup) null else "Your ${selected.symbol} Has Arrived",
-                    read = SolanaSendLanding(scheduler, current.plan)::landing,
+                    read = SolanaSendLanding(scheduler, current.plan) { vault?.attempts?.attemptsOf(current.plan.senderAddress).orEmpty() }::landing,
                 )
             },
             explorerUrl = { signature -> SolanaSend.explorerTxUrl(current.plan.network, signature) },
@@ -807,8 +807,7 @@ internal fun SolanaSendRoute(
             onDone = { if (current.setup) finishSetup() else navController.popBackStack() },
             onReview = { leaveSubmit(current) },
             // The one-time setup is not a send, so it has nothing to cancel.
-            onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
-            lastChanceSeconds = transactions.lastChanceSeconds,
+            onCancel = if (current.setup) null else ({ openCancel(current.plan) }),            lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
