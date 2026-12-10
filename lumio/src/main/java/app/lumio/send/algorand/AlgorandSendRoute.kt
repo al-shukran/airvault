@@ -327,6 +327,15 @@ internal fun AlgorandSendRoute(
     var leaseSheet by remember { mutableStateOf(false) }
     val slotAccount = AlgorandSlot.Account(network, address, signer, wallet.fingerprint, accountIndex)
 
+    /**
+     * Offers the sends of [stored] whose lease this send can take with the network at [lastRound]. A chosen send no longer offered has passed its last
+     * valid round, so it can never confirm: the new send takes a new lease.
+     */
+    fun offerLeaseSends(stored: List<SendAttempt>, lastRound: Long) {
+        leaseSends = AlgorandSlot.leaseSendsOf(stored, network, address, lastRound)
+        if (leaseSends.none { it.first().sendId == leaseSendId }) leaseSendId = null
+    }
+
     // The chosen coin is offered once the account's assets are read. Until then, and for an asset that the send does not offer, the send goes no further.
     val coinOffered = assets.any { it.key == selectedKey }
     val selected = assets.firstOrNull { it.key == selectedKey } ?: AlgorandAssets.native
@@ -354,11 +363,7 @@ internal fun AlgorandSendRoute(
                     notice = null
                     // A failed read of the stored attempts keeps the sends read before: the review reads the chosen send's attempts again.
                     val stored = withContext(Dispatchers.IO) { runCatching { vault?.attempts?.attemptsOf(address) }.getOrNull() }
-                    if (stored != null) {
-                        leaseSends = AlgorandSlot.leaseSendsOf(stored, network, address, read.params.lastRound)
-                        // A send no longer offered has passed its last valid round, so it can never confirm: the new send takes a new lease.
-                        if (leaseSends.none { it.first().sendId == leaseSendId }) leaseSendId = null
-                    }
+                    if (stored != null) offerLeaseSends(stored, read.params.lastRound)
                 }
                 .onFailure { notice = AlgorandSend.ownerWords(it, READ_FAILED) }
             return@LaunchedEffect
@@ -423,7 +428,9 @@ internal fun AlgorandSendRoute(
         }
         val asset = selected
         val reviewed = amount
-        val replaced = leaseSendId
+        // The send the page shows as chosen, so the plan pays the fee the page shows. A choice restored after the activity was recreated, that a failed
+        // read of the stored attempts left unshown, plans a new lease.
+        val replaced = leaseSend?.first()?.sendId
         busy = true
         notice = null
         scope.launch {
@@ -436,7 +443,11 @@ internal fun AlgorandSendRoute(
                 }
             }
             busy = false
-            outcome.onSuccess { read -> funds = read.funds }
+            outcome.onSuccess { read ->
+                funds = read.funds
+                // The page's lease sends follow the same read, so a send the review found past its last valid round is no longer offered or chosen.
+                offerLeaseSends(leaseSends.flatten(), read.funds.params.lastRound)
+            }
             outcome.mapCatching { read -> read.plan.getOrThrow() }.fold(
                 onSuccess = { plan ->
                     notice = null

@@ -5,11 +5,13 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -56,6 +58,7 @@ import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
@@ -107,6 +110,9 @@ class AlgorandLeaseSendRouteTest {
     private val posts = AtomicInteger()
 
     @Volatile private var sendConfirmed = false
+
+    /** The network's last round, as algod answers it. */
+    @Volatile private var round = ROUND
 
     private val privateKey = Ed25519PrivateKeyParameters(ByteArray(32) { 7 }, 0)
     private val signer: ByteArray = privateKey.generatePublicKey().encoded
@@ -211,6 +217,61 @@ class AlgorandLeaseSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().size)
     }
 
+    @Test
+    fun aReviewThatFindsTheChosenSendPastItsLastValidRoundLeavesTheAmountPageOnANewLease() {
+        val opened = openVault(pending = true)
+        showRoute(opened)
+        openAmountPage()
+        chooseThePendingSendsLease()
+        awaitText(CANCEL_FEE)
+
+        val slot = runBlocking { opened.vault.attempts.attempts(opened.sendId) }.single().slot as AttemptSlot.Algorand
+        round = slot.lastValid
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("5")
+        compose.onNodeWithText("Review").performClick()
+        awaitText(AlgorandSlot.SEND_EXPIRED_WORDS, substring = true)
+
+        awaitText(AlgorandFormat.amount(BigInteger.valueOf(params.minFee)))
+        assertEquals(0, compose.onAllNodesWithText("Reading the network").fetchSemanticsNodes().size, "no read is in flight")
+        assertEquals(1, compose.onAllNodes(hasText("Use Max") and hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasText("Network Fee") and hasClickAction()).fetchSemanticsNodes().size, "the expired send is not offered")
+    }
+
+    @Test
+    fun aRestoredLeaseChoiceThatTheAmountPageCannotShowPlansANewLease() {
+        val opened = openVault(pending = true)
+        val restoration = StateRestorationTester(compose)
+        showRoute(opened, restoration)
+        openAmountPage()
+        chooseThePendingSendsLease()
+        awaitText(CANCEL_FEE)
+
+        // The activity is recreated and the stored attempts can no longer be read: the choice is restored, the sends it was chosen from are not.
+        database.openHelper.writableDatabase.execSQL("ALTER TABLE tx_attempt RENAME TO tx_attempt_hidden")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        awaitText("available", substring = true)
+        val newSendFee = AlgorandFormat.amount(BigInteger.valueOf(params.minFee))
+        awaitText(newSendFee)
+        assertEquals(0, compose.onAllNodes(hasText("Network Fee") and hasClickAction()).fetchSemanticsNodes().size)
+
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("5")
+        compose.onNodeWithText("Review").performClick()
+        awaitText("Show to Lensly")
+        assertEquals(1, compose.onAllNodesWithText(newSendFee).fetchSemanticsNodes().size, "the review plans the send the Amount page showed")
+        assertEquals(0, compose.onAllNodesWithText(CANCEL_FEE).fetchSemanticsNodes().size)
+    }
+
+    /** Opens the Lease sheet from the Network Fee row, picks the pending send's lease and closes the sheet, which applies the choice. */
+    private fun chooseThePendingSendsLease() {
+        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        awaitText("Lease of Your Pending Send")
+        compose.onNodeWithText("Lease of Your Pending Send").performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId, val fingerprint: Long, val sendId: String)
 
     /** A vault paired with one wallet whose Algorand account 0 is the test key; with [pending], it holds a pending 1 ALGO send of that account. */
@@ -257,7 +318,13 @@ class AlgorandLeaseSendRouteTest {
         awaitText("available", substring = true)
     }
 
-    private fun showRoute(opened: Opened) = compose.setContent {
+    private fun showRoute(opened: Opened, restoration: StateRestorationTester? = null) {
+        val content: @Composable () -> Unit = { RouteOf(opened) }
+        if (restoration == null) compose.setContent(content) else restoration.setContent(content)
+    }
+
+    @Composable
+    private fun RouteOf(opened: Opened) {
         LumenTheme {
             ClearAirTheme {
                 AlgorandSendRoute(
@@ -296,7 +363,7 @@ class AlgorandLeaseSendRouteTest {
         override fun dispatch(request: RecordedRequest): MockResponse = when {
             request.target.startsWith("/v2/accounts/") -> MockResponse.Builder().body("""{"amount":$BALANCE,"assets":[]}""").build()
             request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
-                """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$ROUND,"fee":0,"min-fee":1000}""",
+                """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
             ).build()
             request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
                 if (sendConfirmed) """{"pool-error":"","confirmed-round":$ROUND}""" else """{"pool-error":""}""",
@@ -328,6 +395,9 @@ class AlgorandLeaseSendRouteTest {
         const val ROUND = 61_000_200L
         const val BALANCE = 100_000_000_000L
         const val WAIT_MS = 10_000L
+
+        /** The cancel's fee at the minimum fee of 1,000 microAlgos, which a send in the pending send's lease pays. */
+        const val CANCEL_FEE = "0.01 ALGO"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
