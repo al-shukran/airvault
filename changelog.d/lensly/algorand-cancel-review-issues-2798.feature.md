@@ -1,0 +1,1 @@
+Lensly reviews an Algorand payment of 0 ALGO from the account to itself with a lease as a cancel: the review shows its fee, valid rounds and the start of its lease under the sentence, and one caution that says it can stop a pending transaction with the same lease only if it confirms first. Every other leased transaction keeps the lease caution it has today.
