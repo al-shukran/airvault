@@ -10,6 +10,7 @@ import app.lumio.data.tx.TxQuery
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSettingsStore
+import java.math.BigDecimal
 
 /**
  * One row of the feed: the transaction, its value in dollars when a price is known, its comment, the chain it is on, and how many broadcast
@@ -46,8 +47,9 @@ internal fun vaultChains(app: LumioApp, vault: LumioVault): Map<NetworkId, EvmCh
     evmChainsByNetwork(EvmCatalog.chains(app.registry, EvmSettingsStore.read(vault.session)))
 
 /**
- * The newest [limit] rows of the accounts [addresses] on [networks], from the vault's store, each with its comment and its chain. Spam is left out, and no
- * row carries a value: an account's activity shows the rows as the store holds them.
+ * The newest [limit] rows of the accounts [addresses] on [networks], from the vault's store, each with its comment and its chain. Spam is left out. Only a
+ * mainnet Algorand row carries its value in dollars, ALGO or a priced asset, as the approved Algorand activity frames draw it (#2802); the other chains'
+ * rows show as the store holds them.
  */
 internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Set<String>, networks: Set<NetworkId>, limit: Int): TxPage {
     if (addresses.isEmpty() || networks.isEmpty()) return TxPage.EMPTY
@@ -57,8 +59,12 @@ internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Se
     val notes = store.comments().associate { it.txId to it.text }
     val attemptCounts = vault.attempts.countsByTxid()
     val matches = store.search(query)
-    val items = matches.take(limit).map { tx ->
-        TxFeedItem(tx = tx, comment = notes[tx.id], chain = chainLabel(tx.network, chains), attempts = attemptCounts[tx.hash] ?: 1)
+    val rows = matches.take(limit)
+    val priced = rows.filter { it.network.isAlgo && !it.network.testnet }.map { assetIdOf(it) }.distinct()
+    val prices = if (priced.isEmpty()) emptyMap() else app.prices.assetPrices(priced)
+    val items = rows.map { tx ->
+        val usd = prices[assetIdOf(tx)]?.takeIf { tx.network.isAlgo }?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd }
+        TxFeedItem(tx = tx, usd = usd, comment = notes[tx.id], chain = chainLabel(tx.network, chains), attempts = attemptCounts[tx.hash] ?: 1)
     }
     return TxPage(items = items, count = matches.size)
 }
