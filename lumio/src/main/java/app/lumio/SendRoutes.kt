@@ -1,5 +1,13 @@
 package app.lumio
 
+import app.lumio.transactions.ReplaceBase
+import app.lumio.transactions.EvmReplace
+import app.lumio.transactions.ReplaceView
+import app.lumio.transactions.EvmPendingSend
+import app.lumio.ui.send.ReplaceEditPage
+import app.lumio.ui.send.ReplaceReviewPage
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.SendReadingPage
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -187,6 +195,9 @@ private sealed interface SendStep {
 
     data object Amount : SendStep
 
+    /** Replace Send (#2764 T3): the replacement of a pending send, prefilled from it, with its recipient, amount and fee to change. */
+    data object ReplaceEdit : SendStep
+
     class Review(val send: PreparedSend) : SendStep
 
     /** The request is shown to Lensly. [cancel] is the cancel it carries for Lensly to sign with the send (#2806), or null when it carries none. */
@@ -236,6 +247,7 @@ internal fun SendRoute(
     initialContract: String?,
     scanFirst: Boolean,
     onLock: () -> Unit,
+    replaceSendId: String? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -258,7 +270,9 @@ internal fun SendRoute(
     }
     val ready = (load as? SendLoad.Ready)?.context ?: return
 
-    var step by remember { mutableStateOf<SendStep>(if (scanFirst) SendStep.ScanRecipient else SendStep.Recipient) }
+    var step by remember {
+        mutableStateOf<SendStep>(if (replaceSendId != null) SendStep.ReplaceEdit else if (scanFirst) SendStep.ScanRecipient else SendStep.Recipient)
+    }
     var recipient by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     // The contract of the token the send moves, or null for the native coin of the chain. The send opens on [initialContract].
@@ -291,9 +305,29 @@ internal fun SendRoute(
         }
     }
 
+    // Replace Send (#2764 T3): the send it replaces, read once from the vault. The form starts from its last attempt that is not a cancel, and every
+    // prepared send takes that send's nonce and ID, at the Fast fee raised to what a replacement must pay. Null while it is read, or for a new send.
+    val replace by produceState<Result<ReplaceBase>?>(null, replaceSendId) {
+        val id = replaceSendId ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { EvmReplace.baseOf(checkNotNull(vault).attempts.attempts(id).filter { it.account.equals(ready.from, ignoreCase = true) }) }
+        }
+    }
+    val replaceBase = replace?.getOrNull()
+    LaunchedEffect(replaceBase) {
+        val base = replaceBase ?: return@LaunchedEffect
+        val asset = checkNotNull(base.attempt.asset)
+        fee.replacing = checkNotNull(replaceSendId) to base
+        recipient = base.recipient
+        amount = Amounts.format(base.amount, asset.decimals)
+        contract = asset.contract
+    }
+    val kind = if (replaceSendId != null) AttemptKind.REPLACE else AttemptKind.SEND
+    val editing = step is SendStep.Amount || (step is SendStep.ReplaceEdit && replaceBase != null)
+
     // The amount is read again after the owner pauses typing. A send that cannot be prepared says why under the amount.
-    LaunchedEffect(step is SendStep.Amount, recipient, amount, contract) {
-        if (step !is SendStep.Amount) return@LaunchedEffect
+    LaunchedEffect(editing, recipient, amount, contract) {
+        if (!editing) return@LaunchedEffect
         val selected = asset ?: return@LaunchedEffect
         fee.clear()
         amountError = null
@@ -400,7 +434,7 @@ internal fun SendRoute(
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
                                 // The cancel Lensly signed with the send is stored with its attempt, never broadcast with it (#2806).
-                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel) {
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, kind) {
                                     EvmSend.broadcast(reads, sent)
                                 }
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
@@ -484,10 +518,11 @@ internal fun SendRoute(
     val backLabel = navController.backLabel()
     BackHandler {
         when (val now = step) {
-            SendStep.Recipient -> navController.popBackStack()
+            SendStep.Recipient -> if (replaceSendId != null) step = SendStep.ReplaceEdit else navController.popBackStack()
             SendStep.ScanRecipient -> step = SendStep.Recipient
-            SendStep.Amount -> step = SendStep.Recipient
-            is SendStep.Review -> step = SendStep.Amount
+            SendStep.Amount -> step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Recipient
+            SendStep.ReplaceEdit -> navController.popBackStack()
+            is SendStep.Review -> step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Amount
             is SendStep.Show -> step = SendStep.Review(now.send)
             is SendStep.Scanning -> step = SendStep.Show(now.send, now.requestId, now.parts, now.cancel)
             is SendStep.Mismatch -> step = SendStep.Scanning(now.send, now.requestId, now.parts, now.cancel)
@@ -525,10 +560,10 @@ internal fun SendRoute(
                     recipientScanStatus = RECIPIENT_SCAN_HINT
                     step = SendStep.ScanRecipient
                 },
-                onContinue = { step = SendStep.Amount },
+                onContinue = { step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Amount },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { navController.popBackStack() },
+                onBack = { if (replaceSendId != null) step = SendStep.ReplaceEdit else navController.popBackStack() },
                 onLock = onLock,
             )
         }
@@ -572,11 +607,11 @@ internal fun SendRoute(
                 note = if (assets.size > 1) null else chain?.let { if (chosenByCode) "Chosen by the code: ${it.name}." else "Chosen for you: ${it.name}, the network this account sends on." },
                 feeAlert = fee.feeAlert,
                 canReview = send != null && !preparing && amountError == null,
-                onReview = { send?.let { step = SendStep.Review(it) } },
+                onReview = { send?.let { step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Review(it) } },
                 onChangeRecipient = { changeRecipient = true },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { step = SendStep.Recipient },
+                onBack = { step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Recipient },
                 onLock = onLock,
             )
             if (assets.size > 1) {
@@ -613,7 +648,69 @@ internal fun SendRoute(
                 )
             }
         }
-        is SendStep.Review -> {
+        SendStep.ReplaceEdit -> {
+            val base = replaceBase
+            val send = fee.edited
+            val chain = selectedChain
+            if (base == null || send == null || chain == null) {
+                SendReadingPage(
+                    title = EvmReplace.TITLE,
+                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError,
+                    backLabel = backLabel,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                )
+            } else {
+                ReplaceEditPage(
+                    view = replaceViewOf(base, send, chain, fee.fast, review = false, ready, fromName),
+                    onChangeRecipient = { changeRecipient = true },
+                    onChangeAmount = { step = SendStep.Amount },
+                    onChangeFee = { fee.sheetOpen = true },
+                    onReview = { step = SendStep.Review(send) },
+                    canReview = !preparing && amountError == null,
+                    onExplorer = explorerOf(chain, ::openExplorer),
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                    notice = amountError,
+                )
+                EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attempts)
+            }
+            if (changeRecipient) {
+                SendChangeRecipientDialog(
+                    keepLabel = nameOrAddress(notesFor(recipient, ready.accounts, ready.wallet.addressBook), recipient),
+                    onChange = {
+                        changeRecipient = false
+                        recipient = ""
+                        step = SendStep.Recipient
+                    },
+                    onKeep = { changeRecipient = false },
+                )
+            }
+        }
+        is SendStep.Review -> if (replaceBase != null && selectedChain != null) {
+            val notes = remember(now.send.to, ready.accounts, ready.wallet.addressBook) { notesFor(now.send.to, ready.accounts, ready.wallet.addressBook) }
+            val view = replaceViewOf(replaceBase, now.send, selectedChain, fee.fast, review = true, ready, fromName)
+            var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
+            val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
+            val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, now.send.to)
+            val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
+            ReplaceReviewPage(
+                view = view,
+                heading = headingWithRecipient(view.heading, name),
+                warnings = firstTime + lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
+                confirms = listOfNotNull(feeRow),
+                canShow = feeRow?.ticked != false,
+                onShow = { if (feeRow?.ticked != false) confirm(now.send) },
+                onExplorer = explorerOf(selectedChain, ::openExplorer),
+                backLabel = backLabel,
+                offline = offline,
+                onBack = { step = SendStep.ReplaceEdit },
+                onLock = onLock,
+                notice = notice,
+            )
+        } else {
             val notes = remember(now.send.to, ready.accounts, ready.wallet.addressBook) { notesFor(now.send.to, ready.accounts, ready.wallet.addressBook) }
             val toName = nameOrAddress(notes, now.send.to)
             // Null while the vault is read: Show to Lensly stays off until the check of an own pending send with this nonce is done (#1894).
@@ -636,7 +733,7 @@ internal fun SendRoute(
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = now.send.to,
                 validLine = "Address is valid on ${now.send.chain.name}",
-                firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
+                firstTime = if (isFirstTime(notes)) FIRST_TIME else null,
                 rows = reviewRows(
                     now.send,
                     fromName,
@@ -661,7 +758,9 @@ internal fun SendRoute(
         is SendStep.Show -> SendShowPage(
             parts = now.parts,
             onNext = { startScan(now.send, now.requestId, now.parts, now.cancel) },
-            onCancel = { step = SendStep.Declined(now.send) },
+            // In the replace flow the way out is Go Back, to the review, so "Cancel" never means leave this screen (#2805).
+            onCancel = { step = if (replaceSendId != null) SendStep.Review(now.send) else SendStep.Declined(now.send) },
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             offline = offline,
             onBack = { step = SendStep.Review(now.send) },
@@ -738,6 +837,23 @@ internal fun SendRoute(
         )
     }
 }
+
+/** The note of a review whose recipient neither the device nor the Address Book names. */
+private const val FIRST_TIME = "First time sending here. Compare every group with where you got it."
+
+/**
+ * The page of the replacement [send] of [base] on [chain] (#2764 T3), its recipient named as Pending Send names it, and the attempts already sent as
+ * Pending Send lists them (none when they do not hold what that list shows).
+ */
+private fun replaceViewOf(base: ReplaceBase, send: PreparedSend, chain: EvmChain, fast: Boolean, review: Boolean, ready: SendContext, fromName: String): ReplaceView {
+    val (name, line) = recipientOf(notesFor(send.to, ready.accounts, ready.wallet.addressBook))
+    val rows = runCatching { EvmPendingSend.viewOf(base.attempts, chain, fromName, null, null, null, System.currentTimeMillis()).attempts }.getOrDefault(emptyList())
+    return EvmReplace.viewOf(base, send, chain, fast, review, name, line, rows)
+}
+
+/** What opens an attempt's transaction ID on [chain]'s explorer, or null when the chain has none on file. */
+private fun explorerOf(chain: EvmChain, open: (String) -> Unit): ((String) -> Unit)? =
+    if (EvmSend.explorerLink(chain, "0x" + "0".repeat(64)) != null) { { hash -> EvmSend.explorerLink(chain, hash)?.let(open) } } else null
 
 /** The timing line of the Sent screen on every EVM chain. Lumio holds no block time per chain, so the line states only what the network is doing. */
 internal const val EVM_SENT_TIMING = "Waiting for the network to confirm the transaction."
@@ -1032,11 +1148,12 @@ internal suspend fun recordedEvmBroadcast(
     txid: String,
     attempts: TxAttemptStore,
     cancel: EvmSignedCancel? = null,
+    kind: AttemptKind = AttemptKind.SEND,
     broadcast: suspend () -> String,
 ): String =
     EvmOwnPending.recordingBroadcast(
         record = {
-            attempts.recordEvmBroadcast(send, txid, cancel = cancel)
+            attempts.recordEvmBroadcast(send, txid, kind, cancel)
             EvmSentNonces.add(session, walletId, send.chain.chainId, send.from, send.nonce)
         },
         broadcast = broadcast,
@@ -1139,6 +1256,23 @@ internal class EvmAmountFee {
     /** The sheet opens by itself only the first time the gas cannot be estimated; after that the row opens it. */
     private var openedByItself = false
 
+    /**
+     * The pending send a replacement takes the slot of (#2764 T3): its ID and where the replacement starts from. Every send prepared then takes that send's
+     * nonce and ID, and starts at [EvmReplace.prefill]; a fee the owner applies keeps the nonce and the ID. Null for a new send.
+     */
+    var replacing: Pair<String, ReplaceBase>? = null
+
+    /** False once the owner applied a fee of their own to a replacement in the sheet, so its fee no longer reads Fast. */
+    val fast: Boolean
+        get() = edited?.let { it.maxFeePerGas == suggested?.maxFeePerGas && it.maxPriorityFeePerGas == suggested?.maxPriorityFeePerGas } ?: true
+
+    /** [send] in the slot of the send it replaces at [fee], or [send] itself for a new send. */
+    private fun slotted(send: PreparedSend, fee: EvmFee): PreparedSend = replacing?.let { (id, base) -> send.inSlot(id, base.nonce, fee) } ?: send
+
+    /** [send] in the slot of the send it replaces at the fee a replacement starts with ([EvmReplace.prefill]). */
+    private fun prefilled(send: PreparedSend): PreparedSend =
+        replacing?.let { (_, base) -> slotted(send, EvmReplace.prefill(EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), base.attempts)) } ?: send
+
     /** Drops the prepared send while the amount is read again. */
     fun clear() {
         suggested = null
@@ -1149,12 +1283,12 @@ internal class EvmAmountFee {
     fun onPrepared(preparation: SendPreparation) {
         when (preparation) {
             is SendPreparation.Ready -> {
-                suggested = preparation.send
-                edited = preparation.send
+                suggested = prefilled(preparation.send)
+                edited = suggested
                 needsGas = null
             }
             is SendPreparation.NeedsGasLimit -> {
-                suggested = EvmSend.withGasLimit(preparation, preparation.suggestedGas)
+                suggested = prefilled(EvmSend.withGasLimit(preparation, preparation.suggestedGas))
                 edited = null
                 needsGas = preparation
                 if (!openedByItself) {
@@ -1167,7 +1301,7 @@ internal class EvmAmountFee {
 
     /** The send with the fees the owner applied in the sheet, which checked them. */
     fun apply(send: PreparedSend) {
-        edited = send
+        edited = slotted(send, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas))
     }
 
     /** The Network Fee row's value: the most the fee can be, Set Gas Limit while the owner must set one, or null while the network is read. */

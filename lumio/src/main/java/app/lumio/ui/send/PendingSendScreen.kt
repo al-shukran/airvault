@@ -77,6 +77,7 @@ internal fun PendingSendPage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     shown: Boolean = true,
+    onReplace: (() -> Unit)? = null,
 ) {
     val sendTxid = view.outcomeTxid ?: view.attempts.first().txid
     val copy = rememberCopyAction(value = sendTxid, label = "Transaction ID")
@@ -96,17 +97,21 @@ internal fun PendingSendPage(
                 }
             } else {
                 val cancel = onCancel?.takeIf { !view.cancelling && view.outcome == null }
+                val replace = onReplace?.takeIf { view.outcome == null }
                 if (cancel != null) {
                     ClearAirPrimaryButton(text = EvmPendingSend.CANCEL, onClick = cancel)
                 } else {
                     ClearAirPrimaryButton(text = EvmPendingSend.CLOSE, onClick = onClose)
                 }
-                if (onExplorer != null) {
-                    Box(modifier = Modifier.padding(top = 2.dp)) {
-                        ClearAirTextAction(text = EvmPendingSend.EXPLORER, onClick = { onExplorer(sendTxid) }, style = ClearAirType.button)
-                    }
+                // The frames set the text actions on one row that wraps, 18 dp apart, each padded 14 dp on either side of its label (pend-eth, cancelling-eth).
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(46.dp, Alignment.CenterHorizontally),
+                ) {
+                    if (replace != null) ClearAirTextAction(text = EvmPendingSend.REPLACE, onClick = replace, style = ClearAirType.button)
+                    if (onExplorer != null) ClearAirTextAction(text = EvmPendingSend.EXPLORER, onClick = { onExplorer(sendTxid) }, style = ClearAirType.button)
+                    if (cancel != null) ClearAirTextAction(text = EvmPendingSend.CLOSE, onClick = onClose, style = ClearAirType.button)
                 }
-                if (cancel != null) ClearAirTextAction(text = EvmPendingSend.CLOSE, onClick = onClose, style = ClearAirType.button)
             }
         },
     ) {
@@ -183,34 +188,53 @@ private fun Hero(heading: String, status: String, outcome: PendingOutcome?) {
 
 /** The To card: an ink outline around its eyebrow, the recipient's monogram and name, the line under the name, and the full address in groups. */
 @Composable
-private fun ToCard(view: PendingSendView) {
+private fun ToCard(view: PendingSendView) = RecipientCard(
+    eyebrow = if (view.outcome == PendingOutcome.CANCELLED) EvmPendingSend.WAS_GOING_TO else EvmPendingSend.TO,
+    recipient = view.recipient,
+    recipientName = view.recipientName,
+    recipientLine = view.recipientLine,
+)
+
+/**
+ * The card of a send's [recipient] under [eyebrow]: its monogram, its [recipientName] (else "Not in address book") with [recipientLine] under it, and the
+ * address in groups; [below] adds lines under the address (Pending Send, Replace Send).
+ */
+@Composable
+internal fun RecipientCard(
+    eyebrow: String,
+    recipient: String,
+    recipientName: String?,
+    recipientLine: String?,
+    modifier: Modifier = Modifier.padding(top = 10.dp),
+    below: @Composable () -> Unit = {},
+) {
     val palette = LocalClearAirPalette.current
     val shape = RoundedCornerShape(20.dp)
-    val name = view.recipientName ?: EvmPendingSend.NOT_IN_BOOK
+    val name = recipientName ?: EvmPendingSend.NOT_IN_BOOK
     Column(
-        modifier = Modifier
-            .padding(top = 10.dp)
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.sheet)
             .border(1.5.dp, palette.ink, shape)
             .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        ClearAirEyebrow(text = if (view.outcome == PendingOutcome.CANCELLED) EvmPendingSend.WAS_GOING_TO else EvmPendingSend.TO, top = 0.dp, bottom = 0.dp)
+        ClearAirEyebrow(text = eyebrow, top = 0.dp, bottom = 0.dp)
         Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Monogram(
                 // The frames draw the first letter of "Not in address book", and the initials of a name.
-                text = if (view.recipientName == null) name.take(1) else monogramOf(name, named = true),
+                text = if (recipientName == null) name.take(1) else monogramOf(name, named = true),
                 size = 36.dp,
                 textStyle = ClearAirType.label.copy(fontFamily = ClearAirType.rowTitle.fontFamily, fontWeight = FontWeight.Bold),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = name, style = ClearAirType.rowTitle, color = palette.ink)
-                view.recipientLine?.let { Text(text = it, style = ClearAirType.caption, color = palette.ink2) }
+                recipientLine?.let { Text(text = it, style = ClearAirType.caption, color = palette.ink2) }
             }
         }
-        ClearAirAddressGrid(address = view.recipient, modifier = Modifier.padding(top = 10.dp))
+        ClearAirAddressGrid(address = recipient, modifier = Modifier.padding(top = 10.dp))
+        below()
     }
 }
 
@@ -219,7 +243,7 @@ private fun ToCard(view: PendingSendView) {
  * transaction ID with the explorer arrow, the line that says what it waits for, and its status at its right.
  */
 @Composable
-private fun AttemptsCard(attempts: List<PendingAttemptRow>, onExplorer: ((String) -> Unit)?) {
+internal fun AttemptsCard(attempts: List<PendingAttemptRow>, onExplorer: ((String) -> Unit)?) {
     val palette = LocalClearAirPalette.current
     val shape = RoundedCornerShape(20.dp)
     Column(
@@ -335,7 +359,7 @@ private fun AttemptMarkOf(mark: AttemptMark) {
  * [recipient]'s address set in the mono face where the text names it.
  */
 @Composable
-private fun OutcomeNote(note: PendingNote, recipient: String) {
+internal fun OutcomeNote(note: PendingNote, recipient: String) {
     val palette = LocalClearAirPalette.current
     val (glyph, color) = when (note.mark) {
         PendingNoteMark.CONFIRMED -> ClearAirGlyph.CHECK to palette.gain

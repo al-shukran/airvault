@@ -88,6 +88,7 @@ data class PendingSendView(
 object EvmPendingSend {
     const val TITLE = "Pending Send"
     const val CANCEL = "Cancel This Send"
+    const val REPLACE = "Replace Send"
     const val CLOSE = "Close"
     const val EXPLORER = "View on Explorer"
     const val PENDING = "Pending"

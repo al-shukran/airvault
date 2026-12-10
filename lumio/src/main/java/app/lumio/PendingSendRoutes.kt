@@ -189,6 +189,7 @@ internal fun PendingSendRoute(
         is PendingLoad.Ready -> PendingSendPage(
             view = now.view,
             onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId)) },
+            onReplace = { navController.navigate(LumioRoute.replace(walletId, account, chainId, sendId)) },
             onExplorer = if (EvmSend.explorerLink(now.chain, now.view.attempts.first().txid) != null) {
                 { hash -> EvmSend.explorerLink(now.chain, hash)?.let(::openExplorer) }
             } else {

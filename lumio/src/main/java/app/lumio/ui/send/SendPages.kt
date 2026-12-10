@@ -570,7 +570,7 @@ class SendConfirm(val text: String, val tick: String, val hint: String, val tick
 
 /** The confirm row of [confirm]: its warning in full as an alert note, then the standard checkbox with its label in body type. */
 @Composable
-private fun SendConfirmRow(confirm: SendConfirm) {
+internal fun SendConfirmRow(confirm: SendConfirm) {
     val palette = LocalClearAirPalette.current
     ClearAirAlertNote(text = confirm.text, modifier = Modifier.padding(top = ClearAirSpacing.sm))
     Row(

@@ -218,6 +218,36 @@ class PendingSendRouteVaultTest {
         assertEquals(1, refreshed)
     }
 
+    @Test
+    fun replaceSendStartsFromTheSendInItsNonceAndReviewsTheReplacement() {
+        val opened = openVaultWithPendingSend()
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    SendRoute(
+                        navController = rememberNavController(),
+                        gate = gate,
+                        walletId = opened.walletId,
+                        account = opened.accountId,
+                        mode = NetworkMode.TESTNET,
+                        chainId = SEPOLIA_ID,
+                        initialContract = null,
+                        scanFirst = false,
+                        onLock = {},
+                        replaceSendId = send.sendId,
+                    )
+                }
+            }
+        }
+
+        awaitText("Replace Your 0.25 ETH Send")
+        awaitText("Same as attempt 1")
+        awaitText("Fixed: this is what makes it a replacement")
+        awaitText("Nonce 41")
+        awaitText("Fast · ", substring = true)
+        awaitText("Review Replacement")
+    }
+
     private fun recordCancel(opened: Opened) {
         val cancel = PreparedSend(
             chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
@@ -298,8 +328,8 @@ class PendingSendRouteVaultTest {
         }
     }
 
-    private fun awaitText(text: String) {
-        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+    private fun awaitText(text: String, substring: Boolean = text.endsWith(" ")) {
+        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             throw AssertionError("No text \"$text\" on screen. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}", it)
         }
     }
@@ -315,6 +345,8 @@ class PendingSendRouteVaultTest {
                 "eth_getTransactionCount" -> "\"0x" + confirmedCount.toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                "eth_getBalance" -> "\"0x8ac7230489e80000\""
+                "eth_estimateGas" -> "\"0x5208\""
                 "eth_getTransactionReceipt" -> receipts.entries.firstOrNull { body.contains(it.key) }?.value ?: "null"
                 else -> return MockResponse.Builder().code(400).build()
             }
