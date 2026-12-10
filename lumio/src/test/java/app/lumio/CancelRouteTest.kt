@@ -429,7 +429,10 @@ class CancelRouteTest {
         assertEquals(0, broadcasts.get())
     }
 
-    /** A cancel the network did not take says so, and that it changed nothing about the send: never "Your 0 ETH is still in" (#2805, #3175). */
+    /**
+     * A cancel the network did not take says so, and that it changed nothing about the send: never "Your 0 ETH is still in" (#2805, #3175). The send
+     * may have confirmed while the cancel was signed, so the page never says that nothing left the account or that the send is unchanged (#3153).
+     */
     @Test
     fun aCancelTheNetworkDidNotTakeSaysItChangedNothing() {
         val (cancel, first) = cancelOfStoredSend()
@@ -443,6 +446,8 @@ class CancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Was Not Sent") }
         assertEquals(1, broadcasts.get())
         compose.onNodeWithText("The cancel changed nothing about your send.").assertExists()
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onAllNodesWithText("is still in", substring = true).assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }

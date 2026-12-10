@@ -21,6 +21,10 @@ data class EvmFee(val maxFeePerGas: BigInteger, val maxPriorityFeePerGas: BigInt
  * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and its fee rate above the rate of each of them.
  *
  * Solana: no minimum. The first transaction a leader processes lands; the fee does not decide it. A cancel turns the Priority Fee switch on.
+ *
+ * Algorand: no replacement minimum; a transaction in a pending send's lease is placed only above the fee of every attempt (AlgorandSlot). A cancel starts at
+ * [ALGORAND_CANCEL_MULTIPLE] times the network's minimum fee (Decision 2026-12-09, #2797: the approved frames draw 0.01 ALGO), raised to the network's
+ * fee per byte of the cancel's signed size when that is higher (Decision 2026-12-10, #3154; AlgorandSlot.cancelFeeOf).
  */
 object ReplacementFee {
     /**
@@ -112,6 +116,19 @@ object ReplacementFee {
         val least = bitcoinMinimumFee(attempts, cancelVsize)
         val leastRate = ((least + cancelVsize - 1) / cancelVsize).toDouble()
         return if (leastRate > MAX_FEE_RATE) null else fastRate.coerceIn(leastRate, MAX_FEE_RATE)
+    }
+
+    /** How many times the network's minimum fee an Algorand cancel pays. */
+    const val ALGORAND_CANCEL_MULTIPLE = 10L
+
+    /**
+     * The fee, in microAlgos, of an Algorand cancel of [attempts] on a network whose minimum fee is [minFee]: [ALGORAND_CANCEL_MULTIPLE] times it, raised
+     * when it is not above every attempt's fee to one microAlgo above the highest.
+     */
+    fun algorandCancelFee(minFee: Long, attempts: List<SendAttempt>): BigInteger {
+        val tenfold = BigInteger.valueOf(minFee).multiply(BigInteger.valueOf(ALGORAND_CANCEL_MULTIPLE))
+        val above = attempts.maxOfOrNull { it.plannedFee }?.add(BigInteger.ONE) ?: BigInteger.ZERO
+        return tenfold.max(above)
     }
 
     /** The priority fee, in lamports, a Solana cancel starts with: the Priority Fee switch on, as a SOL send pays it. Solana has no replacement minimum. */

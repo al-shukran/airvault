@@ -280,7 +280,7 @@ internal fun evmCancelCopyOf(
 }
 
 /** [amount] in units of [decimals] decimal places, exact, with its whole part in groups of three, as the frames write it: "25,000". */
-private fun groupedAmount(amount: BigInteger, decimals: Int): String {
+internal fun groupedAmount(amount: BigInteger, decimals: Int): String {
     val plain = Amounts.format(amount, decimals)
     val whole = plain.substringBefore('.')
     return whole.reversed().chunked(3).joinToString(",").reversed() + plain.substring(whole.length)
