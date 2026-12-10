@@ -600,7 +600,7 @@ private fun LowFeeNote(body: String) {
 
 /** One fact of the cancel review: its [label] at the start, and its [value] with a [detail] under it at the end, then a hairline unless it is [last]. */
 @Composable
-private fun CancelFact(label: String, value: String, detail: String?, last: Boolean = false, mono: Boolean = true, extra: @Composable () -> Unit = {}) {
+internal fun CancelFact(label: String, value: String, detail: String?, last: Boolean = false, mono: Boolean = true, extra: @Composable () -> Unit = {}) {
     val palette = LocalClearAirPalette.current
     Column {
         Row(

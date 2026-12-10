@@ -345,6 +345,13 @@ internal object LumioRoute {
     fun pendingSend(walletId: String, account: AccountId, chainId: Long, sendId: String): String =
         "pending-send/$walletId/${account.caip10}/$sendId?$SEND_CHAIN_ARG=$chainId"
 
+    /** Replace Send of the pending send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG], on the EVM network [SEND_CHAIN_ARG] (#2764 T3). */
+    const val REPLACE = "replace/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}?$SEND_CHAIN_ARG={$SEND_CHAIN_ARG}"
+
+    /** The route of Replace Send of the send [sendId] from [account] of [walletId], on the network [chainId]. */
+    fun replace(walletId: String, account: AccountId, chainId: Long, sendId: String): String =
+        "replace/$walletId/${account.caip10}/$sendId?$SEND_CHAIN_ARG=$chainId"
+
     /** The cancel of the pending Algorand send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG], through its lease (#2797). */
     const val ALGORAND_CANCEL = "algorand-cancel/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
 
@@ -1013,6 +1020,30 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         chainId = entry.arguments?.getLong(LumioRoute.SEND_CHAIN_ARG) ?: NO_CHAIN,
                         sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                         onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.REPLACE,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.SEND_CHAIN_ARG) { type = NavType.LongType; defaultValue = NO_CHAIN },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    SendRoute(
+                        navController = navController,
+                        gate = gate,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        account = entry.accountId(),
+                        mode = selection.mode,
+                        chainId = entry.arguments?.getLong(LumioRoute.SEND_CHAIN_ARG) ?: NO_CHAIN,
+                        initialContract = null,
+                        scanFirst = false,
+                        onLock = { lock() },
+                        replaceSendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                     )
                 }
             }

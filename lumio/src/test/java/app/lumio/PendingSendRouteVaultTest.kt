@@ -3,6 +3,14 @@ package app.lumio
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import app.lumio.transactions.EvmReplace
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.material3.Text
@@ -93,6 +101,13 @@ class PendingSendRouteVaultTest {
     /** The account's confirmed transaction count the RPC answers: the send's nonce while it is pending. */
     @Volatile
     private var confirmedCount = 41L
+
+    /** The gas estimate the RPC answers; above 1,000,000 Lumio takes it as no estimate, and the owner sets the gas limit. */
+    @Volatile
+    private var estimate = 21_000L
+
+    /** The receipt the RPC answers for each transaction hash; any other hash has none yet. */
+    private val receipts = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val send = PreparedSend(
         chain = sepolia,
         index = 0,
@@ -192,6 +207,160 @@ class PendingSendRouteVaultTest {
         awaitText("The Cancel Came Too Late")
         awaitText("Copy Transaction ID")
         awaitText("Dropped")
+    }
+
+    @Test
+    fun anOpenPageShowsTheCancelledSendOnceTheWatchSeesTheCancelInABlock() {
+        val opened = openVaultWithPendingSend()
+        recordCancel(opened)
+        var refreshed = 0
+        showRoute(opened, historyRefresh = { vault, _, _ ->
+            refreshed++
+            vault.txs.put(listOf(row(cancelTxid, TxStatus.CONFIRMED)))
+        })
+        awaitText("Cancelling Your Send")
+
+        // The cancel is mined while the page stays open, with no lifecycle change: its watch reads the receipt, and the history then holds its row.
+        receipts[cancelTxid] = "{\"status\":\"0x1\"}"
+        confirmedCount = 42L
+        awaitText("Send Cancelled")
+        awaitText("Replaced")
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+        assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun replaceSendStartsFromTheSendInItsNonceAndReviewsTheReplacement() {
+        val opened = openVaultWithPendingSend()
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    SendRoute(
+                        navController = rememberNavController(),
+                        gate = gate,
+                        walletId = opened.walletId,
+                        account = opened.accountId,
+                        mode = NetworkMode.TESTNET,
+                        chainId = SEPOLIA_ID,
+                        initialContract = null,
+                        scanFirst = false,
+                        onLock = {},
+                        replaceSendId = send.sendId,
+                    )
+                }
+            }
+        }
+
+        awaitText("Replace Your 0.25 ETH Send")
+        awaitText("Same as attempt 1")
+        awaitText("Fixed: this is what makes it a replacement")
+        awaitText("Nonce 41")
+        awaitText("Fast · ", substring = true)
+        awaitText("Review Replacement")
+    }
+
+    /**
+     * PR #3392 review (lanes A and B, Decision 2026-12-10): in Replace Send the fee sheet's nonce is the send's, shown and not editable, and the minimum
+     * is the one of that nonce, so a fee below what a replacement of nonce 41 pays (2.64 gwei, 1.1 gwei) is refused, whatever is typed in the nonce.
+     */
+    @Test
+    fun replaceSendsFeeSheetKeepsTheSendsNonceAndRefusesLessThanAReplacementOfItPays() {
+        val opened = openVaultWithPendingSend()
+        showReplaceRoute(opened)
+        awaitText("Fast · 4 gwei · was 2.4 gwei")
+
+        compose.onAllNodesWithText(EvmReplace.CHANGE)[1].performClick()
+        awaitText("Advanced")
+        compose.onNodeWithText("Advanced").performClick()
+        awaitText("41")
+        runCatching { compose.onNode(hasSetTextAction() and hasText("41")).performTextReplacement("42") }
+        compose.onNode(hasSetTextAction() and hasText("2")).performTextReplacement("1")
+        compose.onNode(hasSetTextAction() and hasText("4")).performTextReplacement("2")
+
+        awaitText("Must be at least 2.64 gwei to replace your pending send.")
+        awaitText("Must be at least 1.1 gwei to replace your pending send.")
+        assertEquals(0, compose.onAllNodes(hasText("42")).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * PR #3392 review (lane A, Decision 2026-12-10): the fee of a replacement starts above every pending attempt of the account at the send's nonce,
+     * not only the send's own: another send at nonce 41 at 30 gwei (tip 2 gwei) raises it to 33 gwei, as the fee sheet's minimum.
+     */
+    @Test
+    fun replaceSendStartsAboveEveryPendingAttemptAtTheSendsNonce() {
+        val opened = openVaultWithPendingSend()
+        val other = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ONE, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(30_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(other, "0x" + "33".repeat(32)) }
+        showReplaceRoute(opened)
+
+        awaitText("Fast · 33 gwei · was 2.4 gwei")
+    }
+
+    /**
+     * PR #3392 review (lane B): Back from Change Recipient or from the amount leaves Replace Send as it was, with its recipient, amount and fee, and
+     * never a page with no way back to the replacement.
+     */
+    @Test
+    fun backFromChangeRecipientOrTheAmountLeavesTheReplacementAsItWas() {
+        val opened = openVaultWithPendingSend()
+        showReplaceRoute(opened)
+        awaitText("Replace Your 0.25 ETH Send")
+
+        compose.onNodeWithText(EvmReplace.CHANGE_RECIPIENT).performClick()
+        compose.onNode(hasText(EvmReplace.CHANGE) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Replace Your 0.25 ETH Send").fetchSemanticsNodes().isEmpty() }
+        pressBack()
+        awaitText("Replace Your 0.25 ETH Send")
+        awaitText("Same as attempt 1")
+        awaitText("Fast · 4 gwei · was 2.4 gwei")
+
+        compose.onAllNodesWithText(EvmReplace.CHANGE)[0].performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasSetTextAction() and hasText("0.25")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction() and hasText("0.25")).performTextReplacement("")
+        pressBack()
+        awaitText("Replace Your 0.25 ETH Send")
+        awaitText("Fast · 4 gwei · was 2.4 gwei")
+    }
+
+    /**
+     * PR #3392 review (lane B): when the network gives no gas estimate for the replacement, Replace Send opens the fee sheet with its no-estimate note,
+     * as the amount step does, so the owner can set the gas limit.
+     */
+    @Test
+    fun replaceSendWithNoGasEstimateOpensTheFeeSheetToSetTheGasLimit() {
+        estimate = 1_000_001L
+        val opened = openVaultWithPendingSend()
+        showReplaceRoute(opened)
+
+        awaitText("Gas could not be estimated. ", substring = true)
+        awaitText("Gas Limit")
+    }
+
+    private fun pressBack() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private fun showReplaceRoute(opened: Opened) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                SendRoute(
+                    navController = rememberNavController(),
+                    gate = gate,
+                    walletId = opened.walletId,
+                    account = opened.accountId,
+                    mode = NetworkMode.TESTNET,
+                    chainId = SEPOLIA_ID,
+                    initialContract = null,
+                    scanFirst = false,
+                    onLock = {},
+                    replaceSendId = send.sendId,
+                )
+            }
+        }
     }
 
     private fun recordCancel(opened: Opened) {
@@ -309,7 +478,11 @@ class PendingSendRouteVaultTest {
         Opened(vault, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), from))
     }
 
-    private fun showRoute(opened: Opened, sendId: String = send.sendId) = compose.setContent {
+    private fun showRoute(
+        opened: Opened,
+        sendId: String = send.sendId,
+        historyRefresh: (suspend (LumioVault, NetworkId, String) -> Unit)? = null,
+    ) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
                 PendingSendRoute(
@@ -322,6 +495,7 @@ class PendingSendRouteVaultTest {
                     sendId = sendId,
                     onLock = {},
                     evmReads = reads,
+                    historyRefresh = historyRefresh,
                 )
             }
         }
@@ -352,8 +526,8 @@ class PendingSendRouteVaultTest {
         }
     }
 
-    private fun awaitText(text: String) {
-        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+    private fun awaitText(text: String, substring: Boolean = text.endsWith(" ")) {
+        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             throw AssertionError("No text \"$text\" on screen. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}", it)
         }
     }
@@ -370,6 +544,9 @@ class PendingSendRouteVaultTest {
                 "eth_getTransactionCount" -> "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                "eth_getBalance" -> "\"0x8ac7230489e80000\""
+                "eth_estimateGas" -> "\"0x" + estimate.toString(16) + "\""
+                "eth_getTransactionReceipt" -> receipts.entries.firstOrNull { body.contains(it.key) }?.value ?: "null"
                 else -> return MockResponse.Builder().code(400).build()
             }
             return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
@@ -379,7 +556,7 @@ class PendingSendRouteVaultTest {
     private companion object {
         const val SEPOLIA_ID = 11_155_111L
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
-        const val WAIT_MS = 10_000L
+        const val WAIT_MS = 15_000L
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

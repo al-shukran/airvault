@@ -1,5 +1,6 @@
 package app.lumio.evm
 
+import app.lumio.send.cancel.EvmFee
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.TxType
@@ -94,6 +95,17 @@ class PreparedSend(
      * its token amount on the token, so only its gas is native.
      */
     val maxCostWei: BigInteger get() = (if (token == null) valueWei else BigInteger.ZERO) + maxFeeWei
+
+    /**
+     * This send in the slot of the pending send [sendId] (#2764 T3): its [nonce], at [fee], so its broadcast is stored as that send's next attempt. The
+     * amount, the parties, the gas limit and the kind stay.
+     */
+    fun inSlot(sendId: String, nonce: Long, fee: EvmFee): PreparedSend = PreparedSend(
+        chain, index, from, to, valueWei, nonce, gasLimit, fee.maxFeePerGas, fee.maxPriorityFeePerGas, balanceWei, token, tokenBalance,
+        sendId = sendId,
+        confirmedNonce = confirmedNonce,
+        kind = kind,
+    )
 
     /** This send with the nonce, the gas limit and the fees replaced, as the owner edits them. The amount, the parties and the kind stay. */
     fun withFees(nonce: Long, gasLimit: BigInteger, maxFeePerGas: BigInteger, maxPriorityFeePerGas: BigInteger): PreparedSend = PreparedSend(

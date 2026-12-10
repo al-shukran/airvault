@@ -417,6 +417,24 @@ class EvmSendRpcTest {
         assertEquals(Landing.DROPPED, runBlocking { watch.landing(HASH) })
     }
 
+    /**
+     * PR #3392 review (lane B): one read that watches several transactions, as Pending Send's watch of every attempt of a send, keeps the two-poll guard
+     * of each, so no transaction is refused on its first poll that sees the nonce used.
+     */
+    @Test
+    fun oneReadOfSeveralTransactionsRefusesEachOnlyOnItsOwnSecondPollThatSeesTheNonceUsed() {
+        val send = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready()
+        val other = "0x" + "cd".repeat(32)
+        val watch = EvmSendLanding(reads(), send)
+        answers["eth_getTransactionReceipt"] = "null"
+        answers["eth_getTransactionCount"] = "\"0x8\""
+
+        assertEquals(Landing.PENDING, runBlocking { watch.landing(HASH) })
+        assertEquals(Landing.PENDING, runBlocking { watch.landing(other) })
+        assertEquals(Landing.DROPPED, runBlocking { watch.landing(HASH) })
+        assertEquals(Landing.DROPPED, runBlocking { watch.landing(other) })
+    }
+
     @Test
     fun aLaggingReceiptDoesNotRefuseASentTransaction() {
         val send = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready()

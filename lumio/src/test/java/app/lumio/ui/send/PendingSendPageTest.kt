@@ -34,6 +34,7 @@ class PendingSendPageTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var cancels = 0
+    private var replaces = 0
     private var closes = 0
     private val opened = mutableListOf<String>()
 
@@ -49,10 +50,43 @@ class PendingSendPageTest {
                         backLabel = "Back",
                         onBack = {},
                         onLock = {},
+                        onReplace = { replaces++ },
                     )
                 }
             }
         }
+    }
+
+    @Test
+    fun replaceSendIsOfferedWhileTheSendIsPendingAndOnceItsCancelIsOutButNeverOnAnOutcome() {
+        var view by androidx.compose.runtime.mutableStateOf(PendingSendFrames.pendEth())
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PendingSendPage(
+                        view = view,
+                        onCancel = { cancels++ },
+                        onExplorer = { opened += it },
+                        onClose = { closes++ },
+                        backLabel = "Back",
+                        onBack = {},
+                        onLock = {},
+                        onReplace = { replaces++ },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Replace Send").performClick()
+        assertEquals(1, replaces)
+
+        view = PendingSendFrames.cancellingEth()
+        compose.onNodeWithText("Replace Send").performClick()
+        assertEquals(2, replaces)
+
+        view = PendingSendFrames.cancelledEth()
+        compose.onAllNodesWithText("Replace Send").assertCountEquals(0)
+        view = PendingSendFrames.lateEth()
+        compose.onAllNodesWithText("Replace Send").assertCountEquals(0)
     }
 
     @Test
