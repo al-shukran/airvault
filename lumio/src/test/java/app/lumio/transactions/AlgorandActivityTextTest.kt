@@ -52,6 +52,14 @@ class AlgorandActivityTextTest {
     }
 
     @Test
+    fun anOptInThatWasNotSentPaidNoFeeSoItIsNotFeeOnly() {
+        // Its page says it paid no fee: the row does not say "Fee only" (#3354 review).
+        val line = line(tx(TxDirection.SELF, "0", asset = usdc, status = TxStatus.FAILED, fee = null, party = null), party = null)
+        assertEquals("Not Sent", line.title)
+        assertEquals("0 USDC", line.amount)
+    }
+
+    @Test
     fun aSendThatNeverConfirmedIsNotSentWithNoSignAndNoValue() {
         val line = line(tx(TxDirection.OUT, "250000000", status = TxStatus.FAILED, fee = null), usd = 46.25)
         assertEquals("Not Sent", line.title)

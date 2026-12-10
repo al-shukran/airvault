@@ -93,6 +93,30 @@ class AlgorandTransactionPageTest {
     }
 
     @Test
+    fun anOptInThatWasNotSentIsTitledAsANotSentRowNotAsAnOptIn() {
+        // "Not Sent to USDC" reads as a send to USDC (#3354 review).
+        render(tx(TxDirection.SELF, "0", usdc, status = TxStatus.FAILED, fee = null, party = null))
+        assertEquals(2, count("Not Sent 0 USDC"))
+        assertEquals(0, count("Not Sent to"))
+        compose.onNodeWithText(NOT_SENT_TEXT).assertExists()
+    }
+
+    @Test
+    fun aRekeyNamesWhereControlMoved() {
+        render(tx(TxDirection.SELF, "0", ALGO_ASSET, party = null).copy(rekeyTo = "REKY" + "B".repeat(54)))
+        // The eyebrow is drawn in capitals.
+        assertEquals(1, count("CONTROL MOVED TO"))
+        assertEquals(0, count("REMAINING BALANCE SENT TO"))
+    }
+
+    @Test
+    fun aKeyRegistrationPageIsTitledOtherTransactionWithNoAmount() {
+        render(tx(TxDirection.OUT, "0", ALGO_ASSET, party = null).copy(txType = "keyreg"))
+        assertEquals(2, count("Other Transaction"))
+        assertEquals(0, count("Other Transaction 0"))
+    }
+
+    @Test
     fun aReceiveHasNoFeeRow() {
         render(tx(TxDirection.IN, "5", ALGO_ASSET, fee = null))
         assertEquals(0, count("Fee"))
