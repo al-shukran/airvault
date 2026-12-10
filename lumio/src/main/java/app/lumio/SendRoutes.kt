@@ -78,6 +78,7 @@ import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSendLanding
 import app.lumio.send.cancel.EvmFee
+import app.lumio.send.cancel.ReplacementFee
 import app.lumio.evm.EvmSignedCancel
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
@@ -598,7 +599,7 @@ internal fun SendRoute(
                     NoncesInUse(accountLabelOf(ready, fromName), pending)
                 }
             }
-            EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, inUse = inUse)
+            EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attempts, inUse = inUse)
             if (changeRecipient) {
                 SendChangeRecipientDialog(
                     keepLabel = toName,
@@ -760,13 +761,29 @@ private fun accountLabelOf(ready: SendContext, fromName: String): String =
  * from [confirmed], the confirmed count, up to below [pending], the pending count, both read with the send; a nonce below is in a block, and the endpoint
  * holds no transaction at or above [pending]. Of several attempts with one nonce (a send and its replacement) the one sent last stands for it.
  */
-internal fun pendingNonceAttempts(attempts: List<SendAttempt>, network: NetworkId, confirmed: Long, pending: Long): List<Pair<Long, SendAttempt>> {
-    val key = TxStore.networkKey(network)
-    return attempts
-        .mapNotNull { attempt -> (attempt.slot as? AttemptSlot.Evm)?.nonce?.takeIf { attempt.chain == key && it >= confirmed && it < pending }?.let { it to attempt } }
-        .groupBy({ it.first }, { it.second })
+internal fun pendingNonceAttempts(attempts: List<SendAttempt>, network: NetworkId, confirmed: Long, pending: Long): List<Pair<Long, SendAttempt>> =
+    attemptsFrom(attempts, network, confirmed)
+        .filterKeys { it < pending }
         .map { (nonce, same) -> nonce to same.maxBy { it.sentAtMs } }
         .sortedByDescending { it.first }
+
+/**
+ * The replacement minimum of each nonce that Lumio holds attempts at (#3220, Decision 2026-12-10): [ReplacementFee.evmMinimum] over every pending
+ * attempt at that nonce, as the cancel of a send takes it. Every nonce from [confirmed], the confirmed count, counts: those of [pendingNonceAttempts] and
+ * a queued one at or above the pending count (a send in a gap). A nonce with no pending attempt, or with one that does not hold its fee, has no known
+ * minimum and is left out.
+ */
+internal fun replacementMinimums(attempts: List<SendAttempt>, network: NetworkId, confirmed: Long): Map<Long, EvmFee> =
+    attemptsFrom(attempts, network, confirmed)
+        .mapNotNull { (nonce, same) -> runCatching { ReplacementFee.evmMinimum(same) }.getOrNull()?.let { nonce to it } }
+        .toMap()
+
+/** The attempts on [network] at each nonce from [confirmed], the confirmed count, up. */
+private fun attemptsFrom(attempts: List<SendAttempt>, network: NetworkId, confirmed: Long): Map<Long, List<SendAttempt>> {
+    val key = TxStore.networkKey(network)
+    return attempts
+        .mapNotNull { attempt -> (attempt.slot as? AttemptSlot.Evm)?.nonce?.takeIf { attempt.chain == key && it >= confirmed }?.let { it to attempt } }
+        .groupBy({ it.first }, { it.second })
 }
 
 /**
@@ -1159,10 +1176,15 @@ internal class EvmAmountFee {
         get() = needsGas?.takeIf { edited == null }?.let { noEstimateAmountNote(it.suggestedGas) }
 }
 
-/** The fee sheet of [fee], once the network has been read. With no gas estimate it opens on Advanced, with its note. */
+/**
+ * The fee sheet of [fee], once the network has been read. With no gas estimate it opens on Advanced, with its note. [attempts], the account's stored
+ * attempts, give the replacement minimum of each nonce they hold (#3220, [replacementMinimums]): the sheet refuses a fee below the one of the nonce in
+ * its field. [attempts] has no default, so a caller cannot leave the minimum out by omission.
+ */
 @Composable
-internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String, inUse: NoncesInUse? = null) {
+internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String, attempts: List<SendAttempt>, inUse: NoncesInUse? = null) {
     val base = fee.suggested ?: return
+    val least = remember(attempts, base) { replacementMinimums(attempts, evmNetwork(base.chain), base.confirmedNonce) }
     SendFeeSheet(
         visible = fee.sheetOpen,
         suggested = base,
@@ -1171,6 +1193,7 @@ internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String, inUse: NoncesInUse? 
         initiallyAdvanced = fee.needsGas != null || DebugDemoData.flag("fee:advanced"),
         noEstimate = fee.needsGas != null,
         inUse = inUse,
+        least = least::get,
         onApply = fee::apply,
         onClose = { fee.sheetOpen = false },
     )

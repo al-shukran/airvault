@@ -2,6 +2,7 @@ package app.lumio
 
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.isolated
+import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
@@ -9,6 +10,7 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxStore
 import app.lumio.evm.EvmChain
+import app.lumio.send.cancel.EvmFee
 import app.lumio.transactions.evmNetwork
 import app.lumio.ui.kit.canonicalAddress
 import java.math.BigInteger
@@ -57,6 +59,39 @@ class EvmNoncesInUseTest {
 
         assertEquals(listOf(6L to six, 5L to replacement), listed)
     }
+
+    /**
+     * #3220 (Decision 2026-12-10): a send in a nonce in use must pay the replacement minimum over every pending attempt at that nonce. At nonce 5 a send
+     * at 2.4 gwei (priority fee 1 gwei) and its replacement at 3 gwei (1.5 gwei) set 3.3 and 1.65 gwei. Nonce 6 holds an attempt with no fee, so it has
+     * no known minimum; nonce 4 is in a block, and an attempt on another chain counts for none.
+     */
+    @Test
+    fun theReplacementMinimumOfANonceInUseIsTakenOverEveryPendingAttemptAtIt() {
+        val attempts = listOf(
+            paid(5, 2_400_000_000L, 1_000_000_000L), paid(5, 3_000_000_000L, 1_500_000_000L), attempt(6),
+            paid(4, 9_000_000_000L, 9_000_000_000L), paid(5, 9_000_000_000L, 9_000_000_000L, chain = base),
+        )
+
+        val minimums = replacementMinimums(attempts, evmNetwork(ethereum), confirmed = 5)
+
+        assertEquals(mapOf(5L to EvmFee(BigInteger.valueOf(3_300_000_000L), BigInteger.valueOf(1_650_000_000L))), minimums)
+    }
+
+    /**
+     * A pending attempt Lumio stored at a queued nonce, above the pending count (sent in a gap), gets its replacement minimum too (Decision 2026-12-10):
+     * with confirmed count 5 and pending count 6, an attempt at nonce 9 at 300 gwei (priority fee 2 gwei) sets 330 and 2.2 gwei; nonce 4 is in a block.
+     */
+    @Test
+    fun aStoredPendingAttemptAtAQueuedNonceAboveThePendingCountGetsItsReplacementMinimum() {
+        val minimums = replacementMinimums(listOf(paid(9, 300_000_000_000L, 2_000_000_000L), paid(4, 9_000_000_000L, 9_000_000_000L)), evmNetwork(ethereum), confirmed = 5)
+
+        assertEquals(mapOf(9L to EvmFee(BigInteger.valueOf(330_000_000_000L), BigInteger.valueOf(2_200_000_000L))), minimums)
+    }
+
+    private fun paid(nonce: Long, cap: Long, tip: Long, chain: EvmChain = ethereum) = attempt(nonce, chain = chain, txid = "0x$nonce$cap$chain").copy(
+        maxFeePerGas = BigInteger.valueOf(cap),
+        feeDetail = AttemptFeeDetail.Evm(BigInteger.valueOf(tip), BigInteger.valueOf(21_000), legacy = false),
+    )
 
     /** Nothing is in use when the confirmed and the pending counts are the same. */
     @Test

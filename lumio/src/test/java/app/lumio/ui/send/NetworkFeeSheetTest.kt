@@ -24,6 +24,16 @@ import app.lensly.core.wallet.HdWallet
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
+import app.lumio.evm.SendPreparation
+import app.lumio.EvmAmountFee
+import app.lumio.EvmFeeSheet
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxStore
+import app.lumio.transactions.evmNetwork
 import app.lumio.pair.PairFixtures
 import app.lumio.send.cancel.EvmFee
 import java.math.BigInteger
@@ -293,10 +303,77 @@ class NetworkFeeSheetTest {
         compose.onNodeWithText("Nonce").assertExists()
     }
 
-    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null) {
+    /**
+     * #3220 (Decision 2026-12-10): with the nonce of a pending send in the field, the sheet takes that nonce's replacement minimum, 101.1 gwei (priority
+     * fee 2.2 gwei), as the cancel's sheet does: the suggested 100 gwei (2 gwei) is refused under each field, only Fast (102, 4) is offered, and a closed
+     * sheet applies nothing. Back on the next nonce, which replaces nothing, the fees pass and every stop is offered again.
+     */
+    @Test
+    fun aSendInThePendingNonceRefusesAFeeBelowItsReplacementMinimum() {
+        val applied = mutableListOf<PreparedSend>()
+        val least = mapOf(6L to EvmFee(gwei(101) + BigInteger.valueOf(100_000_000L), BigInteger.valueOf(2_200_000_000L)))
+        showSheet(inUse = inUse, onApply = { applied += it }, least = least::get)
+
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Must be at least 101.1 gwei to replace your pending send.").assertExists()
+        compose.onNodeWithText("Must be at least 2.2 gwei to replace your pending send.").assertExists()
+        compose.onAllNodesWithText("Slow").assertCountEquals(0)
+        compose.onAllNodesWithText("Normal").assertCountEquals(0)
+        compose.onNodeWithText("Fast").assertExists()
+
+        compose.onNodeWithText(nextNonceTitle(7)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Must be at least 101.1 gwei to replace your pending send.").assertCountEquals(0)
+        compose.onNodeWithText("Slow").assertExists()
+
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Must be at least 101.1 gwei to replace your pending send.").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), applied.map { "${it.nonce} ${it.maxFeePerGas} ${it.maxPriorityFeePerGas}" })
+    }
+
+    /**
+     * #3220 through the sheet the send route opens: [EvmFeeSheet] takes the minimum from the stored attempts, with no lambda to pass or drop. An attempt
+     * Lumio stored at nonce 9, queued above the pending count 7, at 92 gwei (priority fee 2 gwei) sets 101.2 and 2.2 gwei (Decision 2026-12-10). With 9 in
+     * the Nonce field the suggested 100 gwei (2 gwei) is refused under each field, and a closed sheet leaves the send as prepared.
+     */
+    @Test
+    fun theSendRouteSheetRefusesAFeeBelowTheMinimumOfAStoredAttemptAtTheTypedNonce() {
+        val queued = SendAttempt(
+            index = 0,
+            kind = AttemptKind.SEND,
+            txid = "0x9",
+            plannedFee = BigInteger.ONE,
+            sentAtMs = 1_796_652_120_000L,
+            status = AttemptStatus.PENDING,
+            chain = TxStore.networkKey(evmNetwork(chain)),
+            slot = AttemptSlot.Evm(9),
+            maxFeePerGas = gwei(92),
+            feeDetail = AttemptFeeDetail.Evm(gwei(2), BigInteger.valueOf(21_000), legacy = false),
+        )
+        val fee = EvmAmountFee()
+        fee.onPrepared(SendPreparation.Ready(suggested))
+        fee.sheetOpen = true
+        compose.setContent { ClearAirTheme { EvmFeeSheet(fee = fee, timing = "Arrives in about 1 second", attempts = listOf(queued)) } }
+
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNode(hasSetTextAction() and hasText("7")).performTextReplacement("9")
+        compose.waitForIdle()
+        compose.onNodeWithText("Must be at least 101.2 gwei to replace your pending send.").assertExists()
+        compose.onNodeWithText("Must be at least 2.2 gwei to replace your pending send.").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        assertEquals(suggested, fee.edited)
+    }
+
+    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null, least: (Long) -> EvmFee? = { null }) {
         compose.setContent {
             ClearAirTheme {
-                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, inUse = inUse, onApply = onApply, onClose = onClose)
+                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, inUse = inUse, least = least, onApply = onApply, onClose = onClose)
             }
         }
     }

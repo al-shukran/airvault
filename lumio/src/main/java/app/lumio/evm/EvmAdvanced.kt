@@ -41,7 +41,7 @@ object EvmAdvanced {
     /**
      * Applies [fields] to [suggested]. Each refused field carries the words the sheet shows under it. A send whose most cost is more than the
      * balance is refused on the fee cap. A valid send comes with its warnings. With [least], the least fee a replacement of a pending send pays (a
-     * cancel's, #2805), a fee cap or a priority fee below its field of [least] is refused (Decision 2026-12-10).
+     * cancel's, #2805, or a send's in a pending nonce, #3220), a fee cap or a priority fee below its field of [least] is refused (Decision 2026-12-10).
      */
     fun check(suggested: PreparedSend, fields: EvmAdvancedFields, least: EvmFee? = null): EvmAdvancedCheck {
         val errors = LinkedHashMap<EvmField, String>()

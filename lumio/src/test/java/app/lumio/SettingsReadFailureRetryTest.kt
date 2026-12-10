@@ -20,8 +20,11 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.evm.ChainRpcs
+import app.lumio.evm.EvmSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -119,6 +122,49 @@ class SettingsReadFailureRetryTest {
         assertEquals(2, reads.get())
     }
 
+    @Test
+    fun theNetworkPageSaysTheStatusCouldNotBeReadWhenTheStatusReadFails() {
+        val reads = AtomicInteger()
+        showPage {
+            EvmNetworkRoute(
+                navController = rememberNavController(),
+                gate = appGate,
+                chainId = 1L,
+                onLock = {},
+                readSettings = { customRpcSettings(active = RPC_URL) },
+                readStatus = { reads.incrementAndGet(); throw IllegalStateException("unreadable") },
+            )
+        }
+
+        compose.waitUntil(TIMEOUT_MS) { shown(STATUS_MESSAGE) }
+        assertTrue(shown(RPC_URL))
+        assertFalse(compose.onAllNodesWithText("in use", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertFalse(shown("Retry"))
+        assertTrue(reads.get() >= 1)
+    }
+
+    @Test
+    fun theNetworkPageSaysNothingAboutTheStatusWhenTheBuiltInRpcIsInUse() {
+        showPage {
+            EvmNetworkRoute(
+                navController = rememberNavController(),
+                gate = appGate,
+                chainId = 1L,
+                onLock = {},
+                readSettings = { customRpcSettings(active = null) },
+                readStatus = { throw IllegalStateException("unreadable") },
+            )
+        }
+
+        compose.waitUntil(TIMEOUT_MS) { shown(RPC_URL) }
+        assertFalse(shown(STATUS_MESSAGE))
+    }
+
+    private fun customRpcSettings(active: String?) = EvmSettings(
+        enabled = setOf(1L),
+        rpc = mapOf(1L to ChainRpcs(custom = listOf(RPC_URL), active = active)),
+    )
+
     private fun showPage(content: @Composable () -> Unit) {
         compose.setContent {
             LumenTheme {
@@ -146,6 +192,8 @@ class SettingsReadFailureRetryTest {
         const val TOKEN_MESSAGE = "The token list could not be read. Try again."
         const val NETWORKS_MESSAGE = "The network settings could not be read. Try again."
         const val NETWORK_MESSAGE = "This network's settings could not be read. Try again."
+        const val STATUS_MESSAGE = "The network's status could not be read."
+        const val RPC_URL = "https://status.example.org"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
