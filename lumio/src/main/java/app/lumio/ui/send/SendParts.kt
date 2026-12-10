@@ -155,7 +155,7 @@ internal fun SendHeading(
         text = text,
         textAlign = textAlign,
         modifier = modifier.padding(top = top, bottom = bottom).spokenMint(text.text),
-        style = if (small) ClearAirType.titleXL.copy(fontSize = 22.sp, lineHeight = 27.sp) else if (fontSize.isSpecified) ClearAirType.titleXL.copy(fontSize = fontSize, lineHeight = fontSize * 1.125f) else ClearAirType.titleXL,
+        style = if (small) ClearAirType.titleXL.copy(fontSize = 22.sp, lineHeight = 27.sp) else if (fontSize.isSpecified) ClearAirType.titleXL.copy(fontSize = fontSize, lineHeight = fontSize * 1.25f) else ClearAirType.titleXL,
         color = LocalClearAirPalette.current.ink,
     )
 }

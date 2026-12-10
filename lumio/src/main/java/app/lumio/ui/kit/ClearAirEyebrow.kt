@@ -48,7 +48,7 @@ fun ClearAirEyebrow(
 
 /**
  * An eyebrow with a [total] at the end of its line, such as a group heading "ALGORAND APP · 2" with its value. The eyebrow never wraps: when the label and the total do
- * not fit on one line, the total moves under the label, aligned to the start. A null [total] is left out. The label's numbers stay on their words.
+ * not fit on one line, the total moves under the label, aligned to the start. A null [total] is left out. With [plainTotal] the total is one plain run in ink2, not an amount with its currency mark raised. The label's numbers stay on their words.
  */
 @Composable
 fun ClearAirEyebrowTotal(
@@ -60,6 +60,7 @@ fun ClearAirEyebrowTotal(
     top: Dp = 18.dp,
     totalTop: Dp = 0.dp,
     verticalAlignment: Alignment.Vertical = Alignment.Top,
+    plainTotal: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val gapPx = with(LocalDensity.current) { ClearAirSpacing.sm.roundToPx() }
@@ -72,14 +73,30 @@ fun ClearAirEyebrowTotal(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = verticalAlignment) {
                 ClearAirEyebrow(text = shown, modifier = Modifier.weight(1f), top = top, maxLines = 1)
                 if (total != null) {
-                    ClearAirAmount(text = total, hidden = totalHidden, style = totalStyle, modifier = Modifier.padding(top = totalTop))
+                    EyebrowTotal(total, totalHidden, totalStyle, plainTotal, Modifier.padding(top = totalTop))
                 }
             }
         } else {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ClearAirEyebrow(text = shown, top = top, maxLines = 1)
-                ClearAirAmount(text = total, hidden = totalHidden, style = totalStyle, modifier = Modifier.padding(top = totalTop))
+                EyebrowTotal(total, totalHidden, totalStyle, plainTotal, Modifier.padding(top = totalTop))
             }
         }
     }
+}
+
+/** The total of [ClearAirEyebrowTotal]: an amount, or with [plain] one run in ink2, with the same hidden mask and spoken amount. */
+@Composable
+private fun EyebrowTotal(total: String, hidden: Boolean, style: TextStyle, plain: Boolean, modifier: Modifier) {
+    if (!plain) {
+        ClearAirAmount(text = total, hidden = hidden, style = style, modifier = modifier)
+        return
+    }
+    Text(
+        text = if (hidden) HIDDEN_AMOUNT else total,
+        modifier = if (hidden) modifier else modifier.spokenMint(total),
+        style = style,
+        color = LocalClearAirPalette.current.ink2,
+        maxLines = 1,
+    )
 }

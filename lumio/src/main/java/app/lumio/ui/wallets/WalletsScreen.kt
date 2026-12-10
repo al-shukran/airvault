@@ -186,6 +186,7 @@ private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, ref
             total = totalUsd?.let { LocalFiat.current.amount(it) },
             totalHidden = !showTotal,
             totalStyle = HEADER_TOTAL_STYLE,
+            plainTotal = true,
             top = 14.dp,
             totalTop = 9.dp,
         )
