@@ -703,8 +703,9 @@ internal fun AlgorandSendRoute(
             loaded?.let { read ->
                 val rows = remember(leaseSends, read, own, wallet.addressBook) {
                     leaseSends.map { send ->
-                        val name = send.first().recipient?.let { addressNotesOf(it, ALGORAND_FAMILY, own, wallet.addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                        pendingLeaseRow(send, name, read.params.lastRound, ZoneId.systemDefault())
+                        pendingLeaseRow(send, read.params.lastRound, ZoneId.systemDefault()) { to ->
+                            addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                        }
                     }
                 }
                 AlgorandLeaseSheet(
@@ -936,7 +937,7 @@ internal fun algorandSlotReview(send: List<SendAttempt>, landing: Map<Int, Algor
     val slot = send.first().slot as AttemptSlot.Algorand
     val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val until = roundText(slot.lastValid)
-    val newest = send.filter { it.kind != AttemptKind.CANCEL }.maxByOrNull { it.index } ?: send.maxBy { it.index }
+    val newest = AlgorandCancel.sendOf(send) ?: send.maxBy { it.index }
     val what = slotAmountOf(newest)
     val to = slotRecipientOf(newest, names)
     val title = listOfNotNull("Send", what, to?.let { "to $it" }).joinToString(" ")
@@ -988,18 +989,19 @@ private fun slotRecipientOf(attempt: SendAttempt, names: (String) -> String?): S
 private fun clockOf(attempt: SendAttempt, zone: ZoneId): String = PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))
 
 /**
- * The Lease sheet's row of the pending send whose broadcasts are [send] ([AlgorandSlot.leaseSendsOf]), with the network at [lastRound]: the send's line
- * ([pendingLeaseLine], its recipient named [name]), the start of its lease, its valid rounds, and the sentence on its last valid round, with about how
- * many minutes remain until it at [ROUND_SECONDS] a round.
+ * The Lease sheet's row of the pending send whose broadcasts are [send] ([AlgorandSlot.leaseSendsOf]), with the network at [lastRound]: the line
+ * ([pendingLeaseLine]) of its newest attempt that is not a cancel ([AlgorandCancel.sendOf], as the cancel review names it, #3360), its recipient named
+ * by [names], the start of its lease, its valid rounds, and the sentence on its last valid round, with about how many minutes remain until it at
+ * [ROUND_SECONDS] a round.
  */
-internal fun pendingLeaseRow(send: List<SendAttempt>, name: String?, lastRound: Long, zone: ZoneId): PendingLeaseRow {
+internal fun pendingLeaseRow(send: List<SendAttempt>, lastRound: Long, zone: ZoneId, names: (String) -> String?): PendingLeaseRow {
     val first = send.first()
     val slot = first.slot as AttemptSlot.Algorand
     val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val minutes = Math.round((slot.lastValid - lastRound) * ROUND_SECONDS / SECONDS_PER_MINUTE).coerceAtLeast(1L)
     return PendingLeaseRow(
         sendId = checkNotNull(first.sendId),
-        line = pendingLeaseLine(send.firstOrNull { it.kind == AttemptKind.SEND } ?: first, name, zone),
+        line = (AlgorandCancel.sendOf(send) ?: first).let { shown -> pendingLeaseLine(shown, shown.recipient?.let(names), zone) },
         lease = "${AlgorandCancel.leaseStartOf(lease)} …",
         rounds = "${roundText(slot.firstValid)} – ${roundText(slot.lastValid)}",
         note = leaseNote(roundText(slot.lastValid), minutes),
