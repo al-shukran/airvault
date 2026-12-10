@@ -8,9 +8,11 @@ import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.BulkCap
 import app.lensly.core.wallet.Mnemonic
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.junit.After
@@ -191,6 +193,53 @@ class InternalAccountsTest {
         val accounts = internalAccountsOf(store, signingWalletId = null)
 
         assertEquals(InternalAccount(null, "Key 0", null, walletName = "Key"), accounts[addressKeyOf(store.accountAddress(id, 0))])
+    }
+
+    /** A Single Key account is named, in a review of its own wallet too, by the address its stored public key controls (#3142). */
+    @Test
+    fun aSingleKeyAccountIsNamedByTheAddressOfItsKey() {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val id = store.createSingleKey(name = "Key", privateKey = key, nowMs = 1L)
+        val real = AccountAddresses.addressOfPrivateKey(key)
+
+        assertEquals(real, store.accountAddress(id, 0))
+        assertEquals(listOf(real), store.addresses(id, 1))
+        assertEquals(listOf(real), assertNotNull(store.ethereumAccounts(id)).addresses)
+        assertEquals(InternalAccount(null, "Key 0", null), internalAccountsOf(store, signingWalletId = id)[addressKeyOf(real)])
+        assertEquals(InternalAccount(null, "Key 0", null, walletName = "Key"), internalAccountsOf(store, signingWalletId = null)[addressKeyOf(real)])
+    }
+
+    /**
+     * A Single Key META record that holds another key's address, in the form of the record before #3142 ("0x" and 40 hexadecimal digits in
+     * place of the public key), is unreadable: the address is not shown or named as the account, and neither is the key's own (#3142).
+     */
+    @Test
+    fun aSingleKeyRecordHoldingAnAddressInPlaceOfItsKeyNamesNoAccount() {
+        val secret = ByteArray(32) { (it + 1).toByte() }
+        val id = store.createSingleKey(name = "Key", privateKey = secret, nowMs = 1L)
+        val real = AccountAddresses.addressOfPrivateKey(secret)
+        val foreign = AccountAddresses.addressOfPrivateKey(ByteArray(32) { (it + 2).toByte() })
+        val withAddress = WalletRecords.writeBytes { out ->
+            out.writeByte(7)
+            out.writeByte(WalletKind.SINGLE_KEY.wire)
+            out.writeUTF("Key")
+            out.writeLong(1L)
+            out.writeBoolean(false)
+            out.writeInt(1)
+            out.writeBoolean(true)
+            out.writeBoolean(true)
+            out.writeByte(0)
+            out.writeUTF(foreign)
+        }
+        session.putRecord(id, WalletRecords.META, withAddress)
+
+        assertNull(store.meta(id))
+        assertNull(store.ethereumAccounts(id))
+        assertFailsWith<IllegalArgumentException> { store.accountAddress(id, 0) }
+        assertFailsWith<IllegalArgumentException> { store.addresses(id, 1) }
+        val accounts = internalAccountsOf(store, signingWalletId = null)
+        assertNull(accounts[addressKeyOf(foreign)])
+        assertNull(accounts[addressKeyOf(real)])
     }
 
     @Test

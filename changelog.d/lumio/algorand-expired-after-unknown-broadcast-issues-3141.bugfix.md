@@ -1,0 +1,1 @@
+After a send whose first broadcast got no readable answer, an Algorand transaction past its last valid round, or a Solana setup past its blockhash window, no longer says the network never received it; the failure page says only that the signed transaction can no longer be sent.

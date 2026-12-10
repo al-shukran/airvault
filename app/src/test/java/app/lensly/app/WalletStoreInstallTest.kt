@@ -327,6 +327,8 @@ class WalletStoreInstallTest {
             accountCount = 1,
             masterFingerprintHex = wallet.masterFingerprintHex,
             accountKeys = listOf(wallet.accountXpub(0)),
+            // The META record names the three App records written below (#3044).
+            appRecords = setOf(WalletApp.BITCOIN, WalletApp.SOLANA, WalletApp.ALGORAND),
         )
         session.putRecord(id, WalletRecords.META, WalletRecords.encodeMeta(meta))
         val bitcoin = BitcoinAccountRecord(

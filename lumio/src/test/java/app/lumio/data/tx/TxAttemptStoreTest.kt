@@ -21,6 +21,7 @@ import app.lumio.btc.BtcSpendable
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSignedCancel
 import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
 import app.lumio.recordBtcBroadcast
@@ -306,6 +307,30 @@ class TxAttemptStoreTest {
         assertEquals(BigInteger.valueOf(2_400_000_000L), attempt.maxFeePerGas)
     }
 
+    /** The cancel Lensly signed with a send is kept in the send's sealed attempt, with its fee and the time Lumio read it (#2806); a send with none keeps none. */
+    @Test
+    fun anEvmSendKeepsTheCancelLenslySignedWithItInItsAttempt() = runBlocking {
+        val send = evmSend()
+        // A cancel as EvmCancel.presigned builds it. Its sender is EVM_TO here, since a transaction needs an EIP-55 address; the store does not read it.
+        val cancel = PreparedSend(
+            chain = sepolia, index = 0, from = EVM_TO, to = EVM_TO, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000L),
+            maxFeePerGas = BigInteger.valueOf(3_400_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+            sendId = SEND,
+        )
+        val raw = ByteArray(110) { (it + 7).toByte() }
+        val signed = EvmSignedCancel(cancel, ByteArray(65) { 1 }, raw, signedAtMs = 1_700_000_000_000L)
+
+        store.recordEvmBroadcast(send, hashOf(1), cancel = signed)
+        store.recordEvmBroadcast(evmSend().let { it.withFees(42, it.gasLimit, it.maxFeePerGas, it.maxPriorityFeePerGas) }, hashOf(2))
+
+        val kept = assertNotNull(store.attempts(SEND).first().presignedCancel)
+        assertEquals(raw.toHex(), kept.raw)
+        assertEquals(cancel.maxFeePerGas, kept.maxFeePerGas)
+        assertEquals(AttemptFeeDetail.Evm(cancel.maxPriorityFeePerGas, BigInteger.valueOf(21_000L), legacy = false), kept.feeDetail)
+        assertEquals(1_700_000_000_000L, kept.signedAtMs)
+        assertEquals(kept, store.attemptOf(hashOf(1))?.attempt?.presignedCancel)
+        assertNull(store.attemptOf(hashOf(2))?.attempt?.presignedCancel)    }
+
     @Test
     fun anEvmTokenBroadcastKeepsTheTokenWithItsContractInLowerCase() = runBlocking {
         val usdc = Token(chainId = sepolia.chainId, contract = USDC, symbol = "USDC", name = "USD Coin", decimals = 6)
@@ -320,7 +345,7 @@ class TxAttemptStoreTest {
 
     /** A broadcast as the send route runs it, of the send [evmSend] with hash [hashOf] 1, the network's reply being [reply]. */
     private fun broadcastEvm(reply: suspend () -> String): String = runBlocking {
-        recordedEvmBroadcast(session, WALLET, evmSend(), hashOf(1), store, reply)
+        recordedEvmBroadcast(session, WALLET, evmSend(), hashOf(1), store, broadcast = reply)
     }
 
     private fun unknownOutcome(): Nothing = throw RpcFailure(RpcFailure.Reason.MALFORMED, "mismatch", ProviderError.Unreadable("mismatch"))

@@ -136,7 +136,7 @@ internal object DebugDemoData {
     fun signedMachine(failed: Boolean): SubmitMachine<PairedSignature<ByteArray>, String> = SubmitMachine(
         signed = demoSignature(),
         broadcast = { signed -> if (failed) throw IOException("The demo network refused the transaction.") else "0x" + signed.value.joinToString("") { "%02x".format(it) }.padEnd(64, 'a') },
-        describe = { SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
+        describe = { _, _ -> SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
     )
 
     /** The demo's signature, with the island's acceptance. Its facts are all true, so the island accepts them. */

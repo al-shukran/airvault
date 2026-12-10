@@ -212,6 +212,32 @@ class EvmReviewTest {
         assertTrue(review.warnings.isEmpty())
     }
 
+    /**
+     * #2762 T3: the revoke Lumio builds, pinned byte for byte in Lumio's EvmRevokeTest (REVOKE_PAYLOAD): an EIP-1559 transaction to USDC of value 0
+     * with approve(SPENDER, 0). Lensly reads it as an approval of 0 and warns of nothing.
+     */
+    @Test
+    fun lumiosRevokeReadsAsApprovingZeroWithNoWarning() {
+        val payload = "0x02f86d0107843b9aca0084b2d05e0083010d8894a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4880b844" +
+            "095ea7b3000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000" +
+            "00000000c0"
+        val request = EthSignRequest(
+            requestId = null,
+            signData = Numeric.hexStringToByteArray(payload),
+            dataType = DataType.TYPED_TRANSACTION,
+            chainId = 1,
+            derivationPath = PATH,
+            sourceFingerprint = null,
+            address = null,
+            origin = "Lumio",
+        )
+
+        val review = reviewOf(EvmRequestParser.parsedOf(request))
+
+        assertEquals("Approves $SPENDER to spend 0 USDC.", review.summary.text())
+        assertTrue(review.warnings.isEmpty(), "warnings: ${review.warnings.map { it.message }}")
+    }
+
     @Test
     fun aSetApprovalForAllGrantIsDangerAndNamesItsCheck() {
         val review = reviewOf(txParsed(NFT, ContractCall.SetApprovalForAll(SPENDER, true).encode()!!))

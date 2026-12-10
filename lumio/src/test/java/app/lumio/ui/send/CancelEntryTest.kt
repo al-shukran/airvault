@@ -36,7 +36,7 @@ class CancelEntryTest {
 
     @Test
     fun theSentScreensCancelRowOpensTheCancel() {
-        val machine = SubmitMachine<Unit, String>(Unit, { "0x" + "ab".repeat(32) }, { SubmitFailure(it.message.orEmpty()) }).also { runBlocking { it.submit() } }
+        val machine = SubmitMachine<Unit, String>(Unit, { "0x" + "ab".repeat(32) }, { e, _ -> SubmitFailure(e.message.orEmpty()) }).also { runBlocking { it.submit() } }
         var cancels = 0
         compose.setContent {
             LumenTheme {

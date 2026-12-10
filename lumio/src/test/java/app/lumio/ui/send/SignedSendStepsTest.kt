@@ -34,7 +34,7 @@ class SignedSendStepsTest {
     private fun machine(broadcasts: AtomicInteger): SubmitMachine<Unit, String> = SubmitMachine(
         Unit,
         { broadcasts.incrementAndGet(); "id" },
-        { SubmitFailure(it.message.orEmpty()) },
+        { e, _ -> SubmitFailure(e.message.orEmpty()) },
         clock = { 0L },
     )
 
@@ -89,7 +89,7 @@ class SignedSendStepsTest {
     }
 
     private fun failing(error: Exception): SubmitMachine<Unit, String> =
-        SubmitMachine(Unit, { throw error }, { SubmitFailure("The endpoint did not answer.") }, clock = { 0L })
+        SubmitMachine(Unit, { throw error }, { _, _ -> SubmitFailure("The endpoint did not answer.") }, clock = { 0L })
 
     @Test
     fun aBroadcastThatMayHaveLeftDoesNotSayNothingWasSent() {
@@ -129,7 +129,7 @@ class SignedSendStepsTest {
         val refused = SubmitMachine<Unit, String>(
             Unit,
             { throw ProviderError.Fatal("The endpoint returned a JSON-RPC error.") },
-            { SubmitFailure("The endpoint returned a JSON-RPC error.", retryable = false) },
+            { _, _ -> SubmitFailure("The endpoint returned a JSON-RPC error.", retryable = false) },
             clock = { 0L },
         )
         show(refused, seconds = 0)
@@ -153,7 +153,7 @@ class SignedSendStepsTest {
                 if (attempts.incrementAndGet() == 1) throw ProviderError.Transient(SocketTimeoutException("timeout"))
                 throw ProviderError.Fatal("The blockhash expired.")
             },
-            { SubmitFailure("The endpoint did not answer.", retryable = it is ProviderError.Transient) },
+            { e, _ -> SubmitFailure("The endpoint did not answer.", retryable = e is ProviderError.Transient) },
             clock = { 0L },
         )
         show(machine, seconds = 0)

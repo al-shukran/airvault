@@ -25,7 +25,6 @@ import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.AddressNotes
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
-import app.lensly.app.isolated
 import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
@@ -54,7 +53,6 @@ import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
-import app.lumio.headingWithRecipient
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
@@ -68,10 +66,14 @@ import app.lumio.pair.ownAccountsOf
 import app.lumio.rememberTransactions
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.FeeCheck
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.algorandOwnChoices
+import app.lumio.send.notSentWords
+import app.lumio.send.sendAccountNameOf
+import app.lumio.send.sendHeading
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
@@ -140,12 +142,14 @@ private const val EXPIRED = "The transaction expired before the network received
 /**
  * The words of a failed Algorand submission. A refusal by the node keeps [BROADCAST_FAILED]. An answer that cannot be read is a [ProviderError.Fatal]
  * too, but the node may have taken the transaction, so it gets its own words, which agree with the page's "couldn't confirm" heading. A transaction
- * past its last valid round ([AlgorandSendExpired]) can never be accepted: it gets [EXPIRED], and the screen offers no retry of the same bytes.
+ * past its last valid round ([AlgorandSendExpired]) can never be accepted: it gets [EXPIRED], and the screen offers no retry of the same bytes. After an
+ * [unknown] outcome an earlier broadcast may have reached the network, so that expiry gets [NO_LONGER_SENDABLE], which does not say the network never
+ * received it (#3141), and a refusal gets [notSentWords] (#3145).
  */
-internal fun algorandFailure(error: Throwable): SubmitFailure = when {
-    error is AlgorandSendExpired -> SubmitFailure(EXPIRED, retryable = false)
-    error is ProviderError.Fatal && error !is ProviderError.Unreadable -> SubmitFailure(BROADCAST_FAILED)
-    else -> SubmitFailure(AlgorandSend.ownerWords(error, BROADCAST_FAILED))
+internal fun algorandFailure(error: Throwable, unknown: Boolean): SubmitFailure = when {
+    error is AlgorandSendExpired -> SubmitFailure(if (unknown) NO_LONGER_SENDABLE else EXPIRED, retryable = false)
+    error is ProviderError.Fatal && error !is ProviderError.Unreadable -> SubmitFailure(notSentWords(BROADCAST_FAILED, unknown))
+    else -> SubmitFailure(AlgorandSend.ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
 }
 
 /**
@@ -256,7 +260,8 @@ internal fun AlgorandSendRoute(
     val address = AlgorandAccount.addressOf(signer)
     val network = if (mode.holds(ALGORAND_TESTNET.testnet)) ALGORAND_TESTNET else ALGORAND_MAINNET
     val networkLabel = if (network.testnet) "Algorand Testnet" else "Algorand Mainnet"
-    val fromName = "Account ${accountIndex + 1}"
+    val accountName = sendAccountNameOf(wallet, wallet.algorandNames, accountIndex)
+    val fromName = accountName.label
     val scheduler = readScheduler ?: app.nativeSchedulerFor(session)
 
     var step by remember { mutableStateOf<AlgorandSendStep>(if (optInAssetId == null) AlgorandSendStep.Recipient else AlgorandSendStep.Reading) }
@@ -616,7 +621,7 @@ internal fun AlgorandSendRoute(
             val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
             val canShow = balance != null && feeRow?.ticked != false
             SendReviewPage(
-                heading = algorandReviewHeading(current.plan, selected, fromName, notes),
+                heading = algorandReviewHeading(current.plan, selected, accountName.lenslyName, notes),
                 toTitle = toName,
                 toIndex = if (optIn) null else notes?.internal?.placeMark(),
                 toDetail = if (optIn) "Your account" else notes?.let(::notesDetail).orEmpty(),
@@ -855,10 +860,13 @@ internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendP
     }
 }
 
-/** The heading of an Algorand review: the opt-in question for [asset], or the send of its amount from [fromName] to the recipient [notes] name. */
-internal fun algorandReviewHeading(plan: AlgorandSendPlan, asset: AlgorandAsset, fromName: String, notes: AddressNotes?): AnnotatedString =
+/**
+ * The heading of an Algorand review: the opt-in question for [asset], or the send of its amount to the recipient [notes] name, from [lenslyName] when
+ * the name Lensly shows for the sending account is known ([sendHeading]).
+ */
+internal fun algorandReviewHeading(plan: AlgorandSendPlan, asset: AlgorandAsset, lenslyName: String?, notes: AddressNotes?): AnnotatedString =
     if (plan is AsaSendPlan && plan.isOptIn) {
         AnnotatedString("Opt In to ${asset.symbol} (ASA ${asset.assetId})?")
     } else {
-        headingWithRecipient("Send ${AlgorandAssets.amountText(plan, asset.symbol, asset.decimals)} from ${isolated(fromName)} to ", nameWithEnds(notes, plan.toAddress))
+        sendHeading(AlgorandAssets.amountText(plan, asset.symbol, asset.decimals), lenslyName, nameWithEnds(notes, plan.toAddress))
     }

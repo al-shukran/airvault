@@ -1,6 +1,7 @@
 package app.lensly.ui.sign
 
 import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +33,9 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -39,6 +44,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.theme.LenslyPillShape
 import kotlinx.coroutines.Job
@@ -53,6 +60,9 @@ const val HOLD_TO_SIGN = "Hold to Sign"
 
 /** The label of the control when it signs a send and its cancel together (#2806). */
 const val HOLD_TO_SIGN_BOTH = "Hold to Sign Both"
+
+/** The test tag of the bar that fills while the control is held. */
+internal const val HOLD_TO_SIGN_FILL_TAG = "hold-to-sign-fill"
 
 /** How long the control must be held before it signs. */
 const val HOLD_TO_SIGN_MILLIS = 1_200
@@ -70,9 +80,19 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * through a covering window starts no hold, and a covering window that appears mid-press cancels the hold. While [enabled] is
  * false the control takes no press at all, and it reads as disabled. [label] names what one hold signs.
  *
+ * On both routes below, a hold starts only while Lensly's window has focus, and the window losing focus (to a dialog, the
+ * notification shade, or another app's window that takes focus, such as an opened bubble or a floating window) ends the hold at
+ * once and leaves no bar behind, also when focus comes back before the next frame. Focus coming back does not resume it: a fresh
+ * hold is needed (#3089).
+ *
  * TalkBack and switch access reach the control through its long-press action, which [enabled] alone exposes; it has no click
  * action, so a double tap does nothing. The long-press action runs the same full fill over [HOLD_TO_SIGN_MILLIS] before [onSign].
  * The control becoming disabled during that fill cancels it, and a touch press that starts takes the bar over and cancels it too.
+ * The long-press action carries no touch, so it has no covering-window flags to read. Lensly's window hides other apps' overlay
+ * windows (MainActivity), and another app's activity over Lensly pauses it: a paused Lensly refuses the long-press action, and a
+ * pause during the fill cancels it, as a covering window cancels a touch hold. A window that covers Lensly without pausing it or
+ * taking its focus (another app's picture-in-picture window, a bubble or a floating window can do that) is not seen by the
+ * long-press action (#3089).
  */
 @Composable
 internal fun HoldToSignButton(
@@ -88,14 +108,42 @@ internal fun HoldToSignButton(
     val currentOnSign by rememberUpdatedState(onSign)
     val currentEnabled by rememberUpdatedState(enabled)
     val scope = rememberCoroutineScope()
-    // The hold started by the long-press action, which has no finger to lift.
+    // The hold started by the long-press action, which has no finger to lift, and the hold started by a finger.
     var assistiveHold by remember { mutableStateOf<Job?>(null) }
+    var touchHold by remember { mutableStateOf<Job?>(null) }
     // A hold that is cut off by the control becoming disabled leaves no bar behind.
     LaunchedEffect(enabled) {
         if (!enabled) {
             assistiveHold?.cancel()
             fill.snapTo(0f)
         }
+    }
+    // Lensly's window loses focus when another window takes it. Without focus no hold starts. Each loss ends a running hold at
+    // once, from the view root's own focus callback, so a loss that focus comes back from before the next frame ends it too.
+    val windowInfo = LocalWindowInfo.current
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val onFocusChange = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (!focused) {
+                assistiveHold?.cancel()
+                touchHold?.cancel()
+                scope.launch { fill.snapTo(0f) }
+            }
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(onFocusChange)
+        onDispose { view.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(onFocusChange) }
+    }
+    // Another app's activity over Lensly pauses it. A pause ends a long-press hold and leaves no bar behind.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && assistiveHold?.isActive == true) {
+                assistiveHold?.cancel()
+                scope.launch { fill.snapTo(0f) }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
     Box(
         modifier = modifier
@@ -107,11 +155,15 @@ internal fun HoldToSignButton(
                 role = Role.Button
                 if (enabled) {
                     onLongClick {
+                        // A paused Lensly, as under another app's activity, or a window without focus takes no long press.
+                        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !windowInfo.isWindowFocused) {
+                            return@onLongClick false
+                        }
                         assistiveHold?.cancel()
                         tick.tap()
                         assistiveHold = scope.launch {
                             fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
-                            if (!currentEnabled) return@launch
+                            if (!currentEnabled || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             currentOnSign()
                             fill.animateTo(0f, tween(RELEASE_MILLIS))
@@ -128,12 +180,16 @@ internal fun HoldToSignButton(
                 coroutineScope {
                     while (true) {
                         awaitPointerEventScope { awaitUnobscuredDown() }
+                        // A window without focus takes no press. Only a new press starts a hold, so a finger already down when
+                        // focus comes back, or when a hold ended on a focus loss, starts none.
+                        if (!windowInfo.isWindowFocused) continue
                         tick.tap()
                         val hold = launch {
                             fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             currentOnSign()
                         }
+                        touchHold = hold
                         awaitPointerEventScope { waitForUpUnlessObscured() }
                         hold.cancel()
                         fill.animateTo(0f, tween(RELEASE_MILLIS))
@@ -146,6 +202,7 @@ internal fun HoldToSignButton(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
+                .testTag(HOLD_TO_SIGN_FILL_TAG)
                 .fillMaxHeight()
                 .fillMaxWidth(fill.value)
                 .background(MaterialTheme.colorScheme.primary),

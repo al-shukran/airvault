@@ -75,6 +75,26 @@ data class EvmTx(val from: String, val to: String?, val valueWei: BigInteger)
 /** One event of a receipt: the contract [address] that emitted it, its [topics] and its [data], all in lower-case hex. */
 data class EvmLog(val address: String, val topics: List<String>, val data: String)
 
+/**
+ * The ERC-20 Approval events that [owners] emitted through the token contracts [tokens] on [net], from block [fromBlock] to [toBlock] (both included),
+ * read with `eth_getLogs`. At least one token and one owner, each an EVM address. The answer is read fail-closed in `app.lumio.data.rpc.EvmCalls`: an
+ * answer that is not a list of Approval events of the asked tokens and owners in the asked blocks is a malformed answer, never an empty list.
+ */
+class ApprovalLogs(net: NetworkId, val tokens: List<String>, val owners: List<String>, val fromBlock: Long, val toBlock: Long) :
+    Request<List<ApprovalLog>>(net, Ops.EVM_LOGS) {
+    init {
+        require(tokens.isNotEmpty() && tokens.all { EVM_ADDRESS.matches(it) }) { "Not a list of token contracts." }
+        require(owners.isNotEmpty() && owners.all { EVM_ADDRESS.matches(it) }) { "Not a list of owner addresses." }
+        require(fromBlock in 0..toBlock) { "Not a block range." }
+    }
+}
+
+/**
+ * One Approval event: [owner] set what [spender] may take of the token [token], in block [blockNumber]. Addresses in lower case. The event's amount is
+ * not read: only an allowance read says what a spender may take now.
+ */
+data class ApprovalLog(val token: String, val owner: String, val spender: String, val blockNumber: Long)
+
 /** The number of the newest block the endpoint holds (`eth_blockNumber`). An EVM history row's confirmations are counted from it (#3071). */
 class HeadBlock(net: NetworkId) : Request<Long>(net, Ops.EVM_HEAD_BLOCK)
 
@@ -199,13 +219,15 @@ data class TrendingList(val coins: List<TrendingCoin>, val asOfMs: Long)
 
 /**
  * A read-only contract call on an EVM network: [data] is the call's encoded input (a selector and its arguments) sent to [to], at the latest
- * block. The answer is the call's return data as hex text, `0x` when the address holds no code. Lumio uses it for token balances and token
- * metadata, and the arguments it sends are public: an owner's address, a token contract, and nothing that is secret.
+ * block. The answer is the call's return data as hex text, `0x` when the address holds no code. Lumio uses it for token balances, token
+ * metadata and allowances, and the arguments it sends are public: an owner's address, a token contract, and nothing that is secret. With
+ * [minBlock], only an endpoint that holds that block answers (#3179), as one behind it would answer from older state.
  */
-class ContractCall(net: NetworkId, val to: String, val data: String) : Request<String>(net, Ops.EVM_CALL) {
+class ContractCall(net: NetworkId, val to: String, val data: String, val minBlock: Long? = null) : Request<String>(net, Ops.EVM_CALL) {
     init {
         require(EVM_ADDRESS.matches(to)) { "Not an EVM address." }
         require(HEX_DATA.matches(data)) { "The call data is not hex." }
+        require(minBlock == null || minBlock >= 0) { "Not a block number." }
     }
 }
 

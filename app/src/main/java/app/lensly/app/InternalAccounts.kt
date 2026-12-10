@@ -10,11 +10,16 @@ import app.lensly.core.solana.SolanaAccount
  * adds the signing wallet's receive and change addresses as its open seed derives them.
  * An account is named by its Display Name and label when it has them. A Solana or Algorand account has no profile, so it keeps its Auto-Name,
  * as the pairing names it. [signingWalletId] is the wallet a review is open for. Its accounts carry no wallet name, since the review names that
- * wallet already, and every other wallet's accounts name their wallet. Null names every wallet.
+ * wallet already, and every other wallet's accounts name their wallet. Null names every wallet. A wallet whose account profile record cannot be
+ * read names no account, as a wallet that cannot be read names none, so no account is named with a default in place of its profile (#3187).
  */
 fun internalAccountsOf(store: WalletStore, signingWalletId: String?): Map<String, InternalAccount> = buildMap {
     store.list().forEach { listed ->
-        val ethereum = store.ethereumAccounts(listed.id) ?: return@forEach
+        val ethereum = try {
+            store.ethereumAccounts(listed.id)
+        } catch (e: UnreadableWallet) {
+            null
+        } ?: return@forEach
         val walletName = listed.name.takeUnless { listed.id == signingWalletId }
         val base = ethereum.meta.autoNameBase
         ethereum.addresses.forEachIndexed { index, address ->

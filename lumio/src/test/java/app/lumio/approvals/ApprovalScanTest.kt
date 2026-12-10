@@ -1,0 +1,274 @@
+package app.lumio.approvals
+
+import app.lumio.data.FakeClock
+import app.lumio.data.FakeKvDao
+import app.lumio.data.cache.Cache
+import app.lumio.data.cache.CacheKeys
+import app.lumio.data.provider.ApprovalLog
+import app.lumio.data.provider.ProviderError
+import app.lumio.evm.EvmChain
+import java.math.BigInteger
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The approvals scan of #2762 T4 over a fake chain: it lists only what an allowance read shows open, and any gap leaves the network incomplete. */
+class ApprovalScanTest {
+    private val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+    private val base = EvmChain(8453L, "Base", "ETH", 18, testnet = false, explorerUrl = null)
+    private val usdc = "0x" + "a0".repeat(20)
+    private val dai = "0x" + "6b".repeat(20)
+    private val owner = "0x" + "1a".repeat(20)
+    private val other = "0x" + "2b".repeat(20)
+    private val permit2 = "0x" + "30".repeat(20)
+    private val router = "0x" + "3c".repeat(20)
+    private val unlimited = BigInteger.TWO.pow(256) - BigInteger.ONE
+
+    /** A chain whose node holds blocks up to [nodeHead]: a read past it fails, as `EvmCalls` refuses a lagging endpoint (#3168). */
+    private class FakeChain(var head: Long) : ApprovalReads {
+        var nodeHead: Long? = null
+        val events = ArrayList<ApprovalLog>()
+        val allowances = HashMap<Triple<String, String, String>, BigInteger>()
+        val windows = ArrayList<LongRange>()
+        var failWindow: (LongRange) -> Boolean = { false }
+        var maxEvents = Int.MAX_VALUE
+        var allowanceFails = false
+        val allowanceReads = ArrayList<Triple<String, String, String>>()
+
+        /** The head of the node that answers allowance reads, null for [head]. It answers as of its head, so an approval after it reads 0 there. */
+        var allowanceNodeHead: Long? = null
+        val approvedAt = HashMap<Triple<String, String, String>, Long>()
+        val allowanceMinBlocks = ArrayList<Long>()
+
+        override suspend fun head(chain: EvmChain): Long = head
+
+        override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> {
+            val range = fromBlock..toBlock
+            windows += range
+            if (toBlock > (nodeHead ?: head)) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+            if (failWindow(range)) throw ProviderError.Transient()
+            val found = events.filter { it.blockNumber in range && it.token in tokens && it.owner in owners }
+            if (found.size > maxEvents) throw ProviderError.Fatal("The answer is too large to read.")
+            return found
+        }
+
+        override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger {
+            val key = Triple(token, owner, spender)
+            allowanceReads += key
+            allowanceMinBlocks += minBlock
+            if (allowanceFails) throw ProviderError.Transient()
+            // As EvmCalls refuses a call on an endpoint behind the asked block (#3179).
+            val nodeHead = allowanceNodeHead ?: head
+            if (nodeHead < minBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+            if ((approvedAt[key] ?: 0L) > nodeHead) return BigInteger.ZERO
+            return allowances[key] ?: BigInteger.ZERO
+        }
+    }
+
+    private val store = Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L))
+    private val cache = ApprovalCache(store)
+
+    private fun FakeChain.approve(block: Long, token: String, spender: String, allowance: BigInteger, by: String = owner) {
+        events += ApprovalLog(token, by, spender, block)
+        allowances[Triple(token, by, spender)] = allowance
+        approvedAt[Triple(token, by, spender)] = block
+    }
+
+    private fun scan(chain: FakeChain, tokens: List<String> = listOf(usdc, dai), owners: List<String> = listOf(owner)) =
+        runBlocking { ApprovalScan(chain, cache).network(ethereum, tokens, owners) }
+
+    @Test
+    fun aCompleteScanListsEachApprovalWithItsCurrentAllowance() {
+        val chain = FakeChain(head = 20_000_000L)
+        chain.approve(12_000_000L, usdc, permit2, unlimited)
+        chain.approve(19_000_000L, dai, router, BigInteger.valueOf(500))
+        chain.approve(19_500_000L, dai, router, BigInteger.valueOf(500), by = other)
+
+        assertEquals(
+            ApprovalCheck.Done(
+                listOf(
+                    ApprovalRow(1L, usdc, owner, permit2, unlimited),
+                    ApprovalRow(1L, dai, owner, router, BigInteger.valueOf(500)),
+                ),
+            ),
+            scan(chain),
+        )
+        // The whole history was asked in one window, from block 0.
+        assertEquals(listOf(0L..20_000_000L), chain.windows)
+    }
+
+    @Test
+    fun theRowShowsTheAllowanceReadNotWhatTheEventSet() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        // Part of the allowance was spent since: the read says what is left.
+        chain.allowances[Triple(usdc, owner, permit2)] = BigInteger.valueOf(7)
+
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, BigInteger.valueOf(7)))), scan(chain))
+    }
+
+    @Test
+    fun aRevokedApprovalIsDropped() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.approve(20L, dai, router, unlimited)
+        // The unlimited USDC approval was revoked: its allowance is now 0.
+        chain.allowances[Triple(usdc, owner, permit2)] = BigInteger.ZERO
+
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, dai, owner, router, unlimited))), scan(chain))
+        assertEquals(listOf(Triple(usdc, owner, permit2), Triple(dai, owner, router)), chain.allowanceReads)
+    }
+
+    @Test
+    fun aFailedAllowanceReadLeavesTheNetworkIncomplete() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.allowanceFails = true
+
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+    }
+
+    /** #3179: a node behind the head could answer an allowance from before the approval, as 0, so its read fails and the network is incomplete. */
+    @Test
+    fun anAllowanceFromANodeBehindTheHeadLeavesTheNetworkIncomplete() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(990L, usdc, permit2, unlimited)
+        chain.allowanceNodeHead = 980L
+
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        // The allowance is asked of a node that holds the head.
+        assertEquals(listOf(1_000L), chain.allowanceMinBlocks)
+
+        chain.allowanceNodeHead = null
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
+    }
+
+    @Test
+    fun aFailedWindowIsReadAgainAtHalfItsSizeAndTheNextOneDoubles() {
+        val chain = FakeChain(head = 9_999L)
+        chain.approve(9_000L, usdc, permit2, unlimited)
+        // The endpoint refuses a range over 3,000 blocks.
+        chain.failWindow = { it.last - it.first + 1 > 3_000 }
+
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
+        val read = chain.windows.filter { it.last - it.first + 1 <= 3_000 }
+        // The read windows follow each other with no gap from block 0 to the head.
+        assertEquals(0L, read.first().first)
+        assertEquals(9_999L, read.last().last)
+        read.zipWithNext().forEach { (a, b) -> assertEquals(a.last + 1, b.first) }
+        assertEquals(listOf(0L..9_999L, 0L..4_999L, 0L..2_499L, 2_500L..7_499L, 2_500L..4_999L), chain.windows.take(5))
+    }
+
+    @Test
+    fun aWindowThatFailsEvenAtOneBlockLeavesTheNetworkIncomplete() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.failWindow = { 500L in it }
+
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        assertTrue(chain.windows.contains(500L..500L))
+        // Blocks before the failed one count as read; the failed block is read again next time.
+        assertEquals(499L, runBlocking { cache.read(1L, owner) }!!.scannedTo)
+        chain.failWindow = { false }
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
+        assertEquals(500L..1_000L, chain.windows.last())
+    }
+
+    @Test
+    fun aLaggingNodeLeavesTheNetworkIncompleteAndItsGapIsReadAgain() {
+        val chain = FakeChain(head = 10_000L)
+        chain.nodeHead = 9_000L
+        chain.approve(9_500L, usdc, permit2, unlimited)
+
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        // Nothing past the node's head counts as read.
+        assertEquals(9_000L, runBlocking { cache.read(1L, owner) }!!.scannedTo)
+
+        chain.nodeHead = null
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
+    }
+
+    @Test
+    fun anAnswerTooLargeToReadIsReadInSmallerWindowsAndOneBlockTooLargeIsIncomplete() {
+        val chain = FakeChain(head = 1_000L)
+        val spenders = (1..3).map { "0x" + "4$it".repeat(20) }
+        spenders.forEachIndexed { i, spender -> chain.approve(100L + i * 300, usdc, spender, BigInteger.ONE) }
+        chain.maxEvents = 1
+
+        assertEquals(ApprovalCheck.Done(spenders.map { ApprovalRow(1L, usdc, owner, it, BigInteger.ONE) }), scan(chain))
+
+        // Two events in one block cannot be split by a smaller window.
+        val crowded = FakeChain(head = 1_000L)
+        crowded.maxEvents = 1
+        crowded.approve(700L, dai, permit2, BigInteger.ONE)
+        crowded.approve(700L, dai, router, BigInteger.ONE)
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { ApprovalScan(crowded, ApprovalCache(store)).network(base, listOf(dai), listOf(owner)) })
+    }
+
+    @Test
+    fun theLast64BlocksAreReadAgainNextTime() {
+        val chain = FakeChain(head = 10_000L)
+        assertEquals(ApprovalCheck.Done(emptyList()), scan(chain))
+        assertEquals(10_000L - 64, runBlocking { cache.read(1L, owner) }!!.scannedTo)
+
+        // A reorganisation put an approval in a block the first check had read.
+        chain.approve(9_990L, usdc, permit2, unlimited)
+        chain.head = 10_100L
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
+        assertEquals(9_937L..10_100L, chain.windows.last())
+    }
+
+    @Test
+    fun aCachedCandidateIsReadAgainWithoutItsEvent() {
+        val chain = FakeChain(head = 10_000L)
+        chain.approve(100L, usdc, permit2, unlimited)
+        scan(chain)
+        chain.events.clear()
+        chain.head = 20_000L
+
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
+        assertEquals(9_937L..20_000L, chain.windows.last())
+    }
+
+    @Test
+    fun aChangedTokenSetRestartsAtBlockZero() {
+        val chain = FakeChain(head = 10_000L)
+        chain.approve(100L, usdc, permit2, unlimited)
+        scan(chain, tokens = listOf(usdc))
+        val link = "0x" + "51".repeat(20)
+        chain.approve(200L, link, router, unlimited)
+
+        assertEquals(
+            ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited), ApprovalRow(1L, link, owner, router, unlimited))),
+            scan(chain, tokens = listOf(usdc, link)),
+        )
+        assertEquals(0L..10_000L, chain.windows.last())
+    }
+
+    @Test
+    fun networksAreCheckedApartAndAnIncompleteOneNeverReadsAsDone() {
+        val chain = object : ApprovalReads {
+            val good = FakeChain(head = 1_000L).apply { approve(10L, usdc, permit2, unlimited) }
+            val bad = FakeChain(head = 1_000L).apply { failWindow = { true } }
+
+            fun of(c: EvmChain) = if (c.chainId == 1L) good else bad
+            override suspend fun head(chain: EvmChain) = of(chain).head(chain)
+            override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long) =
+                of(chain).logs(chain, tokens, owners, fromBlock, toBlock)
+            override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long) =
+                of(chain).allowance(chain, token, owner, spender, minBlock)
+        }
+        val states = runBlocking {
+            ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, listOf(usdc)), ApprovalTarget(base, listOf(usdc))), listOf(owner)).toList()
+        }
+
+        assertEquals(mapOf(1L to ApprovalCheck.Waiting, 8453L to ApprovalCheck.Waiting), states.first())
+        assertEquals(
+            mapOf(1L to ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), 8453L to ApprovalCheck.Incomplete),
+            states.last(),
+        )
+        assertTrue(states.none { it[8453L] is ApprovalCheck.Done })
+    }
+}

@@ -198,7 +198,7 @@ A vendor may ship a signer without a wallet side (for example, when the vendor r
 
 Chain apps are installed per wallet, using the Install and Uninstall actions on the Apps screen of a Mnemonic wallet. The term follows the Ledger model. The rules below apply to Mnemonic wallets, and the last bullet describes a Single Key wallet.
 
-- A chain app is installed in a wallet when the wallet holds at least one account of that app. No record stores the set, so vaults from earlier versions open with their existing apps installed.
+- A chain app is installed in a wallet when the wallet holds at least one account of that app. No record stores the set, so vaults from earlier versions open with their existing apps installed. The wallet's META record names the apps whose own record it holds (Bitcoin, Solana, Algorand), so such a record that does not open makes the wallet unreadable and never reads as an app with no accounts (#3044).
 - A new, restored or decoy Mnemonic wallet holds one Bitcoin account. The user installs the other apps they want.
 - Installing an app creates its account 0. Uninstalling removes all of its accounts. Keys come from the seed, so reinstalling restores the same addresses. Uninstalling keeps the names, labels and groups of the accounts, and reinstalling brings them back: Ethereum leaves the account profile records in place, and Bitcoin moves each profile to the kept profiles of its record. Only deleting the wallet erases them, except that the oldest kept profiles are dropped when more than 100 are kept or the record is full.
 - Any app of a Mnemonic wallet can be uninstalled, Bitcoin included. A Mnemonic wallet with no apps shows an empty state with a Manage Apps action.

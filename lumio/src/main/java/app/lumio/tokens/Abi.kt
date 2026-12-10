@@ -74,7 +74,10 @@ internal object Abi {
     }
 }
 
-/** The four ERC-20 reads Lumio makes, and the transfer a send signs. A read is a selector and, for a balance, the owner's address as one word. */
+/**
+ * The ERC-20 reads Lumio makes, and the calls a send or a revoke signs. A read is a selector and, for a balance or an allowance, the addresses as
+ * words.
+ */
 internal object Erc20 {
     const val BALANCE_OF = "0x70a08231"
     const val SYMBOL = "0x95d89b41"
@@ -83,6 +86,15 @@ internal object Erc20 {
 
     /** The selector of transfer(address,uint256), the first four bytes of its Keccak-256 hash. */
     const val TRANSFER = "0xa9059cbb"
+
+    /** The selector of allowance(address,address): how much a spender may still take from an owner. */
+    const val ALLOWANCE = "0xdd62ed3e"
+
+    /** The selector of approve(address,uint256): the call that sets what a spender may take. */
+    const val APPROVE = "0x095ea7b3"
+
+    /** Topic 0 of the Approval(address,address,uint256) event: the full Keccak-256 hash of its signature. */
+    const val APPROVAL_TOPIC = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
 
     /** The call data of balanceOf(owner). */
     fun balanceOf(owner: String): String = BALANCE_OF + Abi.hex(Abi.addressWord(owner)).removePrefix("0x")
@@ -93,6 +105,27 @@ internal object Erc20 {
      */
     fun transfer(to: String, amount: BigInteger): String =
         TRANSFER + Abi.hex(Abi.addressWord(to)).removePrefix("0x") + Abi.hex(Abi.word(amount)).removePrefix("0x")
+
+    /** The call data of allowance(owner, spender). Throws IllegalArgumentException when either is not an address. */
+    fun allowance(owner: String, spender: String): String =
+        ALLOWANCE + Abi.hex(Abi.addressWord(owner)).removePrefix("0x") + Abi.hex(Abi.addressWord(spender)).removePrefix("0x")
+
+    /**
+     * The call data of approve(spender, amount): the selector, the spender as one word, then [amount] in the token's base units as one word.
+     * Throws IllegalArgumentException when [spender] is not an address or [amount] does not fit in a word.
+     */
+    fun approve(spender: String, amount: BigInteger): String =
+        APPROVE + Abi.hex(Abi.addressWord(spender)).removePrefix("0x") + Abi.hex(Abi.word(amount)).removePrefix("0x")
+
+    /**
+     * The amount an allowance read answered. The answer is exactly one 32-byte word; anything else (empty, shorter, longer, not hex) throws
+     * [AbiException], so a malformed answer never reads as an amount.
+     */
+    fun allowanceOf(reply: String): BigInteger {
+        val bytes = Abi.bytes(reply)
+        if (bytes.size != Abi.WORD) throw AbiException("An allowance answer is one word, not ${bytes.size} bytes.")
+        return Abi.uint(bytes)
+    }
 
     /**
      * The text a read returns. A name or symbol is a dynamic string. Some older tokens return a bytes32 with the text left-aligned and zero-padded,

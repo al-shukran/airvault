@@ -1,0 +1,1 @@
+An account or wallet profile record of a wallet that does not open no longer reads as the default profile. The wallet's metadata names the profile records it holds, so such a record is refused when it is read: the screens that show it lead to the notice that the wallet could not be read, and no profile save, rename, reset or style change writes over it.

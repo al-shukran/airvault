@@ -1,0 +1,1 @@
+A Bitcoin, Solana or Algorand record of a wallet that does not open no longer reads as a record with no accounts. The wallet's metadata names the Apps whose own record it holds, so such a record leaves the wallet unreadable, as a record that does not decode already does, and no Bulk Run, install, uninstall, Add Account or Bitcoin profile save writes over it.

@@ -57,7 +57,6 @@ import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
-import app.lumio.headingWithRecipient
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
@@ -72,9 +71,13 @@ import app.lumio.pair.ownAccountsOf
 import app.lumio.rememberTransactions
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.notSentWords
+import app.lumio.send.sendAccountNameOf
+import app.lumio.send.sendHeading
 import app.lumio.send.solanaOwnChoices
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
@@ -193,15 +196,14 @@ internal fun SolanaSendRoute(
     val scope = rememberCoroutineScope()
     val scheduler = remember(session) { app.nativeSchedulerFor(session) }
     val network = if (mode == NetworkMode.TESTNET) SOLANA_DEVNET else SOLANA_MAINNET
-    // The account N of the wallet, from the public key the pairing holds. Its private key stays with Lensly.
-    val account by produceState<SolanaSendAccount?>(initialValue = null, session, walletId, accountId) {
-        value = onVault(null) { loadSolanaSend(PairedWallets.list(session), walletId, accountId) }
-    }
     // The paired wallet, whose accounts and Address Book the recipient page offers and whose Address Book the send names its recipients from.
     val wallets by produceState<List<PairedWallet>>(initialValue = emptyList(), session) {
         value = onVault(emptyList()) { PairedWallets.list(session) }
     }
     val paired = wallets.firstOrNull { it.id == walletId }
+    // The account N of the wallet, from the public key the pairing holds. Its private key stays with Lensly. It comes from the same read as [paired],
+    // so the send never waits on a second read that may fail (#3159 review).
+    val account = remember(wallets, walletId, accountId) { loadSolanaSend(wallets, walletId, accountId) }
     val addressBook = paired?.addressBook.orEmpty()
     val own = remember(wallets) { ownAccountsOf(wallets) }
 
@@ -434,7 +436,7 @@ internal fun SolanaSendRoute(
                                 }
                             }
                         },
-                        describe = { error -> solanaFailure(error, setup = current.setup) },
+                        describe = { error, unknown -> solanaFailure(error, setup = current.setup, unknown = unknown) },
                     )
                     notice = null
                     step = SolanaSendStep.Submit(current.plan, current.parts, machine, current.setup)
@@ -521,7 +523,9 @@ internal fun SolanaSendRoute(
     }
 
     val from = account ?: return
-    val fromName = "Account ${from.index + 1}"
+    // The name of the account. [account] comes from [paired], so this never returns where [from] did not.
+    val accountName = paired?.let { sendAccountNameOf(it, it.solanaNames, from.index) } ?: return
+    val fromName = accountName.label
     val backLabel = navController.backLabel()
     when (val current = step) {
         SolanaSendStep.Recipient -> {
@@ -652,7 +656,7 @@ internal fun SolanaSendRoute(
             }
             val toName = nameOrAddress(notes, current.plan.recipientAddress)
             SendReviewPage(
-                heading = headingWithRecipient("Send ${solanaAmountText(current.plan, selected.symbol)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.recipientAddress)),
+                heading = sendHeading(solanaAmountText(current.plan, selected.symbol), accountName.lenslyName, nameWithEnds(notes, current.plan.recipientAddress)),
                 toTitle = toName,
                 toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),
@@ -808,15 +812,17 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 /**
  * The words of a failed Solana submission. The network refuses a transaction whose blockhash it does not know, and the words say which of the two
  * that was: a setup whose blockhash aged out is started again, and a send whose nonce moved is made again. Neither can be sent as it is, so the
- * screen offers no retry.
+ * screen offers no retry. After an [unknown] outcome an earlier broadcast of the setup may have made the nonce account, so its expiry gets
+ * [NO_LONGER_SENDABLE] in place of [SETUP_EXPIRED], which says that no account was made (#3141).
  */
-internal fun solanaFailure(error: Throwable, setup: Boolean): SubmitFailure {
-    if (error is BlockhashExpired) return SubmitFailure(SETUP_EXPIRED, retryable = false)
+internal fun solanaFailure(error: Throwable, setup: Boolean, unknown: Boolean): SubmitFailure {
+    val setupExpired = if (unknown) NO_LONGER_SENDABLE else SETUP_EXPIRED
+    if (error is BlockhashExpired) return SubmitFailure(setupExpired, retryable = false)
     val refused = error is ProviderError.Fatal && error.message == JsonRpc.BLOCKHASH_REFUSED_MESSAGE
     return if (refused) {
-        SubmitFailure(if (setup) SETUP_EXPIRED else NONCE_MOVED, retryable = false)
+        SubmitFailure(if (setup) setupExpired else NONCE_MOVED, retryable = false)
     } else {
-        SubmitFailure(ownerWords(error, BROADCAST_FAILED))
+        SubmitFailure(ownerWords(error, notSentWords(BROADCAST_FAILED, unknown)))
     }
 }
 

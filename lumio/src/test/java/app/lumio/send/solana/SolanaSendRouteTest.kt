@@ -202,6 +202,24 @@ class SolanaSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().size)
     }
 
+    /**
+     * The send draws from one read of the vault's wallets: the account and its name come from it together, so a page never waits on a second read that
+     * may fail. The Amount page names the account by the name its pairing carries, not "Account 1" (#3159).
+     */
+    @Test
+    fun theAmountPageNamesTheAccountByThePairedName() {
+        val wallet = openVaultWithSolanaWallet()
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodesWithText("Solana 0").fetchSemanticsNodes().size, "The Amount page names the account as its pairing does.")
+        assertEquals(0, compose.onAllNodesWithText("Account 1").fetchSemanticsNodes().size)
+    }
+
     @Test
     fun aRefusedReviewLeavesUseMaxOnTheBalanceTheReviewRead() {
         val wallet = openVaultWithSolanaWallet()
