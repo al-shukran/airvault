@@ -42,6 +42,7 @@ import app.lumio.evm.RpcFailure
 import app.lumio.evm.toRpcFailure
 import app.lumio.data.provider.ProviderError
 import app.lumio.evm.StoredCancel
+import app.lumio.ui.kit.addressLineText
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.clockOf
 import app.lensly.core.wallet.toHex
@@ -349,7 +350,7 @@ class CancelRouteTest {
         compose.onNodeWithText("Cancel Your 0.25 ETH Send?").assertExists()
         compose.onNodeWithText("Cancel This Send").performClick()
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
-        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account, nonce 41, max fee 0.000294 ETH.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account (${addressLineText(from)}), nonce 41, max fee 0.000294 ETH.").assertExists()
         compose.onNodeWithText("Go Back").assertExists()
         compose.onAllNodesWithText("Cancel Send").assertCountEquals(0)
 
@@ -392,7 +393,7 @@ class CancelRouteTest {
         compose.onNodeWithText("Nonce 41").assertExists()
 
         compose.onNodeWithText("Cancel This Send").performClick()
-        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account, nonce 41, max fee 0.00042 ETH.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account (${addressLineText(from)}), nonce 41, max fee 0.00042 ETH.").assertExists()
         val edited = EvmCancel.withFees(cancel, cancel.withFees(41, cancel.gasLimit, BigInteger.valueOf(20_000_000_000L), cancel.maxPriorityFeePerGas))
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(edited)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
@@ -431,7 +432,7 @@ class CancelRouteTest {
         closeSheet()
 
         compose.onNodeWithText("Cancel This Send").performClick()
-        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account, nonce 41, max fee 0.000294 ETH.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account (${addressLineText(from)}), nonce 41, max fee 0.000294 ETH.").assertExists()
     }
 
     /**
@@ -451,7 +452,7 @@ class CancelRouteTest {
         closeSheet()
 
         compose.onNodeWithText("Cancel This Send").performClick()
-        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account, nonce 41, max fee 0.000294 ETH.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account (${addressLineText(from)}), nonce 41, max fee 0.000294 ETH.").assertExists()
     }
 
     /**
@@ -479,7 +480,7 @@ class CancelRouteTest {
 
         compose.onAllNodesWithText("The balance is", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Cancel This Send").assertIsEnabled().performClick()
-        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account, nonce 41, max fee 0.000063 ETH.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0 ETH back to this account (${addressLineText(from)}), nonce 41, max fee 0.000063 ETH.").assertExists()
         assertEquals(0, broadcasts.get())
     }
 

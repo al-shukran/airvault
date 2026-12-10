@@ -107,7 +107,7 @@ class SolanaSplSendTest {
             val review = reviewOf(plan, listOf(account.key)).toReview()
             val send = assertIs<SummaryPart.Send>(review.summary.single())
             assertEquals("1.234567", send.amount)
-            assertNotEquals(wallet, send.to, "Lensly's sentence sends to the wallet address")
+            assertNotEquals(wallet, send.to, "Lensly's sentence sends to the wallet address, so the hint's 'to the token account' would be false")
             val walletRows = review.sections.flatMap { it.rows }.filter { it.value?.text() == wallet }.map { it.label }
             assertEquals(if (exists) emptyList() else listOf("Owner"), walletRows)
             assertEquals(

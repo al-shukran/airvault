@@ -240,6 +240,20 @@ class AlgorandSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size, "The page says Lensly shows this same sentence, which names the sender.")
     }
 
+    /**
+     * An opt-in's Review page promises only the asset and fee: Lensly's review of an opt-in shows no amount and no receiver (#3280). The route picks
+     * the hint: PR #3292 review, lane A finding 2.
+     */
+    @Test
+    fun theOptInReviewSaysLenslyShowsTheSameAssetAndFee() {
+        val wallet = openVaultWithAlgorandWallet()
+        showSend(wallet, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+
+        assertEquals(1, compose.onAllNodesWithText(OPT_IN).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size, "The page says Lensly shows an amount and an address.")
+    }
+
     /** The funds the local algod answers now, as [AlgorandSend.funds] reads them. */
     private fun fundsNow(): AlgorandFunds = AlgorandFunds(
         balance = BigInteger.valueOf(balance),
@@ -296,7 +310,7 @@ class AlgorandSendRouteTest {
         }
     }
 
-    private fun showSend(wallet: OpenWallet) = compose.setContent {
+    private fun showSend(wallet: OpenWallet, optInAssetId: ULong? = null) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
                 AlgorandSendRoute(
@@ -307,6 +321,7 @@ class AlgorandSendRouteTest {
                     account = wallet.accountId,
                     onLock = {},
                     readScheduler = scheduler(),
+                    optInAssetId = optInAssetId,
                 )
             }
         }
@@ -334,6 +349,8 @@ class AlgorandSendRouteTest {
                     """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$ROUND,"fee":$feePerByte,"min-fee":1000}""",
                 ).build()
             }
+            request.target == "/v2/assets/$ASSET_ID" ->
+                MockResponse.Builder().body("""{"index":$ASSET_ID,"params":{"decimals":6,"unit-name":"USDC","name":"USD Coin"}}""").build()
             else -> MockResponse.Builder().code(404).build()
         }
     }
@@ -382,6 +399,8 @@ class AlgorandSendRouteTest {
         const val SETTLE_MS = 500L
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        const val OPT_IN = "Lensly shows this same asset and fee next."
+        const val ASSET_ID = 10_458_941UL
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

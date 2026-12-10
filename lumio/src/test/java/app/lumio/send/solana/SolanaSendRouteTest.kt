@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
 import app.airvault.chains.solana.wallet.SolanaWallet
+import app.lensly.core.solana.SolanaTokenAccounts
 import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
@@ -317,6 +318,29 @@ class SolanaSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size, "The page says Lensly shows this same sentence, which names the sender.")
     }
 
+    /**
+     * A token send's Review page shows the recipient's wallet address, and Lensly's review shows the send to the recipient's token account, so the page
+     * promises only the amount and fee and names the token account (#3280). The route picks the hint: PR #3292 review, lane A finding 1.
+     */
+    @Test
+    fun aTokenSendReviewSaysLenslyShowsTheSendToTheTokenAccount() {
+        tokenAccounts[CLASSIC_PROGRAM] = tokenAccount(MINT)
+        val wallet = openVaultWithSolanaWallet()
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = MINT)
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("1.5 ${ChainHoldings.mintName(MINT)} available").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.5")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodesWithText(TOKEN_SEND).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size, "The page says Lensly shows this same address, the wallet's.")
+    }
+
     /** The nonce setup's Review heading is not Lensly's sentence either, so its page makes the same claim as a send's (#3278). */
     @Test
     fun theSetupReviewSaysLenslyShowsTheSameAmountAddressAndFeeNotTheSameSentence() {
@@ -402,6 +426,8 @@ class SolanaSendRouteTest {
                 }
                 body.contains("\"getBalance\"") && balanceFails -> MockResponse.Builder().code(500).build()
                 body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":${balanceLamports.get()}}""")
+                // The recipient has no token account for the mint yet: the send opens one.
+                body.contains("\"getAccountInfo\"") && body.contains(RECIPIENT_TOKEN_ACCOUNT) -> answer("""{"context":{"slot":1},"value":null}""")
                 body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${nonceAuthority?.let(::nonceAccountValue)}}""")
                 body.contains("\"getMinimumBalanceForRentExemption\"") -> {
                     rentReads.incrementAndGet()
@@ -442,12 +468,14 @@ class SolanaSendRouteTest {
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        const val TOKEN_SEND = "Lensly shows this same amount and fee next. It shows the send to the recipient's token account, not to this address."
         const val CLASSIC_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         val MINT: String = Base58.encode(ByteArray(32) { 7 })
         val TOKEN_ACCOUNT: String = Base58.encode(ByteArray(32) { 8 })
         val BLOCKHASH: String = Base58.encode(ByteArray(32) { 5 })
         val RECIPIENT: String = Base58.encode(ByteArray(32) { 9 })
+        val RECIPIENT_TOKEN_ACCOUNT: String = Base58.encode(SolanaTokenAccounts.associatedAddress(Base58.decode(RECIPIENT), Base58.decode(MINT)))
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

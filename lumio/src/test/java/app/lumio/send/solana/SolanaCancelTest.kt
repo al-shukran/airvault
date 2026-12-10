@@ -1,6 +1,8 @@
 package app.lumio.send.solana
 
 import app.airvault.chains.solana.signer.SolanaCancelShape
+import app.airvault.chains.solana.signer.SolanaInstruction
+import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.core.model.AddressGroups
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.wallet.toHex
@@ -16,6 +18,7 @@ import app.lumio.data.tx.TxAsset
 import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
+import app.lumio.ui.kit.addressLineText
 import fr.acinq.bitcoin.Base58
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -135,12 +138,16 @@ class SolanaCancelTest {
         // Lensly's facts for a cancel name its nonce account and its max fee; the line says what they say.
         val lensly = reviewOf(cancel, listOf(key))
         val maxFee = (if (lensly.priorityFeeIsBound) "up to " else "") + "${lensly.maxFeeLamports} lamports"
-        // No account by name, not even one the pairing carries: a rename on Lensly after the pairing makes it stale (#3277).
-        assertEquals("Lensly shows: send 0 SOL back to this account, nonce account ${copy.slotValue}, max fee $maxFee.", copy.lenslyShows)
+        // No account by name, not even one the pairing carries: a rename on Lensly after the pairing makes it stale (#3277). The account is named by its
+        // address, which Lensly's review shows as the To of the cancel's transfer.
+        val own = Base58.encode(key)
+        val transfer = lensly.instructions.filterIsInstance<SolanaInstruction.SystemTransfer>().single()
+        assertEquals(SolanaMessageAccount.Static(own), transfer.to)
+        assertEquals("Lensly shows: send 0 SOL back to this account (${addressLineText(own)}), nonce account ${copy.slotValue}, max fee $maxFee.", copy.lenslyShows)
         val unnamed = SolanaCancel.copyOf(cancelOf(attempts, priority = false), attempts, SendAccountName("Sol 0", null), null, "Solana Devnet")
         val plain = reviewOf(cancelOf(attempts, priority = false), listOf(key))
         assertFalse(plain.priorityFeeIsBound)
-        assertEquals("Lensly shows: send 0 SOL back to this account, nonce account ${unnamed.slotValue}, max fee ${plain.maxFeeLamports} lamports.", unnamed.lenslyShows)
+        assertEquals("Lensly shows: send 0 SOL back to this account (${addressLineText(own)}), nonce account ${unnamed.slotValue}, max fee ${plain.maxFeeLamports} lamports.", unnamed.lenslyShows)
         assertEquals("", unnamed.feeDetail)
     }
 

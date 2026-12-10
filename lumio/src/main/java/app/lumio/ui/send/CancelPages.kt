@@ -41,6 +41,7 @@ import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTimeline
 import app.lumio.ui.kit.ClearAirTimelineStep
 import app.lumio.ui.kit.ClearAirTone
+import app.lumio.ui.kit.addressLineText
 
 /** The steps of the cancel's bar (frames cancel-qr and cancel-scan): Lumio, Lensly signs, Lensly. The code and the scan are the middle one. */
 internal const val CANCEL_STEPS = 3
@@ -116,7 +117,8 @@ internal interface CancelCopy {
  * What the review, the code and the sent page of an EVM cancel say (frames cancel-eth, cancel-usdc, cancel-qr, csent-eth), as text. [amount] is the send's
  * amount with its symbol, and [token] the symbol of the token it moves, null for the native coin [native]. [attempt] is the number of the send's attempt
  * shown, with its [sendMaxFee] and its fee cap per gas [sendGwei]. [recipient] is the send's recipient and [recipientName] its name, null when nothing
- * names it. [ownName] names the sending account and [ownLine] adds its place. [cancelFee] and [cancelGwei] are the cancel's, and [above] says its fee
+ * names it. [ownName] names the sending account and [ownLine] adds its place; [ownAddress] is its address, the cancel's recipient. [cancelFee] and
+ * [cancelGwei] are the cancel's, and [above] says its fee
  * cap per gas is above the send's. [signedAt] is the clock time at which Lensly signed the cancel with the send (#2806, frames presign-cancel and
  * presign-low), null for a cancel Lensly signs now; [blocksGwei] is what blocks take per gas now, set only when that is above the stored cancel's fee cap.
  */
@@ -132,6 +134,7 @@ internal class EvmCancelCopy(
     val nonce: Long,
     override val ownName: String,
     val ownLine: String,
+    val ownAddress: String,
     override val cancelFee: String,
     val cancelGwei: String,
     val above: Boolean,
@@ -170,8 +173,12 @@ internal class EvmCancelCopy(
             "A new cancel signed on Lensly can pay more."
     override val cancelWins: String get() = "Your ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, at most ${cancelFee}."
     override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
-    /** It names no account: a name the pairing carries can be renamed on Lensly after the pairing (#3277), so no name is known to be the one Lensly shows. */
-    override val lenslyShows: String get() = "Lensly shows: send 0 ${native} back to this account, nonce ${nonce}, max fee ${cancelFee}."
+    /**
+     * It names the account by [ownAddress], which Lensly's review shows in its To row, and by no name: a name the pairing carries can be renamed on
+     * Lensly after the pairing (#3277), so no name is known to be the one Lensly shows.
+     */
+    override val lenslyShows: String
+        get() = "Lensly shows: send 0 ${native} back to this account (${addressLineText(ownAddress)}), nonce ${nonce}, max fee ${cancelFee}."
     override val sentSummary: String get() = "If it confirms first, your ${amount} send to ${groupAddress(recipient)} can no longer confirm."
     override val staysTitle: String get() = "${amount} Stays With You"
 
@@ -277,9 +284,10 @@ internal class AlgorandCancelCopy(
 /**
  * What the review, the code and the sent page of a Bitcoin cancel say (frames cancel-btc, csent-btc), as text (#2805 T4). [amount] is the send's amount
  * with its symbol, and [attempt] the number of the send's attempt shown, with its fee [sendFeeText] at [sendRate] sat/vB. [recipient] is the send's
- * recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines. The cancel spends the send's [coins] and pays [cancelAmount] back to the
- * account at [cancelFee], [cancelRate] sat/vB; [above] says its fee is above every attempt's. [lenslyAmount] and [lenslyFee] are the cancel's amount
- * and fee as Lensly's review prints them. [coinsRow] is the send review's Coins row value for the held coins among them, null when it spends none.
+ * recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines. The cancel spends the
+ * send's [coins] and pays [cancelAmount] back to the account, to its change address [backTo], at [cancelFee], [cancelRate] sat/vB; [above] says its
+ * fee is above every attempt's. [lenslyAmount] and [lenslyFee] are the cancel's amount and fee as Lensly's review prints them. [coinsRow] is the send
+ * review's Coins row value for the held coins among them, null when it spends none.
  */
 internal class BtcCancelCopy(
     override val amount: String,
@@ -289,6 +297,7 @@ internal class BtcCancelCopy(
     override val recipient: String,
     val recipientName: String?,
     override val ownName: String,
+    val backTo: String,
     val coins: Int,
     val cancelAmount: String,
     override val cancelFee: String,
@@ -344,10 +353,11 @@ internal class BtcCancelCopy(
     override val fact: String get() = FACT
 
     /**
-     * The amount and fee as Lensly prints them (Decision 2026-12-10, #2805 OPEN-1). It names no account: a name the pairing carries can be renamed on
-     * Lensly after the pairing (#3277), so no name is known to be the one Lensly shows.
+     * The amount and fee as Lensly prints them (Decision 2026-12-10, #2805 OPEN-1). It names the account by [backTo], the address Lensly's review shows
+     * for the one output, and by no name: a name the pairing carries can be renamed on Lensly after the pairing (#3277), so no name is known to be the
+     * one Lensly shows.
      */
-    override val lenslyShows: String get() = "Lensly shows: send ${lenslyAmount} back to this account, fee ${lenslyFee}."
+    override val lenslyShows: String get() = "Lensly shows: send ${lenslyAmount} back to this account (${addressLineText(backTo)}), fee ${lenslyFee}."
     override val sentSummary: String get() = "If it confirms first, your ${amount} send to ${groupAddress(recipient)} can no longer confirm."
     override val staysTitle: String get() = "${amount} Stays With You"
 
@@ -359,8 +369,8 @@ internal class BtcCancelCopy(
 /**
  * What the review, the code and the sent page of a Solana cancel say (frames cancel-sol, csent-sol), as text (#2805 T3). [amount] is the send's amount with
  * its symbol, and [token] the symbol of the token it moves, null for SOL. [attempt] is the number of the send's attempt shown, with its fee [sendFeeText].
- * [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines.
- * [nonceAccount] is the account's nonce account, whose
+ * [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines,
+ * and [ownAddress] is its address, the cancel's recipient. [nonceAccount] is the account's nonce account, whose
  * nonce value the send and the cancel both name. [cancelFee] is the cancel's whole fee and [priorityFee] its priority fee, null when the Priority Fee
  * switch is off. [lenslyMaxFee] is the cancel's max fee as Lensly's review prints it ("up to 5900 lamports").
  */
@@ -372,6 +382,7 @@ internal class SolanaCancelCopy(
     override val recipient: String,
     val recipientName: String?,
     override val ownName: String,
+    val ownAddress: String,
     val nonceAccount: String,
     override val cancelFee: String,
     val priorityFee: String?,
@@ -399,11 +410,12 @@ internal class SolanaCancelCopy(
         get() = "The one a leader processes first lands, not the one with the higher fee. A higher priority fee can get it processed sooner."
 
     /**
-     * The nonce account and max fee as Lensly prints them (#2805 OPEN-1). It names no account: a name the pairing carries can be renamed on Lensly after
-     * the pairing (#3277), so no name is known to be the one Lensly shows.
+     * The nonce account and max fee as Lensly prints them (#2805 OPEN-1). It names the account by [ownAddress], which Lensly's review shows in the
+     * transfer's To row, and by no name: a name the pairing carries can be renamed on Lensly after the pairing (#3277), so no name is known to be the
+     * one Lensly shows.
      */
     override val lenslyShows: String
-        get() = "Lensly shows: send 0 SOL back to this account, nonce account ${slotValue}, max fee ${lenslyMaxFee}."
+        get() = "Lensly shows: send 0 SOL back to this account (${addressLineText(ownAddress)}), nonce account ${slotValue}, max fee ${lenslyMaxFee}."
     override val sentSummary: String get() = "If it lands first, your ${amount} send to ${groupAddress(recipient)} can no longer land."
     override val staysTitle: String get() = "${amount} Stays With You"
     override val cancelFirst: String get() = "If the Cancel Lands First"

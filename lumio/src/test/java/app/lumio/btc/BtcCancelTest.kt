@@ -6,6 +6,7 @@ import app.airvault.chains.bitcoin.signer.BtcWarning
 import app.airvault.chains.bitcoin.signer.warnings
 import app.airvault.chains.bitcoin.signer.toReview
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.text
 import app.lensly.app.isolated
@@ -23,6 +24,7 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.pair.PairFixtures
 import app.lumio.send.SendAccountName
 import app.lumio.send.cancel.ReplacementFee
+import app.lumio.ui.kit.addressLineText
 import com.sparrowwallet.hummingbird.URDecoder
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -163,10 +165,11 @@ class BtcCancelTest {
         assertEquals("The higher fee most likely wins, but if a block already holds your send, the cancel is refused.", copy.fact)
 
         // Decision 2026-12-10 (#2805 OPEN-1): the amount and fee as Lensly prints them. No account by name, not even one the pairing carries: a rename
-        // on Lensly after the pairing makes it stale (#3277).
-        assertEquals("Lensly shows: send 0.74996084 BTC back to this account, fee 0.00003916 BTC.", copy.lenslyShows)
+        // on Lensly after the pairing makes it stale (#3277). The account is named by the address the cancel pays, which no rename changes.
+        val backTo = addressLineText(cancel.recipient)
+        assertEquals("Lensly shows: send 0.74996084 BTC back to this account ($backTo), fee 0.00003916 BTC.", copy.lenslyShows)
         val unnamed = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Wallet 0", null), null, "Bitcoin Testnet4")
-        assertEquals("Lensly shows: send 0.74996084 BTC back to this account, fee 0.00003916 BTC.", unnamed.lenslyShows)
+        assertEquals("Lensly shows: send 0.74996084 BTC back to this account ($backTo), fee 0.00003916 BTC.", unnamed.lenslyShows)
     }
 
     @Test
@@ -177,7 +180,7 @@ class BtcCancelTest {
         assertEquals(4_450L, cancel.feeSats)
         assertEquals("0.0000445 BTC", btcText(cancel.feeSats))
         val copy = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), null, "Bitcoin Testnet4")
-        assertEquals("Lensly shows: send 0.74995550 BTC back to this account, fee 0.00004450 BTC.", copy.lenslyShows)
+        assertEquals("Lensly shows: send 0.74995550 BTC back to this account (${addressLineText(cancel.recipient)}), fee 0.00004450 BTC.", copy.lenslyShows)
 
         // The same texts are rows of Lensly's own review of this cancel.
         val review = BtcFixtures.signerOf(account, PairFixtures.seed).review(cancel.psbt).toReview(
@@ -189,6 +192,10 @@ class BtcCancelTest {
         val shown = (review.facts + review.sections.flatMap { it.rows }).map { it.value.text() }
         assertTrue("0.74995550 BTC" in shown, "Lensly's review prints the amount as $shown")
         assertTrue("0.00004450 BTC" in shown, "Lensly's review prints the fee as $shown")
+        // The address the line names is the one Lensly's review shows for the cancel's one output, a change address of this account.
+        val addresses = review.sections.flatMap { it.rows }.mapNotNull { (it.value as? DisplayValue.Address)?.address }
+        assertTrue(cancel.recipient in addresses, "Lensly's review shows the addresses $addresses")
+        assertEquals(cancel.recipient, watch.changeAddress(spendable.nextChangeIndex))
     }
 
     /**
