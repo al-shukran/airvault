@@ -1,0 +1,158 @@
+{
+ "review-held-coins-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 128,
+   "tocard#1": 184.3,
+   "kvrow#1": 46.8,
+   "kvrow#2": 46.8,
+   "kvrow#3": 46.8,
+   "kvrow#4": 46.8,
+   "kvrow#5": 46.8,
+   "kvrow#6": 46.8,
+   "kvrow#7": 46.8,
+   "alertnote#1": 109.2,
+   "tick#1": 48,
+   "button#1": 52,
+   "hint#1": 26
+  },
+  "newText": {},
+  "scroll": 252,
+  "hOverflow": false
+ },
+ "review-held-coins-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 128,
+   "tocard#1": 184.3,
+   "kvrow#1": 46.8,
+   "kvrow#2": 46.8,
+   "kvrow#3": 46.8,
+   "kvrow#4": 46.8,
+   "kvrow#5": 46.8,
+   "kvrow#6": 46.8,
+   "kvrow#7": 46.8,
+   "alertnote#1": 109.2,
+   "tick#1": 48,
+   "button#1": 52,
+   "hint#1": 26
+  },
+  "newText": {},
+  "scroll": 252,
+  "hOverflow": false
+ },
+ "review-held-coins-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 167.2,
+   "tocard#1": 280.6,
+   "kvrow#1": 53.6,
+   "kvrow#2": 53.6,
+   "kvrow#3": 53.6,
+   "kvrow#4": 53.6,
+   "kvrow#5": 53.6,
+   "kvrow#6": 53.6,
+   "kvrow#7": 53.6,
+   "alertnote#1": 189.1,
+   "tick#1": 48,
+   "button#1": 52,
+   "hint#1": 31.8
+  },
+  "newText": {},
+  "scroll": 663,
+  "hOverflow": false
+ },
+ "review-held-coins-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 167.2,
+   "tocard#1": 280.6,
+   "kvrow#1": 53.6,
+   "kvrow#2": 53.6,
+   "kvrow#3": 53.6,
+   "kvrow#4": 53.6,
+   "kvrow#5": 53.6,
+   "kvrow#6": 53.6,
+   "kvrow#7": 53.6,
+   "alertnote#1": 189.1,
+   "tick#1": 48,
+   "button#1": 52,
+   "hint#1": 31.8
+  },
+  "newText": {},
+  "scroll": 663,
+  "hOverflow": false
+ },
+ "amount-use-max-note-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 50,
+   "amount#1": 44,
+   "kvrow#1": 46.8,
+   "kvrow#2": 46.8,
+   "kvrow#3": 46.8,
+   "alertnote#1": 88.9,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "amount-use-max-note-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 50,
+   "amount#1": 44,
+   "kvrow#1": 46.8,
+   "kvrow#2": 46.8,
+   "kvrow#3": 46.8,
+   "alertnote#1": 88.9,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "amount-use-max-note-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 54.2,
+   "amount#1": 44,
+   "kvrow#1": 53.6,
+   "kvrow#2": 53.6,
+   "kvrow#3": 53.6,
+   "alertnote#1": 162.3,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 217,
+  "hOverflow": false
+ },
+ "amount-use-max-note-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 54.2,
+   "amount#1": 44,
+   "kvrow#1": 53.6,
+   "kvrow#2": 53.6,
+   "kvrow#3": 53.6,
+   "alertnote#1": 162.3,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 217,
+  "hOverflow": false
+ }
+}
