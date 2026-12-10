@@ -159,8 +159,8 @@ private sealed interface CancelLoad {
     class Failed(val notice: String) : CancelLoad
 
     /**
-     * A cancel of the send is out already, or a confirmed transaction uses its nonce: the route builds no cancel, and Pending Send opens in its place,
-     * which says which (PR #3363 review).
+     * A confirmed transaction uses the send's nonce: the route builds no cancel, and Pending Send opens in its place, which says so (PR #3363 review).
+     * A cancel already out does not stop a new one: it pays more than every attempt at the nonce, that cancel included (#3389, Decision 2026-12-10).
      */
     data object PendingSendInstead : CancelLoad
 }
@@ -170,8 +170,9 @@ private sealed interface CancelLoad {
  * This Cancel to Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the
  * open vault and the network's fee, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends only a signature
  * that answers its own request from the account that sends. When Lensly signed a cancel with the send and Lumio can use it ([EvmCancel.stored], #2806),
- * the review sends that one the moment the owner taps, with no trip to Lensly. Once a cancel of the send is out, or a confirmed transaction uses its
- * nonce, it builds no cancel and opens Pending Send in its place (frame cancelling-eth, or Your Send Is No Longer Pending), whichever row opened it.
+ * the review sends that one the moment the owner taps, with no trip to Lensly. Once a confirmed transaction uses the send's nonce, it builds no cancel
+ * and opens Pending Send in its place (Your Send Is No Longer Pending), whichever row opened it. While a cancel of the send is out, it builds a new cancel
+ * at a fee above every attempt of the account at the nonce, that cancel included (#3389, #3398).
  */
 @Composable
 internal fun CancelRoute(
@@ -205,19 +206,20 @@ internal fun CancelRoute(
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId)
                 val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
-                val used = nonce != null && nonceUsed(reads, chain, ready.from, nonce)
-                if (used || attempts.any { it.kind == AttemptKind.CANCEL }) return@runCatching CancelLoad.PendingSendInstead
-                val loaded = EvmCancel.load(reads, chain, ready.from, ready.index, sendId, attempts)
+                if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching CancelLoad.PendingSendInstead
+                val account = vault.attempts.attemptsOf(ready.from)
+                val loaded = EvmCancel.load(reads, chain, ready.from, ready.index, sendId, attempts, account)
+                val pending = EvmCancel.atNonce(attempts, account).size
                 val cancel = loaded.fresh
                 val fromName = fromNameOf(ready)
                 val ownLine = ready.accounts[addressKeyOf(ready.from)]?.placeMark()?.let { "$fromName $it" } ?: fromName
                 val send = attempts.first { it.kind == AttemptKind.SEND }
                 val notes = addressNotesOf(send.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, recipientName) }
+                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, recipientName, pending = pending) }
                 copyOf(cancel)
                 val stored = loaded.stored
-                val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake) }
+                val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake, pending) }
                 CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts, loaded.refused)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
@@ -287,8 +289,8 @@ internal fun CancelRoute(
  * The words of the cancel [cancel] of the send whose first attempt is [send]: the send's amount, recipient and fee, and the cancel's fee, against the
  * send's. [fromName] names the sending account, and [ownLine] adds its place. [recipientName] names the recipient, null when nothing names it. For the
  * cancel Lensly signed with the send (#2806), [signedAtMs] is when Lumio read Lensly's reply, and [blocksTake] what blocks take per gas now, which marks
- * its fee low when above its cap ([EvmCancel.isLow]). Throws IllegalArgumentException when the attempt does not hold what the review shows (an attempt
- * stored before it was kept).
+ * its fee low when above its cap ([EvmCancel.isLow]). [pending] is the number of transactions already sent at the send's nonce ([EvmCancel.atNonce]).
+ * Throws IllegalArgumentException when the attempt does not hold what the review shows (an attempt stored before it was kept).
  */
 internal fun evmCancelCopyOf(
     cancel: PreparedSend,
@@ -298,6 +300,7 @@ internal fun evmCancelCopyOf(
     recipientName: String?,
     signedAtMs: Long? = null,
     blocksTake: BigInteger? = null,
+    pending: Int = 1,
 ): EvmCancelCopy {
     val chain = cancel.chain
     val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
@@ -322,6 +325,7 @@ internal fun evmCancelCopyOf(
         network = chain.name,
         signedAt = signedAtMs?.let { clockOf(it) },
         blocksGwei = blocksTake?.takeIf { signedAtMs != null && EvmCancel.isLow(cancel, it) }?.let(EvmAdvanced::gwei),
+        pending = pending,
     )
 }
 

@@ -35,8 +35,21 @@ object EvmCancel {
         .format(Locale.US, EvmSend.MAX_TRANSFER_ESTIMATE)
 
     /**
-     * The cancel of the send [sendId] from [from], the account [index] of its wallet, on [chain], whose broadcasts are [attempts]. Its nonce is the
-     * attempts' slot, and its fee is [fast] raised to the replacement minimum ([ReplacementFee.evmCancelFee]). Throws IllegalArgumentException when the
+     * [attempts], the broadcasts of one send, with every attempt of [account], the sending account's attempts, on the send's network at its nonce: the
+     * send's own and any other send's, all of which a transaction in that nonce must pay more than (#3398, as Replace Send takes them, Decision
+     * 2026-12-10). Just [attempts] when they hold no EVM nonce.
+     */
+    fun atNonce(attempts: List<SendAttempt>, account: List<SendAttempt>): List<SendAttempt> {
+        val first = attempts.firstOrNull() ?: return attempts
+        val nonce = (first.slot as? AttemptSlot.Evm)?.nonce ?: return attempts
+        val others = account.filter { it.chain == first.chain && (it.slot as? AttemptSlot.Evm)?.nonce == nonce }
+        return (attempts + others).distinctBy { it.txid }
+    }
+
+    /**
+     * The cancel of the send [sendId] from [from], the account [index] of its wallet, on [chain], whose broadcasts are [attempts]; [account] are the
+     * sending account's attempts. Its nonce is the attempts' slot, and its fee is [fast] raised to the replacement minimum over every attempt of the
+     * account at that nonce ([atNonce], [ReplacementFee.evmCancelFee]), cancels already sent included (#3389). Throws IllegalArgumentException when the
      * attempts are not this send's on [chain], hold no common nonce, or do not hold their fee terms.
      */
     fun build(
@@ -45,6 +58,7 @@ object EvmCancel {
         from: String,
         sendId: String,
         attempts: List<SendAttempt>,
+        account: List<SendAttempt>,
         fast: EvmFee,
         gasLimit: BigInteger,
         balanceWei: BigInteger,
@@ -54,7 +68,7 @@ object EvmCancel {
         require(attempts.all { it.chain == network && it.sendId == sendId }) { "These attempts are not this send's." }
         val nonces = attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet()
         val nonce = requireNotNull(nonces.singleOrNull()) { "The attempts of this send do not share one nonce." }
-        val fee = ReplacementFee.evmCancelFee(fast, attempts)
+        val fee = ReplacementFee.evmCancelFee(fast, atNonce(attempts, account))
         return PreparedSend(
             chain = chain,
             index = index,
@@ -173,19 +187,20 @@ object EvmCancel {
 
     /**
      * What the cancel of a send reads before its review opens: [fresh], the cancel Lensly signs now (flow A, #2805); [least], the replacement minimum
-     * over every pending attempt of the send, below which its fee sheet refuses a fee (Decision 2026-12-10); [stored], the cancel Lensly signed with the
+     * over every pending attempt of the account at the send's nonce ([atNonce], #3398), below which its fee sheet refuses a fee (Decision 2026-12-10); [stored], the cancel Lensly signed with the
      * send when Lumio uses it ([stored]), else null; [blocksTake], the latest base fee plus the Normal priority fee, per gas; and [refused], the signed
      * bytes of every cancel of the send the node refused ([refusedCancelsOf]), which the cancel review never shows ([unlike], #3294).
      */
     class Loaded(val fresh: PreparedSend, val least: EvmFee, val stored: StoredCancel?, val blocksTake: BigInteger, val refused: List<ByteArray> = emptyList())
 
     /**
-     * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
+     * Reads what the cancel of the send [sendId], whose broadcasts are [attempts], needs on [chain] and builds it ([build]); [account] are the sending
+     * account's attempts, whose attempts at the send's nonce the cancel must pay more than ([atNonce], #3398). It reads the balance, the network's suggested fee, whose Fast stop
      * starts the fee, and the gas of a 0 transfer to [from]. An estimate above the send's ceiling ([EvmSend.MAX_TRANSFER_ESTIMATE]) builds no cancel:
      * it throws [RpcFailure] with the words the cancel page shows (#3069). The cancel stored with the send is offered only at that gas or more ([stored]).
      * It reads through the RPC scheduler, so the caller runs it off the main thread.
      */
-    suspend fun load(reads: EvmReads, chain: EvmChain, from: String, index: Int, sendId: String, attempts: List<SendAttempt>): Loaded {
+    suspend fun load(reads: EvmReads, chain: EvmChain, from: String, index: Int, sendId: String, attempts: List<SendAttempt>, account: List<SendAttempt>): Loaded {
         // Debug builds only: a funded balance, as the send has. Release builds read the network.
         val balance = DebugEvmFunds.balance() ?: reads.balance(chain, from, Priority.FOREGROUND)
         val quote = reads.fees(chain, Priority.FOREGROUND)
@@ -193,9 +208,9 @@ object EvmCancel {
         val estimate = reads.estimateGas(chain, from, from, BigInteger.ZERO, "0x", Priority.FOREGROUND)
         if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
         val gas = gasLimitOf(estimate)
-        val fresh = build(chain, index, from, sendId, attempts, fast, gas, balance)
-        val stored = stored(chain, index, from, attempts, gas, balance)
-        return Loaded(fresh, ReplacementFee.evmMinimum(attempts), stored, blocksTake(quote), refusedCancelsOf(attempts))
+        val fresh = build(chain, index, from, sendId, attempts, account, fast, gas, balance)
+        val stored = stored(chain, index, from, attempts, account, gas, balance)
+        return Loaded(fresh, ReplacementFee.evmMinimum(atNonce(attempts, account)), stored, blocksTake(quote), refusedCancelsOf(attempts))
     }
 
     /** What blocks take per gas now: the latest base fee plus the Normal priority fee (the fee sheet's Normal stop, NetworkFeeSheet.fieldsFor). */
@@ -210,11 +225,20 @@ object EvmCancel {
     /**
      * The cancel Lensly signed with the send whose broadcasts are [attempts] (#2806), ready to send as it is, or null when Lumio does not use it and
      * Cancel runs flow A instead (Decision 2026-12-07): the send has more than its first attempt, its attempt holds no cancel, the stored bytes are not
-     * a cancel of the send on [chain] signed by [from], its fee is below the replacement minimum over the send, the balance [balanceWei] does not cover
+     * a cancel of the send on [chain] signed by [from], its fee is below the replacement minimum over every attempt of [account], the sending account's
+     * attempts, at the send's nonce ([atNonce], #3398), the balance [balanceWei] does not cover
      * what it can cost (#3049), or its gas limit is below [gasLimit], the gas of the cancel Lumio builds now: a signed gas limit cannot change, and a
      * network that charges more than it before execution refuses it (#3162, Arbitrum One and zkSync Era for 21,000).
      */
-    fun stored(chain: EvmChain, index: Int, from: String, attempts: List<SendAttempt>, gasLimit: BigInteger, balanceWei: BigInteger): StoredCancel? {
+    fun stored(
+        chain: EvmChain,
+        index: Int,
+        from: String,
+        attempts: List<SendAttempt>,
+        account: List<SendAttempt>,
+        gasLimit: BigInteger,
+        balanceWei: BigInteger,
+    ): StoredCancel? {
         val send = attempts.singleOrNull()?.takeIf { it.kind == AttemptKind.SEND } ?: return null
         val kept = send.presignedCancel ?: return null
         val detail = kept.feeDetail as? AttemptFeeDetail.Evm ?: return null
@@ -241,7 +265,7 @@ object EvmCancel {
         // The stored bytes must be exactly this cancel with a signature by the sending account, as Lumio kept it (EvmSend.signedCancel).
         if (cancel.tx.encodeSigned(signature)?.contentEquals(raw) != true) return null
         if (TxSigner.recoverSigner(cancel.payload, signature) != from) return null
-        val least = runCatching { ReplacementFee.evmMinimum(attempts) }.getOrNull() ?: return null
+        val least = runCatching { ReplacementFee.evmMinimum(atNonce(attempts, account)) }.getOrNull() ?: return null
         if (cancel.maxFeePerGas < least.maxFeePerGas || cancel.maxPriorityFeePerGas < least.maxPriorityFeePerGas) return null
         if (refusal(cancel) != null || cancel.gasLimit < gasLimit) return null
         return StoredCancel(cancel, raw, kept.signedAtMs)
