@@ -17,8 +17,10 @@ data class EvmFee(val maxFeePerGas: BigInteger, val maxPriorityFeePerGas: BigInt
  * EVM: go-ethereum's pool (core/txpool/legacypool/list.go, list.Add, PriceBump 10) takes a transaction in a used nonce only when its fee cap and its
  * priority fee are each at least 10 % above the pending one's. Every field is measured against the highest such field of the send's pending attempts.
  *
- * Bitcoin (BIP125 rules 3 and 4, Bitcoin Core's rate rule): the absolute fee at least the sum of the fees of every pending attempt it conflicts with, plus
- * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and its fee rate above the rate of each of them.
+ * Bitcoin (BIP125 rules 3 and 4, Bitcoin Core's rate rule): the absolute fee at least the fee of the pending attempt it takes the place of, plus
+ * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and its fee rate above that attempt's. The attempts of one send each spend every coin of the
+ * attempt they replace (BtcSend.plan with a replaced attempt, BtcCancel.plan), so any two of them conflict and a pool holds at most one: the highest fee
+ * and the highest rate among them cover whichever one a node holds.
  *
  * Solana: no minimum. The first transaction a leader processes lands; the fee does not decide it. A cancel turns the Priority Fee switch on.
  *
@@ -87,17 +89,17 @@ object ReplacementFee {
     }
 
     /**
-     * The least fee, in sat, a Bitcoin transaction of [vsize] vbytes pays to replace the pending [attempts]: the sum of their fees plus
-     * [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and a rate above the rate of each of them in whole sat per 1,000 vB rounded down, the unit
-     * Bitcoin Core compares them in (CFeeRate, #3143). Throws IllegalArgumentException when no attempt is pending, or when a pending attempt does not hold
-     * its virtual size.
+     * The least fee, in sat, a Bitcoin transaction of [vsize] vbytes pays to replace the pending [attempts], the attempts of one send: the highest of their
+     * fees plus [INCREMENTAL_RELAY_SAT_PER_VB] for each of its own vbytes, and a rate above the rate of each of them in whole sat per 1,000 vB rounded down,
+     * the unit Bitcoin Core compares them in (CFeeRate, #3143). Any two attempts of one send conflict, so a pool holds only one of them, and the fees are
+     * not added up (PR #3244 review). Throws IllegalArgumentException when no attempt is pending, or when a pending attempt does not hold its virtual size.
      */
     fun bitcoinMinimumFee(attempts: List<SendAttempt>, vsize: Long): Long {
         require(vsize > 0) { "A transaction has a size." }
         val pending = attempts.filter { it.status == AttemptStatus.PENDING }
         require(pending.isNotEmpty()) { "No attempt of this send is pending." }
         val size = BigInteger.valueOf(vsize)
-        val relay = pending.fold(BigInteger.ZERO) { sum, attempt -> sum + attempt.plannedFee } + size * BigInteger.valueOf(INCREMENTAL_RELAY_SAT_PER_VB)
+        val relay = pending.maxOf { it.plannedFee } + size * BigInteger.valueOf(INCREMENTAL_RELAY_SAT_PER_VB)
         val aboveRate = pending.maxOf { attempt ->
             val detail = requireNotNull(attempt.feeDetail as? AttemptFeeDetail.Bitcoin) { "An attempt of this send does not hold its size." }
             // The smallest fee whose rate, floor(fee * 1000 / vsize), is above the attempt's, floor(oldFee * 1000 / oldVsize); it is then above the exact rate too.

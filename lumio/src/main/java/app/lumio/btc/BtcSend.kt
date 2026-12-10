@@ -52,6 +52,9 @@ import kotlinx.coroutines.withTimeout
 /** The smallest output Lumio builds. A node will not relay a smaller one, so a remainder below it goes to the fee instead of a change output. */
 internal const val DUST_SATS = 546L
 
+/** The refusal of an output below [DUST_SATS]. */
+internal const val BELOW_DUST_WORDS = "The amount is below the dust limit of $DUST_SATS sat."
+
 /** Satoshis per bitcoin, as decimal places: a BTC amount has at most this many. */
 private const val SAT_DECIMALS = 8
 
@@ -468,7 +471,7 @@ object BtcSend {
         replacing: SendAttempt?,
         meetReplacementMinimum: Boolean,
     ): BtcSendPlan {
-        require(amountSats >= DUST_SATS) { "The amount is below the dust limit of $DUST_SATS sat." }
+        require(amountSats >= DUST_SATS) { BELOW_DUST_WORDS }
         val network = account.network
         val recipientScript = scriptOf(network, recipient)
         val changeScript = scriptOf(network, account.changeAddress(spendable.nextChangeIndex))
