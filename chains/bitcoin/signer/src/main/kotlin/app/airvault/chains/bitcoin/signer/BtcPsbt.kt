@@ -191,7 +191,8 @@ object BtcPsbt {
         return entry.key to entry.value
     }
 
-    private fun verifies(tx: Transaction, prevouts: List<TxOut>): Boolean = tx.txIn.indices.all { index ->
+    /** Whether every input of [tx] passes bitcoin-kmp's script interpreter against [prevouts], the outputs it spends, in input order. */
+    fun verifies(tx: Transaction, prevouts: List<TxOut>): Boolean = tx.txIn.indices.all { index ->
         runCatching {
             Script.Runner(
                 Script.Context(tx, index, prevouts[index].amount, prevouts),

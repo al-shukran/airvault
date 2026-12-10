@@ -578,9 +578,18 @@ object BtcSend {
             tx.version == unsigned.version && tx.lockTime == unsigned.lockTime &&
                 tx.txIn.map { it.outPoint to it.sequence } == unsigned.txIn.map { it.outPoint to it.sequence } && tx.txOut == unsigned.txOut,
         ) { "A broadcast sends only the transaction of its own plan." }
+        return broadcastTx(scheduler, plan.network, tx)
+    }
+
+    /**
+     * Broadcasts [tx], a signed transaction, on [network] and returns its id, through the scheduler. The server must report the id of [tx], so the owner
+     * is never sent to a transaction that Lumio did not send. [broadcast] checks a plan's transaction first; the cancel Lensly signed with a send (#2806)
+     * is checked when it is read ([BtcCancel.stored]).
+     */
+    suspend fun broadcastTx(scheduler: Scheduler, network: BtcNetwork, tx: Transaction): String {
         val expected = tx.txid.toString()
         val reported = readStep(BtcReadStep.BROADCAST, retry = false) {
-            scheduler.run(Broadcast(plan.network.networkId(), Transaction.write(tx)), Priority.FOREGROUND)
+            scheduler.run(Broadcast(network.networkId(), Transaction.write(tx)), Priority.FOREGROUND)
         }
         if (reported != expected) {
             // The server accepted the broadcast, so the transaction may be on the network: the cause marks the outcome unknown.

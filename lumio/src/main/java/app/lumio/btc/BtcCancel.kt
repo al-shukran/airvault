@@ -1,24 +1,40 @@
 package app.lumio.btc
 
+import app.airvault.chains.bitcoin.signer.BtcCancelShape
+import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFeeRate
 import app.lensly.core.btc.BtcUnsignedPsbt
 import app.lensly.core.btc.BtcWatchOnlyAccount
+import app.lensly.core.wallet.toHex
 import app.lumio.btcFailure
 import app.lumio.coinsRowText
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
 import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.algorand.AlgorandCancel
 import app.lumio.send.cancel.ReplacementFee
 import app.lumio.ui.send.BtcCancelCopy
-import app.airvault.core.islands.PairedSignature
+import app.lumio.ui.send.FeeStop
+import app.lumio.ui.send.clockOf
+import app.lumio.ui.send.stopRate
+import com.sparrowwallet.hummingbird.UR
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.Satoshi
+import fr.acinq.bitcoin.ScriptWitness
+import fr.acinq.bitcoin.Transaction
 import fr.acinq.bitcoin.TxOut
+import fr.acinq.bitcoin.psbt.DataEntry
+import fr.acinq.bitcoin.psbt.Psbt
+import java.math.BigInteger
 import java.util.concurrent.ConcurrentMap
+import kotlin.math.roundToLong
 import kotlin.coroutines.cancellation.CancellationException
 import app.airvault.chains.bitcoin.signer.btcText as lenslyBtcText
 
@@ -109,11 +125,11 @@ object BtcCancel {
         cancel.replacing?.takeIf { it.kind != AttemptKind.CANCEL } ?: attempts.filter { it.kind != AttemptKind.CANCEL }.maxByOrNull { it.sentAtMs }
 
     /**
-     * Broadcasts [signed], a signed cancel, through [broadcast], and marks its output address used in [memo] when the network took it or may have, so
-     * the next send within the TTL pays its change to another address. A refusal by the server marks nothing.
+     * Broadcasts a signed cancel that pays [recipient] through [broadcast], and marks that address used in [memo] when the network took it or may have,
+     * so the next send within the TTL pays its change to another address. A refusal by the server marks nothing.
      */
-    suspend fun send(signed: PairedSignature<BtcSignedSend>, memo: ConcurrentMap<String, MemoStats>, broadcast: suspend () -> String): String {
-        val reserve = { memo[signed.value.plan.recipient] = MemoStats(AddressReading(used = true, confirmedSats = 0L, unconfirmedSats = 0L), System.currentTimeMillis()) }
+    suspend fun send(recipient: String, memo: ConcurrentMap<String, MemoStats>, broadcast: suspend () -> String): String {
+        val reserve = { memo[recipient] = MemoStats(AddressReading(used = true, confirmedSats = 0L, unconfirmedSats = 0L), System.currentTimeMillis()) }
         val txid = try {
             broadcast()
         } catch (e: Exception) {
@@ -160,7 +176,15 @@ object BtcCancel {
      * and fee, the cancel's amount, coins and fee against the send's, and the Coins row of its held coins. [own] names the sending account, [recipientName] the recipient, null when nothing names it, and
      * [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
-    internal fun copyOf(cancel: BtcSendPlan, attempts: List<SendAttempt>, own: SendAccountName, recipientName: String?, network: String): BtcCancelCopy {
+    internal fun copyOf(
+        cancel: BtcSendPlan,
+        attempts: List<SendAttempt>,
+        own: SendAccountName,
+        recipientName: String?,
+        network: String,
+        signedAtMs: Long? = null,
+        blocksRate: Double? = null,
+    ): BtcCancelCopy {
         val send = requireNotNull(sendOf(cancel, attempts)) { "The send does not hold its attempt." }
         val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
         val sendVsize = requireNotNull((send.feeDetail as? AttemptFeeDetail.Bitcoin)?.vsize) { "The send does not hold its size." }
@@ -183,7 +207,159 @@ object BtcCancel {
             lenslyFee = lenslyBtcText(cancel.feeSats),
             network = network,
             coinsRow = coinsRowText(cancel.heldSpent),
+            signedAt = signedAtMs?.let { clockOf(it) },
+            blocksRate = blocksRate?.takeIf { signedAtMs != null && isLow(cancel, it) }?.let { "${it.roundToLong()}" },
         )
+    }
+
+    /**
+     * The cancel that Lensly signs together with [send] (#2806), or null when Lumio asks for none: [signsCancel] is false (the paired Lensly did not
+     * announce in its pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one), [send] replaces a pending send (its cancel would
+     * never be used: Cancel uses the stored cancel only for a send with one attempt), or no cancel can be built. It is the cancel flow A builds
+     * ([plan]), taken at send time: every coin of [send], in its order, to one output, the account's change address [changeIndex], for the coins'
+     * total less the fee; its fee is the Fast stop of [suggestedRate], the network's suggested rate, raised to the replacement minimum over the send
+     * itself ([ReplacementFee.bitcoinCancelRate]). A cancel whose rate would pass the fee field's range, or whose output would be below the dust limit,
+     * is not built, and the send goes out without one.
+     */
+    fun presigned(send: BtcSendPlan, changeIndex: Int, suggestedRate: Double, signsCancel: Boolean): BtcSendPlan? {
+        if (!signsCancel || send.replacing != null) return null
+        // The send as its attempt is stored once it is broadcast (recordBtcBroadcast): the minimum is the one Cancel checks the stored cancel against.
+        val attempts = listOf(
+            SendAttempt(
+                index = 0, kind = AttemptKind.SEND, txid = send.tx.txid.toString(), plannedFee = BigInteger.valueOf(send.feeSats), sentAtMs = 0L,
+                status = AttemptStatus.PENDING, chain = "", slot = AttemptSlot.Bitcoin(send.coins.map(::outpointOf)),
+                feeDetail = AttemptFeeDetail.Bitcoin(send.vsize),
+            ),
+        )
+        val account = send.account
+        val address = account.changeAddress(changeIndex)
+        val script = scriptOf(send.network, address)
+        val total = send.inputSats
+        val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(send.coins, listOf(TxOut(Satoshi(total), script))), account.scriptType)
+        val rate = ReplacementFee.bitcoinCancelRate(stopRate(suggestedRate, FeeStop.Fast), attempts, vsize) ?: return null
+        val fee = maxOf(feeFor(vsize, rate), ReplacementFee.bitcoinMinimumFee(attempts, vsize))
+        val amount = total - fee
+        if (amount < DUST_SATS) return null
+        val psbt = BtcUnsignedPsbt.build(account, send.coins, listOf(TxOut(Satoshi(amount), script)))
+        return BtcSendPlan(
+            network = send.network,
+            account = account,
+            recipient = address,
+            amountSats = amount,
+            feeRateSatPerVb = rate,
+            coins = send.coins,
+            changeIndex = null,
+            changeSats = 0L,
+            feeSats = fee,
+            vsize = BtcFeeRate.estimatedVsize(psbt.global.tx, account.scriptType),
+            psbt = psbt,
+            sendId = send.sendId,
+            heldSpent = send.heldSpent,
+        )
+    }
+
+    /**
+     * The sign request of [send]: its PSBT, carrying [cancel]'s unsigned transaction alone under Lensly's cancel key ([BtcCancelShape.KEY]) when there is
+     * one (#2806). With none it is the send's PSBT, byte for byte the request Lensly 1.3.0 reads.
+     */
+    fun requestOf(send: BtcSendPlan, cancel: BtcSendPlan?): Psbt {
+        cancel ?: return send.psbt
+        val global = send.psbt.global
+        return send.psbt.copy(global = global.copy(unknown = global.unknown + DataEntry(BtcCancelShape.KEY, ByteVector(Transaction.write(cancel.tx)))))
+    }
+
+    /**
+     * The signed cancel that Lensly's answer [ur] carries for [cancel] (#2806), read at [nowMs], or null when there is no cancel to read: [cancel] is
+     * null, the answer carries none, or what it carries is not [cancel] signed. It must be [cancel]'s transaction (version, lock time, inputs with their
+     * sequences, and outputs) with every input passing the script interpreter against the coins it spends. A null keeps no cancel; the send itself still
+     * goes out, as [BtcSend.signed] accepted it.
+     */
+    fun signedCancel(cancel: BtcSendPlan?, ur: UR, nowMs: Long): BtcSignedCancel? {
+        cancel ?: return null
+        val answer = runCatching { BtcPsbt.fromUr(ur) }.getOrNull() ?: return null
+        val bytes = answer.global.unknown.singleOrNull { it.key == BtcCancelShape.KEY }?.value?.toByteArray() ?: return null
+        val tx = runCatching { Transaction.read(bytes) }.getOrNull() ?: return null
+        val unsigned = cancel.tx
+        val same = tx.version == unsigned.version && tx.lockTime == unsigned.lockTime && tx.txOut == unsigned.txOut &&
+            tx.txIn.map { it.outPoint to it.sequence } == unsigned.txIn.map { it.outPoint to it.sequence }
+        val prevouts = BtcPsbt.spentOutputs(cancel.psbt).filterNotNull()
+        if (!same || prevouts.size != tx.txIn.size || !BtcPsbt.verifies(tx, prevouts)) return null
+        return BtcSignedCancel(cancel, tx, nowMs)
+    }
+
+    /** [signed] as the send's attempt stores it (#2806): the signed transaction and its size. Its fee is read from its coins when it is used ([stored]). */
+    fun presignedCancelOf(signed: BtcSignedCancel): PresignedCancel = PresignedCancel(
+        raw = Transaction.write(signed.tx).toHex(),
+        maxFeePerGas = null,
+        feeDetail = AttemptFeeDetail.Bitcoin(signed.plan.vsize),
+        signedAtMs = signed.signedAtMs,
+    )
+
+    /**
+     * The cancel Lensly signed with the send whose broadcasts are [attempts] (#2806), from [account] with the coins of [spendable], ready to send as it
+     * is, or null when Lumio does not use it and Cancel runs flow A instead (Decision 2026-12-07): the send has more than its first attempt, its attempt
+     * holds no cancel, its coins are not pending now, or the stored bytes are not a cancel of the send: every coin of the attempt in its order, one
+     * output to a change address of [account], every input passing the script interpreter, and a fee at or above the replacement minimum over the send.
+     */
+    fun stored(account: BtcWatchOnlyAccount, spendable: BtcSpendable, attempts: List<SendAttempt>): BtcSignedCancel? {
+        val send = attempts.singleOrNull()?.takeIf { it.kind == AttemptKind.SEND } ?: return null
+        val kept = send.presignedCancel ?: return null
+        val detail = kept.feeDetail as? AttemptFeeDetail.Bitcoin ?: return null
+        val sendId = send.sendId ?: return null
+        if (pendingAttempt(spendable, attempts) != send) return null
+        val coins = coinsOf(spendable, send)
+        val tx = runCatching { Transaction.read(kept.raw) }.getOrNull() ?: return null
+        val output = tx.txOut.singleOrNull() ?: return null
+        val network = account.network
+        val recipient = (0..spendable.nextChangeIndex).asSequence().map(account::changeAddress)
+            .firstOrNull { scriptOf(network, it).contentEquals(output.publicKeyScript.toByteArray()) } ?: return null
+        if (tx.txIn.map { "${it.outPoint.txid}:${it.outPoint.index}" } != coins.map(::outpointOf)) return null
+        if (!BtcPsbt.verifies(tx, coins.map { it.previous.txOut[it.vout] })) return null
+        val total = sumSats(coins.map { it.valueSats }) ?: return null
+        val fee = total - output.amount.sat
+        // The larger of the size it was planned at and its signed size, so the minimum is never taken for less than the network counts.
+        val vsize = maxOf(detail.vsize, (tx.weight().toLong() + 3) / 4)
+        val least = runCatching { ReplacementFee.bitcoinMinimumFee(attempts, vsize) }.getOrNull() ?: return null
+        if (fee < least) return null
+        val unsigned = tx.copy(txIn = tx.txIn.map { it.copy(signatureScript = ByteVector.empty, witness = ScriptWitness.empty) })
+        val plan = BtcSendPlan(
+            network = network,
+            account = account,
+            recipient = recipient,
+            amountSats = output.amount.sat,
+            feeRateSatPerVb = fee.toDouble() / vsize,
+            coins = coins,
+            changeIndex = null,
+            changeSats = 0L,
+            feeSats = fee,
+            vsize = vsize,
+            psbt = Psbt(unsigned),
+            sendId = sendId,
+            heldSpent = HeldCoins.of(coins, spendable::stateOf),
+            replacing = send,
+        )
+        return BtcSignedCancel(plan, tx, kept.signedAtMs)
+    }
+
+    /**
+     * Whether the fee of [stored] is low now (#2806, Decision 2026-12-07): [normalRate], the suggested rate at the fee sheet's Normal stop, is above its
+     * rate, so it can wait too. The cancel review then offers a new cancel signed on Lensly first.
+     */
+    fun isLow(stored: BtcSendPlan, normalRate: Double): Boolean = normalRate * stored.vsize > stored.feeSats
+
+    /**
+     * True when [error] holds the node's own refusal of the broadcast bytes ([ProviderError.BroadcastRefused]). Only that refusal is final for the cancel
+     * Lensly signed with the send: the node refuses the same bytes again, so Lumio drops them and Try Again opens a new cancel signed on Lensly (#2806).
+     */
+    internal fun nodeRefused(error: Throwable): Boolean = generateSequence(error) { it.cause }.any { it is ProviderError.BroadcastRefused }
+
+    /**
+     * The words of a failed send of the cancel Lensly signed with the send: those of [failure], except that the node's own refusal ([nodeRefused]), with
+     * no unknown outcome before it, keeps no Try Again on the bytes it refused.
+     */
+    internal fun storedFailure(error: Throwable, unknown: Boolean): SubmitFailure {
+        val words = failure(error, unknown)
+        return if (words.retryable && !unknown && nodeRefused(error)) SubmitFailure(words.message, retryable = false) else words
     }
 
     /** The fee rate of [feeSats] over [vsize] vbytes, rounded up to tenths of a sat/vB and written without ".0", as "3" or "12.1". */
@@ -192,3 +368,9 @@ object BtcCancel {
         return "${tenths / 10}" + if (tenths % 10 == 0L) "" else ".${tenths % 10}"
     }
 }
+
+/**
+ * A cancel Lensly signed together with a send (#2806): [plan] is the cancel as Lumio built it ([BtcCancel.presigned]) or read it back from the send's
+ * attempt ([BtcCancel.stored]), [tx] its transaction with every input signed, and [signedAtMs] the time Lumio read Lensly's reply.
+ */
+class BtcSignedCancel internal constructor(val plan: BtcSendPlan, val tx: Transaction, val signedAtMs: Long)

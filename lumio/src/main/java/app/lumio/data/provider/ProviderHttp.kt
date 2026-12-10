@@ -107,7 +107,7 @@ internal suspend fun fetchBytes(client: OkHttpClient, request: okhttp3.Request, 
  * Sends [request] off the main thread and returns the answer text. A status that is not a success becomes the [ProviderError] that
  * [failureFor] names. An IOException is left for the scheduler, which reads it as transient. [notFoundIsAnswer] is set for a lookup whose 404 means
  * "no such thing". [broadcast] is set for a transaction broadcast: a 400 whose body says the node already holds the transaction is then
- * [ProviderError.AlreadyKnown], and the body is read for that, and for nothing else. [limit] is the largest answer read, in bytes.
+ * [ProviderError.AlreadyKnown], and the body is read for that, and for nothing else; any other 400 is the node's refusal, [ProviderError.BroadcastRefused]. [limit] is the largest answer read, in bytes.
  */
 internal suspend fun fetchText(
     client: OkHttpClient,
@@ -122,6 +122,7 @@ internal suspend fun fetchText(
             val refusal = answer.peekBody(MAX_REFUSAL_BYTES).string()
             if (HTTP_ALREADY_KNOWN.containsMatchIn(refusal)) throw ProviderError.AlreadyKnown()
             if (pastLastValid(refusal)) throw ProviderError.Fatal(TXN_EXPIRED_MESSAGE)
+            throw ProviderError.BroadcastRefused()
         }
         throw failureFor(answer.code, answer.header("Retry-After"), banMs, notFoundIsAnswer)
     }
