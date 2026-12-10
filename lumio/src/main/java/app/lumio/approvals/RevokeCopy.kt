@@ -1,6 +1,7 @@
 package app.lumio.approvals
 
 import app.lensly.core.registry.Amounts
+import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.components.groupAddress
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
@@ -28,7 +29,8 @@ enum class SpenderSource(val detail: String) {
  * for word. [symbol] and [tokenName] name the token, [network] and [chainId] its network, and [coin] the network's coin. [spender] is the spender's name,
  * "Unknown Spender" when nothing names it ([source]), and [spenderAddress] its address. [account], [index], [walletName] and [owner] are the account that
  * holds the approval. Every sentence that is not about an allowance read of 0 says the spender may still be able to move the token. A [permit2] revoke
- * is of an allowance held inside Permit2 (#3341).
+ * is of an allowance held inside Permit2 (#3341). [accountAddressLike] and [spenderAddressLike]: the account's Display Name, or the name Lumio holds
+ * for the spender, is not shown because it looks like part of an address, so the From row and the spender card say why (#3386).
  */
 class RevokeCopy(
     val symbol: String,
@@ -46,6 +48,8 @@ class RevokeCopy(
     val walletName: String,
     val owner: String,
     val permit2: Boolean = false,
+    val accountAddressLike: Boolean = false,
+    val spenderAddressLike: Boolean = false,
 ) {
     private val spenderWithAddress: String get() = "$spender ${groupAddress(spenderAddress)}"
     private val mayStillMove: String get() = "$spenderWithAddress may still be able to move your $symbol."
@@ -54,7 +58,10 @@ class RevokeCopy(
     val heading: String get() = "Revoke This $symbol Approval?"
     val networkValue: String get() = "$network · ID $chainId"
     val fromTitle: String get() = index?.let { "$account #$it" } ?: account
-    val fromDetail: String get() = listOf(walletName, addressLineText(owner)).filter { it.isNotEmpty() }.joinToString(" · ")
+    val fromDetail: String get() = withAddressLikeReason(listOf(walletName, addressLineText(owner)).filter { it.isNotEmpty() }.joinToString(" · "), accountAddressLike)
+
+    /** The line under the spender's name on the spender card: where the name comes from ([source]). */
+    val spenderDetail: String get() = withAddressLikeReason(source.detail, spenderAddressLike)
 
     /** The Allowance row's value before the arrow: "Unlimited" or the amount. */
     fun allowanceValue(allowance: BigInteger): String = allowanceText(allowance, symbol, decimals)

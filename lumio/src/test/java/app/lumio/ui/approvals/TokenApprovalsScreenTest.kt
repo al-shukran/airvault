@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.approvals.ApprovalKey
@@ -131,5 +132,27 @@ class TokenApprovalsScreenTest {
         compose.onNodeWithText("Revoking").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(null, revoked)
+    }
+
+    /** #3386: the header of an account whose Display Name looks like part of an address says why under its Auto-Name, and so does a spender's row. */
+    @Test
+    fun anAccountAndASpenderWhoseNamesLookLikeAnAddressSayWhy() {
+        val account = ApprovalsFixture.PULSAR.copy(name = "Air 1 5", addressLikeName = true)
+        val row = ApprovalsFixture.row(ApprovalsFixture.BASE, "cbETH", account, ApprovalsFixture.AAVE_BASE)
+        show(
+            app.lumio.approvals.ApprovalsPages.pageOf(
+                listOf(ApprovalsFixture.BASE), listOf(account), ApprovalsFixture.done(listOf(row), listOf(ApprovalsFixture.BASE)), ApprovalsFixture::tokenOf,
+                { _, _ -> null }, addressLikeSpender = { it == ApprovalsFixture.AAVE_BASE },
+            ),
+        )
+        compose.onNodeWithText("Air 1 5").assertExists()
+        compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).assertExists()
+        compose.onNodeWithText("$ADDRESS_LIKE_NAME_REASON\nBase · Unknown Spender").assertExists()
+    }
+
+    @Test
+    fun aPlainAccountNameHasNoReason() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST)))
+        compose.onAllNodesWithText(ADDRESS_LIKE_NAME_REASON, substring = true).assertCountEquals(0)
     }
 }

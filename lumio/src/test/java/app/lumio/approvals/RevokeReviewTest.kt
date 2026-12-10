@@ -1,5 +1,6 @@
 package app.lumio.approvals
 
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmRevoke
 import app.lumio.evm.PreparedSend
@@ -123,5 +124,24 @@ class RevokeReviewTest {
             "Unknown Spender 0x9c2B 7a41 E0d8 3F5a 61c7 D4b0 e2A9 F13c 58E6 d70B can move none of your USDT through Permit2 on Ethereum now. There is no fee to pay.",
             copy.zeroBody,
         )
+    }
+
+    /**
+     * #3386: a revoke of an account whose Display Name looks like part of an address, or for a spender whose name Lumio holds does, says why on the
+     * From row and the spender card, above the line each had. Otherwise both lines are as they were.
+     */
+    @Test
+    fun theReviewSaysWhyANameIsNotShown() {
+        fun copy(addressLike: Boolean) = RevokeCopy(
+            symbol = "USDT", tokenName = "Tether USD", decimals = 6, network = "Ethereum", chainId = 1L, coin = "ETH", coinDecimals = 18,
+            spender = "Unknown Spender", source = SpenderSource.UNKNOWN, spenderAddress = "0x9c2B7a41E0d83F5a61c7D4b0e2A9F13c58E6d70B",
+            account = "Air 1 5", index = 5, walletName = "Air 1", owner = "0x10203040506070809000a0b0c0d0e0f08191122B",
+            accountAddressLike = addressLike, spenderAddressLike = addressLike,
+        )
+        val from = copy(false).fromDetail
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n$from", copy(true).fromDetail)
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n${SpenderSource.UNKNOWN.detail}", copy(true).spenderDetail)
+        assertEquals(SpenderSource.UNKNOWN.detail, copy(false).spenderDetail)
+        assertEquals(false, from.contains(ADDRESS_LIKE_NAME_REASON))
     }
 }
