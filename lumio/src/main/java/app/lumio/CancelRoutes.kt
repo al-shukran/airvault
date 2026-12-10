@@ -49,7 +49,6 @@ import app.lumio.ui.send.clockOf
 import app.lumio.network.NetworkMode
 import app.lumio.send.SubmitFailure
 import app.lumio.send.cancel.EvmFee
-import app.lumio.send.cancel.ReplacementFee
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.causes
@@ -187,7 +186,7 @@ internal fun CancelRoute(
                 copyOf(cancel)
                 val stored = loaded.stored
                 val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake) }
-                CancelLoad.Ready(cancel, ReplacementFee.evmMinimum(attempts), ready.wallet.fingerprint, copyOf, stored, storedCopy)
+                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
     }
