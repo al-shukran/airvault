@@ -25,6 +25,7 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.send.Landing
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
 import kotlin.random.Random
@@ -674,6 +675,44 @@ class AlgorandSendTest {
         }
     }
 
+    /**
+     * A pool error with no confirmed round does not end the send before its last valid round (Decision 2026-12-10): the indexer is read, and the send
+     * stays pending until the indexer passes that round, or lands once the indexer holds it.
+     */
+    @Test
+    fun aPoolErrorReadsTheIndexerAndDropsTheSendOnlyPastItsLastValidRound() = runBlocking {
+        var indexerRound = 99L
+        var indexed = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.target) {
+                "/v2/transactions/pending/$POOL_TXID" -> MockResponse.Builder().body("""{"pool-error":"overspend"}""").build()
+                "/health" -> MockResponse.Builder().body("""{"round":$indexerRound}""").build()
+                "/v2/transactions/$POOL_TXID" -> if (indexed) {
+                    MockResponse.Builder().body("""{"current-round":$indexerRound,"transaction":{"confirmed-round":99,"id":"$POOL_TXID"}}""").build()
+                } else {
+                    MockResponse.Builder().code(404).body("""{"message":"no transaction found"}""").build()
+                }
+                else -> MockResponse.Builder().code(404).build()
+            }
+        }
+        val base = server.url("/").toString().trimEnd('/')
+        val scheduler = Scheduler(
+            providers = listOf(AlgorandAlgod(mapOf("testnet" to base), mapOf("testnet" to base))),
+            configs = { ProviderCatalog.withDefaults(emptyMap()) },
+            http = Http(OkHttpClient()),
+            clock = MonotonicClock,
+            random = Random(7),
+            scope = this,
+        )
+
+        assertEquals(Landing.PENDING, AlgorandSend.landing(scheduler, ALGORAND_TESTNET, POOL_TXID, lastValid = 100UL))
+        indexed = true
+        assertEquals(Landing.LANDED, AlgorandSend.landing(scheduler, ALGORAND_TESTNET, POOL_TXID, lastValid = 100UL))
+        indexed = false
+        indexerRound = 100L
+        assertEquals(Landing.DROPPED, AlgorandSend.landing(scheduler, ALGORAND_TESTNET, POOL_TXID, lastValid = 100UL))
+    }
+
     private fun scheduler(scope: CoroutineScope): Scheduler = Scheduler(
         providers = listOf(AlgorandAlgod(mapOf("testnet" to server.url("/").toString().trimEnd('/')))),
         configs = { ProviderCatalog.withDefaults(emptyMap()) },
@@ -683,6 +722,9 @@ class AlgorandSendTest {
         scope = scope,
     )
 }
+
+/** A transaction ID in the form algod and the indexer read. */
+private const val POOL_TXID = "VOLN5LOJUU2NAHUPUHYMFX5TXEZI4WIHJDUOLLXGLO6MX53SUEUA"
 
 /** The largest amount a transaction carries: 2^63 - 1 base units. */
 private val SIGNED_LIMIT: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)

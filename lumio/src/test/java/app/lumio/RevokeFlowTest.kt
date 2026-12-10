@@ -140,6 +140,7 @@ class RevokeFlowTest {
         sent: MutableList<PreparedSend> = mutableListOf(),
         review: suspend () -> RevokeReview = { reviewOf({ unlimited }) { send } },
         failure: (Int) -> Exception? = { null },
+        onLeave: () -> Unit = {},
     ) {
         compose.setContent {
             LumenTheme {
@@ -158,7 +159,7 @@ class RevokeFlowTest {
                         watch = { revoke, id -> watches.watch(key, NetworkId(Networks.evm(chain.chainId), chain.testnet), id, network, revoke) },
                         explorerUrl = { null },
                         onExplorer = {},
-                        onLeave = {},
+                        onLeave = onLeave,
                         backLabel = "Back",
                         offline = null,
                         onLock = {},
@@ -282,6 +283,52 @@ class RevokeFlowTest {
         assertEquals(0, broadcasts.get())
     }
 
+    /** Shows the revoke's code for Lensly with [onLeave] counted in [leaves]; [reply], when given, is read by the scan. */
+    private fun cancelFrom(leaves: AtomicInteger, reply: PreparedSend? = null) {
+        showFlow(revoke(), AtomicInteger(), onLeave = { leaves.incrementAndGet() })
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        reply?.let { DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(it))) }
+    }
+
+    /** A cancel in Lumio leaves the flow for Token Approvals at once and never says Lensly refused. */
+    private fun assertCancelReturnsToApprovals(leaves: AtomicInteger) {
+        compose.onNodeWithText(RevokeCopy.CANCEL_REVOKE).performClick()
+        compose.waitForIdle()
+        assertEquals(1, leaves.get())
+        compose.onAllNodesWithText(LENSLY_DIDNT_SIGN).assertCountEquals(0)
+    }
+
+    /** Decision 2026-12-10 (#3337): Cancel Revoke on the show page returns to Token Approvals. */
+    @Test
+    fun cancelRevokeOnTheShowPageReturnsToTokenApprovals() {
+        val leaves = AtomicInteger()
+        cancelFrom(leaves)
+        compose.onNodeWithText("Show This to Lensly").assertExists()
+        assertCancelReturnsToApprovals(leaves)
+    }
+
+    /** Decision 2026-12-10 (#3337): Cancel Revoke on the scan page returns to Token Approvals. */
+    @Test
+    fun cancelRevokeOnTheScanPageReturnsToTokenApprovals() {
+        val leaves = AtomicInteger()
+        cancelFrom(leaves)
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        compose.onNodeWithText(RevokeCopy.SCAN_BODY).assertExists()
+        assertCancelReturnsToApprovals(leaves)
+    }
+
+    /** Cancel Revoke after a reply for another request returns to Token Approvals too: Lensly's reply was read, so nothing says it did not sign. */
+    @Test
+    fun cancelRevokeAfterAReplyForAnotherRequestReturnsToTokenApprovals() {
+        val leaves = AtomicInteger()
+        val other = PreparedSend(chain, 0, from, spender, BigInteger.ZERO, 12, BigInteger.valueOf(69_000), BigInteger.valueOf(3_000_000_000L), BigInteger.valueOf(1_000_000_000L), BigInteger.TEN.pow(18), usdc)
+        cancelFrom(leaves, reply = other)
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.MISMATCH_HEADING) }
+        assertCancelReturnsToApprovals(leaves)
+    }
+
     @Test
     fun anAccountThatCannotPayTheFeeIsToldSoAndGetsNoShowToLensly() {
         val send = revoke(balance = BigInteger.valueOf(10_000_000_000_000L))
@@ -306,5 +353,9 @@ class RevokeFlowTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.ZERO_TITLE) }
         compose.onAllNodesWithText(RevokeCopy.SHOW).assertCountEquals(0)
         compose.onNodeWithText(RevokeCopy.BACK).assertExists()
+    }
+
+    private companion object {
+        const val LENSLY_DIDNT_SIGN = "Lensly Didn't Sign, and That's Fine"
     }
 }

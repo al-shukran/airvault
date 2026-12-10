@@ -107,7 +107,16 @@ private fun rowFooterAddress(address: String): String? = if (isEvm(address)) nul
  * One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. [note], when
  * there is one, is a line under the row that says why the value is what it is.
  */
-class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null, val note: String? = null)
+class SummaryRow(
+    val label: String,
+    val value: String,
+    val mono: Boolean = false,
+    val spoken: AnnotatedString? = null,
+    val note: String? = null,
+    /** A line under the value that says where it comes from, and [onChange], the Change link under it (#3320). */
+    val detail: String? = null,
+    val onChange: (() -> Unit)? = null,
+)
 
 /** One option of a choice sheet, such as a coin of the send: its [title] and what it says under it. */
 class SendOption(val title: String, val detail: String)
@@ -443,6 +452,7 @@ const val TOKEN_SEND_HINT = "Lensly shows this same amount and fee next. It show
  * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. Each of [confirms] adds its warning and tick row at
  * the end of the page, and Show to Lensly stays disabled, with the hint of the first unticked one under it, until every box is ticked.
  * [lenslyShows] is the hint above Show to Lensly, naming only what Lensly's review of the same request shows: [SAME_AMOUNT_HINT] for a send.
+ * A send that takes a pending send's slot shows [replaces] above the recipient and [slotAttempts], the attempts already sent in the slot, under the facts.
  */
 @Composable
 fun SendReviewPage(
@@ -465,6 +475,8 @@ fun SendReviewPage(
     confirms: List<SendConfirm> = emptyList(),
     canShow: Boolean = true,
     lenslyShows: String = SAME_AMOUNT_HINT,
+    replaces: SlotCard? = null,
+    slotAttempts: SlotAttempts? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val waitsFor = confirms.firstOrNull { !it.ticked }
@@ -483,6 +495,8 @@ fun SendReviewPage(
     ) {
         SendStepper(current = STEP_REVIEW)
         SendHeading(text = heading, top = 14.dp, bottom = 15.dp, small = true)
+        // A send that takes a pending send's slot says so above the recipient (approved frame us-review-algo, #3320).
+        replaces?.let { SlotReplacesCard(card = it, modifier = Modifier.padding(bottom = 14.dp)) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -548,8 +562,11 @@ fun SendReviewPage(
                 note = row.note,
                 padTop = if (index == 0) 8.dp else if (figure) 10.dp else 11.dp,
                 padBottom = if (figure) 9.dp else 8.dp,
+                detail = row.detail,
+                onChange = row.onChange,
             )
         }
+        slotAttempts?.let { SlotAttemptsList(list = it, modifier = Modifier.padding(top = 22.dp)) }
         warnings.forEach { warning ->
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)

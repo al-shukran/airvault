@@ -83,7 +83,6 @@ class RevokeCopy(
     val unknownBody: String get() = "Your revoke may have reached the network. Until it confirms, $mayStillMove"
 
     // The pages a send shares, in a revoke's words (D4 section 5).
-    val declinedBody: String get() = "Nothing was sent. $spender may still be able to move your $symbol."
     val mismatchNext: String get() = "On Lensly, check that it shows $spenderWithAddress and an allowance of 0 for $symbol, then scan its reply again."
 
     companion object {
@@ -126,7 +125,6 @@ class RevokeCopy(
         const val UNKNOWN_NEXT =
             "Check the account's activity before you try again. Try Again sends the same signed transaction, and the network may answer that it already has it."
         const val SCAN_BODY = "Lumio sends the revoke the moment it reads the whole reply. There is nothing else to tap."
-        const val DECLINED_NEXT = "Start the revoke again whenever you're ready. Lensly shows every detail again before it signs."
         const val MISMATCH_HEADING = "This Signature Is for a Different Revoke"
         const val MISMATCH_BODY = "Nothing was sent, and the approval is not changed by this try."
         const val CANCEL_REVOKE = "Cancel Revoke"

@@ -11,7 +11,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
@@ -111,6 +115,10 @@ class CancelRouteVaultTest {
     }
     private val reads: EvmReads by lazy { testReads(settings()) }
 
+    /** The account's confirmed transaction count the RPC answers: the send's nonce while it is pending. */
+    @Volatile
+    private var confirmedCount = 41L
+
     @Before
     fun start() {
         server.dispatcher = rpc()
@@ -160,6 +168,39 @@ class CancelRouteVaultTest {
 
         awaitText("Your Cancel Is on Its Way")
         assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
+    }
+
+    /**
+     * PR #3363 review (lane A): the Pending Send card of the sent screen and of the transaction page keeps Cancel This Send while the send is not
+     * confirmed (spec round 3), so the route it opens is what keeps a second cancel from starting. With a cancel of the send out, the route builds no
+     * cancel: Pending Send opens in its place and reads Cancelling Your Send, with no Cancel This Send (frame cancelling-eth).
+     */
+    @Test
+    fun withACancelOutTheRouteOpensPendingSendAndStartsNoSecondCancel() {
+        val opened = openVaultWithPendingSend()
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelOf(opened), "0x" + "22".repeat(32), AttemptKind.CANCEL) }
+        showRouteInGraph(opened)
+
+        awaitText("Cancelling Your Send")
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Show This Cancel to Lensly").fetchSemanticsNodes().size)
+        assertEquals(0, posts.get())
+    }
+
+    /**
+     * PR #3363 review (third run, lane B): once a confirmed transaction uses the send's nonce, the route builds no cancel that the node would refuse after
+     * Lensly signed it: Pending Send opens in its place and says the send is no longer pending.
+     */
+    @Test
+    fun aSendWhoseNonceIsUsedOpensPendingSendAndBuildsNoCancel() {
+        confirmedCount = 42L
+        val opened = openVaultWithPendingSend()
+        showRouteInGraph(opened)
+
+        awaitText("Your Send Is No Longer Pending")
+        assertEquals(0, compose.onAllNodesWithText("Cancel Your 0.25 ETH Send?").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+        assertEquals(0, posts.get())
     }
 
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
@@ -212,6 +253,52 @@ class CancelRouteVaultTest {
         }
     }
 
+    /** The route in a graph that also holds Pending Send, which the route opens in its place once a cancel of the send is out. */
+    private fun showRouteInGraph(opened: Opened) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                val navController = rememberNavController()
+                NavHost(navController, startDestination = "cancel") {
+                    composable("cancel") {
+                        CancelRoute(
+                            navController = navController,
+                            gate = gate,
+                            walletId = opened.walletId,
+                            account = opened.accountId,
+                            mode = NetworkMode.TESTNET,
+                            chainId = SEPOLIA_ID,
+                            sendId = send.sendId,
+                            onLock = {},
+                            evmReads = reads,
+                            newRequestId = { requestId.copyOf() },
+                        )
+                    }
+                    composable(
+                        LumioRoute.PENDING_SEND,
+                        arguments = listOf(
+                            navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.SEND_CHAIN_ARG) { type = NavType.LongType; defaultValue = 0L },
+                        ),
+                    ) { entry ->
+                        PendingSendRoute(
+                            navController = navController,
+                            gate = gate,
+                            walletId = opened.walletId,
+                            account = opened.accountId,
+                            mode = NetworkMode.TESTNET,
+                            chainId = entry.arguments?.getLong(LumioRoute.SEND_CHAIN_ARG) ?: 0L,
+                            sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
+                            onLock = {},
+                            evmReads = reads,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun awaitText(text: String) {
         runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             throw AssertionError("No text \"$text\" on screen. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}", it)
@@ -227,7 +314,7 @@ class CancelRouteVaultTest {
             val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
                 "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
                 "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
-                "eth_getTransactionCount" -> "\"0x" + send.nonce.toString(16) + "\""
+                "eth_getTransactionCount" -> "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_estimateGas" -> "\"0x5208\""

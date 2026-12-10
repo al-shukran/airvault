@@ -96,6 +96,7 @@ import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.DroppedSend
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.PendingNonceRow
 import app.lumio.ui.send.SolanaFeeSheet
@@ -522,7 +523,7 @@ internal fun SolanaSendRoute(
         val from = account ?: return
         notice = when (sentSignature?.let { app.arrivalsOf(session)?.landingNow(network, it) }) {
             Landing.LANDED -> SETUP_DONE
-            Landing.REFUSED -> SETUP_FAILED
+            Landing.REFUSED, Landing.DROPPED -> SETUP_FAILED
             else -> SETUP_PENDING
         }
         step = SolanaSendStep.Recipient
@@ -797,7 +798,7 @@ internal fun SolanaSendRoute(
                     arrivals = arrivals,
                     network = current.plan.network,
                     arrivedHeadline = if (current.setup) null else "Your ${selected.symbol} Has Arrived",
-                    read = SolanaSendLanding(scheduler, current.plan)::landing,
+                    read = SolanaSendLanding(scheduler, current.plan) { vault?.attempts?.attemptsOf(current.plan.senderAddress).orEmpty() }::landing,
                 )
             },
             explorerUrl = { signature -> SolanaSend.explorerTxUrl(current.plan.network, signature) },
@@ -808,6 +809,7 @@ internal fun SolanaSendRoute(
             onReview = { leaveSubmit(current) },
             // The one-time setup is not a send, so it has nothing to cancel.
             onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
+            droppedWords = if (current.setup) DroppedSend.SETUP else DroppedSend.SEND,
             lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,

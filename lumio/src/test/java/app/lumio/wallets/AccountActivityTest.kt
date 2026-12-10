@@ -35,7 +35,7 @@ class AccountActivityTest {
     fun anEthereumAccountReadsItsAddressOnEachNetworkGiven() {
         val plan = AccountActivity.plan(account(Networks.evm(1L)), listOf(ethereum, base), bitcoin = null)
 
-        assertEquals(listOf(HistoryRead(evmNetwork(ethereum), address), HistoryRead(evmNetwork(base), address)), plan.evm)
+        assertEquals(listOf(HistoryRead(evmNetwork(ethereum), address), HistoryRead(evmNetwork(base), address)), plan.reads)
         assertEquals(setOf(evmNetwork(ethereum), evmNetwork(base)), plan.networks)
         assertTrue(plan.btc.isEmpty())
     }
@@ -46,7 +46,7 @@ class AccountActivityTest {
 
         assertEquals(listOf(bitcoin), plan.btc)
         assertEquals(setOf(bitcoin.account.network.networkId()), plan.networks)
-        assertTrue(plan.evm.isEmpty())
+        assertTrue(plan.reads.isEmpty())
     }
 
     @Test
@@ -63,7 +63,7 @@ class AccountActivityTest {
             val plan = AccountActivity.plan(account(chain), listOf(ethereum), bitcoin)
 
             assertTrue(plan.networks.isEmpty())
-            assertTrue(plan.evm.isEmpty())
+            assertTrue(plan.reads.isEmpty())
             assertTrue(plan.btc.isEmpty())
         }
     }

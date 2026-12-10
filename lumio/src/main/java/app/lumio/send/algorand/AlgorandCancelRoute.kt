@@ -143,7 +143,7 @@ internal fun AlgorandCancelRoute(
                 val funds = AlgorandSend.funds(scheduler, network, slotAccount.address)
                 val reads = AlgorandCancel.landingReads(scheduler, network, attempts)
                 val cancel = AlgorandCancel.build(attempts, slotAccount, funds, reads)
-                val recipient = attempts.firstOrNull { it.kind == AttemptKind.SEND }?.recipient.orEmpty()
+                val recipient = AlgorandCancel.sendOf(attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, ALGORAND_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
                 val own = sendAccountNameOf(wallet, wallet.algorandNames, index)

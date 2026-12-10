@@ -418,29 +418,6 @@ internal fun RevokeFailedPage(failed: SubmitState.Failed, copy: RevokeCopy, onTr
     )
 }
 
-/** Lensly Didn't Sign (F10) for a revoke: nothing was sent, so the spender may still be able to move the token. */
-@Composable
-internal fun RevokeDeclinedPage(copy: RevokeCopy, onBack: () -> Unit, backLabel: String, onLock: () -> Unit) {
-    SendOutcomePage(
-        heading = "Lensly Didn't Sign, and That's Fine",
-        failed = false,
-        glyph = ClearAirGlyph.PHONE,
-        body = copy.declinedBody,
-        notes = listOf(
-            "What Happened" to "You cancelled before Lensly's reply was scanned, so no signature reached Lumio.",
-            "What You Can Do" to RevokeCopy.DECLINED_NEXT,
-        ),
-        detail = null,
-        primary = RevokeCopy.BACK,
-        onPrimary = onBack,
-        secondary = null,
-        onSecondary = null,
-        backLabel = backLabel,
-        onBack = onBack,
-        onLock = onLock,
-    )
-}
-
 /** The signature Lumio read answers another request: nothing was sent, and Scan Again ([onScanAgain]) reads Lensly's reply again. */
 @Composable
 internal fun RevokeMismatchPage(copy: RevokeCopy, onScanAgain: () -> Unit, onCancel: () -> Unit, onBack: () -> Unit, backLabel: String, onLock: () -> Unit) {

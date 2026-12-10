@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import app.lensly.app.isolated
+import app.lumio.data.net.NetworkId
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
 import app.lumio.send.NO_LONGER_SENDABLE
@@ -34,7 +35,8 @@ private const val COUNT_STEP_MS = 1_000L
  * [onStop] ends the send before anything is sent, [onDone] leaves the sent or failed transaction, and [onReview] is where a failure that cannot be
  * retried goes, so the owner can start the send again. [onCancel] opens the cancel of the send from its Pending Send card; null, for a transfer with
  * nothing to cancel such as the Solana one-time setup, leaves the card with no Cancel This Send row (#2805). [onPendingSend] opens Pending Send from
- * the card; null leaves its first row with no action (#2764).
+ * the card; null leaves its first row with no action (#2764). [droppedWords] names what the page of a dropped transaction calls it: a send, the setup
+ * or an opt-in.
  */
 @Composable
 internal fun SignedSendSteps(
@@ -60,6 +62,7 @@ internal fun SignedSendSteps(
     summary: String = "$amount to $recipient",
     onCancel: (() -> Unit)?,
     onPendingSend: (() -> Unit)? = null,
+    droppedWords: DroppedSend = DroppedSend.SEND,
 ) {
     val state by machine.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -98,15 +101,20 @@ internal fun SignedSendSteps(
             }
             val landing by remember(now.id) { arrival?.landingOf(now.id) ?: MutableStateFlow(Landing.PENDING) }.collectAsState()
             ArrivalHaptic(arrived = landing == Landing.LANDED, id = now.id, haptics = haptics)
-            if (landing == Landing.REFUSED) {
+            if (landing.failed) {
                 LaunchedEffect(now.id) { haptics.failure() }
+                val dropped = landing == Landing.DROPPED
                 SendOutcomePage(
-                    heading = "It Did Not Go Through",
-                    body = "The network did not complete this transaction, so the amount did not arrive.",
-                    notes = listOf(
-                        "What Happened" to "The network took the transaction, then did not complete it.",
-                        "What You Can Do" to "The explorer shows the reason. A new send shows every detail again before Lensly signs it.",
-                    ),
+                    heading = if (dropped) droppedWords.heading else "It Did Not Go Through",
+                    body = if (dropped) droppedWords.body else "The network did not complete this transaction, so the amount did not arrive.",
+                    notes = if (dropped) {
+                        listOf("What Happened" to droppedWords.happened(arrival?.network), "What You Can Do" to droppedWords.next)
+                    } else {
+                        listOf(
+                            "What Happened" to "The network took the transaction, then did not complete it.",
+                            "What You Can Do" to "The explorer shows the reason. A new send shows every detail again before Lensly signs it.",
+                        )
+                    },
                     detail = null,
                     primary = "Back to ${isolated(fromName)}",
                     onPrimary = onDone,
@@ -149,6 +157,35 @@ internal fun SignedSendSteps(
                 onLock = onLock,
             )
         }
+    }
+}
+
+/**
+ * The words of the page of a sent transaction that was dropped (#3321): no block holds it, so no explorer shows a reason and it paid no fee. A send
+ * that replaced it (a cancel, or another send in its nonce or lease) may have moved the amount, so the page says nothing about where the amount is.
+ * Each kind of transaction names its own subject: a send, the Solana one-time setup, or an Algorand opt-in (Decision 2026-12-10).
+ */
+internal enum class DroppedSend(val heading: String, private val noun: String, val next: String) {
+    SEND(
+        "Your Send Did Not Confirm",
+        "send",
+        "Check the account's activity before you send again. A new send shows every detail again before Lensly signs it.",
+    ),
+    SETUP("This Setup Did Not Confirm", "setup", "Start the setup again from the send. A new setup shows every detail again before Lensly signs it."),
+    OPT_IN(
+        "This Opt-In Did Not Confirm",
+        "opt-in",
+        "Check the account's activity before you opt in again. A new opt-in shows every detail again before Lensly signs it.",
+    ),
+    ;
+
+    val body: String get() = "The network did not complete this $noun."
+
+    /** What happened to the transaction on [network]: EVM drops one once another transaction used its nonce, Solana once its blockhash or nonce passed. */
+    fun happened(network: NetworkId?): String = when {
+        network?.isEvm == true -> "A confirmed transaction from this account used its nonce, so this $noun can no longer confirm. You paid no fee for it."
+        network?.isSol == true -> "The network can no longer include this $noun, so it will not confirm. You paid no fee for it."
+        else -> "No block included this $noun, so you paid no fee for it."
     }
 }
 
