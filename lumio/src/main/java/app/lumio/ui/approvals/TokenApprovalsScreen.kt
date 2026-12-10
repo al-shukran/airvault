@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -106,10 +107,11 @@ private fun CheckingPage(page: ApprovalsPage.Checking, iconOf: (ApprovalLine) ->
             .background(palette.raised)
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = page.title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.weight(1f))
+        // The count sits on the title's first baseline, as the frame aligns them, also when the title wraps at a large font.
+        Row {
+            Text(text = page.title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.weight(1f).alignBy(FirstBaseline))
             Spacer(Modifier.width(10.dp))
-            Text(text = page.progress, style = ClearAirType.rowValue, color = palette.ink2)
+            Text(text = page.progress, style = ClearAirType.rowValue, color = palette.ink2, modifier = Modifier.alignBy(FirstBaseline))
         }
         Row(modifier = Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             repeat(page.total) { index ->
