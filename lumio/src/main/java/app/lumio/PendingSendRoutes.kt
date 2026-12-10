@@ -26,6 +26,7 @@ import app.lensly.app.plainName
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxQuery
@@ -38,6 +39,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.transactions.EvmPendingSend
 import app.lumio.transactions.PendingSendView
 import app.lumio.transactions.evmNetwork
+import app.lumio.ui.send.PendingNonceUsedPage
 import app.lumio.ui.send.PendingSendPage
 import app.lumio.ui.send.SendReadingPage
 import kotlinx.coroutines.CancellationException
@@ -56,13 +58,17 @@ private sealed interface PendingLoad {
     /** An attempt of the send is in a block, confirmed or failed: the screen opens that transaction's page ([row]) in its place (#2764 T1). */
     class Ended(val row: LumioTx) : PendingLoad
 
+    /** A confirmed transaction uses the send's [nonce], and the history does not hold it yet: no attempt can still confirm. */
+    class Used(val nonce: Long) : PendingLoad
+
     class Failed(val notice: String) : PendingLoad
 }
 
 /**
  * Pending Send of the EVM send [sendId] from [account] of the wallet [walletId], on the network [chainId] (#2764 T1): every attempt of the send while
  * they are all pending, with Cancel This Send, which opens the cancel of the send, until a cancel is out. It reads again each time it comes back into
- * view, as after a cancel. Once an attempt of the send is in a block, the page of that transaction opens in its place.
+ * view, as after a cancel. Once an attempt of the send is in a block, the page of that transaction opens in its place; once a confirmed transaction
+ * uses the send's nonce before the history holds it, the page says the send is no longer pending, and shows no attempt as pending.
  */
 @Composable
 internal fun PendingSendRoute(
@@ -97,6 +103,8 @@ internal fun PendingSendRoute(
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId).filter { it.account.equals(ready.from, ignoreCase = true) }
                 endedRow(vault, ready.from, chain, attempts)?.let { return@runCatching PendingLoad.Ended(it) }
+                val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
+                if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching PendingLoad.Used(nonce)
                 val notes = addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook)
                 val entry = notes?.entry
                 val own = notes?.internal
@@ -137,6 +145,12 @@ internal fun PendingSendRoute(
                 here?.let { popUpTo(it) { inclusive = true } }
             }
         }
+        is PendingLoad.Used -> PendingNonceUsedPage(
+            nonce = now.nonce,
+            onClose = { navController.popBackStack() },
+            backLabel = backLabel,
+            onLock = onLock,
+        )
         is PendingLoad.Ready -> PendingSendPage(
             view = now.view,
             onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId)) },
@@ -161,6 +175,18 @@ internal suspend fun endedRow(vault: LumioVault, from: String, chain: EvmChain, 
     val hashes = attempts.map { it.txid.lowercase() }.toSet()
     val rows = vault.txs.search(TxQuery(accounts = setOf(from), networks = setOf(evmNetwork(chain)), includeSpam = true))
     return rows.firstOrNull { it.hash.lowercase() in hashes && it.status != TxStatus.PENDING }
+}
+
+/**
+ * Whether a confirmed transaction of [from] on [chain] already uses [nonce]: its confirmed transaction count is above it. False when the count cannot be
+ * read, so the page then shows the attempts as the history holds them.
+ */
+private suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean = try {
+    reads.nonce(chain, from, pending = false, Priority.FOREGROUND) > nonce
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
 }
 
 /** What blocks take per gas on [chain] now ([EvmCancel.blocksTake]), or null when the fee cannot be read: the note that needs it is then left out. */

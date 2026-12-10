@@ -67,6 +67,9 @@ object EvmPendingSend {
     const val ADDRESS_BOOK = "Address book"
     const val WAITING = "Waiting for a block."
 
+    /** The body of Pending Send once a confirmed transaction uses the send's nonce, before the history holds it: no attempt can still confirm. */
+    const val USED_BODY = "Your send, or another transaction in its place, already confirmed."
+
     /** The eyebrow of the attempts: "Attempts, Oldest First · 2". */
     fun eyebrow(count: Int): String = "Attempts, Oldest First · $count"
 

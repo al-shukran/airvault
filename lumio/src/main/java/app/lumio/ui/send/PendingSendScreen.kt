@@ -33,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.evm.NonceUsed
 import app.lumio.transactions.EvmPendingSend
 import app.lumio.transactions.PendingAttemptRow
 import app.lumio.transactions.PendingNoteMark
@@ -103,6 +104,27 @@ internal fun PendingSendPage(
         AttemptsCard(attempts = view.attempts, onExplorer = onExplorer)
         Spacer(Modifier.size(20.dp))
     }
+}
+
+/**
+ * Pending Send once a confirmed transaction already uses the send's nonce, before the history holds which one (#2764 T1): the send is no longer
+ * pending, so the page shows no attempt as pending and offers no cancel. [nonce] is the send's nonce. Close leaves.
+ */
+@Composable
+internal fun PendingNonceUsedPage(nonce: Long, onClose: () -> Unit, backLabel: String, onLock: () -> Unit) {
+    SendOutcomePage(
+        heading = EvmCancelCopy.USED_HEADING,
+        body = EvmPendingSend.USED_BODY,
+        notes = listOf("What Happened" to NonceUsed(nonce).message.orEmpty(), "What You Can Do" to EvmCancelCopy.USED_NEXT),
+        detail = null,
+        primary = EvmPendingSend.CLOSE,
+        onPrimary = onClose,
+        secondary = null,
+        onSecondary = null,
+        backLabel = backLabel,
+        onBack = onClose,
+        onLock = onLock,
+    )
 }
 
 /** The hero: the send glyph in a sunk disc with the pending diamond at its corner, the heading, and the status line led by the diamond. */
