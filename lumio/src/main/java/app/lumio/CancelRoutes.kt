@@ -43,11 +43,14 @@ import app.lumio.evm.SignatureStep
 import app.lumio.evm.NonceUsed
 import app.lumio.evm.StoredCancel
 import app.lumio.data.sched.Priority
+import app.lumio.data.provider.NotSent
+import app.lumio.data.provider.ProviderError
 import app.lumio.ui.send.clockOf
 import app.lumio.network.NetworkMode
 import app.lumio.send.SubmitFailure
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.causes
 import app.lumio.send.notSentWords
 import app.lumio.send.outcomeUnknown
 import app.lumio.ui.scan.ReplyReading
@@ -79,12 +82,14 @@ private const val SIGNATURE_FAILED = "That code could not be used. Scan the sign
 private const val BROADCAST_FAILED = "The transaction could not be sent. Check the balance, then try again."
 
 /**
- * The words of a failed send of the cancel Lensly signed with the send (#2806): those of [cancelFailure]. An endpoint that answered with a refusal, such
- * as a gas limit below what it charges (#3162), refuses these same bytes again, so the failure is not retried: Try Again opens a new cancel signed on
- * Lensly. A failure to reach the endpoint keeps Try Again on the same bytes.
+ * The words of a failed send of the cancel Lensly signed with the send (#2806): those of [cancelFailure]. Only the node's own refusal of these bytes is
+ * final: a JSON-RPC error answered to their broadcast ([ProviderError.JsonRpcError]), with no unknown outcome before it, such as a gas limit below what
+ * it charges (#3162). The node refuses the same bytes again, so Try Again opens a new cancel signed on Lensly. Every other failure says nothing final
+ * about the bytes and keeps Try Again on them: an endpoint that could not be reached, a provider that refused the request (a rejected key, a chain it
+ * does not serve), a balance that can still change, and a failed read before the broadcast, which is marked [NotSent] ([EvmCancel.sendStored]).
  */
 internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFailure {
-    val refused = !unknown && error is RpcFailure && error.reason != RpcFailure.Reason.UNREACHABLE
+    val refused = !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }
     return SubmitFailure(cancelFailure(error, unknown).message, retryable = !refused)
 }
 
@@ -309,8 +314,8 @@ private sealed interface CancelStep {
  * confirmed transaction count ([confirmedNonce]) above the send's nonce shows the page of a send that is no longer pending (#3175).
  *
  * With [stored], the cancel Lensly signed with the send (#2806), the flow opens on its review ([storedCopy]), and a tap sends it at once through
- * [broadcastStored], with no trip to Lensly; it is stored the same way. When its fee is low now, the review offers a new cancel first. A refusal of the
- * stored cancel is never retried with the same bytes ([storedCancelFailure]): Try Again opens the review of a new cancel signed on Lensly.
+ * [broadcastStored], with no trip to Lensly; it is stored the same way. When its fee is low now, the review offers a new cancel first. The node's refusal
+ * of the stored cancel is never retried with the same bytes ([storedCancelFailure]): Try Again opens the review of a new cancel signed on Lensly.
  */
 @Composable
 internal fun EvmCancelFlow(
@@ -351,7 +356,8 @@ internal fun EvmCancelFlow(
      * [send], which sends a cancel at the send's nonce [nonce], with the flow's page for a used nonce: the send is no longer pending, so the page never
      * says it is unchanged and offers no new cancel at that nonce (#3173). It shows on [NonceUsed], and after a failure of every try with a known outcome
      * when the account's confirmed transaction count ([confirmedNonce]) is above [nonce] (#3175): the send, or another transaction in its place,
-     * confirmed before the cancel reached the network. After an unknown outcome the cancel itself may be what confirmed, so the failure page stays.
+     * confirmed before the cancel reached the network. After an unknown outcome the cancel itself may be what confirmed, so the failure page stays,
+     * also when a later try finds the nonce used ([NonceUsed]).
      */
     fun <S> checkingNonce(nonce: Long, copy: EvmCancelCopy, send: suspend (S) -> String): suspend (S) -> String {
         var mayHaveLeft = false
@@ -359,7 +365,7 @@ internal fun EvmCancelFlow(
             try {
                 send(signed)
             } catch (e: NonceUsed) {
-                step = CancelStep.Used(e.message.orEmpty(), copy)
+                if (!mayHaveLeft) step = CancelStep.Used(e.message.orEmpty(), copy)
                 throw e
             } catch (e: CancellationException) {
                 throw e

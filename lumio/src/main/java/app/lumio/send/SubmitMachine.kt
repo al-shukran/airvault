@@ -77,7 +77,8 @@ internal fun outcomeUnknown(error: Throwable): Boolean = causes(error).takeWhile
     it is ProviderError.Transient && !it.neverSent || it is ProviderError.Unreadable
 }
 
-private fun causes(error: Throwable): Sequence<Throwable> = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(MAX_CAUSES)
+/** [error] and its causes, at most [MAX_CAUSES] of them, stopping at an error that is its own cause. */
+internal fun causes(error: Throwable): Sequence<Throwable> = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(MAX_CAUSES)
 
 /**
  * What [error] was, as one line for Technical Details: the type of each error in its chain, and the message of the types whose words are Lumio's own

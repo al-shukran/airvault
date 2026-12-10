@@ -4,6 +4,7 @@ import app.airvault.chains.evm.signer.Rlp
 import app.lensly.core.evm.TxSigner
 import app.lumio.DebugEvmFunds
 import app.lumio.data.provider.GasQuote
+import app.lumio.data.provider.NotSent
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.sched.Priority
@@ -228,12 +229,18 @@ object EvmCancel {
     /**
      * Sends [stored] as Lensly signed it, and returns its hash (#2806 T5). It is sent only while the send's nonce is unused: [confirmedNonce] reads the
      * account's confirmed transaction count, and a count above the nonce means a transaction in that slot confirmed, so nothing is sent: it throws
-     * [NonceUsed]. The endpoint must report the hash of the bytes ([EvmSend.reportedHashOf]). It never changes or signs anything: a refusal leaves the
-     * stored bytes as they are.
+     * [NonceUsed]. A failed read of the count sends nothing, so its [RpcFailure] is marked [NotSent]: it says nothing about the stored bytes. The
+     * endpoint must report the hash of the bytes ([EvmSend.reportedHashOf]). It never changes or signs anything: a refusal leaves the stored bytes as
+     * they are.
      */
     suspend fun sendStored(stored: StoredCancel, confirmedNonce: suspend () -> Long, broadcast: suspend (ByteArray) -> String): String {
         val nonce = stored.cancel.nonce
-        if (confirmedNonce() > nonce) throw NonceUsed(nonce)
+        val confirmed = try {
+            confirmedNonce()
+        } catch (e: RpcFailure) {
+            throw RpcFailure(e.reason, e.message.orEmpty(), NotSent("The confirmed transaction count was not read.", e))
+        }
+        if (confirmed > nonce) throw NonceUsed(nonce)
         return EvmSend.reportedHashOf(stored.raw, broadcast(stored.raw))
     }
 
