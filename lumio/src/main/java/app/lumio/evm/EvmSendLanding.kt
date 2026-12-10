@@ -14,14 +14,24 @@ import app.lumio.send.evmLanding
  */
 class EvmSendLanding(
     private val reads: EvmReads,
-    private val send: PreparedSend,
+    private val chain: EvmChain,
+    private val from: String,
+    private val nonce: Long,
     private val onReceipt: suspend (hash: String, receipt: EvmReceipt) -> Unit = { _, _ -> },
     private val onDropped: suspend (hash: String) -> Unit = {},
 ) {
+    /** The watch of [send], sent from its account with its nonce. */
+    constructor(
+        reads: EvmReads,
+        send: PreparedSend,
+        onReceipt: suspend (hash: String, receipt: EvmReceipt) -> Unit = { _, _ -> },
+        onDropped: suspend (hash: String) -> Unit = {},
+    ) : this(reads, send.chain, send.from, send.nonce, onReceipt, onDropped)
+
     private var noticed = false
 
     suspend fun landing(hash: String): Landing {
-        val nonceUsed = reads.nonce(send.chain, send.from, pending = false, Priority.BACKGROUND) > send.nonce
+        val nonceUsed = reads.nonce(chain, from, pending = false, Priority.BACKGROUND) > nonce
         val receipt = receiptOf(hash)
         if (receipt != null || !nonceUsed) {
             noticed = false
@@ -36,5 +46,5 @@ class EvmSendLanding(
         return evmLanding(last, nonceUsed = true)
     }
 
-    private suspend fun receiptOf(hash: String): EvmReceipt? = reads.receipt(send.chain, hash)?.also { onReceipt(hash, it) }
+    private suspend fun receiptOf(hash: String): EvmReceipt? = reads.receipt(chain, hash)?.also { onReceipt(hash, it) }
 }

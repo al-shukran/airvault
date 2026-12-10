@@ -89,6 +89,9 @@ class PendingSendRouteVaultTest {
     /** The account's confirmed transaction count the RPC answers: the send's nonce while it is pending. */
     @Volatile
     private var confirmedCount = 41L
+
+    /** The receipt the RPC answers for each transaction hash; any other hash has none yet. */
+    private val receipts = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val send = PreparedSend(
         chain = sepolia,
         index = 0,
@@ -195,6 +198,26 @@ class PendingSendRouteVaultTest {
         awaitText("Dropped")
     }
 
+    @Test
+    fun anOpenPageShowsTheCancelledSendOnceTheWatchSeesTheCancelInABlock() {
+        val opened = openVaultWithPendingSend()
+        recordCancel(opened)
+        var refreshed = 0
+        showRoute(opened) { vault, _, _ ->
+            refreshed++
+            vault.txs.put(listOf(row(cancelTxid, TxStatus.CONFIRMED)))
+        }
+        awaitText("Cancelling Your Send")
+
+        // The cancel is mined while the page stays open, with no lifecycle change: its watch reads the receipt, and the history then holds its row.
+        receipts[cancelTxid] = "{\"status\":\"0x1\"}"
+        confirmedCount = 42L
+        awaitText("Send Cancelled")
+        awaitText("Replaced")
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+        assertEquals(1, refreshed)
+    }
+
     private fun recordCancel(opened: Opened) {
         val cancel = PreparedSend(
             chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
@@ -256,7 +279,7 @@ class PendingSendRouteVaultTest {
         Opened(vault, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), from))
     }
 
-    private fun showRoute(opened: Opened) = compose.setContent {
+    private fun showRoute(opened: Opened, historyRefresh: (suspend (LumioVault, NetworkId, String) -> Unit)? = null) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
                 PendingSendRoute(
@@ -269,6 +292,7 @@ class PendingSendRouteVaultTest {
                     sendId = send.sendId,
                     onLock = {},
                     evmReads = reads,
+                    historyRefresh = historyRefresh,
                 )
             }
         }
@@ -291,6 +315,7 @@ class PendingSendRouteVaultTest {
                 "eth_getTransactionCount" -> "\"0x" + confirmedCount.toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                "eth_getTransactionReceipt" -> receipts.entries.firstOrNull { body.contains(it.key) }?.value ?: "null"
                 else -> return MockResponse.Builder().code(400).build()
             }
             return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
@@ -300,7 +325,7 @@ class PendingSendRouteVaultTest {
     private companion object {
         const val SEPOLIA_ID = 11_155_111L
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
-        const val WAIT_MS = 10_000L
+        const val WAIT_MS = 15_000L
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

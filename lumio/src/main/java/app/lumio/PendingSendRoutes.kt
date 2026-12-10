@@ -36,6 +36,9 @@ import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSend
+import app.lumio.evm.EvmSendLanding
+import app.lumio.data.net.NetworkId
+import app.lumio.data.tx.txIdOf
 import app.lumio.network.NetworkMode
 import app.lumio.transactions.EvmPendingSend
 import app.lumio.transactions.PendingOutcome
@@ -47,6 +50,8 @@ import app.lumio.ui.send.PendingSendPage
 import app.lumio.ui.send.SendReadingPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** The words of Pending Send when the send's attempts do not hold what the screen shows, such as an attempt stored before they were kept. */
@@ -76,7 +81,8 @@ private const val NO_BROWSER = "No browser can open the explorer."
 
 /** What Pending Send reads: the screen, the page of an attempt that is no longer pending, or why it cannot be shown. */
 private sealed interface PendingLoad {
-    class Ready(val view: PendingSendView, val chain: EvmChain) : PendingLoad
+    /** The send's attempts as the page shows them, on [chain], sent from [from] with [nonce] (null when the attempts do not hold it). */
+    class Ready(val view: PendingSendView, val chain: EvmChain, val from: String = "", val nonce: Long? = null) : PendingLoad
 
     /** An attempt of the send is in a block, confirmed or failed: the screen opens that transaction's page ([row]) in its place (#2764 T1). */
     class Ended(val row: LumioTx) : PendingLoad
@@ -91,7 +97,9 @@ private sealed interface PendingLoad {
  * Pending Send of the EVM send [sendId] from [account] of the wallet [walletId], on the network [chainId] (#2764 T1): every attempt of the send while
  * they are all pending, with Cancel This Send, which opens the cancel of the send, until a cancel is out. It reads again each time it comes back into
  * view, as after a cancel. Once an attempt of the send is in a block, the page of that transaction opens in its place; once a confirmed transaction
- * uses the send's nonce before the history holds it, the page says the send is no longer pending, and shows no attempt as pending.
+ * uses the send's nonce before the history holds it, the page says the send is no longer pending, and shows no attempt as pending. While it stays
+ * open it also reads again once the watch of one of its attempts sees that attempt land or refused (#3385, [FollowAttempts]); [historyRefresh] stands
+ * in for the history read that follows, in tests.
  */
 @Composable
 internal fun PendingSendRoute(
@@ -104,6 +112,7 @@ internal fun PendingSendRoute(
     sendId: String,
     onLock: () -> Unit,
     evmReads: EvmReads? = null,
+    historyRefresh: (suspend (vault: LumioVault, network: NetworkId, address: String) -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val context = LocalContext.current
@@ -141,10 +150,12 @@ internal fun PendingSendRoute(
                 } catch (e: IllegalArgumentException) {
                     return@runCatching PendingLoad.Failed(PENDING_UNREADABLE)
                 }
-                PendingLoad.Ready(view, chain)
+                PendingLoad.Ready(view, chain, ready.from, nonce)
             }.getOrElse { PendingLoad.Failed(PENDING_FAILED) }
         }
     }
+    val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
+    FollowAttempts(app, vault, (load as? PendingLoad.Ready)?.takeIf { it.view.outcome == null && it.nonce != null }, reads, historyRefresh) { reading++ }
     fun openExplorer(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -189,6 +200,54 @@ internal fun PendingSendRoute(
             onLock = onLock,
             shown = display.showAssets,
         )
+    }
+}
+
+/**
+ * Follows each attempt of the pending send [ready] with the open vault's arrival watch (#3385, Decision 2026-12-10): the watch the sent screen started for
+ * it, or a new one that polls as every watch does ([SendArrivals]). Once one of them lands or is refused while the page is open, the history of the
+ * sending account is read again ([historyRefresh], by default the history read of the Transactions tab), so it holds the attempt in its block, and then
+ * [onChange] has the page read the attempts again. A watch that had already ended when the page read the attempts changes nothing.
+ */
+@Composable
+private fun FollowAttempts(
+    app: LumioApp,
+    vault: LumioVault?,
+    ready: PendingLoad.Ready?,
+    reads: EvmReads,
+    historyRefresh: (suspend (vault: LumioVault, network: NetworkId, address: String) -> Unit)?,
+    onChange: () -> Unit,
+) {
+    val txids = ready?.view?.attempts?.map { it.txid }
+    LaunchedEffect(txids) {
+        val now = ready ?: return@LaunchedEffect
+        val nonce = now.nonce ?: return@LaunchedEffect
+        val open = vault ?: return@LaunchedEffect
+        val network = evmNetwork(now.chain)
+        val landing = EvmSendLanding(
+            reads, now.chain, now.from, nonce,
+            onReceipt = { hash, receipt -> historyOnly { open.txs.endPending(now.from, txIdOf(network, hash), receipt) } },
+            onDropped = { hash -> historyOnly { open.txs.removePending(now.from, txIdOf(network, hash)) } },
+        )
+        val watches = txids.orEmpty().map { txid -> open.arrivals.watch(network, txid, notify = false) { landing.landing(txid) } }
+        if (watches.isEmpty()) return@LaunchedEffect
+        val before = watches.map { it.value }
+        combine(watches) { it.toList() }.first { it != before }
+        withContext(Dispatchers.IO) {
+            historyOnly { (historyRefresh ?: { v, net, address -> app.txHistory(v).refresh(net, address, Priority.FOREGROUND) })(open, network, now.from) }
+        }
+        onChange()
+    }
+}
+
+/** Runs [block], a write or read of the history only: a failure leaves the history as it was, and a cancellation is passed on. */
+private suspend fun historyOnly(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The history keeps what it held; the next read settles it.
     }
 }
 
