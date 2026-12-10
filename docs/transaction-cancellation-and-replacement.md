@@ -24,7 +24,7 @@ What the pre-signed cancel is on each chain:
 Limits:
 
 - **The fee is fixed when the cancel is signed.** After a fee rise, the stored cancel can be too low to replace the send. Lumio then offers a fresh cancel, signed by Lensly at the network's current Fast fee, raised if needed to the minimum a replacement must pay. Change Fee stays available on that cancel.
-- **A cancel can still lose.** If the original confirms first, the cancel cannot confirm. On EVM and Bitcoin the higher fee most likely wins. On Solana the first one the network processes wins. On Algorand the docs do not say which one confirms (see Algorand below).
+- **A cancel can still lose.** If the original confirms first, the cancel cannot confirm. On EVM and Bitcoin the higher fee most likely wins. On Solana the first one the network processes wins. On Algorand the docs do not say which one confirms; in a run on one node, the node kept the first it received and refused the second, even at a higher fee (see Algorand below).
 - **A confirmed send cannot be cancelled.**
 
 ## Terms
@@ -41,7 +41,7 @@ Limits:
 | EVM | Yes | Yes | The one with the higher fee most likely wins, if it pays the pool's price bump. |
 | Bitcoin | Yes, if the original signals replaceability | Yes, under the same condition | The one with the higher fee most likely wins. No replacement can confirm once a block holds the original. |
 | Solana | Yes, through a durable nonce | Yes, through a durable nonce | The first one the network processes wins. The fee does not decide it. |
-| Algorand | Yes, only if the original has a lease | Yes, only if the original has a lease | Only one can confirm. The docs do not say which. The higher-fee case is not yet run on testnet. |
+| Algorand | Yes, only if the original has a lease | Yes, only if the original has a lease | Only one can confirm. The docs do not say which. In a run on one node, the first received was kept and the second refused, even at a higher fee. |
 
 ## What the screens show
 
@@ -103,12 +103,57 @@ A durable nonce replaces the blockhash with a stored nonce value that has no suc
 
 An Algorand transaction can carry a lease: a 32-byte value. Once the transaction is confirmed, the pair of sender and lease is held until the transaction's last valid round. While a transaction holds the lease, no other transaction with the same lease can be confirmed (https://dev.algorand.co/concepts/transactions/reference/, field Lease). A transaction with no lease takes no slot, so nothing can be placed against it.
 
-The docs give the case of a resend with a higher fee and the same lease. They say that only one of those transactions gets confirmed during the validity period. They do not say which one. The higher-fee outcome is not yet run on testnet, so the screens do not yet state which transaction wins.
+The docs give the case of a resend with a higher fee and the same lease. They say that only one of those transactions gets confirmed during the validity period. They do not say which one. A kept run on one node (Lease race run, below) shows that the node keeps the transaction it receives first and refuses the second on arrival, even at a higher fee. The screens state no winner: they say only that one can confirm (#2797).
 
 - **Cancel and replace:** possible only if the original carries a lease. The new transaction uses the same lease and the same first and last valid rounds.
 - **Replace through a new transaction:** the lease field is reused (#2797).
 - **Lumio today:** every ALGO and ASA send has no lease (lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt:288 and lumio/src/main/java/app/lumio/send/algorand/AsaSend.kt:137). Each send's validity window is 1,000 rounds from its first valid round (AlgorandSend.kt:92 and :284; AsaSend.kt:133). Issue #2796 plans a lease on every send. Until it ships, no Lumio send has one. Cancel and replace are not built yet.
 - **Sends with no lease:** these cannot be cancelled or replaced.
+
+### Lease race run (2026-12-10)
+
+`scripts/algorand/lease-race.py` (run with `python3 -I`, py-algorand-sdk 2.12.0) sends A, a 1 ALGO payment with a lease at the minimum fee, then at once B, a 0 ALGO payment from the sender to the sender with the same lease and the same first and last valid rounds at ten times the minimum fee (the cancel's fee, `ReplacementFee.algorandCancelFee`). It then waits for A and submits B once more.
+
+- **Network:** a private Algorand network of one node (`goal network create`) on claudeserver01, with algod bound to 127.0.0.1. It is not testnet: no funded testnet key was available. The node runs go-algorand 5.1.1-stable (commit 0cb826e3, node_stable_linux-amd64_5.1.1.tar.gz, SHA-256 d4b1519ab3e7270591e5c0feccc573c23545b85e31208aa52874c5f3740ea2f5), the build that a mainnet algod (mainnet-api.algonode.cloud/versions) reported the same day. AlgoKit LocalNet was not used, as the box has no Docker.
+- **Outcome:** the node kept A, the transaction it received first, and refused B on arrival at its higher fee. A confirmed. B was refused again after A confirmed. Two runs gave the same outcome.
+- **Bite:** with `--different-leases`, B gets its own lease and both confirm, so the run tells the two cases apart.
+- **Limit:** one node received both. The run does not show which one confirms when the two reach different nodes first.
+
+Same lease:
+
+```text
+date (UTC): 2026-12-10 18:12:42
+network: leaserace-v1 kViiaAHGT8jlDK774ZTvYQjrv7BY3ZCcv8zYNBYu2V0=
+algod: 5.1.1 stable commit 0cb826e3
+mode: same lease
+rounds: first 26 last 1026 (both)
+A: BUH5MUDUQNLWHWQLMD55EFZA3NOGIYULVJGVOFV32WM47FGXGPTQ pay 1 ALGO to ZWCPBUM27LXCCEV4KPZGPQQZ7ZAY5HKQE2TXXMVELJXCQRG4MKZEX3QQXQ, fee 1000 microAlgos, lease e333e38ddd8614ef05ed113cc2df1811fb9195a2540cc8f331313a4706974968
+B: YJL2VDSJYC5V6WTNGYHV3JR23QJOP5QBKPZNOHRHBL4GAGPX2R2Q pay 0 ALGO to sender, fee 10000 microAlgos, lease e333e38ddd8614ef05ed113cc2df1811fb9195a2540cc8f331313a4706974968
+A submit: accepted
+B submit: refused, HTTP 400: TransactionPool.Remember: transaction YJL2VDSJYC5V6WTNGYHV3JR23QJOP5QBKPZNOHRHBL4GAGPX2R2Q using an overlapping lease (sender, lease):(NYEHZHXVCPN7UE7ESEQDW42DNUX2AHWATNQKJ2D5RAGGTWOKS2K4W7M5IY, 4MZ6HDO5QYKO6BPNCE6MFXYYCH5ZDFNCKQGMR4ZRGE5EOBUXJFUHT5OFKY)
+A: confirmed in round 28
+B again, after A confirmed submit: refused, HTTP 400: TransactionPool.Remember: transaction YJL2VDSJYC5V6WTNGYHV3JR23QJOP5QBKPZNOHRHBL4GAGPX2R2Q using an overlapping lease (sender, lease):(NYEHZHXVCPN7UE7ESEQDW42DNUX2AHWATNQKJ2D5RAGGTWOKS2K4W7M5IY, 4MZ6HDO5QYKO6BPNCE6MFXYYCH5ZDFNCKQGMR4ZRGE5EOBUXJFUHT5OFKY)
+outcome: A confirmed
+result: as expected for this mode
+```
+
+Different leases (bite):
+
+```text
+date (UTC): 2026-12-10 18:12:55
+network: leaserace-v1 kViiaAHGT8jlDK774ZTvYQjrv7BY3ZCcv8zYNBYu2V0=
+algod: 5.1.1 stable commit 0cb826e3
+mode: different leases (bite)
+rounds: first 30 last 1030 (both)
+A: 3IU2HP2SUO6ICJ2Y3JN2RIF4RJ7JMKXFL65RNXKZ5WIUUG4WUCHA pay 1 ALGO to MFXGOIHLKZPWBYVEEMORMN63JVB7GITLB56OVMJD4SGZNRVVCTHUZNOMKQ, fee 1000 microAlgos, lease 33b53d6aa16e2e6213257f9b8ff1f1d885c447a75e7f42263774e1b95dd2e83b
+B: R7EO35F7FZPQHB4DSLMNRITAMALDKE4CRDWBGFF4FAPL3SUSFNIQ pay 0 ALGO to sender, fee 10000 microAlgos, lease dda72657603eb408c9d62d8f0e176c9b3bdc12af4c79ac03390337b655144f14
+A submit: accepted
+B submit: accepted
+A: confirmed in round 32
+B: confirmed in round 32
+outcome: A, B confirmed
+result: as expected for this mode
+```
 
 ## Reference
 
@@ -120,7 +165,7 @@ The docs give the case of a resend with a higher fee and the same lease. They sa
 | Replace through a new transaction | Custom nonce field (#2763) | "Coins of Your Pending Send" | Automatic "Nonce Reused" | Lease field (#2797) |
 | Cancel and replace built | Not yet | Not yet | Not yet | Not yet |
 | Lensly signs them | Yes, offline | Yes, offline | Yes, offline | Yes, offline |
-| Evidence | go-ethereum source; Lumio source | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; testnet run not yet run |
+| Evidence | go-ethereum source; Lumio source | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; lease race run on one node (2026-12-10) |
 
 ## Related
 
