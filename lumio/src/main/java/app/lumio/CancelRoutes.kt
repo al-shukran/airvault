@@ -509,7 +509,7 @@ internal fun EvmCancelFlow(
                 suggested = start,
                 current = cancel,
                 timing = EVM_FEE_TIMING,
-                least = least,
+                least = { least },
                 onApply = { edited -> cancel = EvmCancel.withFees(cancel, edited) },
                 onClose = { sheetOpen = false },
             )

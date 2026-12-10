@@ -293,10 +293,42 @@ class NetworkFeeSheetTest {
         compose.onNodeWithText("Nonce").assertExists()
     }
 
-    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null) {
+    /**
+     * #3220 (Decision 2026-12-10): with the nonce of a pending send in the field, the sheet takes that nonce's replacement minimum, 101.1 gwei (priority
+     * fee 2.2 gwei), as the cancel's sheet does: the suggested 100 gwei (2 gwei) is refused under each field, only Fast (102, 4) is offered, and a closed
+     * sheet applies nothing. Back on the next nonce, which replaces nothing, the fees pass and every stop is offered again.
+     */
+    @Test
+    fun aSendInThePendingNonceRefusesAFeeBelowItsReplacementMinimum() {
+        val applied = mutableListOf<PreparedSend>()
+        val least = mapOf(6L to EvmFee(gwei(101) + BigInteger.valueOf(100_000_000L), BigInteger.valueOf(2_200_000_000L)))
+        showSheet(inUse = inUse, onApply = { applied += it }, least = least::get)
+
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Must be at least 101.1 gwei to replace your pending send.").assertExists()
+        compose.onNodeWithText("Must be at least 2.2 gwei to replace your pending send.").assertExists()
+        compose.onAllNodesWithText("Slow").assertCountEquals(0)
+        compose.onAllNodesWithText("Normal").assertCountEquals(0)
+        compose.onNodeWithText("Fast").assertExists()
+
+        compose.onNodeWithText(nextNonceTitle(7)).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Must be at least 101.1 gwei to replace your pending send.").assertCountEquals(0)
+        compose.onNodeWithText("Slow").assertExists()
+
+        compose.onNodeWithText(pendingNonceTitle(6)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Must be at least 101.1 gwei to replace your pending send.").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), applied.map { "${it.nonce} ${it.maxFeePerGas} ${it.maxPriorityFeePerGas}" })
+    }
+
+    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null, least: (Long) -> EvmFee? = { null }) {
         compose.setContent {
             ClearAirTheme {
-                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, inUse = inUse, onApply = onApply, onClose = onClose)
+                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, inUse = inUse, least = least, onApply = onApply, onClose = onClose)
             }
         }
     }
