@@ -2,6 +2,8 @@ package app.lumio
 
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
@@ -47,6 +50,7 @@ import kotlin.test.assertContentEquals
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.send.cancel.EvmFee
+import app.lumio.send.cancel.ReplacementFee
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
@@ -145,6 +149,7 @@ class CancelRouteTest {
                 ClearAirTheme {
                     EvmCancelFlow(
                         start = cancel,
+                        least = ReplacementFee.evmMinimum(listOf(first)),
                         copyOf = { evmCancelCopyOf(it, first, "PulsarNova", "PulsarNova #5", null) },
                         fingerprint = 0x12345678L,
                         broadcast = {
@@ -398,6 +403,55 @@ class CancelRouteTest {
         assertEquals(AttemptKind.CANCEL, stop.kind)
         assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
         assertEquals(BigInteger.valueOf(20_000_000_000L), stop.maxFeePerGas)
+    }
+
+    /** Closes the fee sheet with Back, which applies a valid edit, as on the send's review. */
+    private fun closeSheet() {
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /**
+     * #2805 T5 (Decision 2026-12-10): the cancel's fee sheet refuses a fee below the replacement minimum over the send, 2.64 gwei for the fee cap and
+     * 1.1 gwei for the priority fee of a send at 2.4 and 1 gwei, under each field. Closing the sheet keeps the cancel's fee of 14 gwei.
+     */
+    @Test
+    fun aTypedFeeBelowTheReplacementMinimumIsRefusedInTheCancelsFeeSheet() {
+        val (cancel, first) = cancelOfStoredSend()
+        showFlow(cancel, first, AtomicInteger())
+
+        compose.onNodeWithText("Change Fee").performClick()
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNode(hasSetTextAction() and hasText("2")).performTextReplacement("1")
+        compose.onNode(hasSetTextAction() and hasText("14")).performTextReplacement("2.6")
+        compose.waitForIdle()
+        compose.onNodeWithText("Must be at least 2.64 gwei to replace your pending send.").assertExists()
+        compose.onNodeWithText("Must be at least 1.1 gwei to replace your pending send.").assertExists()
+        closeSheet()
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.onNodeWithText("Lensly shows: send 0 ETH to \u2068PulsarNova\u2069, nonce 41, max fee 0.000294 ETH.").assertExists()
+    }
+
+    /**
+     * #2805 T5 (Decision 2026-12-10): the Slow stop of the cancel (13 gwei, priority fee 1 gwei) is below the replacement minimum, so the slider does
+     * not offer it; its lowest stop is Normal, the cancel's own fee of 14 gwei.
+     */
+    @Test
+    fun theCancelsFeeSheetOffersNoStopBelowTheReplacementMinimum() {
+        val (cancel, first) = cancelOfStoredSend()
+        showFlow(cancel, first, AtomicInteger())
+
+        compose.onNodeWithText("Change Fee").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Fast").assertExists()
+        compose.onAllNodesWithText("Slow").assertCountEquals(0)
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        closeSheet()
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.onNodeWithText("Lensly shows: send 0 ETH to \u2068PulsarNova\u2069, nonce 41, max fee 0.000294 ETH.").assertExists()
     }
 
     /**
