@@ -17,14 +17,14 @@ A cancel must reuse the send's slot, and keys stay offline, so a cancel made onl
 What the pre-signed cancel is on each chain:
 
 - **EVM:** a transfer of zero to the sender's own address, at the same nonce.
-- **Bitcoin:** the same coins sent back to the sender's own address.
-- **Solana:** a transaction with the same durable nonce.
-- **Algorand:** the same lease and rounds. This needs a lease on the send. Lumio does not set one yet, so Algorand sends have no pre-signed cancel until leases ship (#2796).
+- **Bitcoin:** the coins that the send's pending attempt spends, sent to one change address of the sending account (`BtcCancel`). Lensly signs only that shape (`BtcCancelShape`).
+- **Solana:** the send's durable nonce advanced, then 0 SOL from the account to itself (`SolanaCancel`).
+- **Algorand:** a payment of 0 ALGO to the sender's own address in the send's lease and rounds (`AlgorandCancel`). It needs the send's lease, and Lumio sets one on every send (`AlgorandSend.newLease()`).
 
 Limits:
 
 - **The fee is fixed when the cancel is signed.** After a fee rise, the stored cancel can be too low to replace the send. Lumio then offers a fresh cancel, signed by Lensly at the network's current Fast fee, raised if needed to the minimum a replacement must pay. Change Fee stays available on that cancel.
-- **A cancel can still lose.** If the original confirms first, the cancel cannot confirm. On EVM and Bitcoin the higher fee most likely wins. On Solana the first one the network processes wins. On Algorand the docs do not say which one confirms; in a run on one node, the node kept the first it received and refused the second, even at a higher fee (see Algorand below).
+- **A cancel can still lose.** If the original confirms first, the cancel cannot confirm. On EVM and Bitcoin the higher fee most likely wins. On Solana the first one the network processes wins. On Algorand the docs do not say which one confirms; in runs on testnet and on a one-node LocalNet, the first was kept and the second refused, even at a higher fee (see Algorand below).
 - **A confirmed send cannot be cancelled.**
 
 ## Terms
@@ -41,11 +41,11 @@ Limits:
 | EVM | Yes | Yes | The one with the higher fee most likely wins, if it pays the pool's price bump. |
 | Bitcoin | Yes, if the original signals replaceability | Yes, under the same condition | The one with the higher fee most likely wins. No replacement can confirm once a block holds the original. |
 | Solana | Yes, through a durable nonce | Yes, through a durable nonce | The first one the network processes wins. The fee does not decide it. |
-| Algorand | Yes, only if the original has a lease | Yes, only if the original has a lease | Only one can confirm. The docs do not say which. In a run on one node, the first received was kept and the second refused, even at a higher fee. |
+| Algorand | Yes, through the send's lease (every Lumio send has one) | Yes, through the send's lease | Only one can confirm. The docs do not say which. In runs on testnet and LocalNet, the first was kept and the second refused, even at a higher fee. |
 
 ## What the screens show
 
-Decision (2026-12-07): the screens follow these rules.
+Decision (2026-12-07): the screens are to follow these rules. The chain sections name the code that builds each cancel and replace on master.
 
 - Cancel comes first and is straight-through. Every field is prefilled. The user reads once, top to bottom, taps Cancel, and the cancel is broadcast at once. The path has the fewest taps the chain allows.
 - Replace is the advanced path. It is supported and less prominent than Cancel. It is used for a send stuck on a low fee or after a sudden fee rise.
@@ -67,7 +67,7 @@ The default is 10. The go-ethereum source describes the setting as the "minimum 
 - **Replace:** a transfer to a new recipient or amount, at the same nonce, with the higher fee. A new transaction reuses the pending send's nonce through the custom nonce field (#2763).
 - **Which one confirms:** the higher fee most likely wins, because it takes the pool slot. Once a block includes one of them, the other cannot confirm. Other clients' pool rules were not checked.
 - **Limit:** a replacement must be broadcast before a block includes the original.
-- **Lumio today:** Lumio's nonce reader returns the pending transaction count when asked for it (lumio/src/main/java/app/lumio/data/rpc/EvmCalls.kt:121-127). Cancel and replace are not built yet.
+- **Lumio today:** the send reads the pending count (`EvmSend`, `reads.pendingNonce`), and the nonce reader returns it when asked (`EvmCalls`, function `nonce`). Cancel is built (`EvmCancel`). Replace is built through the Nonce field of the network fee sheet's Advanced section, which starts at the pending count (`NetworkFeeSheet`).
 
 ## Bitcoin
 
@@ -77,40 +77,83 @@ BIP125 is the Bitcoin rule for replace-by-fee (RBF). It sets when a transaction 
 
 A replacement must pay an absolute fee at least equal to the sum paid by the originals, plus the bandwidth of its own size at the node's minimum relay fee. A replacement may include an unconfirmed input only if one of the originals spent that input.
 
-Lumio sets nSequence to 0xFFFFFFFD on every input (shared/src/main/java/app/lensly/core/btc/BtcUnsignedPsbt.kt:17 and :49). That value is below 0xFFFFFFFE, so every Lumio Bitcoin transaction signals replaceability.
+Lumio sets nSequence to 0xFFFFFFFD on every input of the unsigned transaction (`RBF_SEQUENCE` in shared/src/main/java/app/lensly/core/btc/BtcUnsignedPsbt.kt). That value is below 0xFFFFFFFE, so every transaction built from that unsigned form signals replaceability.
 
 Bitcoin Core 28.0 changed the default of `-mempoolfullrbf` from 0 to 1, so a node on that default accepts a replacement even of a transaction that does not signal (https://bitcoincore.org/en/releases/28.0/). The signal still matters for nodes that do not run full-RBF.
 
 - **Cancel:** spend the same coins to an address of the sender, at a higher absolute fee.
-- **Replace:** spend at least one of the same coins to a new recipient or amount, at a higher absolute fee. The fee sheet offers this as "Coins of Your Pending Send".
+- **Replace:** spend the same coins as the pending attempt (`BtcSend.canReplace`: its inputs are exactly the coins it holds) to a new recipient or amount, at a higher absolute fee. The fee sheet offers this as "Coins of Your Pending Send" (`PENDING_COINS_TITLE`).
 - **Which one confirms:** the higher fee most likely wins, because a replacement must pay more than the original. Once a block includes the original, no replacement can confirm.
-- **Lumio today:** no code builds a replacement. The advanced sheet's comment says a request is rebuilt at a new rate with the same coins (lumio/src/main/java/app/lumio/btc/BtcAdvanced.kt:5-6).
+- **Lumio today:** Cancel is built (`BtcCancel`). Replace is built: `BtcSend.canReplace` accepts a pending attempt whose inputs are exactly the coins it holds, and the fee sheet offers those coins under `PENDING_COINS_TITLE` (`FeeRateSheet`).
 
 ## Solana
 
 A Solana transaction names a recent blockhash. The network rejects it once the blockhash is more than 150 slots old (https://solana.com/docs/core/transactions/durable-nonces).
 
-A durable nonce replaces the blockhash with a stored nonce value that has no such window (same page). Lumio's sends after the one-time setup use a durable nonce (lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt:97 and :141-145).
+A durable nonce replaces the blockhash with a stored nonce value that has no such window (same page). Lumio's sends after the one-time setup use a durable nonce (`SolanaNoncePath.Durable` in lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt).
 
 - **Cancel and replace:** a second transaction signed with the same nonce value. The docs say that a transaction signed with the previous nonce cannot be submitted again, and that the account must be refetched before the next transaction is built (durable nonces page). Only one of the two can land.
-- **Replace through a new transaction:** the send's one nonce is reused automatically. The screen shows this as "Nonce Reused".
+- **Replace through a new transaction:** the send's one nonce is reused automatically. The screen shows this as "Nonce Reused · Your Pending Send" (`NONCE_REUSED_TITLE`, `SolanaFeeSheet`).
 - **How the nonce is used:** when the first transaction with a nonce is processed, the nonce advances before execution begins (durable nonces page). The second transaction with that nonce is then no longer valid.
 - **Which one lands:** the first one the network processes. The fee does not decide it. The durable nonces page describes no fee-based replacement.
-- **Sends on a recent blockhash:** these have no slot to share. They expire at the 150 slot window and cannot be cancelled or replaced. The one-time setup is refused once the chain passes its last valid block height (lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt:55).
-- **Lumio today:** a send whose nonce has moved since it was prepared is refused with the text at SolanaSend.kt:104. Cancel and replace are not built yet.
+- **Sends on a recent blockhash:** these have no slot to share. They expire at the 150 slot window and cannot be cancelled or replaced. A send that names a nonce does not expire (`SolanaSend`). The one-time setup is dropped once the block height passes its window (`SetupWindow.lastValidBlockHeight`, `SolanaSend`).
+- **Lumio today:** a send whose nonce has moved since it was prepared is refused with `NONCE_MOVED` ("The nonce no longer matches this send. Prepare the send again."). Cancel is built (`SolanaCancel`). Replace is built through the reused nonce (`reusedNonceAttempt`).
 
 ## Algorand
 
 An Algorand transaction can carry a lease: a 32-byte value. Once the transaction is confirmed, the pair of sender and lease is held until the transaction's last valid round. While a transaction holds the lease, no other transaction with the same lease can be confirmed (https://dev.algorand.co/concepts/transactions/reference/, field Lease). A transaction with no lease takes no slot, so nothing can be placed against it.
 
-The docs give the case of a resend with a higher fee and the same lease. They say that only one of those transactions gets confirmed during the validity period. They do not say which one. A kept run on one node (Lease race run, below) shows that the node keeps the transaction it receives first and refuses the second on arrival, even at a higher fee. The screens state no winner: they say only that one can confirm (#2797).
+The docs give the case of a resend with a higher fee and the same lease. They say that only one of those transactions gets confirmed during the validity period. They do not say which one. Kept runs on testnet and on LocalNet (Lease race runs, below) show that the first transaction is kept and the second refused on arrival, even at a higher fee. The screens state no winner: they say only that one can confirm (#2797).
 
 - **Cancel and replace:** possible only if the original carries a lease. The new transaction uses the same lease and the same first and last valid rounds.
 - **Replace through a new transaction:** the lease field is reused (#2797).
-- **Lumio today:** every ALGO and ASA send has no lease (lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt:288 and lumio/src/main/java/app/lumio/send/algorand/AsaSend.kt:137). Each send's validity window is 1,000 rounds from its first valid round (AlgorandSend.kt:92 and :284; AsaSend.kt:133). Issue #2796 plans a lease on every send. Until it ships, no Lumio send has one. Cancel and replace are not built yet.
+- **Lumio today:** every ALGO and ASA send carries a 32-byte lease: `AlgorandSend.newLease()` is the default lease of the payment and asset-transfer builders (`AlgorandSend`, `AsaSend`). Each send's validity window is 1,000 rounds from its first valid round (`AlgorandSend.VALID_ROUNDS`). Cancel is built (`AlgorandCancel`, a 0 ALGO payment to the sender in the send's lease and rounds). Replace is built through the lease: a new send can take a pending send's lease (`AlgorandLeaseSheet`, "Lease of Your Pending Send").
 - **Sends with no lease:** these cannot be cancelled or replaced.
 
-### Lease race run (2026-12-10)
+### Lease race run on testnet (2026-12-10)
+
+`scripts/algorand/lease-race.py` ran against Algorand testnet (`https://testnet-api.algonode.cloud`, no token) through a wrapper that loads the throwaway testnet sender key from a file and sets `ALGO_SENDER_MNEMONIC` in the process environment. The script's output is copied unchanged, minus the wrapper's sender line.
+
+- **Network:** testnet-v1.0 (genesis hash SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=), algod 5.1.1 AVAIL commit 0cb826e3+.
+- **Outcome:** the same as the LocalNet run below. Same lease: A confirmed in round 70093612, and B was refused on arrival with the overlapping-lease error, again after A confirmed. Different leases: A and B both confirmed in round 70093614.
+
+Same lease:
+
+```text
+date (UTC): 2026-12-10 22:28:42
+network: testnet-v1.0 SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=
+algod: 5.1.1 AVAIL commit 0cb826e3+
+mode: same lease
+rounds: first 70093610 last 70094610 (both)
+A: LANSBJMXOYLYIF7K2XFVVMHEOT7NHQWAWVVKISJYS3EUGCRSTPWA pay 1 ALGO to EVF5IAHPISFI2NDT263BDZW4GGEH7W3BJQI7HEIFLVKSTEPAEQQMQK5PP4, fee 1000 microAlgos, lease de1454d6d649f2858fb9e7bae81384dd1d91472627744ecddbd22289961850f2
+B: LUAUZIJGBE54S7OOLIT3O7O7EPD6CS3EZXBGQC754WELT4OGENHQ pay 0 ALGO to sender, fee 10000 microAlgos, lease de1454d6d649f2858fb9e7bae81384dd1d91472627744ecddbd22289961850f2
+A submit: accepted
+B submit: refused, HTTP 400: TransactionPool.Remember: transaction LUAUZIJGBE54S7OOLIT3O7O7EPD6CS3EZXBGQC754WELT4OGENHQ using an overlapping lease (sender, lease):(RY3TZJSYAUFX7UCA3QLMPMK6IURZFWBF6KP4G63L34P7UC5SPNX5EHYVO4, 3YKFJVWWJHZILD5Z465OQE4E3UOZCRZGE52E5TO32IRITFQYKDZLOZIO44)
+A: confirmed in round 70093612
+B again, after A confirmed submit: refused, HTTP 400: TransactionPool.Remember: transaction LUAUZIJGBE54S7OOLIT3O7O7EPD6CS3EZXBGQC754WELT4OGENHQ using an overlapping lease (sender, lease):(RY3TZJSYAUFX7UCA3QLMPMK6IURZFWBF6KP4G63L34P7UC5SPNX5EHYVO4, 3YKFJVWWJHZILD5Z465OQE4E3UOZCRZGE52E5TO32IRITFQYKDZLOZIO44)
+outcome: A confirmed
+result: as expected for this mode
+```
+
+Different leases (bite):
+
+```text
+date (UTC): 2026-12-10 22:28:48
+network: testnet-v1.0 SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=
+algod: 5.1.1 AVAIL commit 0cb826e3+
+mode: different leases (bite)
+rounds: first 70093612 last 70094612 (both)
+A: 4R65FBTNY3NUHHJNOG7K6P2WOAWX2M64ACJF4CVP4BBLKHJJKLHA pay 1 ALGO to UWQDXNIVJOUFIEJI35YWAUDZYYRLHSQSZT6G7IKUYYADKKKMHZPRNYLIDE, fee 1000 microAlgos, lease 49436b1653c1cdd99fed10b3a7c76c7321e284d6220508a2d7c0bf69a3cfb1fc
+B: KIS5GRATHHEI3NWUR3QUFWCVHDRS6UOICNP2LGD4QC54AWHIFEMA pay 0 ALGO to sender, fee 10000 microAlgos, lease 549601a0edc20261ffb4bd92826399f4c23eb16fc19f01530d886a419a920137
+A submit: accepted
+B submit: accepted
+A: confirmed in round 70093614
+B: confirmed in round 70093614
+outcome: A, B confirmed
+result: as expected for this mode
+```
+
+### Lease race run on LocalNet (2026-12-10)
 
 `scripts/algorand/lease-race.py` (run with `python3 -I`, py-algorand-sdk 2.12.0) sends A, a 1 ALGO payment with a lease at the minimum fee, then at once B, a 0 ALGO payment from the sender to the sender with the same lease and the same first and last valid rounds at ten times the minimum fee (the cancel's fee, `ReplacementFee.algorandCancelFee`). It then waits for A and submits B once more.
 
@@ -160,12 +203,12 @@ result: as expected for this mode
 | Item | EVM | Bitcoin | Solana | Algorand |
 |---|---|---|---|---|
 | Slot | Account nonce | Spent coins | Durable nonce value | Sender and lease pair |
-| Lumio sets today | Pending nonce | Replaceable signal on every input | Durable nonce after setup | No lease |
-| Pre-signed cancel | Zero transfer at the same nonce | Same coins back to the sender | Same durable nonce | Same lease and rounds, after #2796 |
-| Replace through a new transaction | Custom nonce field (#2763) | "Coins of Your Pending Send" | Automatic "Nonce Reused" | Lease field (#2797) |
-| Cancel and replace built | Not yet | Not yet | Not yet | Not yet |
+| Lumio sets today | Pending nonce | Replaceable signal on every input | Durable nonce after setup | A 32-byte lease on every send |
+| Pre-signed cancel | Zero transfer at the same nonce | Pending coins to one change address | Advance nonce, then 0 SOL to self | 0 ALGO to self in the same lease and rounds |
+| Replace through a new transaction | Custom nonce field (#2763) | "Coins of Your Pending Send" | "Nonce Reused · Your Pending Send" | "Lease of Your Pending Send" |
+| Cancel built | Yes (`EvmCancel`) | Yes (`BtcCancel`) | Yes (`SolanaCancel`) | Yes (`AlgorandCancel`) |
 | Lensly signs them | Yes, offline | Yes, offline | Yes, offline | Yes, offline |
-| Evidence | go-ethereum source; Lumio source | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; lease race run on one node (2026-12-10) |
+| Evidence | go-ethereum source; Lumio source | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; lease race runs on testnet and LocalNet (2026-12-10) |
 
 ## Related
 
@@ -178,4 +221,4 @@ Issue #2764 covers the Pending Send screen. Issue #2796 covers Algorand leases. 
 - go-ethereum legacy transaction pool at commit 91bc0a9482cbab7c2f05696eb73dd4b9a0fea5b1: https://github.com/ethereum/go-ethereum/blob/91bc0a9482cbab7c2f05696eb73dd4b9a0fea5b1/core/txpool/legacypool/legacypool.go
 - Solana durable nonces: https://solana.com/docs/core/transactions/durable-nonces
 - Algorand transaction reference, field Lease: https://dev.algorand.co/concepts/transactions/reference/
-- Repository: lumio/src/main/java/app/lumio/data/rpc/EvmCalls.kt, shared/src/main/java/app/lensly/core/btc/BtcUnsignedPsbt.kt, lumio/src/main/java/app/lumio/btc/BtcAdvanced.kt, lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt, lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt, lumio/src/main/java/app/lumio/send/algorand/AsaSend.kt
+- Repository (on origin/master): lumio/src/main/java/app/lumio/evm/EvmCancel.kt, lumio/src/main/java/app/lumio/evm/EvmReads.kt, lumio/src/main/java/app/lumio/ui/send/NetworkFeeSheet.kt, lumio/src/main/java/app/lumio/btc/BtcCancel.kt, lumio/src/main/java/app/lumio/btc/BtcSend.kt, lumio/src/main/java/app/lumio/ui/send/FeeRateSheet.kt, shared/src/main/java/app/lensly/core/btc/BtcUnsignedPsbt.kt, lumio/src/main/java/app/lumio/send/solana/SolanaCancel.kt, lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt, lumio/src/main/java/app/lumio/ui/send/SolanaFeeSheet.kt, lumio/src/main/java/app/lumio/send/algorand/AlgorandCancel.kt, lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt, lumio/src/main/java/app/lumio/send/algorand/AsaSend.kt, lumio/src/main/java/app/lumio/ui/send/AlgorandLeaseSheet.kt, lumio/src/main/java/app/lumio/send/cancel/ReplacementFee.kt, app/src/main/java/app/lensly/ui/sign/HoldToSign.kt

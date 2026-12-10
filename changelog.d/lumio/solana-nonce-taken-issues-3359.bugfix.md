@@ -1,0 +1,1 @@
+A Solana send whose nonce another transaction used, one this install of Lumio did not send, now shows "Your Send Is No Longer Pending" once the chain shows that transaction, in place of staying on its way. A send that landed itself stays on its way until its status shows it.
