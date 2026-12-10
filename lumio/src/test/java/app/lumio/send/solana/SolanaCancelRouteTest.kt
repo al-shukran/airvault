@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.DebugBtcFixture
 import app.airvault.chains.solana.signer.SolSignResponse
+import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
@@ -91,9 +93,9 @@ class SolanaCancelRouteTest {
         database.close()
     }
 
-    private fun planOf(priority: Boolean): SolanaSendPlan {
+    private fun planOf(priority: Boolean, price: Long = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT): SolanaSendPlan {
         val attempts = runBlocking { store.attempts(send.sendId) }
-        return SolanaCancel.plan(SOLANA_DEVNET, account, attempts, balance, nonceValue, priority, requestId.copyOf())
+        return SolanaCancel.plan(SOLANA_DEVNET, account, attempts, balance, nonceValue, priority, requestId.copyOf(), price)
     }
 
     /** The send stored as its first attempt, and its cancel with the Priority Fee on. */
@@ -117,7 +119,7 @@ class SolanaCancelRouteTest {
                 ClearAirTheme {
                     SolanaCancelFlow(
                         start = cancel,
-                        planAt = ::planOf,
+                        planAt = { on, price -> planOf(on, price) },
                         copyOf = { SolanaCancel.copyOf(it, attempts, SendAccountName("Sol 0", "Sol 0"), null, "Solana Devnet") },
                         broadcast = {
                             broadcasts.incrementAndGet()
@@ -228,8 +230,13 @@ class SolanaCancelRouteTest {
      * The send stored as its first attempt with the cancel Lensly signed with it (#2806), read back from the store as Cancel reads it, and the review's
      * words for that cancel.
      */
-    private fun storedCancelOfStoredSend(): Pair<SolanaSignedCancel, SolanaCancelCopy> {
-        val plan = checkNotNull(SolanaCancel.presigned(send, signsCancel = true, replacing = false))
+    private fun storedCancelOfStoredSend(priority: Boolean = true): Pair<SolanaSignedCancel, SolanaCancelCopy> {
+        val presigned = checkNotNull(SolanaCancel.presigned(send, signsCancel = true, replacing = false))
+        // Lumio asks Lensly for a cancel with the Priority Fee on; one with it off is built by hand, as stored() reads it too.
+        val plan = if (priority) presigned else SolanaSendPlan(
+            network = SOLANA_DEVNET, account = account, recipient = key, lamports = 0L, feeLamports = presigned.feeLamports, blockhash = nonceValue,
+            requestId = send.requestId, message = SolanaNonce.cancelMessage(key, nonceValue, priority = false), sendId = send.sendId,
+        )
         val answer = UR(SolSignResponse.UR_TYPE, SolSignResponse.cbor(send.requestId, signOf(send.message), signOf(plan.message)))
         val kept = checkNotNull(SolanaCancel.signedCancel(plan, answer, 0L))
         runBlocking { store.recordSolanaBroadcast(send, setup = false, txid = "S".repeat(87), shown = SolanaAssets.native, presigned = kept) }
@@ -246,7 +253,7 @@ class SolanaCancelRouteTest {
                 ClearAirTheme {
                     SolanaCancelFlow(
                         start = planOf(true),
-                        planAt = ::planOf,
+                        planAt = { on, price -> planOf(on, price) },
                         copyOf = { SolanaCancel.copyOf(it, attempts, SendAccountName("Sol 0", "Sol 0"), null, "Solana Devnet") },
                         broadcast = {
                             flowA.incrementAndGet()
@@ -301,9 +308,49 @@ class SolanaCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { runBlocking { store.attempts(send.sendId) }.single().presignedCancel == null }
         compose.onNodeWithText("Try Again").performClick()
         compose.onNodeWithText("Change Fee").assertExists()
-        compose.onNodeWithText("Cancel This Send").performClick()
-        compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
         assertEquals(0, flowA.get())
+        // The new cancel is Lensly's to sign: 1 micro-lamport per unit above the refused one, so its bytes differ (Decision 2026-12-10).
+        scanReply(replySigning(planOf(true, SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT + 1).message))
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, flowA.get())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** A refused stored cancel with no priority fee: no new cancel can differ in its price, so the page offers no Try Again (Decision 2026-12-10). */
+    @Test
+    fun aRefusedStoredCancelWithNoPriorityFeeOffersNoTryAgain() {
+        val (stored, copy) = storedCancelOfStoredSend(priority = false)
+        val flowA = AtomicInteger()
+        storedFlow(stored, copy, network = { throw ProviderError.JsonRpcError("The endpoint returned a JSON-RPC error.") }, flowA = flowA)
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
+        compose.onAllNodesWithText(EvmCancelCopy.START_NEW, substring = true).assertCountEquals(0)
+        compose.onNodeWithText(SolanaCancel.OPEN_CANCEL_AGAIN, substring = true).assertExists()
+        compose.onNodeWithText("Back to", substring = true).performClick()
+        assertEquals(0, flowA.get())
+    }
+
+    /**
+     * DeepSeek lane A, #3291: Lensly's Ed25519 signature is deterministic, so a new cancel with the refused cancel's message would be the same refused
+     * transaction. After the node's refusal, Try Again never asks Lensly for the refused bytes: a reply that signs them is not the new cancel's signature.
+     */
+    @Test
+    fun tryAgainAfterTheNodesRefusalNeverAsksLenslyForTheRefusedBytes() {
+        val (stored, copy) = storedCancelOfStoredSend()
+        val flowA = AtomicInteger()
+        storedFlow(stored, copy, network = { throw ProviderError.JsonRpcError("The endpoint returned a JSON-RPC error.") }, flowA = flowA)
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.onNodeWithText("Try Again").performClick()
+
+        scanReply(replySigning(stored.send.plan.message))
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("This signature does not match the account.") || shown("Your Cancel Is on Its Way") }
+        assertEquals(0, flowA.get(), "the refused bytes are never sent again as a new cancel")
+        compose.onNodeWithText("This signature does not match the account.", substring = true).assertExists()
     }
 
     /** A failure that says nothing about the bytes (the endpoint could not be reached) keeps the stored cancel, and Try Again sends the same bytes again. */

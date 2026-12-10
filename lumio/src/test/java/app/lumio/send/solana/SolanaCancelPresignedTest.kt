@@ -17,6 +17,8 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.wallet.toHex
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
@@ -116,6 +118,27 @@ class SolanaCancelPresignedTest {
         val send = send(priority)
         val cancel = assertNotNull(SolanaCancel.presigned(send, signsCancel = true, replacing = false))
         return Triple(send, cancel, lenslyAnswer(SolanaSend.requestParts(send, cancel)))
+    }
+
+    /**
+     * DeepSeek lane A, #3291: Lensly's Ed25519 signature is deterministic, so a cancel with the refused stored cancel's message would be the refused
+     * transaction again. The cancel Try Again opens has its Priority Fee 1 micro-lamport per unit above the refused one, and a refused cancel with no
+     * priority fee gets no Try Again (Decision 2026-12-10).
+     */
+    @Test
+    fun theCancelAfterARefusalNeverHasTheRefusedMessage() {
+        val (send, cancel, answer) = signedPair()
+        val attempts = listOf(attemptOf(send, assertNotNull(SolanaCancel.signedCancel(cancel, answer, 0L))))
+        val stored = assertNotNull(SolanaCancel.stored(SOLANA_DEVNET, account, attempts, nonceValue)).send.plan
+        val price = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT
+        val planAt = { on: Boolean, at: Long -> SolanaCancel.plan(SOLANA_DEVNET, account, attempts, balance, nonceValue, on, SolanaSend.newRequestId(), at) }
+        assertContentEquals(stored.message, planAt(true, price).message, "at the same price a new cancel is the refused message byte for byte")
+
+        val next = assertNotNull(SolanaCancel.retryAfter(stored, price, planAt))
+        assertFalse(next.message.contentEquals(stored.message), "Try Again never asks Lensly for the refused message")
+        assertContentEquals(SolanaNonce.cancelMessage(key, nonceValue, priority = true, microLamportsPerUnit = price + 1), next.message)
+        assertEquals(901L, next.priorityFeeLamports, "the review shows the fee of the bytes: 9,000 units at 100,001 micro-lamports, rounded up")
+        assertNull(SolanaCancel.retryAfter(planAt(false, price), price, planAt), "a refused cancel with no priority fee gets no Try Again")
     }
 
     @Test

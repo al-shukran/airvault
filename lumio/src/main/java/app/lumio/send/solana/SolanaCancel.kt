@@ -1,6 +1,7 @@
 package app.lumio.send.solana
 
 import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.solana.SolanaTransaction
 import app.lensly.core.ur.SolSignature
 import app.lensly.core.wallet.Ed25519Signer
@@ -46,6 +47,12 @@ object SolanaCancel {
      */
     internal const val NONCE_USED = EvmCancelCopy.USED_BODY
 
+    /**
+     * How to start over after a final failure that no Try Again can change (Decision 2026-12-10): a cancel planned again would be the same bytes, which
+     * Lumio never asks Lensly to sign as new ([retryAfter]). New text (coordinator-written, 2026-12-10).
+     */
+    internal const val OPEN_CANCEL_AGAIN = "Open Cancel on your send again to sign a new cancel on Lensly."
+
     /** What the owner reads when the cancel's fee and the rent reserve are more than the account holds: the words a send's plan gives. */
     internal const val LOW_BALANCE = "This account does not hold enough SOL for the fee and the rent reserve."
 
@@ -57,8 +64,9 @@ object SolanaCancel {
 
     /**
      * The cancel of the send whose broadcasts are [attempts], from [account] on [network], with [balance] in the account, while its nonce account holds
-     * [heldNonce]. [priority] is the Priority Fee switch. Throws IllegalArgumentException with the owner's words when the nonce has moved from the
-     * send's ([NONCE_USED]), when the balance does not cover the fee and the rent reserve, or when the attempts are not of one send.
+     * [heldNonce]. [priority] is the Priority Fee switch, and [price] its price in micro-lamports per compute unit. Throws IllegalArgumentException with
+     * the owner's words when the nonce has moved from the send's ([NONCE_USED]), when the balance does not cover the fee and the rent reserve, or when the
+     * attempts are not of one send.
      */
     fun plan(
         network: NetworkId,
@@ -68,18 +76,28 @@ object SolanaCancel {
         heldNonce: ByteArray,
         priority: Boolean,
         requestId: ByteArray,
+        price: Long = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT,
     ): SolanaSendPlan {
         val send = requireNotNull(sendOf(attempts)) { "The send does not hold its attempt." }
         val sendId = requireNotNull(send.sendId) { "The send does not hold its ID." }
         require(attempts.all { it.sendId == sendId }) { "These attempts are not this send's." }
         val nonceValue = requireNotNull((send.slot as? AttemptSlot.Solana)?.nonceValue) { "The send does not hold its nonce." }
         require(nonceValue == heldNonce.toHex()) { NONCE_USED }
-        val priorityFee = if (priority) ReplacementFee.solanaCancelPriority() else 0L
+        val priorityFee = if (priority) priorityFee(price) else 0L
         require(balance >= BigInteger.valueOf(SOLANA_FEE_LAMPORTS + priorityFee + SOLANA_RENT_RESERVE_LAMPORTS)) { LOW_BALANCE }
-        return cancelPlan(network, account, heldNonce, priority, requestId, sendId)
+        return cancelPlan(network, account, heldNonce, priority, requestId, sendId, price)
     }
 
-    /** The cancel of the send [sendId] from [account] on [network], at [nonceValue], the send's nonce value, under [requestId]. */
+    /**
+     * The priority fee of a cancel at [price] micro-lamports per compute unit, in lamports: its three builtin instructions at their default units, as
+     * [ReplacementFee.solanaCancelPriority] counts them at [SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT].
+     */
+    internal fun priorityFee(price: Long): Long = SolanaPriorityFee.lamports(3 * SolanaPriorityFee.SYSTEM_UNITS, price)
+
+    /**
+     * The cancel of the send [sendId] from [account] on [network], at [nonceValue], the send's nonce value, under [requestId], with the Priority Fee at
+     * [price] micro-lamports per compute unit when [priority] is set.
+     */
     private fun cancelPlan(
         network: NetworkId,
         account: SolanaSendAccount,
@@ -87,16 +105,17 @@ object SolanaCancel {
         priority: Boolean,
         requestId: ByteArray,
         sendId: String,
+        price: Long = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT,
     ): SolanaSendPlan = SolanaSendPlan(
         network = network,
         account = account,
         recipient = account.key,
         lamports = 0L,
         feeLamports = SOLANA_FEE_LAMPORTS,
-        priorityFeeLamports = if (priority) ReplacementFee.solanaCancelPriority() else 0L,
+        priorityFeeLamports = if (priority) priorityFee(price) else 0L,
         blockhash = nonceValue.copyOf(),
         requestId = requestId,
-        message = SolanaNonce.cancelMessage(account.key, nonceValue, priority),
+        message = SolanaNonce.cancelMessage(account.key, nonceValue, priority, price),
         sendId = sendId,
     )
 
@@ -126,7 +145,10 @@ object SolanaCancel {
         return SolanaSignedCancel(SolanaSignedSend(cancel, SolanaTransaction.signed(listOf(signature), cancel.message), Base58.encode(signature)), nowMs)
     }
 
-    /** [signed] as the send's attempt stores it (#2806): the signed transaction and its priority fee. Its fee is read from its bytes when it is used. */
+    /**
+     * [signed] as the send's attempt stores it (#2806): the signed transaction and its priority fee. When it is used, [stored] takes its fees from the flow
+     * A cancel whose message equals its bytes, not from this record.
+     */
     fun presignedCancelOf(signed: SolanaSignedCancel): PresignedCancel = PresignedCancel(
         raw = signed.send.raw.toHex(),
         maxFeePerGas = null,
@@ -138,7 +160,9 @@ object SolanaCancel {
      * The cancel Lensly signed with the send whose broadcasts are [attempts] (#2806), from [account] on [network], ready to send as it is, or null when
      * Lumio does not use it and Cancel runs flow A instead (Decision 2026-12-07): the send has more than its first attempt, its attempt holds no cancel,
      * its nonce account holds a value other than the send's ([heldNonce]), or the stored bytes are not the cancel of the send: one signature, the account's,
-     * over the cancel message flow A builds at the send's nonce value, with the Priority Fee switch on or off. Its fees are read from those bytes.
+     * over the cancel message flow A builds at the send's nonce value, with the Priority Fee switch on or off at [SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT].
+     * Its fees are those of that rebuilt cancel, whose message is those bytes byte for byte, so the fees the review shows are the ones the bytes pay; the
+     * priority fee stored with it is not read. A stored cancel signed at another price is not used, and Cancel runs flow A.
      */
     fun stored(network: NetworkId, account: SolanaSendAccount, attempts: List<SendAttempt>, heldNonce: ByteArray): SolanaSignedCancel? {
         val send = attempts.singleOrNull()?.takeIf { it.kind == AttemptKind.SEND } ?: return null
@@ -161,12 +185,24 @@ object SolanaCancel {
     /**
      * The words of a failed send of the cancel Lensly signed with the send (#2806): those of [failure]. Only the node's own refusal of these bytes is final
      * for them: a JSON-RPC error answered to their broadcast ([ProviderError.JsonRpcError]), with no unknown outcome before it and no failed read marked
-     * [NotSent]. The node refuses the same bytes again, so Lumio drops them and Try Again opens a new cancel signed on Lensly. Every other failure keeps Try
-     * Again on the same bytes, as for EVM ([app.lumio.storedCancelFailure]); a moved nonce keeps the final words of [failure].
+     * [NotSent]. The node refuses the same bytes again, so Lumio drops them and Try Again opens a new cancel signed on Lensly ([retryAfter]). Every other
+     * failure keeps Try Again on the same bytes, as for EVM ([app.lumio.storedCancelFailure]); a moved nonce keeps the final words of [failure].
      */
     internal fun storedFailure(error: Throwable, unknown: Boolean): SubmitFailure {
         val words = failure(error, unknown)
         return if (words.retryable && nodeRefused(error, unknown)) SubmitFailure(words.message, retryable = false) else words
+    }
+
+    /**
+     * The cancel Try Again opens after a final failure of [refused], planned at [price] micro-lamports per compute unit, such as the node's refusal of the
+     * stored cancel (Decision 2026-12-10). Lensly's Ed25519 signature of the same message is the same, so the same message would be the refused
+     * transaction again: the new cancel has the Priority Fee 1 micro-lamport per unit above [price], through [planAt] (the switch, the price). Null when
+     * [refused] has no priority fee, or no cancel that differs from it can be planned: the failure page then offers no Try Again.
+     */
+    internal fun retryAfter(refused: SolanaSendPlan, price: Long, planAt: (Boolean, Long) -> SolanaSendPlan): SolanaSendPlan? {
+        if (refused.priorityFeeLamports <= 0L) return null
+        val next = runCatching { planAt(true, price + 1) }.getOrNull() ?: return null
+        return next.takeUnless { it.message.contentEquals(refused.message) }
     }
 
     /** True when [error] is the node's own refusal of the broadcast bytes, with no unknown outcome before it ([storedFailure]). */
