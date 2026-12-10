@@ -47,6 +47,7 @@ import app.lumio.pair.ownAccountsOf
 import app.lumio.send.Landing
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.outcomeUnknown
 import app.lumio.send.algorand.AlgorandCancel
 import app.lumio.send.cancel.ReplacementFee
 import app.lumio.send.sendAccountNameOf
@@ -476,7 +477,7 @@ internal fun btcStoredCancelMachine(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    mayHaveLeft = mayHaveLeft || BtcSend.mayHaveBroadcast(e)
+                    mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
                     if (!BtcCancel.storedFailure(e, mayHaveLeft).retryable) attempts.dropStoredCancel(now.plan.sendId)
                     throw e
                 }

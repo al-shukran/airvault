@@ -343,9 +343,11 @@ object BtcCancel {
 
     /**
      * Whether the fee of [stored] is low now (#2806, Decision 2026-12-07): [normalRate], the suggested rate at the fee sheet's Normal stop, is above its
-     * rate, so it can wait too. The cancel review then offers a new cancel signed on Lensly first.
+     * rate, so it can wait too. The cancel review then offers a new cancel signed on Lensly first. Both rates are compared as the low-fee sentence prints
+     * them, the Normal stop rounded to a whole sat/vB and the cancel's rate rounded up to tenths ([rateText]), so the sentence's "above" is true whenever
+     * it shows (Decision 2026-12-10).
      */
-    fun isLow(stored: BtcSendPlan, normalRate: Double): Boolean = normalRate * stored.vsize > stored.feeSats
+    fun isLow(stored: BtcSendPlan, normalRate: Double): Boolean = normalRate.roundToLong() * 10 > effectiveRateTenths(stored.feeSats, stored.vsize)
 
     /**
      * True when [error] holds the node's own refusal of the broadcast bytes ([ProviderError.BroadcastRefused]). Only that refusal is final for the cancel

@@ -54,8 +54,9 @@ sealed class ProviderError(message: String, cause: Throwable? = null) : Exceptio
     class JsonRpcError(message: String) : Fatal(message)
 
     /**
-     * An HTTP 400 answered to a broadcast that is not [AlreadyKnown]: the node's own refusal of the transaction it was sent (#2806), such as a spent
-     * input or a fee below what replaces the transaction in its place. Its words are those of any other 400, and any other request treats it as any [Fatal].
+     * An HTTP 400 answered to a broadcast whose body is a Bitcoin node's own error and not [AlreadyKnown]: the node's refusal of the transaction it was
+     * sent (#2806), such as a spent input or a fee below what replaces the transaction in its place. A 400 with any other body is a plain [Fatal]. Its
+     * words are those of any other 400, and any other request treats it as any [Fatal].
      */
     class BroadcastRefused : Fatal("The provider answered HTTP 400.")
 }

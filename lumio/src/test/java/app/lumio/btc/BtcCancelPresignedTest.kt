@@ -15,6 +15,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
 import app.lumio.pair.PairFixtures
+import app.lumio.send.SendAccountName
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.registry.CryptoPSBT
 import fr.acinq.bitcoin.Satoshi
@@ -57,19 +58,25 @@ class BtcCancelPresignedTest {
         return BtcCancelShape.answerWith(signedSend.psbt, BtcCancelShape.signedTransactionOf(signedCancel.psbt))
     }
 
-    private fun attemptOf(cancel: BtcSignedCancel?, feeSats: Long = send.feeSats, kind: AttemptKind = AttemptKind.SEND, index: Int = 0) = SendAttempt(
+    private fun attemptOf(
+        cancel: BtcSignedCancel?,
+        feeSats: Long? = null,
+        kind: AttemptKind = AttemptKind.SEND,
+        index: Int = 0,
+        plan: BtcSendPlan = send,
+    ) = SendAttempt(
         index = index,
         kind = kind,
-        txid = send.tx.txid.toString(),
-        plannedFee = BigInteger.valueOf(feeSats),
+        txid = plan.tx.txid.toString(),
+        plannedFee = BigInteger.valueOf(feeSats ?: plan.feeSats),
         sentAtMs = 1_000L,
         status = AttemptStatus.PENDING,
         chain = "bitcoin:testnet4",
-        slot = AttemptSlot.Bitcoin(send.coins.map(::outpointOf)),
-        amount = BigInteger.valueOf(send.amountSats),
+        slot = AttemptSlot.Bitcoin(plan.coins.map(::outpointOf)),
+        amount = BigInteger.valueOf(plan.amountSats),
         recipient = other,
-        feeDetail = AttemptFeeDetail.Bitcoin(send.vsize),
-        sendId = send.sendId,
+        feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
+        sendId = plan.sendId,
         presignedCancel = cancel?.let(BtcCancel::presignedCancelOf),
     )
 
@@ -136,6 +143,29 @@ class BtcCancelPresignedTest {
         assertNull(BtcCancel.signedCancel(cancel, urOf(BtcCancelShape.answerWith(answer, other)), 5_000L))
     }
 
+    /**
+     * PR #3265 review (lane A, finding 2): a cancel that Lensly signed validly but with another version, lock time or input sequence than the cancel Lumio
+     * built is not that cancel, and is not kept. Each variant is signed for itself, so only the identity check can refuse it.
+     */
+    @Test
+    fun aSignedCancelWithAnotherVersionLockTimeOrSequenceIsNotKept() {
+        val cancel = checkNotNull(BtcCancel.presigned(send, 0, 11.0, signsCancel = true))
+        val answer = lenslyAnswer(BtcCancel.requestOf(send, cancel))
+        val unsigned = cancel.tx
+        val variants = listOf(
+            "version" to unsigned.copy(version = unsigned.version + 1),
+            "lock time" to unsigned.copy(lockTime = unsigned.lockTime + 1),
+            "sequence" to unsigned.copy(txIn = unsigned.txIn.mapIndexed { i, input -> if (i == 0) input.copy(sequence = input.sequence - 1) else input }),
+        )
+        for ((name, variant) in variants) {
+            val plan = cancel.withTx(variant)
+            val tx = BtcCancelShape.signedTransactionOf(signer.sign(plan.psbt, BtcParsedScripts.of(plan.psbt), keys).psbt)
+            val ur = urOf(BtcCancelShape.answerWith(answer, tx))
+            assertNotNull(BtcCancel.signedCancel(plan, ur, 5_000L), "$name: the variant's signatures are valid for the variant")
+            assertNull(BtcCancel.signedCancel(cancel, ur, 5_000L), "$name: not the cancel Lumio built")
+        }
+    }
+
     /** [this] with [tx]'s outputs, unsigned, so only the signatures can refuse it. */
     private fun BtcSendPlan.withTx(tx: Transaction): BtcSendPlan {
         val unsigned = tx.copy(txIn = tx.txIn.map { it.copy(signatureScript = fr.acinq.bitcoin.ByteVector.empty, witness = fr.acinq.bitcoin.ScriptWitness.empty) })
@@ -171,6 +201,45 @@ class BtcCancelPresignedTest {
         val rate = stored.plan.feeSats.toDouble() / stored.plan.vsize
         assertFalse(BtcCancel.isLow(stored.plan, kotlin.math.floor(rate)))
         assertTrue(BtcCancel.isLow(stored.plan, kotlin.math.floor(rate) + 1))
+    }
+
+    /**
+     * PR #3265 review (lane A finding 4, lane B finding 4; Decision 2026-12-10): the low-fee sentence shows only when the blocks rate it prints is above the
+     * cancel's rate it prints, so it never reads "about 22 sat/vB now, above this cancel's 22 sat/vB".
+     */
+    @Test
+    fun theLowFeeSentenceShowsOnlyWhenThePrintedBlocksRateIsAboveThePrintedCancelRate() {
+        val attempts = listOf(attemptOf(signedCancel()))
+        val stored = checkNotNull(BtcCancel.stored(watch, pool, attempts))
+        val rate = stored.plan.feeSats.toDouble() / stored.plan.vsize
+        val sentence = Regex("""about ([0-9.]+) sat/vB now, above this cancel's ([0-9.]+) sat/vB""")
+        var lows = 0
+        for (step in -300..300) {
+            val copy = BtcCancel.copyOf(stored.plan, attempts, SendAccountName("Savings", null), null, "Bitcoin Testnet4", 0L, rate + step / 100.0)
+            if (!copy.low) continue
+            lows++
+            val (blocks, cancelRate) = assertNotNull(sentence.find(copy.lowBody), copy.lowBody).destructured
+            assertTrue(blocks.toDouble() > cancelRate.toDouble(), copy.lowBody)
+        }
+        assertTrue(lows > 0, "some Normal stops above the cancel's rate make it low")
+    }
+
+    /**
+     * PR #3265 review (lane B, finding 3), refuted: the cancel's size is planned for the largest standard signature (BtcFeeRate: a 72-byte low-S DER signature
+     * with its sighash byte, a 65-byte Schnorr one), and a larger one fails the standard script flags, so a signed cancel is never larger than planned. A cancel
+     * whose rate the replacement minimum sets stays usable once signed, over many signatures of either length.
+     */
+    @Test
+    fun aCancelAtTheReplacementMinimumStaysUsableOnceSigned() {
+        repeat(40) { i ->
+            val dear = BtcSend.plan(watch, BtcSpendable(listOf(first, second), nextChangeIndex = 0), other, 73_000_000L + i, 200.0)
+            val cancel = checkNotNull(BtcCancel.presigned(dear, 0, 11.0, signsCancel = true))
+            assertTrue(cancel.feeRateSatPerVb > 22.0, "the replacement minimum, not the Fast stop, sets the rate")
+            val signed = checkNotNull(BtcCancel.signedCancel(cancel, urOf(lenslyAnswer(BtcCancel.requestOf(dear, cancel))), 5_000L))
+            assertTrue((signed.tx.weight().toLong() + 3) / 4 <= cancel.vsize, "signed size within the planned size")
+            val held = BtcSpendable(emptyList(), nextChangeIndex = 1, heldByPendingSend = true, pendingCoins = mapOf(dear.tx.txid.toString() to dear.coins))
+            assertNotNull(BtcCancel.stored(watch, held, listOf(attemptOf(signed, plan = dear))), "the stored cancel meets the minimum")
+        }
     }
 
     @Test
