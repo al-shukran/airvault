@@ -131,7 +131,7 @@ object ApprovalsPages {
         val failed = networks.filter { states[it.chainId] == ApprovalCheck.Incomplete }
         val checked = networks - failed.toSet()
         // With no network read in full, the line naming what was checked is left out: it would name 0 tokens on no network.
-        val footnote = listOfNotNull(checked.takeIf { it.isNotEmpty() }?.let { checkedNote(it, wallets) }) + failed.map { "${it.name}: not checked. Its RPC did not answer at ${checkedAt ?: "this check"}." } + NOT_LISTED
+        val footnote = listOfNotNull(checked.takeIf { it.isNotEmpty() }?.let { checkedNote(it, wallets) }) + failed.map { "${it.name}: not checked${checkedAt?.let { " at $it" } ?: ""}." } + NOT_LISTED
         if (failed.isEmpty() && lines.isEmpty()) {
             val body = "None of your ${count(wallets, "wallet", "wallets")} has an open approval for the ${checked.sumOf { it.knownTokens }} tokens Lumio knows on your ${count(checked.size, "network", "networks")}."
             return ApprovalsPage.Clear(body, checkedAt, footnote)
@@ -158,7 +158,7 @@ object ApprovalsPages {
             ApprovalFailedNote(
                 chainId = network.chainId,
                 title = "${network.name} Was Not Checked",
-                body = "Lumio could not reach the RPC of ${network.name}, so approvals there are not shown.$listed",
+                body = "Lumio could not check all of ${network.name}, so approvals there are not shown.$listed",
                 action = "Try ${network.name} Again",
             )
         }

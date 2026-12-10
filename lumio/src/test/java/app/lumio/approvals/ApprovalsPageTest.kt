@@ -134,7 +134,7 @@ class ApprovalsPageTest {
         val note = shown.notes.single()
         assertEquals(ARBITRUM.chainId, note.chainId)
         assertEquals("Arbitrum One Was Not Checked", note.title)
-        assertEquals("Lumio could not reach the RPC of Arbitrum One, so approvals there are not shown. The other 4 networks are listed below.", note.body)
+        assertEquals("Lumio could not check all of Arbitrum One, so approvals there are not shown. The other 4 networks are listed below.", note.body)
         assertEquals("Try Arbitrum One Again", note.action)
         assertEquals("17", shown.count)
         assertEquals("10 unlimited · 3 wallets · 4 of 5 networks", shown.summary)
@@ -142,7 +142,7 @@ class ApprovalsPageTest {
         assertEquals(
             listOf(
                 "ERC-20 approvals of the 145 tokens Lumio knows on Ethereum, Base, Optimism and Polygon PoS, and of the tokens you added, for every address of your 3 wallets. Lumio reads each one from the network's RPC.",
-                "Arbitrum One: not checked. Its RPC did not answer at 12:41.",
+                "Arbitrum One: not checked at 12:41.",
                 "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2.",
             ),
             shown.footnote,
@@ -162,9 +162,26 @@ class ApprovalsPageTest {
     fun everyNetworkNotFullyCheckedNamesNoTokenCountAndNoNetworkList() {
         // Nothing was read in full: the "ERC-20 approvals of the N tokens Lumio knows on ..." line would read "the 0 tokens Lumio knows on , ...".
         val shown = page(NETWORKS.associate { it.chainId to ApprovalCheck.Incomplete }) as ApprovalsPage.Listed
-        assertEquals(NETWORKS.map { "${it.name}: not checked. Its RPC did not answer at 12:41." } + NOT_LISTED, shown.footnote)
+        assertEquals(NETWORKS.map { "${it.name}: not checked at 12:41." } + NOT_LISTED, shown.footnote)
         assertEquals(NETWORKS.map { "${it.name} Was Not Checked" }, shown.notes.map { it.title })
         assertEquals("0", shown.count)
+    }
+
+    @Test
+    fun aNetworkNotFullyCheckedSaysOnlyThatLumioCouldNotCheckIt() {
+        // Incomplete also covers an RPC that answered and Lumio refused the answer (#3185): no sentence may say the RPC did not answer.
+        val failed = FAILED + (OPTIMISM.chainId to ApprovalCheck.Incomplete)
+        for (checkedAt in listOf("12:41", null)) {
+            val shown = ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, failed, ApprovalsFixture::tokenOf, { null }, checkedAt = checkedAt) as ApprovalsPage.Listed
+            val words = shown.notes.map { it.body } + shown.footnote
+            assertFalse(words.joinToString("\n"), words.any { "RPC did not answer" in it || "could not reach" in it })
+            assertEquals(
+                listOf("Lumio could not check all of Arbitrum One, so approvals there are not shown.", "Lumio could not check all of Optimism, so approvals there are not shown."),
+                shown.notes.map { it.body.substringBefore(" The other") },
+            )
+            val at = checkedAt?.let { " at $it" } ?: ""
+            assertEquals(listOf("Arbitrum One: not checked$at.", "Optimism: not checked$at."), shown.footnote.filter { ": not checked" in it })
+        }
     }
 
     @Test
