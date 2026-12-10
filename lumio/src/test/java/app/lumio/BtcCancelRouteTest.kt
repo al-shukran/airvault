@@ -2,6 +2,7 @@ package app.lumio
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -17,9 +18,12 @@ import app.lensly.core.btc.ScriptType
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.toHex
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.btc.BELOW_DUST_WORDS
 import app.lumio.btc.BtcCancel
+import app.lumio.btc.DUST_SATS
 import app.lumio.btc.BtcReadException
 import app.lumio.btc.BtcReadStep
 import app.lumio.btc.BtcSend
@@ -32,6 +36,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.pair.PairFixtures
 import app.lumio.send.SendAccountName
 import app.lumio.send.algorand.AlgorandCancel
@@ -40,7 +45,11 @@ import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.SendFeeRateSheet
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import fr.acinq.bitcoin.Transaction
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -108,7 +117,7 @@ class BtcCancelRouteTest {
 
     /** The pages of [cancel] being sent through [network], which reads an attempt as confirmed when [confirmed] says so. */
     private fun sendCancel(cancel: BtcSendPlan, attempts: List<SendAttempt>, broadcasts: AtomicInteger, network: () -> String, confirmed: () -> Boolean = { false }) {
-        val machine = btcCancelMachine(Unit, cancel, { broadcasts.incrementAndGet(); network() }, { confirmed() }, store)
+        val machine = btcCancelMachine(Unit, cancel, Transaction.write(cancel.tx), { broadcasts.incrementAndGet(); network() }, { confirmed() }, store)
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -213,6 +222,24 @@ class BtcCancelRouteTest {
         compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onAllNodesWithText(EvmCancelCopy.USED_HEADING).assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * PR #3301 review (lanes A and B, finding 1): the node's own refusal of a cancel signed on Lensly keeps its bytes with the send, so the cancel planned
+     * again pays 1 sat more than each refused one.
+     */
+    @Test
+    fun theNodesRefusalOfACancelSignedOnLenslyStaysWithTheSend() {
+        val (cancel, attempts) = cancelOfStoredSend()
+        sendCancel(cancel, attempts, AtomicInteger(), network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused()) })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        val refused = refusedCancelsOf(runBlocking { store.attempts(send.sendId) })
+        assertContentEquals(Transaction.write(cancel.tx), refused.single())
+        // Once the cancel that paid 1 sat more is refused too, the next pays 2 sat more.
+        val once = BtcCancel.unlike(cancel, refused)
+        assertEquals(cancel.feeSats + 1, once.feeSats)
+        assertEquals(cancel.feeSats + 2, BtcCancel.unlike(cancel, refused + Transaction.write(once.tx)).feeSats)
     }
 
     /** Decision 2026-12-10 (#2805 OPEN-2): the cancel's fee sheet starts its range at the replacement minimum and offers no stop below it. */
@@ -358,6 +385,76 @@ class BtcCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { runBlocking { store.attempts(send.sendId) }.single().presignedCancel == null }
         compose.onNodeWithText("Try Again").performClick()
         compose.onNodeWithText("Change Fee").assertExists()
+    }
+
+    /**
+     * #3294: the stored cancel and the cancel this flow plans can be one transaction (same rate, same change address). After the node refused the stored
+     * cancel, Try Again opens a cancel that pays 1 sat more, so Lensly is never asked to sign the refused transaction again.
+     */
+    @Test
+    fun tryAgainAfterTheNodesRefusalOpensACancelThatIsNotTheRefusedTransaction() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        storedFlow(signed, attempts, copy, network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused()) })
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.onNodeWithText("Change Fee").assertExists()
+        val refused = Transaction.write(signed.tx)
+        val next = BtcCancel.unlike(signed.plan, listOf(refused))
+        assertEquals(signed.plan.feeSats + 1, next.feeSats)
+        assertTrue(shown(copyOf(next, attempts).cancelFee), "the review shows the cancel that pays 1 sat more")
+        assertFalse(shown(copyOf(signed.plan, attempts).cancelFee), "never the refused one")
+        assertEquals(listOf(refused.toHex()), runBlocking { store.attempts(send.sendId) }.single().refusedCancels)
+    }
+
+    /** A send of one coin stored as its first attempt, and its cancel at 22 sat/vB, whose one output is exactly the dust limit. */
+    private fun dustCancelOfStoredSend(): Pair<BtcSendPlan, List<SendAttempt>> {
+        fun cancelOf(value: Long): Pair<BtcSendPlan, List<SendAttempt>> {
+            val coin = BtcCoin(BtcFixtures.funding(account, 0, 6, value, 8), 0, 0, 6)
+            val small = BtcSend.plan(watch, BtcSpendable(listOf(coin), nextChangeIndex = 0), other, 600, 3.0)
+            runBlocking { store.recordBtcBroadcast(small, sendTxid) }
+            val attempts = runBlocking { store.attempts(small.sendId) }
+            val pool = BtcSpendable(emptyList(), nextChangeIndex = 1, heldByPendingSend = true, pendingCoins = mapOf(sendTxid to small.coins))
+            return BtcCancel.plan(watch, pool, attempts, 22.0) to attempts
+        }
+        // The cancel's size, so its fee, does not depend on the coin's value.
+        return cancelOf(DUST_SATS + cancelOf(100_000).first.feeSats)
+    }
+
+    /**
+     * PR #3301 review (lane B finding 2, lane A finding 5; Decision 2026-12-10): when the cancel that opens is the refused transaction and its output
+     * less 1 sat would be dust, the review stays open with the dust words and Cancel This Send off, never a page with no cancel.
+     */
+    @Test
+    fun aRefusedCancelWhoseRaisedFeeWouldLeaveDustKeepsTheReviewWithCancelThisSendOff() {
+        val (cancel, attempts) = dustCancelOfStoredSend()
+        assertEquals(DUST_SATS, cancel.amountSats)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BtcCancelFlow(
+                        start = cancel,
+                        planAt = { cancel },
+                        leastRate = 1.0,
+                        suggestedRate = 11.0,
+                        copyOf = { copyOf(it, attempts) },
+                        broadcast = { cancelTxid },
+                        attempts = store,
+                        sendConfirmed = { false },
+                        onExplorer = {},
+                        onLeave = {},
+                        backLabel = "Back",
+                        offline = null,
+                        onLock = {},
+                        refused = listOf(Transaction.write(cancel.tx)),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(BELOW_DUST_WORDS, substring = true).assertExists()
+        compose.onNodeWithText("Change Fee").assertExists()
+        compose.onNodeWithText("Cancel This Send").assertIsNotEnabled()
     }
 
     /** The words of the stored cancel [signed] when Blocks take 1,000 sat/vB now: its fee is low (frame presign-low). */

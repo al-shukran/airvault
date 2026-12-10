@@ -13,6 +13,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxStore
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.send.cancel.EvmFee
 import app.lumio.send.cancel.ReplacementFee
 import java.math.BigInteger
@@ -139,6 +140,32 @@ object EvmCancel {
     )
 
     /**
+     * [cancel], or, while it is the transaction of one of [refused], the signed bytes of the cancels the node refused (#3294), [cancel] with its fee cap
+     * 1 wei higher, the smallest fee step, each time. Lensly's signature is deterministic (RFC 6979), so the same transaction signed again would be the
+     * refused bytes, which the node refuses again. [cancel] is the transaction of refused bytes when it re-encodes with their signature to them byte for byte.
+     */
+    fun unlike(cancel: PreparedSend, refused: List<ByteArray>): PreparedSend {
+        var now = cancel
+        while (refused.any { raw -> signatureOf(raw)?.let { now.tx.encodeSigned(it)?.contentEquals(raw) } == true }) {
+            now = PreparedSend(
+                chain = now.chain,
+                index = now.index,
+                from = now.from,
+                to = now.from,
+                valueWei = BigInteger.ZERO,
+                nonce = now.nonce,
+                gasLimit = now.gasLimit,
+                maxFeePerGas = now.maxFeePerGas + BigInteger.ONE,
+                maxPriorityFeePerGas = now.maxPriorityFeePerGas,
+                balanceWei = now.balanceWei,
+                sendId = now.sendId,
+                confirmedNonce = now.confirmedNonce,
+            )
+        }
+        return now
+    }
+
+    /**
      * The gas limit of a cancel whose transfer the endpoint estimates at [estimate]: a plain transfer's 21,000 when that is the estimate, since a value
      * transfer to an account with no code costs exactly that, and otherwise the send's own margin ([EvmSend.gasLimitOf]).
      */
@@ -147,9 +174,10 @@ object EvmCancel {
     /**
      * What the cancel of a send reads before its review opens: [fresh], the cancel Lensly signs now (flow A, #2805); [least], the replacement minimum
      * over every pending attempt of the send, below which its fee sheet refuses a fee (Decision 2026-12-10); [stored], the cancel Lensly signed with the
-     * send when Lumio uses it ([stored]), else null; and [blocksTake], the latest base fee plus the Normal priority fee, per gas.
+     * send when Lumio uses it ([stored]), else null; [blocksTake], the latest base fee plus the Normal priority fee, per gas; and [refused], the signed
+     * bytes of every cancel of the send the node refused ([refusedCancelsOf]), which the cancel review never shows ([unlike], #3294).
      */
-    class Loaded(val fresh: PreparedSend, val least: EvmFee, val stored: StoredCancel?, val blocksTake: BigInteger)
+    class Loaded(val fresh: PreparedSend, val least: EvmFee, val stored: StoredCancel?, val blocksTake: BigInteger, val refused: List<ByteArray> = emptyList())
 
     /**
      * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
@@ -166,7 +194,8 @@ object EvmCancel {
         if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
         val gas = gasLimitOf(estimate)
         val fresh = build(chain, index, from, sendId, attempts, fast, gas, balance)
-        return Loaded(fresh, ReplacementFee.evmMinimum(attempts), stored(chain, index, from, attempts, gas, balance), blocksTake(quote))
+        val stored = stored(chain, index, from, attempts, gas, balance)
+        return Loaded(fresh, ReplacementFee.evmMinimum(attempts), stored, blocksTake(quote), refusedCancelsOf(attempts))
     }
 
     /** What blocks take per gas now: the latest base fee plus the Normal priority fee (the fee sheet's Normal stop, NetworkFeeSheet.fieldsFor). */

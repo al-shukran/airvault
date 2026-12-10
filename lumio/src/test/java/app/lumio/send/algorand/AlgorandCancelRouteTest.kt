@@ -11,6 +11,7 @@ import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.bytesToSign
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.DebugBtcFixture
 import app.lensly.core.ur.AlgoSignatureEncoder
 import app.lensly.core.vault.MemoryKeystore
@@ -26,6 +27,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.send.Landing
 import app.lumio.send.SendAccountName
 import app.lumio.ui.send.AlgorandCancelCopy
@@ -33,7 +35,11 @@ import app.lumio.ui.send.EvmCancelCopy
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlinx.coroutines.runBlocking
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -76,6 +82,7 @@ class AlgorandCancelRouteTest {
         minFee = 1_000L,
     )
     private val funds = AlgorandFunds(BigInteger.valueOf(100_000_000_000L), params)
+    private val account = AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, 1L, 0)
     private lateinit var database: LumioDatabase
     private lateinit var store: TxAttemptStore
 
@@ -100,7 +107,6 @@ class AlgorandCancelRouteTest {
     private fun cancelOfStoredSend(): AlgorandPaymentPlan {
         runBlocking { store.recordAlgorandBroadcast(send, AlgorandAssets.native, "S".repeat(52)) }
         val attempts = runBlocking { store.attempts(send.sendId) }
-        val account = AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, 1L, 0)
         return runBlocking { AlgorandCancel.build(attempts, account, funds) { Landing.PENDING } }
     }
 
@@ -116,13 +122,14 @@ class AlgorandCancelRouteTest {
         AlgoSignatureEncoder.encode(requestId, sign(bytesToSign(signed.txnBytes)), signer).first()
 
     private fun showFlow(cancel: AlgorandPaymentPlan, broadcasts: AtomicInteger, network: () -> String = { txid }, confirmed: () -> Boolean = { false }) {
-        val copy = AlgorandCancel.copyOf(cancel, runBlocking { store.attempts(send.sendId) }, SendAccountName("Algo 0", null), null, "Algorand Testnet")
+        val attempts = runBlocking { store.attempts(send.sendId) }
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
                     AlgorandCancelFlow(
-                        cancel = cancel,
-                        copy = copy,
+                        start = cancel,
+                        planAbove = { least -> AlgorandCancel.planOf(attempts, account, funds, least) },
+                        copyOf = { plan -> AlgorandCancel.copyOf(plan, attempts, SendAccountName("Algo 0", null), null, "Algorand Testnet") },
                         broadcast = {
                             broadcasts.incrementAndGet()
                             network()
@@ -235,6 +242,26 @@ class AlgorandCancelRouteTest {
     }
 
     /**
+     * #3294 (Algorand): the node's own refusal of a cancel signed on Lensly keeps its bytes with the send, so the cancel opened again is planned at least
+     * 1 microAlgo above it, never the refused transaction.
+     */
+    @Test
+    fun theNodesRefusalOfACancelSignedOnLenslyStaysWithTheSend() {
+        val cancel = cancelOfStoredSend()
+        showFlow(cancel, AtomicInteger(), network = { throw ProviderError.BroadcastRefused() })
+
+        scanReply(replySigning(cancel))
+        compose.waitUntil(timeoutMillis = 10_000) { shown(AlgorandCancelCopy.NOT_SENT_HEADING) }
+
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        val refused = refusedCancelsOf(attempts)
+        assertContentEquals(AlgoSignedTxn.assemble(cancel.txnBytes, sign(bytesToSign(cancel.txnBytes))), refused.single())
+        val next = AlgorandCancel.unlike(cancel, refused) { least -> AlgorandCancel.planOf(attempts, account, funds, least) }
+        assertEquals(cancel.fee + BigInteger.ONE, next.fee)
+        assertSame(next, AlgorandCancel.unlike(next, refused) { error("not planned again") })
+    }
+
+    /**
      * The send confirmed while the cancel was signed, so the node refuses the cancel: the page says an attempt confirmed and offers no Try Again, which
      * could only send the same refused cancel again (#3193).
      */
@@ -284,5 +311,154 @@ class AlgorandCancelRouteTest {
         compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Try Again").assertCountEquals(0)
         assertEquals(1, broadcasts.get())
+    }
+
+    /**
+     * The send stored as its first attempt with the cancel Lensly signed with it (#2806), read back as Cancel reads it, and the flow showing it first.
+     * [network] answers the stored cancel's broadcasts, counted in [storedBroadcasts]; flow A's go to [broadcasts].
+     */
+    private fun showStored(broadcasts: AtomicInteger, storedBroadcasts: AtomicInteger, network: () -> String = { txid }): AlgorandSignedCancel {
+        val presigned = assertNotNull(AlgorandCancel.presigned(send, funds, signsCancel = true))
+        val kept = AlgorandSignedCancel(presigned, sign(bytesToSign(presigned.txnBytes)), 0L)
+        runBlocking { store.recordAlgorandBroadcast(send, AlgorandAssets.native, "S".repeat(52), presigned = kept) }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        val stored = assertNotNull(AlgorandCancel.stored(attempts, account, funds))
+        val cancel = runBlocking { AlgorandCancel.build(attempts, account, funds) { Landing.PENDING } }
+        val copyOf = { plan: AlgorandPaymentPlan, at: Long? -> AlgorandCancel.copyOf(plan, attempts, SendAccountName("Algo 0", null), null, "Algorand Testnet", at) }
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    AlgorandCancelFlow(
+                        start = cancel,
+                        planAbove = { least -> AlgorandCancel.planOf(attempts, account, funds, least) },
+                        copyOf = { plan -> copyOf(plan, null) },
+                        broadcast = {
+                            broadcasts.incrementAndGet()
+                            txid
+                        },
+                        attempts = store,
+                        sendConfirmed = { false },
+                        onExplorer = {},
+                        onLeave = {},
+                        backLabel = "Back",
+                        offline = null,
+                        onLock = {},
+                        newRequestId = { requestId.copyOf() },
+                        stored = stored,
+                        storedCopy = copyOf(stored.plan, stored.signedAtMs),
+                        broadcastStored = {
+                            storedBroadcasts.incrementAndGet()
+                            network()
+                        },
+                    )
+                }
+            }
+        }
+        return stored
+    }
+
+    /** Cancel This Send on the cancel Lensly signed with the send sends it at once, with no trip to Lensly, and stores it as the send's CANCEL (#2806). */
+    @Test
+    fun theStoredCancelIsSentTheMomentTheOwnerTaps() {
+        val broadcasts = AtomicInteger()
+        val storedBroadcasts = AtomicInteger()
+        val stored = showStored(broadcasts, storedBroadcasts)
+
+        compose.onNodeWithText("Lensly signed this cancel with your send at", substring = true).assertExists()
+        compose.onAllNodesWithText("Change Fee").assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, storedBroadcasts.get())
+        assertEquals(0, broadcasts.get())
+        compose.onAllNodesWithText("Show This Cancel to Lensly").assertCountEquals(0)
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+        assertEquals(txid, attempts.last().txid)
+        assertEquals(stored.plan.fee, attempts.last().plannedFee)
+        assertEquals(attempts.first().slot, attempts.last().slot, "the cancel holds the send's lease and rounds")
+    }
+
+    /**
+     * The node's own refusal of the stored cancel drops it from the send's attempt, and Try Again opens a new cancel for Lensly to sign whose bytes are
+     * not the refused ones (#3295 rule): a reply that signs the refused bytes is never sent, and the new cancel, 1 microAlgo above, is.
+     */
+    @Test
+    fun theNodesRefusalDropsTheStoredCancelAndTryAgainNeverAsksForTheRefusedBytes() {
+        val broadcasts = AtomicInteger()
+        val storedBroadcasts = AtomicInteger()
+        val stored = showStored(broadcasts, storedBroadcasts, network = { throw ProviderError.BroadcastRefused() })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(AlgorandCancelCopy.NOT_SENT_HEADING) }
+        assertEquals(1, storedBroadcasts.get())
+        assertNull(runBlocking { store.attempts(send.sendId) }.single().presignedCancel, "the refused bytes are dropped")
+        compose.onNodeWithText(EvmCancelCopy.START_NEW, substring = true).assertExists()
+
+        compose.onNodeWithText("Try Again").performClick()
+        compose.onNodeWithText("Cancel This Send").assertExists()
+        compose.onAllNodesWithText("Lensly signed this cancel with your send at", substring = true).assertCountEquals(0)
+        scanReply(replySigning(stored.plan))
+        compose.waitUntil(timeoutMillis = 10_000) { shown("This signature does not match this transaction.") }
+        assertEquals(0, broadcasts.get())
+
+        val next = AlgorandCancel.planOf(runBlocking { store.attempts(send.sendId) }, account, funds, stored.plan.fee + BigInteger.ONE)
+        compose.onNodeWithText("Go Back").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(next)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, broadcasts.get())
+        assertEquals(1, storedBroadcasts.get())
+        assertEquals(stored.plan.fee + BigInteger.ONE, runBlocking { store.attempts(send.sendId) }.last().plannedFee)
+    }
+
+    /**
+     * A timeout, then the pool's answer to the same bytes on Try Again, never drops the stored cancel (PR #3303 review, lane B): after an unknown outcome no
+     * later answer is read as the node's refusal of these bytes, so Try Again stays on them. algod answers a transaction its pool already holds with
+     * "TransactionPool.Remember: transaction already in ledger: …", which is a success
+     * ([app.lumio.data.provider.algorand.AlgorandAlgodSendTest.aBroadcastThatIsAlreadyInTheLedgerAnswersWithTheTransactionIdOfTheSignedBytes]); here the
+     * second answer is even read as the node's refusal.
+     */
+    @Test
+    fun aTimeoutThenThePoolsAnswerOnTryAgainKeepsTheStoredCancel() {
+        val broadcasts = AtomicInteger()
+        val storedBroadcasts = AtomicInteger()
+        showStored(broadcasts, storedBroadcasts, network = {
+            when (storedBroadcasts.get()) {
+                1 -> throw ProviderError.Transient()
+                2 -> throw ProviderError.BroadcastRefused()
+                else -> txid
+            }
+        })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { storedBroadcasts.get() == 2 && shown("Try Again") }
+        assertNotNull(runBlocking { store.attempts(send.sendId) }.single().presignedCancel, "the stored cancel is kept after the pool's answer")
+        compose.onAllNodesWithText(EvmCancelCopy.START_NEW, substring = true).assertCountEquals(0)
+
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(3, storedBroadcasts.get())
+        assertEquals(0, broadcasts.get())
+    }
+
+    /** Any failure but the node's own refusal keeps the stored bytes: Try Again sends the same signed cancel again, with no trip to Lensly. */
+    @Test
+    fun aFailureThatIsNotTheNodesRefusalKeepsTheStoredCancel() {
+        val broadcasts = AtomicInteger()
+        val storedBroadcasts = AtomicInteger()
+        showStored(broadcasts, storedBroadcasts, network = {
+            if (storedBroadcasts.get() == 1) throw ProviderError.Fatal("The provider answered HTTP 400.") else txid
+        })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        assertNotNull(runBlocking { store.attempts(send.sendId) }.single().presignedCancel)
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(2, storedBroadcasts.get())
+        assertEquals(0, broadcasts.get())
     }
 }

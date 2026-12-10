@@ -128,6 +128,22 @@ class AlgorandAlgodSendTest {
         assertTrue(assertFailsWith<ProviderError.Fatal> { call(Broadcast(ALGORAND_TESTNET, raw)) } !is ProviderError.Unreadable)
     }
 
+    /**
+     * algod's own refusal through its transaction pool judges the bytes it was sent (#2806): it is the node's refusal, which drops a stored cancel. A 400
+     * with any other body says nothing about the transaction and stays a plain Fatal.
+     */
+    @Test
+    fun aRefusalOfTheTransactionPoolIsTheNodesOwnRefusal() {
+        for (message in listOf("TransactionPool.Remember: transaction $TXID using an overlapping lease", "TransactionPool.Remember: transaction $TXID: overspend")) {
+            server.enqueue(MockResponse.Builder().code(400).body("""{"message":"$message"}""").build())
+            assertFailsWith<ProviderError.BroadcastRefused>(message) { call(Broadcast(ALGORAND_TESTNET, raw)) }
+        }
+        for (body in listOf("""{"message":"overspend"}""", "<html>Bad Request</html>", "")) {
+            server.enqueue(MockResponse.Builder().code(400).body(body).build())
+            assertFalse(assertFailsWith<ProviderError.Fatal>(body) { call(Broadcast(ALGORAND_TESTNET, raw)) } is ProviderError.BroadcastRefused, body)
+        }
+    }
+
     @Test
     fun aBroadcastThatIsAlreadyInTheLedgerAnswersWithTheTransactionIdOfTheSignedBytes() {
         val txn = ByteArray(40) { (it + 9).toByte() }
