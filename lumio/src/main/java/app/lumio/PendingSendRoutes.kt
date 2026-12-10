@@ -55,8 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.web3j.utils.Numeric
 import kotlinx.coroutines.withContext
+import org.web3j.utils.Numeric
 
 /** The words of Pending Send when the send's attempts do not hold what the screen shows, such as an attempt stored before they were kept. */
 internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this send."
