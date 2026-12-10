@@ -20,6 +20,7 @@ import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.algorand.AlgorandCancel
 import app.lumio.send.cancel.ReplacementFee
+import app.lumio.send.cancel.othersStopped
 import app.lumio.ui.send.BtcCancelCopy
 import app.lumio.ui.send.FeeStop
 import app.lumio.ui.send.clockOf
@@ -256,6 +257,8 @@ object BtcCancel {
             coinsRow = coinsRowText(cancel.heldSpent),
             signedAt = signedAtMs?.let { clockOf(it) },
             blocksRate = blocksRate?.takeIf { signedAtMs != null && isLow(cancel, it) }?.let { "${it.roundToLong()}" },
+            othersStopped = othersStopped(attempts),
+            pending = attempts.size,
         )
     }
 

@@ -189,6 +189,7 @@ class CancelRouteVaultTest {
         awaitText("At most · 15.4 gwei, above your send's 2.4 gwei")
         awaitText("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the attempts can confirm.")
         assertEquals(0, compose.onAllNodesWithText("Cancelling Your Send").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(ALSO_STOPS).fetchSemanticsNodes().size, "a cancel sent before is no attempt of the send")
         val next = cancelAt(15_400_000_000L, 2_200_000_000L)
         scanReply(replySigning(next))
 
@@ -197,6 +198,33 @@ class CancelRouteVaultTest {
         assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
         val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL, AttemptKind.CANCEL), stored.map { it.kind })
+    }
+
+    /**
+     * #3405: after Replace Send, the send has two attempts that are not cancels, both at nonce 41, so the cancel stops both. The review says so under its
+     * first line, and that only one of the attempts can confirm.
+     */
+    @Test
+    fun afterAReplacementTheReviewSaysTheCancelAlsoStopsTheOtherAttempts() {
+        val opened = openVaultWithPendingSend()
+        val replacement = PreparedSend(
+            chain = sepolia,
+            index = 0,
+            from = from,
+            to = send.to,
+            valueWei = BigInteger.TEN.pow(17),
+            nonce = 41,
+            gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(3_000_000_000L),
+            maxPriorityFeePerGas = BigInteger.valueOf(1_100_000_000L),
+            balanceWei = BigInteger.TEN.pow(18),
+            sendId = send.sendId,
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(replacement, "0x" + "44".repeat(32), AttemptKind.REPLACE) }
+        showRoute(opened)
+
+        awaitText(ALSO_STOPS)
+        awaitText("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the attempts can confirm.")
     }
 
     /**
@@ -432,3 +460,6 @@ class CancelRouteVaultTest {
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
+
+/** The line under the cancel review's first line when the send has other attempts (Decision 2026-12-10, #3382, #3405), word for word. */
+private const val ALSO_STOPS = "This cancel also stops the other attempts of this send."

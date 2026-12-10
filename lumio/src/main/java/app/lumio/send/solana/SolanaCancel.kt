@@ -25,6 +25,7 @@ import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.cancel.ReplacementFee
+import app.lumio.send.cancel.othersStopped
 import app.lumio.send.causes
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.SolanaCancelCopy
@@ -301,6 +302,8 @@ object SolanaCancel {
             lenslyMaxFee = (if (cancel.priorityFeeLamports > 0) "up to " else "") + "$cancelFee lamports",
             network = network,
             signedAt = signedAtMs?.let { clockOf(it) },
+            othersStopped = othersStopped(attempts),
+            pending = attempts.size,
         )
     }
 

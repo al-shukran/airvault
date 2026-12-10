@@ -106,13 +106,28 @@ internal interface CancelCopy {
     /** The note of a stored cancel whose fee is low now; shown only when [low]. */
     val lowBody: String get() = ""
 
-    /** The line under [intro] when the cancel also stops other attempts of the send (#3382), else null. */
-    val alsoStops: String? get() = null
+    /**
+     * The send has more attempts than the one the review shows that are not cancels. Every attempt holds the cancel's slot (the nonce, the lease and
+     * rounds, the durable nonce, or the coins), so the cancel stops them too (#3382, #3405).
+     */
+    val othersStopped: Boolean get() = false
+
+    /**
+     * The number of transactions already sent in the cancel's slot: the send's attempts, earlier cancels included, and on EVM every transaction of the
+     * account at the nonce. Above 1, or with [othersStopped], the cancel is one of more than two (#3389, #3416).
+     */
+    val pending: Int get() = 1
+
+    /** More than two transactions compete for the cancel's slot: the lines on which one can confirm speak of the attempts, as Replace Send does. */
+    val many: Boolean get() = pending > 1 || othersStopped
+
+    /** The line under [intro] when the cancel also stops other attempts of the send ([othersStopped]), else null. */
+    val alsoStops: String? get() = if (othersStopped) EvmCancelCopy.ALSO_STOPS else null
 
     /** The review's two outcome titles and the sent page's lines on which one can confirm. Solana's say "land" (frames cancel-sol, csent-sol). */
     val cancelFirst: String get() = EvmCancelCopy.CANCEL_FIRST
     val sendFirst: String get() = EvmCancelCopy.SEND_FIRST
-    val confirming: String get() = EvmCancelCopy.CONFIRMING
+    val confirming: String get() = if (many) EvmCancelCopy.ONE_OF_THE_ATTEMPTS else EvmCancelCopy.CONFIRMING
     val staysDetail: String get() = EvmCancelCopy.STAYS_DETAIL
 }
 
@@ -125,7 +140,8 @@ internal interface CancelCopy {
  * cap per gas is above the send's. [signedAt] is the clock time at which Lensly signed the cancel with the send (#2806, frames presign-cancel and
  * presign-low), null for a cancel Lensly signs now; [blocksGwei] is what blocks take per gas now, set only when that is above the stored cancel's fee cap.
  * [pending] is the number of transactions already sent at the nonce (the send's attempts, an earlier cancel, another send placed there): above 1, the
- * lines on which one can confirm speak of the attempts, as Replace Send does, since the cancel is then one of more than two (#3389).
+ * lines on which one can confirm speak of the attempts, as Replace Send does, since the cancel is then one of more than two (#3389). [othersStopped] says
+ * the send has more attempts than the one shown that are not cancels: they share its nonce, so the cancel stops them too (#3405).
  */
 internal class EvmCancelCopy(
     override val amount: String,
@@ -146,19 +162,18 @@ internal class EvmCancelCopy(
     override val network: String,
     val signedAt: String? = null,
     val blocksGwei: String? = null,
-    val pending: Int = 1,
+    override val pending: Int = 1,
+    override val othersStopped: Boolean = false,
 ) : CancelCopy {
     override val presigned: Boolean get() = signedAt != null
 
     override val low: Boolean get() = presigned && blocksGwei != null
 
-    override val confirming: String get() = if (pending > 1) ONE_OF_THE_ATTEMPTS else CONFIRMING
-
     override val heading: String get() = "Cancel Your ${amount} Send?"
     /** The review's first line. It says the fee is higher only while the cancel's fee cap is above the send's, as [feeDetail] does. */
     override val intro: String
         get() = "Lumio sends 0 ${native} to your own address with your send's nonce, ${nonce}" + (if (above) ", and a higher fee" else "") +
-            (if (pending > 1) ". $ONE_OF_THE_ATTEMPTS" else ". Only one of the two can confirm.")
+            (if (many) ". $ONE_OF_THE_ATTEMPTS" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Max fee ${sendMaxFee} · ${sendGwei} gwei"
     override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
@@ -215,6 +230,10 @@ internal class EvmCancelCopy(
         const val SENT_HEADING = "Your Cancel Is on Its Way"
         const val CONFIRMING = "Only one can confirm: your send or this cancel."
         const val ONE_OF_THE_ATTEMPTS = "Only one of the attempts can confirm."
+
+        /** The line under the review's first line when the send has other attempts than the one shown (Decision 2026-12-10, #3382, #3405). */
+        const val ALSO_STOPS = "This cancel also stops the other attempts of this send."
+
         const val STAYS_DETAIL = "If the cancel confirms first"
         const val CLOSE_LINE = "You can close this screen. Lumio keeps watching and will tell you which one confirmed."
         const val PENDING_DETAIL = "Your send and the cancel, and which one confirms"
@@ -234,7 +253,8 @@ internal class EvmCancelCopy(
  * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on
  * Lumio's own lines (`SendAccountName.label`, #3159). [leaseStart] is the start of the send's lease in base64, as the frame groups it ("K7f2 Qm9x"), and [lastValid] its last valid round. [cancelFee] is the cancel's fee, and [above] says it is above the
  * send's. [signedAt] is the time Lensly signed the cancel with the send (#2806), null for a cancel signed on Lensly now. [othersStopped] says the send
- * has more attempts than the one shown that are not cancels: they share its lease and rounds, so the cancel stops them too (#3382).
+ * has more attempts than the one shown that are not cancels: they share its lease and rounds, so the cancel stops them too (#3382). [pending] is the
+ * number of transactions already sent in the lease, earlier cancels included (#3416).
  */
 internal class AlgorandCancelCopy(
     override val amount: String,
@@ -250,10 +270,9 @@ internal class AlgorandCancelCopy(
     val above: Boolean,
     override val network: String,
     val signedAt: String? = null,
-    val othersStopped: Boolean = false,
+    override val othersStopped: Boolean = false,
+    override val pending: Int = 1,
 ) : CancelCopy {
-    override val alsoStops: String? get() = if (othersStopped) ALSO_STOPS else null
-
     /** The cancel Lensly signed with the send (#2806). Algorand makes no claim about the higher fee (design decision 5.4), so its fee is never low. */
     override val presigned: Boolean get() = signedAt != null
     override val next: String get() = presignedNext(signedAt, low = false)
@@ -263,7 +282,7 @@ internal class AlgorandCancelCopy(
     /** The review's first line. It says the fee is higher only while the cancel's fee is above the send's, as [feeDetail] does. */
     override val intro: String
         get() = "Lumio sends 0 ALGO to your own address with your send's lease and rounds" + (if (above) ", and a higher fee" else "") +
-            ". Only one of the two can confirm."
+            (if (many) ". ${EvmCancelCopy.ONE_OF_THE_ATTEMPTS}" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Fee ${sendFeeText}"
     override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
@@ -289,9 +308,6 @@ internal class AlgorandCancelCopy(
     override val staysTitle: String get() = "${amount} Stays With You"
 
     companion object {
-        /** The line under the review's first line when the send has other attempts than the one shown (Decision 2026-12-10, #3382). */
-        const val ALSO_STOPS = "This cancel also stops the other attempts of this send."
-
         /**
          * The failure page's heading and line when the network did not take the Algorand cancel. The send may have confirmed while the cancel was
          * signed, so they never say that nothing left the account or that the send is unchanged (Decision 2026-12-10, #3153).
@@ -307,7 +323,9 @@ internal class AlgorandCancelCopy(
  * recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines. The cancel spends the
  * send's [coins] and pays [cancelAmount] back to the account, to its change address [backTo], at [cancelFee], [cancelRate] sat/vB; [above] says its
  * fee is above every attempt's. [lenslyAmount] and [lenslyFee] are the cancel's amount and fee as Lensly's review prints them. [coinsRow] is the send
- * review's Coins row value for the held coins among them, null when it spends none.
+ * review's Coins row value for the held coins among them, null when it spends none. [othersStopped] says the send has more attempts than the one
+ * shown that are not cancels: each spends a coin the cancel spends, so the cancel stops them too (#3405). [pending] is the number of transactions
+ * already sent that spend the send's coins, earlier cancels included.
  */
 internal class BtcCancelCopy(
     override val amount: String,
@@ -329,6 +347,8 @@ internal class BtcCancelCopy(
     val coinsRow: String? = null,
     val signedAt: String? = null,
     val blocksRate: String? = null,
+    override val othersStopped: Boolean = false,
+    override val pending: Int = 1,
 ) : CancelCopy {
     override val presigned: Boolean get() = signedAt != null
     override val low: Boolean get() = presigned && blocksRate != null
@@ -356,7 +376,7 @@ internal class BtcCancelCopy(
     /** The review's first line. It says the fee is higher only while the cancel's fee is above the send's, as [feeDetail] does. */
     override val intro: String
         get() = "Lumio spends the same ${coinCount} as your send, back to your own address" + (if (above) ", with a higher fee" else "") +
-            ". Only one of the two can confirm."
+            (if (many) ". ${EvmCancelCopy.ONE_OF_THE_ATTEMPTS}" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Fee ${sendFeeText} · ${sendRate} sat/vB"
     override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
@@ -393,7 +413,9 @@ internal class BtcCancelCopy(
  * and [ownAddress] is its address, the cancel's recipient. [nonceAccount] is the account's nonce account, whose
  * nonce value the send and the cancel both name. [cancelFee] is the cancel's whole fee and [priorityFee] its priority fee, null when the Priority Fee
  * switch is off. [lenslyMaxFee] is the cancel's max fee as Lensly's review prints it ("up to 5900 lamports"). [signedAt] is the time Lensly signed the
- * cancel with the send (#2806), null for a cancel signed on Lensly now.
+ * cancel with the send (#2806), null for a cancel signed on Lensly now. [othersStopped] says the send has more attempts than the one shown that are
+ * not cancels: they name the same nonce value, so the cancel stops them too (#3405). [pending] is the number of transactions already sent with that
+ * nonce value, earlier cancels included.
  */
 internal class SolanaCancelCopy(
     override val amount: String,
@@ -410,12 +432,15 @@ internal class SolanaCancelCopy(
     val lenslyMaxFee: String,
     override val network: String,
     val signedAt: String? = null,
+    override val othersStopped: Boolean = false,
+    override val pending: Int = 1,
 ) : CancelCopy {
     /** The cancel Lensly signed with the send (#2806). Solana has no replacement minimum, so its fee is never low for the leader's order. */
     override val presigned: Boolean get() = signedAt != null
     override val next: String get() = presignedNext(signedAt, low = false)
     override val heading: String get() = "Cancel Your ${amount} Send?"
-    override val intro: String get() = "Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the two can land."
+    override val intro: String
+        get() = "Lumio sends 0 SOL to your own address with the same nonce as your send. " + if (many) ONE_OF_THE_ATTEMPTS_LANDS else "Only one of the two can land."
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Fee ${sendFeeText}"
     override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
@@ -445,8 +470,13 @@ internal class SolanaCancelCopy(
     override val staysTitle: String get() = "${amount} Stays With You"
     override val cancelFirst: String get() = "If the Cancel Lands First"
     override val sendFirst: String get() = "If Your Send Lands First"
-    override val confirming: String get() = "Only one can land: your send or this cancel."
+    override val confirming: String get() = if (many) ONE_OF_THE_ATTEMPTS_LANDS else "Only one can land: your send or this cancel."
     override val staysDetail: String get() = "If the cancel lands first"
+
+    companion object {
+        /** [EvmCancelCopy.ONE_OF_THE_ATTEMPTS] in Solana's words, which say "land" (frames cancel-sol, csent-sol). */
+        const val ONE_OF_THE_ATTEMPTS_LANDS = "Only one of the attempts can land."
+    }
 }
 
 /**
