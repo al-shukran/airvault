@@ -199,7 +199,7 @@ internal fun BtcSendRoute(
     }
     if (session == null) return
     // The vault this send began under, so a lock and a decoy unlock during it cannot move its reads or its change reservation to the decoy's memo.
-    val vault = remember(session) { app.lumioVault()?.takeIf { it.session === session } }
+    val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
     val scope = rememberCoroutineScope()
     // The account [account] of the wallet, on the side the owner chose: a mainnet send never opens a testnet account, and a testnet send never a mainnet one.
     val load by produceState<BtcSendLoad?>(initialValue = null, session, walletId, account, mode) {
@@ -342,6 +342,10 @@ internal fun BtcSendRoute(
 
     // The coins and attempts of the read the plan used replace the page's, whether the plan is made or refused, so the page's Use Max then comes from that read.
     fun review() {
+        if (vault == null) {
+            notice = PREPARE_FAILED
+            return
+        }
         busy = true
         notice = null
         scope.launch {
@@ -433,6 +437,10 @@ internal fun BtcSendRoute(
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until the owner sends it on the next page. */
     fun applySignature(current: BtcSendStep.Scanning, ur: UR) {
+        val store = vault ?: run {
+            scanNotice = PREPARE_FAILED
+            return
+        }
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
@@ -446,7 +454,7 @@ internal fun BtcSendRoute(
                 },
                 onSuccess = { paired ->
                     val planNetwork = current.plan.network
-                    val attempts = vault?.attempts
+                    val attempts = store.attempts
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signedTx ->
@@ -750,7 +758,7 @@ internal fun BtcSendRoute(
                         arrivedHeadline = "Your BTC Has Arrived",
                         // The scheduler is the app's, so the read goes through only while the vault that started this watch is still the open one.
                         read = { txid ->
-                            if (vault == null || app.lumioVault() !== vault) {
+                            if (vault == null || gate.sessionAttachment() !== vault) {
                                 Landing.PENDING
                             } else {
                                 app.scheduler.settlement(current.plan.network.networkId(), txid, Priority.BACKGROUND)
@@ -942,7 +950,7 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * a pending send ([BtcSendPlan.replacing]) takes that send's place, so it is stored as that send's next attempt, of the kind REPLACE. A cancel
  * ([app.lumio.btc.BtcCancel]) is planned under its send's ID and stored with [kind] CANCEL.
  */
-internal suspend fun TxAttemptStore?.recordBtcBroadcast(plan: BtcSendPlan, txid: String, kind: AttemptKind? = null) {
+internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: String, kind: AttemptKind? = null) {
     afterBroadcast {
         val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
         val replaced = plan.replacing?.sendId

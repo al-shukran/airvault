@@ -227,7 +227,7 @@ internal fun BtcCancelFlow(
     suggestedRate: Double,
     copyOf: (BtcSendPlan) -> BtcCancelCopy,
     broadcast: suspend (PairedSignature<BtcSignedSend>) -> String,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
     sendConfirmed: suspend () -> Boolean,
     onExplorer: (String) -> Unit,
     onLeave: () -> Unit,
@@ -394,7 +394,7 @@ internal fun <S> btcCancelMachine(
     cancel: BtcSendPlan,
     broadcast: suspend (S) -> String,
     sendConfirmed: suspend () -> Boolean,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
 ): SubmitMachine<S, String> = SubmitMachine(
     signed = signed,
     broadcast = { now ->
