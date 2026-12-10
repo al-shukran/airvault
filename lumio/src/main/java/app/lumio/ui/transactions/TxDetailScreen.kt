@@ -137,6 +137,7 @@ fun TransactionDetailScreen(
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ClearAirSpacing.xxl)) {
             if (tx.network.testnet) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
             StatusHero(detail = detail, title = title, zone = zone, shown = showBalance)
+            if (ActivityText.isNotSent(tx)) NotSentNote()
             detail.attempt?.takeIf { tx.status == TxStatus.PENDING }?.let { attempt ->
                 PendingSendCard(summary = pendingSummaryOf(attempt), onCancel = { attempt.sendId?.let(onCancelSend) })
             }
@@ -150,12 +151,20 @@ fun TransactionDetailScreen(
                     onClick = { onAddress(counterparty) },
                 )
             }
+            // An Algorand transaction that rekeyed the account, or closed it out, names where control or the remaining balance went (#2802).
+            tx.rekeyTo?.let { to ->
+                CheckCard(eyebrow = "Control Moved To", address = to, line = counterpartyLine(entryOf(to, book)), onClick = { onAddress(to) })
+            }
+            tx.closeTo?.let { to ->
+                CheckCard(eyebrow = "Remaining Balance Sent To", address = to, line = counterpartyLine(entryOf(to, book)), onClick = { onAddress(to) })
+            }
             Sectioned(label = if (incoming) "To" else "From")
             PartyRow(
                 line = ownLine(tx.account, name = accountNames[addressKeyOf(tx.account)], unnamed = unnamedAccount),
                 onClick = { onAddress(tx.account) },
             )
-            tx.asset.contract?.let { contract ->
+            // An Algorand asset is a number, not an address: the details name it by its Asset ID instead.
+            tx.asset.contract?.takeIf { !tx.network.isAlgo }?.let { contract ->
                 Sectioned(label = "Token Contract")
                 val entry = entryOf(contract, book)
                 PartyRow(
@@ -169,12 +178,15 @@ fun TransactionDetailScreen(
             }
             Spacer(Modifier.height(ClearAirSpacing.lg))
             Details(detail = detail)
-            Spacer(Modifier.height(ClearAirSpacing.md))
-            ClearAirTextAction(
-                text = "View on Explorer",
-                onClick = { if (detail.explorerUrl != null) askExplorer = true },
-                modifier = Modifier.padding(start = ClearAirSpacing.gutter),
-            )
+            // A send that was never confirmed has no hash on chain and nothing on the explorer.
+            if (!ActivityText.isNotSent(tx)) {
+                Spacer(Modifier.height(ClearAirSpacing.md))
+                ClearAirTextAction(
+                    text = "View on Explorer",
+                    onClick = { if (detail.explorerUrl != null) askExplorer = true },
+                    modifier = Modifier.padding(start = ClearAirSpacing.gutter),
+                )
+            }
             if (detail.flags.isNotEmpty()) {
                 Spacer(Modifier.height(ClearAirSpacing.lg))
                 Text(
@@ -219,10 +231,15 @@ data class AccountFace(val title: String, val monogram: String) {
     }
 }
 
-/** The title of the page: the transaction's line, its amount and its ticker, such as "Sent 0.25 MON". The amount is hidden when balances are. */
+/**
+ * The title of the page: the transaction's line, its amount and its ticker, such as "Sent 0.25 MON". The amount is hidden when balances are. An Algorand
+ * opt-in is "Opted In to {unit}", and a transaction that moved no coin of the account is "Other Transaction".
+ */
 private fun titleOf(detail: TxDetail, zone: ZoneId, shown: Boolean): String {
     val tx = detail.tx
     val line = ActivityText.line(tx, chain = detail.chain, usd = detail.usd, party = null, zone = zone)
+    if (ActivityText.isOptIn(tx)) return "${line.title} to ${tx.asset.symbol}"
+    if (line.title == OTHER_TRANSACTION) return line.title
     val coins = PortfolioFormat.coins(BigDecimal(tx.amount).movePointLeft(tx.asset.decimals))
     return "${line.title} ${Masking.amount(coins, hidden = !shown)} ${tx.asset.symbol}"
 }
@@ -405,13 +422,18 @@ private fun Details(detail: TxDetail) {
     val palette = LocalClearAirPalette.current
     val copy = rememberCopyAction(value = detail.tx.hash, label = "Transaction Hash")
     val attempt = detail.attempt?.takeIf { detail.tx.status == TxStatus.PENDING }
+    val tx = detail.tx
     KeyValue(label = "Network", value = detail.chain)
-    if (attempt == null) {
-        KeyValue(label = "Fee", value = detail.feeText ?: "None")
-    } else {
-        KeyValue(label = if (detail.tx.network.isEvm) "Max Fee" else "Fee", value = attempt.maxFee, note = "Attempt ${attempt.number}, if it confirms")
+    if (tx.network.isAlgo) tx.asset.contract?.let { KeyValue(label = "Asset ID", value = it) }
+    when {
+        attempt != null -> KeyValue(label = if (tx.network.isEvm) "Max Fee" else "Fee", value = attempt.maxFee, note = "Attempt ${attempt.number}, if it confirms")
+        // An Algorand row with no fee is one the account did not pay for (a receive): it has no Fee row, as the approved frame draws it. A send that was
+        // never confirmed paid none.
+        tx.network.isAlgo && detail.feeText == null && !ActivityText.isNotSent(tx) -> Unit
+        else -> KeyValue(label = "Fee", value = detail.feeText ?: "None")
     }
-    detail.tx.blockNumber?.let { KeyValue(label = "Block", value = String.format(Locale.ROOT, "%,d", it)) }
+    tx.blockNumber?.let { KeyValue(label = "Block", value = String.format(Locale.ROOT, "%,d", it)) }
+    if (ActivityText.isNotSent(tx)) return
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -436,6 +458,26 @@ private fun Details(detail: TxDetail) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The note under the hero of an Algorand send that was never confirmed: an alert in rose and the sentence that says what happened, on a raised card.
+ */
+@Composable
+private fun NotSentNote() {
+    val palette = LocalClearAirPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter)
+            .clip(RoundedCornerShape(NOTE_CORNER))
+            .background(palette.raised)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+    ) {
+        ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.rose, size = 18.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(text = NOT_SENT_TEXT, style = ClearAirType.body, color = palette.ink, modifier = Modifier.weight(1f))
     }
 }
 
@@ -521,6 +563,15 @@ private fun statusOf(status: TxStatus): String = when (status) {
     TxStatus.PENDING -> "Confirming"
     TxStatus.FAILED -> "Failed"
 }
+
+/** What a Not Sent page says happened (#2802). */
+internal const val NOT_SENT_TEXT = "This transaction was not confirmed and can no longer confirm. It moved nothing and paid no fee."
+
+/** The title of a transaction that moved no coin of the account. */
+private const val OTHER_TRANSACTION = "Other Transaction"
+
+/** The corner of the Not Sent note. */
+private val NOTE_CORNER = 14.dp
 
 private val DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)

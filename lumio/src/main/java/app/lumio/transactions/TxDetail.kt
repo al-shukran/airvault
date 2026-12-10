@@ -6,6 +6,7 @@ import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.btc.BtcPortfolio
 import app.lumio.data.net.NetworkId
+import app.lumio.data.tx.ALGO_ASSET
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptOfTx
 import app.lumio.data.tx.LumioTx
@@ -18,6 +19,7 @@ import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.EvmSend
+import app.lumio.send.algorand.AlgorandSend
 import app.lumio.tokens.CustomTokenStore
 import java.math.BigDecimal
 
@@ -60,7 +62,8 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
     val attempt = if (tx.status == TxStatus.PENDING) vault.attempts.attemptOf(tx.hash)?.let { pageAttemptOf(tx, chain, it) } else null
     return TxDetail(
         tx = tx,
-        usd = price?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
+        // A send that was never confirmed moved nothing, so it has no value in dollars.
+        usd = price?.takeIf { !ActivityText.isNotSent(tx) }?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
         comment = vault.txs.comment(txId)?.text,
         chain = chainLabel(tx.network, chains),
         feeText = feeText(tx, chain),
@@ -73,7 +76,11 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
 /** The fee of [tx] with its symbol, such as "0.00021 ETH", or null when the account paid no fee. */
 internal fun feeText(tx: LumioTx, chain: EvmChain?): String? {
     val fee = tx.fee ?: return null
-    val symbol = if (tx.network.isBtc) "BTC" else chain?.symbol.orEmpty()
+    val symbol = when {
+        tx.network.isBtc -> "BTC"
+        tx.network.isAlgo -> ALGO_ASSET.symbol
+        else -> chain?.symbol.orEmpty()
+    }
     return "${Amounts.format(fee, TxStore.feeDecimals(tx.network))} $symbol".trim()
 }
 
@@ -101,13 +108,15 @@ internal fun pendingAttemptOf(found: AttemptOfTx, network: NetworkId, symbol: St
     account = found.attempt.account,
 )
 
-/** The explorer page of [tx], or null when no explorer is on file for its chain. */
-internal fun explorerUrl(tx: LumioTx, chain: EvmChain?): String? =
-    if (tx.network.isBtc) {
-        BtcPortfolio.explorerTxUrl(if (tx.network.testnet) BtcNetwork.TESTNET4 else BtcNetwork.MAINNET, tx.hash)
-    } else {
-        chain?.let { EvmSend.explorerLink(it, tx.hash) }
-    }
+/**
+ * The explorer page of [tx], or null when no explorer is on file for its chain. An Algorand send that was never confirmed has none: the explorer holds
+ * nothing of it.
+ */
+internal fun explorerUrl(tx: LumioTx, chain: EvmChain?): String? = when {
+    tx.network.isBtc -> BtcPortfolio.explorerTxUrl(if (tx.network.testnet) BtcNetwork.TESTNET4 else BtcNetwork.MAINNET, tx.hash)
+    tx.network.isAlgo -> if (ActivityText.isNotSent(tx)) null else AlgorandSend.explorerUrl(tx.network, tx.hash)
+    else -> chain?.let { EvmSend.explorerLink(it, tx.hash) }
+}
 
 /** The reason of a spam flag, as the detail screen says it. */
 internal fun flagLabel(reason: SpamReason): String = when (reason) {
