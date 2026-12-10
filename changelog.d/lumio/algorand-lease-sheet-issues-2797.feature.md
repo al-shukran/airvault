@@ -1,0 +1,1 @@
+On an Algorand send, the Network Fee row opens the Lease sheet while a send of the account is pending with a lease: the new send can take that send's lease and valid rounds, so only one of the two can confirm. It pays the same fee as a cancel and is shown as the pending send's next attempt.

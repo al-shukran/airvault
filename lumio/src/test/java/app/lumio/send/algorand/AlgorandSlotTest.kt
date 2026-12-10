@@ -14,12 +14,15 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxStore
 import app.lumio.send.Landing
 import app.lumio.send.algorand.AlgorandSlot.AttemptLanding
+import app.lumio.send.cancel.ReplacementFee
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
@@ -314,6 +317,63 @@ class AlgorandSlotTest {
         assertFailsWith<IllegalStateException> {
             landing(listOf(attempt(), attempt(index = 1)), params.lastRound, mapOf("TX0" to Landing.LANDED, "TX1" to Landing.LANDED))
         }
+    }
+
+    /** The Lease sheet (#2797 T3) offers each send of the account whose attempts share one lease and pair of rounds, oldest first. */
+    @Test
+    fun theLeaseSheetOffersEachSendOfTheAccountWhoseLeaseIsStillOpen() {
+        val later = AlgorandSend.plan(ALGORAND_TESTNET, funds, 1L, 0, signer, recipient, BigInteger.valueOf(3_000_000L))
+        val laterAttempt = attempt(slot = AlgorandSend.attemptSlot(later), sendId = later.sendId, txid = "LATER").copy(sentAtMs = 5_000L)
+        val sends = AlgorandSlot.leaseSendsOf(listOf(laterAttempt, attempt(index = 1), attempt()), ALGORAND_TESTNET, account.address, params.lastRound)
+
+        assertEquals(listOf(listOf("TX0", "TX1"), listOf("LATER")), sends.map { send -> send.map { it.txid } })
+    }
+
+    @Test
+    fun theLeaseSheetOffersNoSendPastItsLastValidRoundNorOneWithoutALeaseNorAnotherAccountsOrNetworks() {
+        val last = send.lastValid.toLong()
+        fun offered(attempts: List<SendAttempt>, round: Long = params.lastRound) =
+            AlgorandSlot.leaseSendsOf(attempts, ALGORAND_TESTNET, account.address, round).size
+
+        assertEquals(1, offered(listOf(attempt()), last - 1))
+        assertEquals(0, offered(listOf(attempt()), last), "the network has reached the send's last valid round, so its lease can no longer be taken")
+        assertEquals(0, offered(listOf(attempt(slot = AttemptSlot.Algorand(null, send.firstValid.toLong(), send.lastValid.toLong())))))
+        assertEquals(0, offered(listOf(attempt(slot = AttemptSlot.Algorand("ab".repeat(31), send.firstValid.toLong(), send.lastValid.toLong())))))
+        assertEquals(0, offered(listOf(attempt(account = AlgoAddress.encode(other)))))
+        assertEquals(0, offered(listOf(attempt(chain = TxStore.networkKey(ALGORAND_MAINNET)))))
+        assertEquals(0, offered(listOf(attempt(sendId = null))))
+        val otherRounds = attempt(index = 1, slot = AttemptSlot.Algorand(leaseHex(), send.firstValid.toLong(), send.lastValid.toLong() + 1))
+        assertEquals(0, offered(listOf(attempt(), otherRounds)), "attempts of one send in two slots are not the send's slot beyond doubt")
+    }
+
+    /** A send placed in a pending send's lease pays the cancel's fee (Decision 2026-12-10, #2797), raised to the network's fee for its own size. */
+    @Test
+    fun aReplacementPaysTheCancelsFeeRaisedToTheNetworksFeeForItsSize() {
+        val attempts = listOf(attempt())
+        val amount = BigInteger.valueOf(1_500_000L)
+        val start = ReplacementFee.algorandCancelFee(params.minFee, attempts)
+        assertEquals(BigInteger.valueOf(10_000L), start)
+        assertEquals(start, AlgorandSlot.replaceFeeOf(attempts, account, funds, other, amount, null, start))
+
+        val congested = AlgorandFunds(funds.balance, params.copy(feePerByte = 100L))
+        val fee = AlgorandSlot.replaceFeeOf(attempts, account, congested, other, amount, null, start)
+        assertTrue(fee > start, "under congestion the fee per byte of the replacement is above the cancel's fee")
+        assertEquals(fee, AlgorandSlot.replaceOf(attempts, account, congested, other, amount, null, fee).fee)
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.replaceOf(attempts, account, congested, other, amount, null, fee - BigInteger.ONE) }
+
+        val asset = AlgorandSlot.Asset(usdc, BigInteger.valueOf(3_000_000L), true)
+        val assetFee = AlgorandSlot.replaceFeeOf(attempts, account, congested, other, amount, asset, start)
+        assertEquals(assetFee, AlgorandSlot.replaceOf(attempts, account, congested, other, amount, asset, assetFee).fee)
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.replaceOf(attempts, account, congested, other, amount, asset, assetFee - BigInteger.ONE) }
+    }
+
+    /** A send in a pending send's lease asks Lensly for no cancel (#2806): Cancel never uses the stored cancel of a send with more than one attempt. */
+    @Test
+    fun aSendInAPendingSendsLeaseAsksLenslyForNoCancel() {
+        val replacement = AlgorandSlot.replaceOf(listOf(attempt()), account, funds, other, BigInteger.valueOf(1_500_000L), null, fee)
+        assertNull(algorandRequestCancel(replacement, funds, signsCancel = true, replaces = true))
+        assertNotNull(algorandRequestCancel(send, funds, signsCancel = true, replaces = false))
+        assertNull(algorandRequestCancel(send, funds, signsCancel = false, replaces = false))
     }
 
     private fun AlgorandFunds.at(lastRound: Long) = AlgorandFunds(balance, params.copy(lastRound = lastRound), holdings)

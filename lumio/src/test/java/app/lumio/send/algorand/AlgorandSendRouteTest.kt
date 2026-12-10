@@ -150,6 +150,17 @@ class AlgorandSendRouteTest {
     }
 
     @Test
+    fun aSendInAPendingSendsLeaseTakesUseMaxAndTheLeftoverFromTheSlotFee() {
+        val funds = fundsNow()
+        val slotFee = BigInteger.valueOf(10_000L)
+        val values = algorandAmountValues(funds, signer, recipient, "1", AlgorandAssets.native) { slotFee }
+
+        assertEquals(slotFee, values.fee)
+        assertEquals(funds.balance - funds.minimum - slotFee, values.max, "Use Max leaves room for the slot fee")
+        assertEquals("Leaves ${AlgorandFormat.amount(funds.balance - BigInteger.valueOf(1_000_000L) - slotFee)} after the fee", values.leaves)
+    }
+
+    @Test
     fun aReviewWithNoOpenVaultIsRefusedBeforeItPlans() {
         // #3226: a broadcast is stored in the vault the route's gate holds. A route whose gate holds no open vault refuses at Review and plans nothing.
         val wallet = openVaultWithAlgorandWallet(attached = false)
