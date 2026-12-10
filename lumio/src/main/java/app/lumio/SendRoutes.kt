@@ -859,7 +859,7 @@ internal fun SendRoute(
 }
 
 /** The note of a review whose recipient neither the device nor the Address Book names. */
-private const val FIRST_TIME = "First time sending here. Compare every group with where you got it."
+internal const val FIRST_TIME = "First time sending here. Compare every group with where you got it."
 
 /**
  * The page of the replacement [send] of [base] on [chain] (#2764 T3), its recipient named as Pending Send names it, and the attempts already sent as

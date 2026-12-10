@@ -29,8 +29,9 @@ class ReplaceBase(val attempts: List<SendAttempt>, val place: Int, val nonce: Lo
 /**
  * One page of the replacement (frames redit-eth and rreview-eth): the [heading], the [intro] under it (none on the review), the [recipient] with its
  * [recipientName] and [recipientLine], and [changedLine], which names [changedTo], the address the base attempt goes to, when the replacement goes
- * elsewhere. The facts: [amount] and [amountDetail], [fee] and [feeDetail], [nonce] and [nonceDetail], the [network] (review only). The [note] (review
- * only) names [noteAddress] when it holds one. [attempts] are the attempts already sent, oldest first.
+ * elsewhere. The facts: [amount] and [amountDetail], [fee] and [feeDetail], [nonce] and [nonceDetail] under [slotLabel], the slot the replacement
+ * keeps ("Same Nonce", Bitcoin's "Same Coins"), the [network] (review only). The [note] (review only) names [noteAddress] when it holds one. [attempts]
+ * are the attempts already sent, oldest first.
  */
 data class ReplaceView(
     val heading: String,
@@ -50,6 +51,7 @@ data class ReplaceView(
     val note: String?,
     val noteAddress: String?,
     val attempts: List<PendingAttemptRow>,
+    val slotLabel: String = EvmReplace.SAME_NONCE,
 )
 
 /** The words and the rules of Replace Send of an EVM send (#2764 T3; frames redit-eth, rreview-eth). */

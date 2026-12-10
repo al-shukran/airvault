@@ -101,6 +101,17 @@ import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
+import app.lensly.app.AddressNotes
+import app.lumio.transactions.BtcPendingSend
+import app.lumio.transactions.BtcReplace
+import app.lumio.transactions.EvmReplace
+import app.lumio.transactions.ReplaceView
+import app.lumio.ui.send.FeeStop
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.ReplaceEditPage
+import app.lumio.ui.send.ReplaceReviewPage
+import app.lumio.ui.send.SendReadingPage
+import app.lumio.ui.send.stopRate
 import app.lumio.ui.send.rememberSendOffline
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
@@ -135,6 +146,9 @@ private sealed interface BtcSendStep {
     data object ScanRecipient : BtcSendStep
 
     data object Amount : BtcSendStep
+
+    /** Replace Send (#2764 T4): the replacement of a pending send, prefilled from it, with its recipient, amount and fee to change. */
+    data object ReplaceEdit : BtcSendStep
 
     /** The coins the send spends, ticked by the owner. Back and Review return to [Amount]. */
     data object Coins : BtcSendStep
@@ -192,6 +206,7 @@ internal fun BtcSendRoute(
     readCoins: (suspend () -> BtcSpendable)? = null,
     readFeeEstimates: (suspend () -> Map<Int, Double>?)? = null,
     readStoredAttempts: (suspend () -> List<SendAttempt>)? = null,
+    replaceSendId: String? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -221,7 +236,7 @@ internal fun BtcSendRoute(
     }
     val selected = (load as? BtcSendLoad.Ready)?.account ?: return
 
-    var step by remember { mutableStateOf<BtcSendStep>(BtcSendStep.Recipient) }
+    var step by remember { mutableStateOf<BtcSendStep>(if (replaceSendId != null) BtcSendStep.ReplaceEdit else BtcSendStep.Recipient) }
     var recipient by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     var feeRate by rememberSaveable { mutableStateOf("") }
@@ -279,8 +294,11 @@ internal fun BtcSendRoute(
     suspend fun readAttempts(): List<SendAttempt> =
         runCatching { readStoredAttempts?.invoke() ?: vault?.attempts?.attemptsOf(selected.account.receiveAddress(0)) }.getOrNull().orEmpty()
 
+    // Replace Send (#2764 T4): the attempts of the send it replaces, oldest first. Only that send's coins are offered, so it never replaces another send.
+    fun offered(stored: List<SendAttempt>): List<SendAttempt> =
+        if (replaceSendId == null) stored else stored.filter { it.sendId == replaceSendId }.sortedBy { it.index }
     // The pending send whose coins the fee sheet offers, and the one this send replaces: that send, once the owner picked its coins.
-    val replaceable = spendable?.let { BtcSend.replaceableAttempt(it, attempts) }
+    val replaceable = spendable?.let { BtcSend.replaceableAttempt(it, offered(attempts)) }
     val replacing = replaceable?.takeIf { it.txid == replaceTxid }
 
     // The fee rate is optional: the form starts at the server's estimate for about 30 minutes, or at the fallback rate while that is read or when
@@ -298,7 +316,8 @@ internal fun BtcSendRoute(
         val suggestion = BtcSend.feeSuggestion(estimates)
         suggestedRate = suggestion.satPerVb
         snapshotFlow { feeSheet }.first { open -> !open }
-        feeRate = BtcSend.fieldAfterSuggestion(feeRate, feeEdited, suggestion.satPerVb)
+        // A replacement starts at the Fast stop instead, raised to what it must pay (below).
+        if (replaceSendId == null) feeRate = BtcSend.fieldAfterSuggestion(feeRate, feeEdited, suggestion.satPerVb)
     }
 
     // The coins the send spends when the owner has ticked them, in the pool's order; null while the choice is automatic.
@@ -306,7 +325,7 @@ internal fun BtcSendRoute(
 
     // The coins are read when the Amount page opens from the recipient page (Continue clears them), so that the page and its Use Max never work from a
     // read older than the page; a read that lands clears the words of an earlier failure. A review stores the coins it read. The send is planned again whenever the owner changes what it moves or which coins it spends.
-    val onSendPage = step is BtcSendStep.Amount || step is BtcSendStep.Coins
+    val onSendPage = step is BtcSendStep.Amount || step is BtcSendStep.Coins || step is BtcSendStep.ReplaceEdit
     LaunchedEffect(onSendPage) {
         if (!onSendPage) return@LaunchedEffect
         if (spendable == null) {
@@ -344,6 +363,45 @@ internal fun BtcSendRoute(
         }
     }
 
+    // Replace Send (#2764 T4): once the coins and attempts are read, the form starts from the send's last attempt that is not a cancel and takes the coins
+    // of its attempt that is pending now; the fee starts at the Fast stop, raised to the least rate that replaces the send, until the owner sets one.
+    var replaceStart by rememberSaveable { mutableStateOf(false) }
+    var replaceGone by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(spendable, attempts) {
+        if (replaceSendId == null || replaceStart || spendable == null) return@LaunchedEffect
+        val own = offered(attempts)
+        val place = runCatching { BtcReplace.baseOf(own) }.getOrNull()
+        val pending = replaceable
+        if (place == null || pending == null) {
+            replaceGone = if (place == null) PENDING_UNREADABLE else PREPARE_FAILED
+            return@LaunchedEffect
+        }
+        recipient = own[place].recipient.orEmpty()
+        amount = BtcSend.formatAmount(own[place].amount?.longValueExact() ?: 0L)
+        replaceTxid = pending.txid
+        replaceStart = true
+    }
+    LaunchedEffect(suggestedRate, replaceMinRate, feeEdited, replaceStart) {
+        val suggested = suggestedRate
+        if (replaceSendId == null || !replaceStart || feeEdited || suggested == null) return@LaunchedEffect
+        val text = BtcSend.formatFeeRate(maxOf(stopRate(suggested, FeeStop.Fast), replaceMinRate ?: 0.0))
+        if (feeRate != text) feeRate = text
+    }
+    // What the form held when a Change on Replace Send left it, so Back from the Recipient or Amount step leaves the replacement as it was.
+    var replaceKept by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun leaveReplace(next: BtcSendStep) {
+        replaceKept = recipient to amount
+        step = next
+    }
+    fun backToReplace() {
+        replaceKept?.let { (keptRecipient, keptAmount) ->
+            recipient = keptRecipient
+            amount = keptAmount
+        }
+        notice = null
+        step = BtcSendStep.ReplaceEdit
+    }
+
     // The coins and attempts of the read the plan used replace the page's, whether the plan is made or refused, so the page's Use Max then comes from that read.
     fun review() {
         if (vault == null) {
@@ -364,7 +422,9 @@ internal fun BtcSendRoute(
                     Triple(pool, stored, runCatching {
                         // A send that replaces a pending send is never planned on new coins instead: when that send's coins are no longer pending (it
                         // confirmed, or another transaction took its place), the send is refused and the owner sees the sheet without the choice.
-                        val replaced = replacedAtReview(replaceTxid, pool, stored)
+                        val replaced = replacedAtReview(replaceTxid, pool, offered(stored))
+                        // A replacement is never planned on new coins alone.
+                        if (replaceSendId != null && replaced == null) throw PendingSendGone(pool, stored)
                         BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool), replaced)
                     })
                 }
@@ -377,7 +437,7 @@ internal fun BtcSendRoute(
             outcome.mapCatching { (_, _, plan) -> plan.getOrThrow() }.fold(
                 onSuccess = { plan -> step = BtcSendStep.Review(plan) },
                 onFailure = { error ->
-                    if (error is PendingSendGone) replaceTxid = null
+                    if (error is PendingSendGone && replaceSendId == null) replaceTxid = null
                     // The automatic choice's own words can name a Pending Send that Lumio has no attempt for, so the page shows its words instead (#3102).
                     if (error is CoinChoiceShort) autoRefusal = AUTO_CHOICE_SHORT_WORDS else notice = ownerWords(error, PREPARE_FAILED)
                 },
@@ -393,7 +453,7 @@ internal fun BtcSendRoute(
     fun useMax() {
         val pool = spendable ?: return
         // Read from the page's state at the click, not from the composition that made this function, which can be older than the pick.
-        val replaced = BtcSend.replaceableAttempt(pool, attempts)?.takeIf { it.txid == replaceTxid }
+        val replaced = BtcSend.replaceableAttempt(pool, offered(attempts))?.takeIf { it.txid == replaceTxid }
         runCatching {
             BtcSend.maxAmountSats(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.feeRate(feeRate), attempts,
                 replaced, chosenCoins(pool),
@@ -519,13 +579,14 @@ internal fun BtcSendRoute(
     val backLabel = navController.backLabel()
     BackHandler {
         when (val current = step) {
-            BtcSendStep.Recipient -> navController.popBackStack()
+            BtcSendStep.Recipient -> if (replaceSendId != null) backToReplace() else navController.popBackStack()
             BtcSendStep.ScanRecipient -> step = BtcSendStep.Recipient
-            BtcSendStep.Amount -> step = BtcSendStep.Recipient
+            BtcSendStep.Amount -> if (replaceSendId != null) backToReplace() else step = BtcSendStep.Recipient
+            BtcSendStep.ReplaceEdit -> navController.popBackStack()
             BtcSendStep.Coins -> step = BtcSendStep.Amount
             is BtcSendStep.Review -> {
                 notice = null
-                step = BtcSendStep.Amount
+                step = if (replaceSendId != null) BtcSendStep.ReplaceEdit else BtcSendStep.Amount
             }
             is BtcSendStep.Request -> {
                 notice = null
@@ -573,11 +634,11 @@ internal fun BtcSendRoute(
                 },
                 onContinue = {
                     spendable = null
-                    step = BtcSendStep.Amount
+                    step = if (replaceSendId != null) BtcSendStep.ReplaceEdit else BtcSendStep.Amount
                 },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { navController.popBackStack() },
+                onBack = { if (replaceSendId != null) backToReplace() else navController.popBackStack() },
                 onLock = onLock,
             )
         }
@@ -626,11 +687,11 @@ internal fun BtcSendRoute(
                 onSpends = { step = BtcSendStep.Coins },
                 note = if (usedMax) pool?.let { useMaxNote(it.heldLeftOut) } else null,
                 canReview = sent != null && !busy,
-                onReview = ::review,
+                onReview = { if (replaceSendId != null) step = BtcSendStep.ReplaceEdit else review() },
                 onChangeRecipient = { changeRecipient = true },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { step = BtcSendStep.Recipient },
+                onBack = { if (replaceSendId != null) backToReplace() else step = BtcSendStep.Recipient },
                 onLock = onLock,
             )
             val pendingRow = remember(replaceable, replaceMinRate, own, addressBook) {
@@ -653,9 +714,11 @@ internal fun BtcSendRoute(
                         feeRate = text
                     },
                     onClose = { feeSheet = false },
-                    pending = pendingRow,
+                    // A replacement's coins are fixed: the sheet offers no choice, and its range starts at what replaces the send.
+                    pending = pendingRow.takeIf { replaceSendId == null },
                     replace = replacing != null,
                     onReplace = { pick -> replaceTxid = if (pick) replaceable?.txid else null },
+                    minimum = replaceMinRate.takeIf { replaceSendId != null },
                 )
             }
             if (changeRecipient) {
@@ -665,6 +728,62 @@ internal fun BtcSendRoute(
                         changeRecipient = false
                         recipient = ""
                         step = BtcSendStep.Recipient
+                    },
+                    onKeep = { changeRecipient = false },
+                )
+            }
+        }
+        BtcSendStep.ReplaceEdit -> {
+            val plan = preview
+            val sendAttempts = offered(attempts)
+            val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
+            val view = plan?.takeIf { replaceStart }?.let { runCatching { btcReplaceViewOf(sendAttempts, it, fast = !feeEdited, review = false, notes) }.getOrNull() }
+            if (plan == null || view == null) {
+                SendReadingPage(
+                    title = EvmReplace.TITLE,
+                    notice = replaceGone ?: coinRefusal ?: notice ?: autoRefusal,
+                    backLabel = backLabel,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                )
+            } else {
+                ReplaceEditPage(
+                    view = view,
+                    onChangeRecipient = { changeRecipient = true },
+                    onChangeAmount = { leaveReplace(BtcSendStep.Amount) },
+                    onChangeFee = { feeSheet = true },
+                    onReview = ::review,
+                    canReview = !busy,
+                    onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(network, txid)) },
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                    notice = notice,
+                )
+                // The field's text when the fee sheet opened: a close that applies the same text keeps the fee the page started with.
+                val feeAtOpen = remember(feeSheet) { feeRate }
+                SendFeeRateSheet(
+                    visible = feeSheet,
+                    suggestedRate = suggestedRate ?: plan.feeRateSatPerVb,
+                    rate = plan.feeRateSatPerVb,
+                    networkFee = btcText(plan.feeSats),
+                    timing = BTC_TIMING,
+                    onApply = { text ->
+                        if (text != feeAtOpen) feeEdited = true
+                        feeRate = text
+                    },
+                    onClose = { feeSheet = false },
+                    minimum = replaceMinRate,
+                )
+            }
+            if (changeRecipient) {
+                SendChangeRecipientDialog(
+                    keepLabel = nameOrAddress(notes, recipient),
+                    onChange = {
+                        changeRecipient = false
+                        leaveReplace(BtcSendStep.Recipient)
+                        recipient = ""
                     },
                     onKeep = { changeRecipient = false },
                 )
@@ -693,7 +812,45 @@ internal fun BtcSendRoute(
                 onLock = onLock,
             )
         }
-        is BtcSendStep.Review -> {
+        is BtcSendStep.Review -> if (replaceSendId != null) {
+            val notes = remember(current.plan.recipient, own, addressBook) {
+                addressNotesOf(current.plan.recipient, BITCOIN_FAMILY, own, addressBook)
+            }
+            val view = remember(current.plan, attempts, notes) {
+                runCatching { btcReplaceViewOf(offered(attempts), current.plan, fast = !feeEdited, review = true, notes) }.getOrNull()
+            }
+            if (view == null) {
+                SendReadingPage(
+                    title = EvmReplace.REVIEW_TITLE,
+                    notice = PENDING_UNREADABLE,
+                    backLabel = backLabel,
+                    onBack = { step = BtcSendStep.ReplaceEdit },
+                    onLock = onLock,
+                )
+            } else {
+                val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, current.plan.recipient)
+                val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
+                val coins = coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }
+                ReplaceReviewPage(
+                    view = view,
+                    heading = headingWithRecipient(view.heading, name),
+                    warnings = firstTime + lookalikeWarnings(notes) +
+                        BtcAdvanced.warnings(suggestedRate ?: current.plan.feeRateSatPerVb, current.plan.feeRateSatPerVb),
+                    confirms = listOfNotNull(coins),
+                    canShow = btcMayShow(current.plan, coinsTickedFor),
+                    onShow = { if (btcMayShow(current.plan, coinsTickedFor)) confirm(current.plan) },
+                    onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(network, txid)) },
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = {
+                        notice = null
+                        step = BtcSendStep.ReplaceEdit
+                    },
+                    onLock = onLock,
+                    notice = notice,
+                )
+            }
+        } else {
             val notes = remember(current.plan.recipient, own, addressBook) {
                 addressNotesOf(current.plan.recipient, BITCOIN_FAMILY, own, addressBook)
             }
@@ -728,7 +885,9 @@ internal fun BtcSendRoute(
         is BtcSendStep.Request -> SendShowPage(
             parts = current.parts,
             onNext = { startScan(current) },
-            onCancel = { step = BtcSendStep.Declined(current.plan) },
+            // In the replace flow the way out is Go Back, to the review, so "Cancel" never means leave this screen (#2805).
+            onCancel = { step = if (replaceSendId != null) BtcSendStep.Review(current.plan) else BtcSendStep.Declined(current.plan) },
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             offline = offline,
             onBack = {
@@ -742,9 +901,12 @@ internal fun BtcSendRoute(
             notice = scanNotice,
             onText = { text -> onSignatureText(current, text) },
             onBack = { step = BtcSendStep.Request(current.plan, current.parts, current.cancel) },
-            onCancel = { step = BtcSendStep.Declined(current.plan) },
+            onCancel = {
+                step = if (replaceSendId != null) BtcSendStep.Request(current.plan, current.parts, current.cancel) else BtcSendStep.Declined(current.plan)
+            },
             backLabel = backLabel,
             onLock = onLock,
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
         )
         is BtcSendStep.Declined -> SendDeclinedPage(
             amount = btcText(current.plan.amountSats),
@@ -790,6 +952,7 @@ internal fun BtcSendRoute(
                 },
                 // A send that replaced a pending send is stored as that send's attempt, so its cancel opens under that send's ID.
                 onCancel = { navController.navigate(LumioRoute.btcCancel(walletId, account, current.plan.replacing?.sendId ?: current.plan.sendId)) },
+                onPendingSend = { navController.navigate(LumioRoute.btcPendingSend(walletId, account, current.plan.replacing?.sendId ?: current.plan.sendId)) },
                 lastChanceSeconds = transactions.lastChanceSeconds,
                 backLabel = backLabel,
                 offline = offline,
@@ -797,6 +960,17 @@ internal fun BtcSendRoute(
             )
         }
     }
+}
+
+/**
+ * The page of the replacement [plan] of the send whose broadcasts are [attempts] (#2764 T4): the edit page, or with [review] the review. Its recipient is
+ * named as Pending Send names it from [notes], and the attempts already sent are listed as Pending Send lists them. Throws IllegalArgumentException
+ * when the attempts do not hold what the page shows.
+ */
+private fun btcReplaceViewOf(attempts: List<SendAttempt>, plan: BtcSendPlan, fast: Boolean, review: Boolean, notes: AddressNotes?): ReplaceView {
+    val (name, line) = recipientOf(notes)
+    val rows = BtcPendingSend.viewOf(attempts, ownName = "", recipientName = null, recipientLine = null, blocksRate = null, nowMs = System.currentTimeMillis()).attempts
+    return BtcReplace.viewOf(attempts, plan, btcNetworkName(plan.network), fast, review, name, line, rows)
 }
 
 /**

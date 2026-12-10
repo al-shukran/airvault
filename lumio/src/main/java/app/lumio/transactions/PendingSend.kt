@@ -221,19 +221,7 @@ object EvmPendingSend {
                 ),
             )
         } else {
-            listOf(
-                PendingNote(
-                    PendingNoteMark.TOO_LATE,
-                    "Your send confirmed at $at, just before the cancel. The cancel was refused and cost nothing. A confirmed send cannot be reversed.",
-                    title = "The Cancel Came Too Late",
-                ),
-                PendingNote(
-                    PendingNoteMark.HAND,
-                    "Only whoever holds ${groupAddress(recipient)} can send the ${attempts.first().asset?.symbol} back. If you know who that is, or it is an " +
-                        "exchange's deposit address, contact them and give them the transaction ID.",
-                    title = "What You Can Do Now",
-                ),
-            )
+            lateNotes(at, recipient, attempts.first().asset?.symbol)
         }
         return PendingSendView(
             heading = if (cancelled) "Send Cancelled" else "Sent $amount",
@@ -287,7 +275,7 @@ object EvmPendingSend {
     }
 
     /** How a line names the attempt at [place]: by its kind ("Your send", "The cancel"), or by its number when another attempt has the same kind. */
-    private fun nameOf(attempts: List<SendAttempt>, place: Int): String {
+    internal fun nameOf(attempts: List<SendAttempt>, place: Int): String {
         val kind = attempts[place].kind
         if (attempts.count { it.kind == kind } > 1) return "Attempt ${place + 1}"
         return when (kind) {
@@ -298,7 +286,7 @@ object EvmPendingSend {
     }
 
     /** The kind of an attempt after its number, as the frames name it (cancelling-eth, history-btc). */
-    private fun kindOf(kind: AttemptKind): String = when (kind) {
+    internal fun kindOf(kind: AttemptKind): String = when (kind) {
         AttemptKind.SEND -> "Your send"
         AttemptKind.CANCEL -> "Cancel"
         AttemptKind.REPLACE -> "Replace"
@@ -340,6 +328,24 @@ object EvmPendingSend {
     /** [wei] per gas in gwei to two significant digits, as "about" reads it: "6.8", "14", "0.012". */
     internal fun aboutGwei(wei: BigInteger): String =
         BigDecimal(wei).movePointLeft(GWEI_DECIMALS).round(MathContext(2, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+
+    /**
+     * The notes of a send that confirmed at [at] while its cancel was out (frames late-eth, late-btc): the cancel came too late, and only whoever holds
+     * [recipient] can send the [symbol] back.
+     */
+    internal fun lateNotes(at: String, recipient: String, symbol: String?): List<PendingNote> = listOf(
+        PendingNote(
+            PendingNoteMark.TOO_LATE,
+            "Your send confirmed at $at, just before the cancel. The cancel was refused and cost nothing. A confirmed send cannot be reversed.",
+            title = "The Cancel Came Too Late",
+        ),
+        PendingNote(
+            PendingNoteMark.HAND,
+            "Only whoever holds ${groupAddress(recipient)} can send the $symbol back. If you know who that is, or it is an " +
+                "exchange's deposit address, contact them and give them the transaction ID.",
+            title = "What You Can Do Now",
+        ),
+    )
 
     /** How long ago, for an age of [ms]: "less than 1 min ago", "9 min ago", "2 h ago", "1 h 51 min ago". */
     internal fun ageOf(ms: Long): String {
