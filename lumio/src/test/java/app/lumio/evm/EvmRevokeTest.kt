@@ -47,7 +47,9 @@ class EvmRevokeTest {
                     "eth_getTransactionCount" -> if (body.contains("\"latest\"")) "\"0x5\"" else "\"0x7\""
                     "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                     "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
-                    "eth_estimateGas" -> if (estimate.get() < 0) {
+                    "eth_estimateGas" -> if (estimate.get() == RATE_LIMITED) {
+                        return MockResponse.Builder().code(429).build()
+                    } else if (estimate.get() < 0) {
                         return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":3,"message":"execution reverted"}}""").build()
                     } else {
                         "\"0x" + estimate.get().toString(16) + "\""
@@ -188,6 +190,18 @@ class EvmRevokeTest {
         assertIs<RpcFailure>(refused.cause)
     }
 
+    /**
+     * Decision 2026-12-10: only an estimate the endpoint answers with an error, or with an answer that does not read, is no estimate. A rate-limited or
+     * unanswered estimate is a failed read, so the review says Lumio could not read what the revoke needs, not that the revoke could fail (lane a and
+     * lane b of the #3332 review).
+     */
+    @Test
+    fun aRateLimitedEstimateIsAFailedReadAndNotARefusal() {
+        estimate.set(RATE_LIMITED)
+        val failed = assertFailsWith<RpcFailure> { prepare() }
+        assertEquals(RpcFailure.Reason.UNREACHABLE, failed.reason)
+    }
+
     @Test
     fun aRevokeOfTheZeroSpenderOrOfAnotherChainsTokenIsRefusedBeforeAnyRead() {
         assertFailsWith<IllegalArgumentException> { prepare(to = "0x" + "0".repeat(40)) }
@@ -204,6 +218,9 @@ class EvmRevokeTest {
     }
 
     private companion object {
+        /** The estimate value that makes the endpoint answer 429. */
+        const val RATE_LIMITED = -2L
+
         const val USDC_CHECKSUM = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
         /** approve(0x1111…1111, 0), byte for byte: the selector 0x095ea7b3, the spender as one word, then 0 as one word. */

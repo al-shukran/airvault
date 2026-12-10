@@ -34,6 +34,9 @@ sealed interface RevokeState {
     /** The network did not take it: nothing was sent. */
     data object NotTaken : RevokeState
 
+    /** The broadcast's outcome is unknown: the network may have taken it, and nothing follows it. Its row says the revoke is not confirmed. */
+    data object Unknown : RevokeState
+
     /** Confirmed, and the allowance after it could not be read yet. It may still be above 0, and the watch reads it again. */
     data object Unread : RevokeState
 
@@ -52,6 +55,9 @@ interface RevokeReads {
     /** The receipt of the transaction [hash], or null while there is none. */
     suspend fun receipt(chain: EvmChain, hash: String): EvmReceipt?
 
+    /** The newest block an endpoint holds on [chain]. */
+    suspend fun head(chain: EvmChain): Long
+
     /** What [spender] may still take of [owner]'s [token], from an endpoint that holds block [minBlock]: one behind it answers from older state (#3179). */
     suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger
 }
@@ -62,6 +68,8 @@ class EvmRevokeReads(private val reads: EvmReads) : RevokeReads {
 
     override suspend fun receipt(chain: EvmChain, hash: String): EvmReceipt? = reads.receipt(chain, hash)
 
+    override suspend fun head(chain: EvmChain): Long = reads.head(chain, Priority.BACKGROUND)
+
     override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
         Erc20.allowanceOf(reads.heldCall(chain, token, Erc20.allowance(owner, spender), minBlock))
 }
@@ -70,7 +78,7 @@ class EvmRevokeReads(private val reads: EvmReads) : RevokeReads {
  * Where the sent revoke [send] stands, read on each poll of its watch ([SendArrivals]); each new state goes to [report]. A failed receipt is
  * [RevokeState.Reverted]. With no receipt, the account's confirmed nonce past the revoke's drops it, on the second poll in a row that sees it and after
  * one more receipt read, as a send's watch does (EvmSendLanding). A successful receipt is followed by an allowance read from an endpoint that holds its
- * block: 0 is [RevokeState.Revoked], above 0 [RevokeState.StillOpen], and both end the watch. A failed allowance read is [RevokeState.Unread] and keeps
+ * block, or the head when the receipt names no block (Decision 2026-12-10): 0 is [RevokeState.Revoked], above 0 [RevokeState.StillOpen], and both end the watch. A failed allowance read is [RevokeState.Unread] and keeps
  * the watch reading it, with no new timer: the watch's own backoff reads it again. The receipt is not read again once it has a block.
  */
 class RevokeLanding(
@@ -110,8 +118,12 @@ class RevokeLanding(
             report(RevokeState.Reverted)
             return Landing.REFUSED
         }
-        // A receipt with no block cannot say which state the allowance read must hold: the receipt is read again.
-        val at = receipt.blockNumber ?: run {
+        // A mined receipt with no block gains none by being read again: the allowance is read at the head (Decision 2026-12-10).
+        val at = receipt.blockNumber ?: try {
+            reads.head(send.chain)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             report(RevokeState.Unread)
             return Landing.PENDING
         }
@@ -165,6 +177,13 @@ class RevokeWatches(private val arrivals: SendArrivals) {
         set(key, RevokeState.NotTaken)
     }
 
+    /** The broadcast of the revoke of [key] had an unknown outcome: it may be on its way, so the approval's row says the revoke is not confirmed. */
+    @Synchronized
+    fun unknown(key: ApprovalKey) {
+        txids.remove(key)
+        set(key, RevokeState.Unknown)
+    }
+
     /** Forgets every revoke. The vault calls it when it locks. */
     @Synchronized
     fun clear() {
@@ -183,6 +202,7 @@ enum class RevokeMark(val words: String?) {
     FAILED("Revoke failed"),
     NOT_CHECKED("Not checked"),
     STILL_OPEN("Still open"),
+    NOT_CONFIRMED("Revoke not confirmed"),
 }
 
 /** The row's mark for this state; null for a revoke whose allowance read 0, whose row leaves the list. */
@@ -190,6 +210,7 @@ fun RevokeState.mark(): RevokeMark? = when (this) {
     RevokeState.Pending -> RevokeMark.CONFIRMING
     RevokeState.Reverted, RevokeState.Dropped, RevokeState.NotTaken -> RevokeMark.FAILED
     RevokeState.Unread -> RevokeMark.NOT_CHECKED
+    RevokeState.Unknown -> RevokeMark.NOT_CONFIRMED
     is RevokeState.StillOpen -> RevokeMark.STILL_OPEN
     is RevokeState.Revoked -> null
 }

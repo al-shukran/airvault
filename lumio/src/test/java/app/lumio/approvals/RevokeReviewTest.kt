@@ -67,6 +67,7 @@ class RevokeReviewTest {
         assertEquals("Revoke failed", RevokeState.Dropped.mark()?.words)
         assertEquals("Revoke failed", RevokeState.NotTaken.mark()?.words)
         assertEquals("Not checked", RevokeState.Unread.mark()?.words)
+        assertEquals("Revoke not confirmed", RevokeState.Unknown.mark()?.words)
         assertEquals("Still open", RevokeState.StillOpen(BigInteger.ONE).mark()?.words)
         assertNull(RevokeState.Revoked(1L).mark())
     }
@@ -78,6 +79,8 @@ class RevokeReviewTest {
         val revoked = mapOf(row.key() to RevokeState.Revoked(atMs = 500L))
 
         assertEquals(emptyList(), (withoutRevoked(checks, revoked, mapOf(1L to 100L)).getValue(1L) as ApprovalCheck.Done).rows)
+        // No check started on this page for the row's network: the read of 0 is the newest word on it, so the row leaves.
+        assertEquals(emptyList(), (withoutRevoked(checks, revoked, emptyMap()).getValue(1L) as ApprovalCheck.Done).rows)
         // A check that started after the read of 0 and still finds the row read it above 0 again: the row stays.
         assertEquals(listOf(row), (withoutRevoked(checks, revoked, mapOf(1L to 900L)).getValue(1L) as ApprovalCheck.Done).rows)
         assertEquals(listOf(row), (withoutRevoked(checks, mapOf(row.key() to RevokeState.Unread), mapOf(1L to 100L)).getValue(1L) as ApprovalCheck.Done).rows)

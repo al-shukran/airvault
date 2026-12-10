@@ -28,10 +28,12 @@ import app.lumio.approvals.RevokeReview
 import app.lumio.approvals.RevokeState
 import app.lumio.approvals.RevokeWatches
 import app.lumio.approvals.SpenderSource
+import app.lumio.approvals.mark
 import app.lumio.approvals.reviewOf
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.evm.SendKind
@@ -105,6 +107,8 @@ class RevokeFlowTest {
 
         override suspend fun receipt(chain: EvmChain, hash: String): EvmReceipt? = receipt.get()
 
+        override suspend fun head(chain: EvmChain): Long = 4_200
+
         override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger {
             minBlocks += minBlock
             return allowance.get()()
@@ -130,7 +134,13 @@ class RevokeFlowTest {
         EthSignatureEncoder.encode(requestId, TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))),
     ).joinToString(" ")
 
-    private fun showFlow(send: PreparedSend, broadcasts: AtomicInteger, sent: MutableList<PreparedSend> = mutableListOf(), review: suspend () -> RevokeReview = { reviewOf({ unlimited }) { send } }) {
+    private fun showFlow(
+        send: PreparedSend,
+        broadcasts: AtomicInteger,
+        sent: MutableList<PreparedSend> = mutableListOf(),
+        review: suspend () -> RevokeReview = { reviewOf({ unlimited }) { send } },
+        failure: (Int) -> Exception? = { null },
+    ) {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -140,7 +150,7 @@ class RevokeFlowTest {
                         load = review,
                         fingerprint = fingerprint,
                         broadcast = { signed ->
-                            broadcasts.incrementAndGet()
+                            failure(broadcasts.incrementAndGet())?.let { throw it }
                             sent += signed.value.send
                             txid
                         },
@@ -210,6 +220,31 @@ class RevokeFlowTest {
         compose.onNodeWithText(RevokeCopy.IS_ZERO).assertExists()
         assertTrue(network.minBlocks.all { it == 4_200L })
         assertEquals(1, broadcasts.get())
+    }
+
+    /**
+     * Decision 2026-12-10: a broadcast whose outcome is unknown is recorded, and the row says "Revoke not confirmed", also after an earlier try the
+     * network did not take (lane a and lane b of the #3332 review): the row never says nothing, or "Revoke failed", for a revoke that may be on its way.
+     */
+    @Test
+    fun aBroadcastWithAnUnknownOutcomeMarksItsRowNotConfirmed() {
+        val send = revoke()
+        val broadcasts = AtomicInteger()
+        // The first try is not taken (a known failure); the second fails with an answer that does not read, so it may have reached the network.
+        showFlow(send, broadcasts, failure = { n -> if (n == 1) IOException("refused") else ProviderError.Unreadable("no answer that reads") })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.NOT_TAKEN_HEADING) }
+        compose.waitUntil(timeoutMillis = 5_000) { watches.states.value[key] == RevokeState.NotTaken }
+        compose.onNodeWithText(RevokeCopy.TRY_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.UNKNOWN_HEADING) }
+        compose.waitUntil(timeoutMillis = 5_000) { watches.states.value[key]?.mark()?.words == "Revoke not confirmed" }
+        assertEquals(2, broadcasts.get())
     }
 
     @Test

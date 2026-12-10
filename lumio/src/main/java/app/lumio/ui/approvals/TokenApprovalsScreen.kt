@@ -290,7 +290,8 @@ private fun ApprovalRowItem(line: ApprovalLine, iconOf: (ApprovalLine) -> AssetI
                 }
             }
         },
-        onClick = { onRevoke(line) },
+        // A row whose revoke is confirming ignores taps: a second revoke would cost a second fee for nothing (Decision 2026-12-10).
+        onClick = { if (!line.revoking) onRevoke(line) },
         divider = divider,
     )
 }

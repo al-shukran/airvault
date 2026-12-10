@@ -419,8 +419,9 @@ internal fun RevokeFlow(
                     }
                 }
                 is SubmitState.Failed -> {
-                    // Only a failure with a known outcome says the network did not take it; after an unknown one the revoke may be on its way.
-                    LaunchedEffect(state) { if (!state.unknown) watches.notTaken(key) }
+                    // Only a failure with a known outcome says the network did not take it; after an unknown one the revoke may be on its way, and its
+                    // row says it is not confirmed (Decision 2026-12-10).
+                    LaunchedEffect(state) { if (state.unknown) watches.unknown(key) else watches.notTaken(key) }
                     RevokeFailedPage(
                         failed = state,
                         copy = copy,

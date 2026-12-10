@@ -36,9 +36,10 @@ object EvmRevoke {
      * Reads what the revoke of [spender]'s allowance on [token] from [from], the account [index] of its wallet, needs on [chain] and builds it: the
      * balance, the pending nonce, the fees as a send takes them (twice the next base fee plus the priority fee) and the gas of the approve call
      * itself, times 1.5 ([EvmSend.gasLimitOf]). Throws IllegalArgumentException before any read for a [token] of another chain or an address
-     * [requireRevocable] refuses. An estimate the endpoint refuses, or one above [EvmSend.MAX_TRANSFER_ESTIMATE], builds no revoke: it throws
-     * [NoEstimate] (Decision 2026-12-10, #2762 D5(a): a revoke whose gas estimate fails is refused). A failed read of the balance, the nonce or the
-     * fees throws [RpcFailure]. It reads through the RPC scheduler, so the caller runs it off the main thread.
+     * [requireRevocable] refuses. An estimate the endpoint refuses (an error or an answer that does not read, as [EvmSend] takes it), or one above
+     * [EvmSend.MAX_TRANSFER_ESTIMATE], builds no revoke: it throws [NoEstimate] (Decision 2026-12-10, #2762 D5(a): a revoke whose gas estimate fails
+     * is refused). Any other failed estimate, such as a rate limit or no answer, and a failed read of the balance, the nonce or the fees throw
+     * [RpcFailure] (Decision 2026-12-10). It reads through the RPC scheduler, so the caller runs it off the main thread.
      */
     suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, token: Token, spender: String): PreparedSend {
         require(token.chainId == chain.chainId) { "This token is on another network." }
@@ -56,7 +57,7 @@ object EvmRevoke {
         val estimate = try {
             reads.estimateGas(chain, from, checkNotNull(tx.to), tx.value, tx.data, Priority.FOREGROUND)
         } catch (e: RpcFailure) {
-            throw NoEstimate(null, e)
+            if (e.reason == RpcFailure.Reason.ERROR || e.reason == RpcFailure.Reason.MALFORMED) throw NoEstimate(null, e) else throw e
         }
         if (estimate > MAX_ESTIMATE) throw NoEstimate(ESTIMATE_TOO_HIGH)
         return draft.withFees(draft.nonce, EvmSend.gasLimitOf(estimate), draft.maxFeePerGas, draft.maxPriorityFeePerGas)

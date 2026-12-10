@@ -120,4 +120,16 @@ class TokenApprovalsScreenTest {
         compose.onNodeWithText("Base · Aave v3 Pool").performScrollTo().performClick()
         assertEquals(ApprovalsFixture.LIST[2].key(), revoked)
     }
+
+    /**
+     * Decision 2026-12-10: a row whose revoke is confirming ignores taps. A second revoke of the same approval would be signed and sent at the next
+     * nonce, and cost a second fee for nothing (lane a of the #3332 review).
+     */
+    @Test
+    fun aRowBeingRevokedIgnoresTaps() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), ApprovalsFixture.REVOKING))
+        compose.onNodeWithText("Revoking").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(null, revoked)
+    }
 }

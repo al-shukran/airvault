@@ -43,6 +43,7 @@ class RevokeLandingTest {
         var confirmed: Long = 7,
         var receipt: EvmReceipt? = null,
         var allowance: () -> BigInteger = { throw IOException("down") },
+        var head: () -> Long = { 130 },
     ) : RevokeReads {
         val minBlocks = mutableListOf<Long>()
         var receiptReads = 0
@@ -53,6 +54,8 @@ class RevokeLandingTest {
             receiptReads++
             return receipt
         }
+
+        override suspend fun head(chain: EvmChain): Long = head()
 
         override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger {
             minBlocks += minBlock
@@ -99,14 +102,31 @@ class RevokeLandingTest {
         assertEquals(listOf<RevokeState>(RevokeState.StillOpen(BigInteger.valueOf(5))), states)
     }
 
+    /**
+     * Decision 2026-12-10: a successful receipt with no block number reads the allowance at the head. A mined receipt gains no block by being read
+     * again, so waiting for one left the revoke "Not checked" until lock (lane b of the #3332 review).
+     */
     @Test
-    fun aReceiptWithNoBlockIsReadAgainAndSaysNothingAboutTheAllowance() = runBlocking {
+    fun aReceiptWithNoBlockReadsTheAllowanceAtTheHead() = runBlocking {
         val reads = Reads(receipt = EvmReceipt(success = true, blockNumber = null), allowance = { BigInteger.ZERO })
+        val (landing, states) = watching(reads)
+
+        assertEquals(Landing.LANDED, landing.landing(hash))
+        assertEquals(listOf<RevokeState>(RevokeState.Revoked(1_000L)), states)
+        assertEquals(listOf(130L), reads.minBlocks)
+    }
+
+    @Test
+    fun aReceiptWithNoBlockAndAFailedHeadReadIsNotCheckedAndReadAgain() = runBlocking {
+        val reads = Reads(receipt = EvmReceipt(success = true, blockNumber = null), allowance = { BigInteger.ZERO }, head = { throw IOException("down") })
         val (landing, states) = watching(reads)
 
         assertEquals(Landing.PENDING, landing.landing(hash))
         assertEquals(listOf<RevokeState>(RevokeState.Unread), states)
         assertTrue(reads.minBlocks.isEmpty())
+        reads.head = { 131 }
+        assertEquals(Landing.LANDED, landing.landing(hash))
+        assertEquals(listOf(131L), reads.minBlocks)
     }
 
     @Test
