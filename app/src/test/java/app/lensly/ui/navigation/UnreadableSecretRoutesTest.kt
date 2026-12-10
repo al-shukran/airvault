@@ -43,9 +43,10 @@ import org.robolectric.annotation.Config
 /**
  * Every hidden screen that reads a wallet's seed, with a wallet whose stored secret cannot be read: a raw 00 byte in its passphrase (a form
  * writeUTF never writes), a sealed file that does not open, or twelve words that make no seed. Each one leads to the notice that the wallet
- * could not be read, derives nothing and saves nothing, and the app does not crash (#2996). So does Add Account on a wallet whose Bitcoin,
- * Solana or Algorand record stopped decoding while its list was open (#3043). An account profile record that does not open is never shown or
- * saved over with a default: the Ethereum account list and the account editor lead to the same notice (#3187).
+ * could not be read, derives nothing and saves nothing, and the app does not crash (#2996). So does Add Account on a wallet whose Solana or
+ * Algorand record stopped decoding while its list was open (#3043); a Bitcoin record that stopped decoding refuses only Bitcoin (#3045). An
+ * account profile record that does not open is never shown or saved over with a default: the Ethereum account list and the account editor
+ * lead to the same notice (#3187).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h640dp-port-mdpi")
@@ -190,9 +191,20 @@ class UnreadableSecretRoutesTest {
         assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(id), "nothing is installed")
     }
 
+    /** A Bitcoin record that stopped decoding refuses only Bitcoin (#3045): Add Account on Ethereum saves, and the Bitcoin record is kept. */
     @Test
-    fun addingAnEthereumAccountWhenTheBitcoinRecordCannotBeReadLeadsToTheUnreadableWalletNotice() {
-        addingAnAccountWhenARecordCannotBeReadLeadsToTheNotice(WalletApp.ETHEREUM, "Ethereum Accounts", WalletRecords.BITCOIN)
+    fun addingAnEthereumAccountWhenTheBitcoinRecordCannotBeReadSavesItAndKeepsTheBitcoinRecord() {
+        val id = walletWith(WalletApp.ETHEREUM)
+        show(HiddenRoute.app(id, WalletApp.ETHEREUM))
+        waitForText("Ethereum Accounts")
+        val damaged = requireNotNull(session.getRecord(id, WalletRecords.BITCOIN)).copyOf(3)
+        session.putRecord(id, WalletRecords.BITCOIN, damaged)
+
+        compose.onNodeWithText("Add Account").performClick()
+
+        compose.waitUntil(timeoutMillis = 5_000) { store.meta(id)?.accountCount == 2 }
+        assertEquals(setOf(WalletApp.BITCOIN), store.meta(id)?.unreadableApps)
+        assertContentEquals(damaged, session.getRecord(id, WalletRecords.BITCOIN), "the Bitcoin record is kept")
     }
 
     @Test

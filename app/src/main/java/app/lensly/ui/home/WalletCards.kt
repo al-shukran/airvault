@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lensly.app.WalletApp
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
@@ -154,8 +155,9 @@ internal fun WalletCard(
 
 /**
  * One wallet as a row of an island, on the Home wallet list and the Wallets list: its avatar, its name, and under the name its accounts, a
- * Single Key label when it is one, and its master fingerprint when [showFingerprint] is set. A tap calls [onClick]; a long press calls
- * [onLongPress] when it is set. The row carries the card's test tag, so a test counts the wallets on screen the same way.
+ * Single Key label when it is one, and its master fingerprint when [showFingerprint] is set. Under that, one caution line for each App of
+ * [unreadableApps], in [WalletApp] order (#3045). A tap calls [onClick]; a long press calls [onLongPress] when it is set. The row carries the
+ * card's test tag, so a test counts the wallets on screen the same way.
  */
 @Composable
 internal fun WalletRow(
@@ -166,10 +168,12 @@ internal fun WalletRow(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
     showFingerprint: Boolean,
+    unreadableApps: Set<WalletApp> = emptySet(),
 ) {
     val haptics = rememberKeyHaptics()
     val feedback = LocalHapticFeedback.current
     val identity = visualIdentity(profile.colour, profile.icon, position)
+    val unreadable = WalletApp.entries.filter { it in unreadableApps }
     val kind = if (wallet.kind == WalletKind.SINGLE_KEY) "Single key" else null
     val fingerprint = if (showFingerprint) wallet.masterFingerprintHex?.let { "master ${it.uppercase()}" } else null
     val details = listOfNotNull(kind, accountCountLabel(accounts), fingerprint).joinToString(" · ")
@@ -185,6 +189,17 @@ internal fun WalletRow(
             }
         },
         modifier = Modifier.testTag(WALLET_CARD_TAG).tapHaptic(haptics),
+        supporting = if (unreadable.isEmpty()) null else {
+            {
+                unreadable.forEach { app ->
+                    UnreadableAppLine(
+                        text = unreadableAppLine(app),
+                        gap = 6.dp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        },
     )
 }
 

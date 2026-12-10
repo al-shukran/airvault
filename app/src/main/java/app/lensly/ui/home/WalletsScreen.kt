@@ -62,6 +62,7 @@ fun WalletsScreen(
                                 onClick = { onOpen(wallet.id) },
                                 onLongPress = { sheetWallet = wallet },
                                 showFingerprint = true,
+                                unreadableApps = wallet.unreadableApps,
                             )
                         }
                     }
