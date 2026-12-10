@@ -380,9 +380,19 @@ class SendArrivalsTest {
 
         assertEquals(Landing.PENDING, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = ""), null, valid))
         assertEquals(Landing.LANDED, algorandLanding(AlgorandPendingInfo(confirmedRound = 12L, poolError = ""), null, valid))
-        assertEquals(Landing.DROPPED, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = "overspend"), null, valid))
         // A confirmed round wins over a pool error in the same answer: the send is in a block, so it is never called dropped.
         assertEquals(Landing.LANDED, algorandLanding(AlgorandPendingInfo(confirmedRound = 12L, poolError = "overspend"), null, valid))
+    }
+
+    /** A pool error is the node's answer about its pool: the transaction can still confirm until its last valid round (Decision 2026-12-10). */
+    @Test
+    fun algorandAPoolErrorIsDroppedOnlyPastTheLastValidRound() {
+        val error = AlgorandPendingInfo(confirmedRound = 0L, poolError = "overspend")
+
+        assertEquals(Landing.PENDING, algorandLanding(error, null, 100UL))
+        assertEquals(Landing.PENDING, algorandLanding(error, AlgorandIndexed(confirmedRound = null, indexerRound = 99L), 100UL))
+        assertEquals(Landing.LANDED, algorandLanding(error, AlgorandIndexed(confirmedRound = 99L, indexerRound = 99L), 100UL))
+        assertEquals(Landing.DROPPED, algorandLanding(error, AlgorandIndexed(confirmedRound = null, indexerRound = 100L), 100UL))
     }
 
     @Test
