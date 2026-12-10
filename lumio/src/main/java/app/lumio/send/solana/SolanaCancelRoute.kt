@@ -1,0 +1,403 @@
+package app.lumio.send.solana
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.navigation.NavHostController
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.model.AccountId
+import app.lensly.DebugBtcFixture
+import app.lensly.app.SOLANA_FAMILY
+import app.lensly.app.VaultGate
+import app.lensly.app.addressNotesOf
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
+import app.lumio.LumioApp
+import app.lumio.LumioVault
+import app.lumio.backLabel
+import app.lumio.data.provider.solana.SOLANA_DEVNET
+import app.lumio.data.provider.solana.SOLANA_MAINNET
+import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.evm.SignatureScan
+import app.lumio.evm.SignatureStep
+import app.lumio.network.NetworkMode
+import app.lumio.notesName
+import app.lumio.pair.PairedWallets
+import app.lumio.pair.ownAccountsOf
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import app.lumio.send.cancel.ReplacementFee
+import app.lumio.send.sendAccountNameOf
+import app.lumio.ui.scan.ReplyReading
+import app.lumio.ui.send.CANCEL_SCAN_BODY
+import app.lumio.ui.send.CANCEL_STEPS
+import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelNoLongerPendingPage
+import app.lumio.ui.send.CancelReviewPage
+import app.lumio.ui.send.CancelSentPage
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.SendFailedPage
+import app.lumio.ui.send.SendReadingPage
+import app.lumio.ui.send.SendShowPage
+import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.SolanaCancelCopy
+import app.lumio.ui.send.SolanaFeeSheet
+import app.lumio.ui.send.rememberSendOffline
+import com.sparrowwallet.hummingbird.UR
+import java.math.BigInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val PREPARE_FAILED = "The send could not be prepared. Try again."
+private const val REQUEST_FAILED = "The sign request could not be made. Try again."
+private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
+private const val NO_BROWSER = "No browser can open the explorer."
+
+/** What the cancel route reads before its review opens: the cancel, how to plan it again and its words, or why it could not be built. */
+private sealed interface SolanaCancelLoad {
+    /** [cancel] with the Priority Fee switch on; [planAt] plans it again with the switch as given. [store] is the open vault's attempt store. */
+    class Ready(
+        val cancel: SolanaSendPlan,
+        val planAt: (Boolean) -> SolanaSendPlan,
+        val copyOf: (SolanaSendPlan) -> SolanaCancelCopy,
+        val store: TxAttemptStore,
+    ) : SolanaCancelLoad
+
+    class Failed(val notice: String) : SolanaCancelLoad
+}
+
+/**
+ * The cancel of the pending Solana send [sendId] from [account] of the wallet [walletId] (#2805 T3, flow A): the cancel review, Show This Cancel to
+ * Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the open vault and
+ * the account's balance and nonce account, and stores the broadcast as the send's next attempt, of kind CANCEL. A send whose nonce has moved has landed,
+ * or another transaction with its nonce has, so it offers no cancel ([SolanaCancel.NONCE_USED]). Lumio holds no key: it sends only a signature that
+ * Lensly made for the cancel's message, checked against the account's key. The network is read through [readScheduler] when it is given (tests), else
+ * through the app's scheduler of the open vault.
+ */
+@Composable
+internal fun SolanaCancelRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    mode: NetworkMode,
+    walletId: String,
+    account: AccountId,
+    sendId: String,
+    onLock: () -> Unit,
+    readScheduler: Scheduler? = null,
+) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val context = LocalContext.current
+    val offline = rememberSendOffline(app)
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    // A lock closes the session while this route is still composed for its exit transition; nothing below may read it.
+    if (session == null) return
+    val backLabel = navController.backLabel()
+    val network = if (mode == NetworkMode.TESTNET) SOLANA_DEVNET else SOLANA_MAINNET
+    val scheduler = readScheduler ?: app.nativeSchedulerFor(session)
+    val load by produceState<SolanaCancelLoad?>(initialValue = null, session, network, walletId, account, sendId) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val wallets = PairedWallets.list(session)
+                val from = loadSolanaSend(wallets, walletId, account) ?: error("No such account.")
+                val wallet = wallets.first { it.id == walletId }
+                val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
+                val attempts = vault.attempts.attempts(sendId)
+                val (balance, heldNonce) = SolanaCancel.read(scheduler, network, from)
+                val planAt = { priority: Boolean -> SolanaCancel.plan(network, from, attempts, balance, heldNonce, priority, SolanaSend.newRequestId()) }
+                // The cancel starts with the Priority Fee switch on (Decision 2026-12-07, #2805).
+                val cancel = planAt(true)
+                val recipient = SolanaCancel.sendOf(attempts)?.recipient.orEmpty()
+                val notes = addressNotesOf(recipient, SOLANA_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
+                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                val own = sendAccountNameOf(wallet, wallet.solanaNames, from.index)
+                val copyOf = { plan: SolanaSendPlan -> SolanaCancel.copyOf(plan, attempts, own, recipientName, solanaNetworkName(network)) }
+                copyOf(cancel)
+                SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts)
+            }.getOrElse { error -> SolanaCancelLoad.Failed(SolanaCancel.notice(error, PREPARE_FAILED)) }
+        }
+    }
+    fun openExplorer(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, NO_BROWSER, Toast.LENGTH_SHORT).show()
+        }
+    }
+    when (val now = load) {
+        null, is SolanaCancelLoad.Failed -> {
+            BackHandler { navController.popBackStack() }
+            SendReadingPage(
+                title = EvmCancelCopy.TITLE,
+                notice = (now as? SolanaCancelLoad.Failed)?.notice,
+                backLabel = backLabel,
+                onBack = { navController.popBackStack() },
+                onLock = onLock,
+            )
+        }
+        is SolanaCancelLoad.Ready -> SolanaCancelFlow(
+            start = now.cancel,
+            planAt = now.planAt,
+            copyOf = now.copyOf,
+            broadcast = { signed -> SolanaSend.broadcast(scheduler, signed) },
+            attempts = now.store,
+            onExplorer = { signature -> openExplorer(SolanaSend.explorerTxUrl(now.cancel.network, signature)) },
+            onLeave = { navController.popBackStack() },
+            backLabel = backLabel,
+            offline = offline,
+            onLock = onLock,
+        )
+    }
+}
+
+/** Where the cancel stands: its review, its code for Lensly, the scan of Lensly's reply, and its broadcast, which starts the moment the reply is read. */
+private sealed interface SolanaCancelStep {
+    data object Review : SolanaCancelStep
+
+    class Show(val cancel: SolanaSendPlan, val parts: List<String>) : SolanaCancelStep
+
+    class Scanning(val cancel: SolanaSendPlan, val parts: List<String>) : SolanaCancelStep
+
+    class Sending(val machine: SubmitMachine<PairedSignature<SolanaSignedSend>, String>, val copy: SolanaCancelCopy) : SolanaCancelStep
+}
+
+/**
+ * The pages of a Solana cancel, from its review to its sent page. [start] is the cancel as prepared, and Change Fee opens the Solana fee sheet, whose
+ * Priority Fee switch plans it again through [planAt]; Solana has no replacement minimum, so the switch can turn off too. [copyOf] gives the words of a
+ * cancel. When the whole reply is read and it is a signature of the cancel by the account ([SolanaSend.signed]), [broadcast] runs at once, once: there is
+ * no Last Chance and nothing to tap. Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. A failure reads as
+ * [SolanaCancel.failure] says; a refusal of the moved nonce is final and offers no Try Again. [onLeave] leaves the flow.
+ */
+@Composable
+internal fun SolanaCancelFlow(
+    start: SolanaSendPlan,
+    planAt: (Boolean) -> SolanaSendPlan,
+    copyOf: (SolanaSendPlan) -> SolanaCancelCopy,
+    broadcast: suspend (PairedSignature<SolanaSignedSend>) -> String,
+    attempts: TxAttemptStore,
+    onExplorer: (String) -> Unit,
+    onLeave: () -> Unit,
+    backLabel: String,
+    offline: String?,
+    onLock: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var cancel by remember { mutableStateOf(start) }
+    // Why the switch the fee sheet applied cannot be planned, such as a balance too low; the review keeps the last cancel that could.
+    var refusal by remember { mutableStateOf<String?>(null) }
+    var step by remember { mutableStateOf<SolanaCancelStep>(SolanaCancelStep.Review) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var scan by remember { mutableStateOf(SignatureScan()) }
+    var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
+    var scanBusy by remember { mutableStateOf(false) }
+
+    fun startScan(now: SolanaCancelStep.Show) {
+        scan = SignatureScan()
+        scanReading = null
+        notice = null
+        step = SolanaCancelStep.Scanning(now.cancel, now.parts)
+    }
+
+    /** Checks Lensly's reply against the cancel and, when it is the cancel's signature, sends it at once. */
+    fun applySignature(scanning: SolanaCancelStep.Scanning, ur: UR) {
+        scanBusy = true
+        scope.launch {
+            val checked = withContext(Dispatchers.Default) { runCatching { SolanaSend.signed(scanning.cancel, ur) } }
+            scanBusy = false
+            checked.fold(
+                onFailure = { error ->
+                    scan = SignatureScan()
+                    scanReading = null
+                    notice = if (error is IllegalArgumentException) error.message ?: SIGNATURE_FAILED else SIGNATURE_FAILED
+                },
+                onSuccess = { paired ->
+                    val machine = SubmitMachine(
+                        signed = paired,
+                        broadcast = { signed ->
+                            withContext(Dispatchers.IO) {
+                                broadcast(signed).also { txid ->
+                                    attempts.recordSolanaBroadcast(scanning.cancel, setup = false, txid = txid, shown = SolanaAssets.native, cancel = true)
+                                }
+                            }
+                        },
+                        describe = SolanaCancel::failure,
+                    )
+                    step = SolanaCancelStep.Sending(machine, copyOf(scanning.cancel))
+                    machine.submit()
+                },
+            )
+        }
+    }
+
+    fun onSignatureText(scanning: SolanaCancelStep.Scanning, text: String) {
+        if (scanBusy) return
+        when (val result = scan.onText(text)) {
+            is SignatureStep.Reading -> scanReading = ReplyReading(result.received, result.expected)
+            is SignatureStep.Complete -> {
+                scanReading = scanReading?.let { ReplyReading(it.expected, it.expected) }
+                applySignature(scanning, result.ur)
+            }
+            SignatureStep.Refused -> {
+                scan = SignatureScan()
+                scanReading = null
+                notice = SIGNATURE_FAILED
+            }
+            SignatureStep.Ignored -> Unit
+        }
+    }
+
+    // A debug build can read a fixture in place of the camera, as the send does. Release builds have no fixture.
+    LaunchedEffect(step) {
+        val now = step
+        if (now is SolanaCancelStep.Scanning) DebugBtcFixture.take()?.split(' ')?.forEach { onSignatureText(now, it) }
+    }
+
+    BackHandler {
+        when (val now = step) {
+            SolanaCancelStep.Review -> onLeave()
+            is SolanaCancelStep.Show -> step = SolanaCancelStep.Review
+            is SolanaCancelStep.Scanning -> step = SolanaCancelStep.Show(now.cancel, now.parts)
+            is SolanaCancelStep.Sending -> if (now.machine.state.value !is SubmitState.Submitting) onLeave()
+        }
+    }
+
+    when (val now = step) {
+        SolanaCancelStep.Review -> {
+            val copy = copyOf(cancel)
+            CancelReviewPage(
+                copy = copy,
+                onCancel = {
+                    val showing = cancel
+                    runCatching { SolanaSend.requestParts(showing) }
+                        .onSuccess { parts ->
+                            notice = null
+                            step = SolanaCancelStep.Show(showing, parts)
+                        }
+                        .onFailure { notice = REQUEST_FAILED }
+                },
+                onChangeFee = { sheetOpen = true },
+                backLabel = backLabel,
+                offline = offline,
+                onBack = onLeave,
+                onLock = onLock,
+                refusal = refusal,
+            )
+            SolanaFeeSheet(
+                visible = sheetOpen,
+                networkFee = "${SolanaSendInput.format(BigInteger.valueOf(SOLANA_FEE_LAMPORTS))} SOL",
+                timing = "About 1 second on ${copy.network}",
+                priority = cancel.priorityFeeLamports > 0,
+                priorityFee = "${SolanaSendInput.format(BigInteger.valueOf(ReplacementFee.solanaCancelPriority()))} SOL",
+                onApply = { on ->
+                    runCatching { planAt(on) }
+                        .onSuccess {
+                            cancel = it
+                            refusal = null
+                        }
+                        .onFailure { error -> refusal = SolanaCancel.notice(error, PREPARE_FAILED) }
+                },
+                onClose = { sheetOpen = false },
+            )
+        }
+        is SolanaCancelStep.Show -> SendShowPage(
+            parts = now.parts,
+            onNext = { startScan(now) },
+            onCancel = { step = SolanaCancelStep.Review },
+            backLabel = backLabel,
+            offline = offline,
+            onBack = { step = SolanaCancelStep.Review },
+            onLock = onLock,
+            heading = EvmCancelCopy.QR_HEADING,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            shows = copyOf(now.cancel).lenslyShows,
+            leaveLabel = GO_BACK,
+        )
+        is SolanaCancelStep.Scanning -> SignatureScanScreen(
+            reading = scanReading,
+            notice = notice,
+            onText = { text -> onSignatureText(now, text) },
+            onBack = { step = SolanaCancelStep.Show(now.cancel, now.parts) },
+            onCancel = { step = SolanaCancelStep.Show(now.cancel, now.parts) },
+            backLabel = backLabel,
+            onLock = onLock,
+            body = CANCEL_SCAN_BODY,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            leaveLabel = GO_BACK,
+        )
+        is SolanaCancelStep.Sending -> {
+            val state by now.machine.state.collectAsState()
+            when (val sent = state) {
+                SubmitState.Idle, SubmitState.Submitting -> SignatureScanScreen(
+                    reading = scanReading,
+                    notice = null,
+                    onText = {},
+                    onBack = {},
+                    onCancel = {},
+                    backLabel = backLabel,
+                    onLock = onLock,
+                    body = CANCEL_SCAN_BODY,
+                    step = CANCEL_STEP_SIGN,
+                    steps = CANCEL_STEPS,
+                    leaveLabel = GO_BACK,
+                )
+                is SubmitState.Sent -> CancelSentPage(
+                    copy = now.copy,
+                    signedAtMs = now.machine.signedAtMs,
+                    sentAtMs = sent.sentAtMs,
+                    explorerLabel = "View on Explorer",
+                    onExplorer = { onExplorer(sent.id) },
+                    onDone = onLeave,
+                    backLabel = backLabel,
+                    onLock = onLock,
+                )
+                is SubmitState.Failed -> if (sent.retryable) {
+                    // The cancel sends 0 SOL to the account itself, so only its fee can have left it: that is the amount the page names.
+                    SendFailedPage(
+                        failed = sent,
+                        amount = now.copy.cancelFee,
+                        fromName = now.copy.ownName,
+                        onTryAgain = { scope.launch { now.machine.submit() } },
+                        onDone = onLeave,
+                        backLabel = backLabel,
+                        onLock = onLock,
+                        notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
+                        notTaken = EvmCancelCopy.NOT_SENT,
+                    )
+                } else {
+                    // A final failure is the network's refusal of the moved nonce ([SolanaCancel.failure]): the send can no longer land as pending, and these
+                    // signed bytes can never be sent, so the page offers no new try.
+                    CancelNoLongerPendingPage(
+                        body = sent.message,
+                        whatHappened = SolanaCancel.whatHappened(sent.message),
+                        whatYouCanDo = EvmCancelCopy.USED_NEXT,
+                        detail = sent.detail,
+                        fromName = now.copy.ownName,
+                        onDone = onLeave,
+                        backLabel = backLabel,
+                        onLock = onLock,
+                    )
+                }
+            }
+        }
+    }
+}

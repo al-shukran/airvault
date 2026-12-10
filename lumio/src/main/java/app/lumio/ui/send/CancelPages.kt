@@ -25,6 +25,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import app.airvault.core.model.AddressGroups
 import app.lensly.app.isolated
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
@@ -103,6 +104,12 @@ internal interface CancelCopy {
 
     /** The note of a stored cancel whose fee is low now; shown only when [low]. */
     val lowBody: String get() = ""
+
+    /** The review's two outcome titles and the sent page's lines on which one can confirm. Solana's say "land" (frames cancel-sol, csent-sol). */
+    val cancelFirst: String get() = EvmCancelCopy.CANCEL_FIRST
+    val sendFirst: String get() = EvmCancelCopy.SEND_FIRST
+    val confirming: String get() = EvmCancelCopy.CONFIRMING
+    val staysDetail: String get() = EvmCancelCopy.STAYS_DETAIL
 }
 
 /**
@@ -352,6 +359,60 @@ internal class BtcCancelCopy(
 }
 
 /**
+ * What the review, the code and the sent page of a Solana cancel say (frames cancel-sol, csent-sol), as text (#2805 T3). [amount] is the send's amount with
+ * its symbol, and [token] the symbol of the token it moves, null for SOL. [attempt] is the number of the send's attempt shown, with its fee [sendFeeText].
+ * [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines,
+ * and [lenslyName] is the name Lensly's review shows for it, null when the pairing does not show it. [nonceAccount] is the account's nonce account, whose
+ * nonce value the send and the cancel both name. [cancelFee] is the cancel's whole fee and [priorityFee] its priority fee, null when the Priority Fee
+ * switch is off. [lenslyMaxFee] is the cancel's max fee as Lensly's review prints it ("up to 5900 lamports").
+ */
+internal class SolanaCancelCopy(
+    override val amount: String,
+    val token: String?,
+    val attempt: Int,
+    val sendFeeText: String,
+    override val recipient: String,
+    val recipientName: String?,
+    override val ownName: String,
+    val lenslyName: String?,
+    val nonceAccount: String,
+    override val cancelFee: String,
+    val priorityFee: String?,
+    val lenslyMaxFee: String,
+    override val network: String,
+) : CancelCopy {
+    override val heading: String get() = "Cancel Your ${amount} Send?"
+    override val intro: String get() = "Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the two can land."
+    override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
+    override val sendFee: String get() = "Fee ${sendFeeText}"
+    override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
+    override val cancelValue: String get() = "0 SOL"
+    override val cancelTo: String get() = "To ${isolated(ownName)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
+    override val slotLabel: String get() = EvmCancelCopy.SAME_NONCE
+
+    /** The nonce account in groups of 4, cut to its two ends, as the frame and Lensly's review write it. */
+    override val slotValue: String get() = AddressGroups.ends(nonceAccount)
+    override val slotDetail: String get() = "Your nonce account, as your send uses it"
+    override val feeDetail: String get() = priorityFee?.let { "Priority fee ${it}" }.orEmpty()
+    override val cancelWins: String get() = "The ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, ${cancelFee}."
+    override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
+
+    /** Solana has no replacement by fee (Decision 2026-12-07): the leader's order decides. */
+    override val fact: String
+        get() = "The one a leader processes first lands, not the one with the higher fee. A higher priority fee can get it processed sooner."
+
+    /** It names the account only by [lenslyName], as Lensly's review shows it, and the nonce account and max fee as Lensly prints them (#2805 OPEN-1). */
+    override val lenslyShows: String
+        get() = "Lensly shows: send 0 SOL back to " + (lenslyName?.let(::isolated) ?: "your account") + ", nonce account ${slotValue}, max fee ${lenslyMaxFee}."
+    override val sentSummary: String get() = "If it lands first, your ${amount} send to ${groupAddress(recipient)} can no longer land."
+    override val staysTitle: String get() = "${amount} Stays With You"
+    override val cancelFirst: String get() = "If the Cancel Lands First"
+    override val sendFirst: String get() = "If Your Send Lands First"
+    override val confirming: String get() = "Only one can land: your send or this cancel."
+    override val staysDetail: String get() = "If the cancel lands first"
+}
+
+/**
  * The cancel review of a pending send (frames cancel-eth, cancel-usdc, cancel-algo): what the cancel sends, in which slot, at what fee, and what happens if
  * either one confirms first. Every field is filled; only the fee changes, through [onChangeFee], which a chain with no fee sheet leaves null, and then no
  * Change Fee shows. [onCancel] goes on to Lensly, and Go Back leaves. A [refusal] shows under the fee and keeps Cancel This Send off (#3049).
@@ -439,7 +500,7 @@ internal fun CancelReviewPage(
             refusal?.let { ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
         }
         CancelFact(label = EvmCancelCopy.NETWORK, value = copy.network, detail = null, last = true, mono = false)
-        CancelOutcomes(cancelWins = copy.cancelWins, sendWins = sentenceWithAddress(copy.sendWins, copy.recipient), fact = copy.fact)
+        CancelOutcomes(copy = copy, sendWins = sentenceWithAddress(copy.sendWins, copy.recipient))
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -539,9 +600,9 @@ private fun CancelFact(label: String, value: String, detail: String?, last: Bool
     }
 }
 
-/** The two outcomes of a cancel, each with its mark, and the [fact] line on which one can confirm. */
+/** The two outcomes of [copy], each with its mark, the send's with [sendWins], and its fact line on which one can confirm. */
 @Composable
-private fun CancelOutcomes(cancelWins: String, sendWins: AnnotatedString, fact: String) {
+private fun CancelOutcomes(copy: CancelCopy, sendWins: AnnotatedString) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = Modifier
@@ -552,11 +613,11 @@ private fun CancelOutcomes(cancelWins: String, sendWins: AnnotatedString, fact: 
             .border(1.dp, palette.hairline, CARD)
             .padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 14.dp),
     ) {
-        CancelOutcome(title = EvmCancelCopy.CANCEL_FIRST, body = AnnotatedString(cancelWins), wanted = true)
+        CancelOutcome(title = copy.cancelFirst, body = AnnotatedString(copy.cancelWins), wanted = true)
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-        CancelOutcome(title = EvmCancelCopy.SEND_FIRST, body = sendWins, wanted = false)
+        CancelOutcome(title = copy.sendFirst, body = sendWins, wanted = false)
         Text(
-            text = fact,
+            text = copy.fact,
             style = ClearAirType.small,
             color = palette.ink,
             modifier = Modifier
@@ -635,8 +696,8 @@ internal fun CancelSentPage(
             steps = listOf(
                 ClearAirTimelineStep("Signed on Lensly", "Your keys never left it", ClearAirStepState.Done, clockOf(signedAtMs)),
                 ClearAirTimelineStep("Sent to ${copy.network}", "The network accepted it", ClearAirStepState.Done, clockOf(sentAtMs)),
-                ClearAirTimelineStep("Confirming", EvmCancelCopy.CONFIRMING, ClearAirStepState.Now, time = "now"),
-                ClearAirTimelineStep(copy.staysTitle, EvmCancelCopy.STAYS_DETAIL, ClearAirStepState.Todo),
+                ClearAirTimelineStep("Confirming", copy.confirming, ClearAirStepState.Now, time = "now"),
+                ClearAirTimelineStep(copy.staysTitle, copy.staysDetail, ClearAirStepState.Todo),
             ),
         )
         Text(

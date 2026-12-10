@@ -100,6 +100,32 @@ object SolanaNonce {
     }
 
     /**
+     * The cancel of a pending send from [account] (#2805): AdvanceNonceAccount of the account's own nonce account at [nonceValue], the send's nonce value,
+     * with [account] as its authority, then a transfer of 0 lamports from [account] to itself. It names [nonceValue] as its recent blockhash, so only one
+     * of the send and the cancel can land. The accounts are the account (a writable signer), its nonce account (writable), then the System Program and the
+     * RecentBlockhashes sysvar. When [priority] is set, the ComputeBudget program follows them as a read-only key, and SetComputeUnitPrice comes right
+     * after the advance. This is the shape Lensly reads as a cancel (SolanaRequestReview.isCancel, SolanaCancelShape).
+     */
+    fun cancelMessage(account: ByteArray, nonceValue: ByteArray, priority: Boolean = false): ByteArray {
+        require(account.size == KEY_BYTES) { "A Solana address is 32 bytes." }
+        val transfer = ByteBuffer.allocate(4 + 8).order(ByteOrder.LITTLE_ENDIAN).putInt(TRANSFER).putLong(0L).array()
+        val keys = listOf(account, accountOf(account), Base58.decode(SYSTEM_PROGRAM), Base58.decode(RECENT_BLOCKHASHES))
+        return compile(
+            keys = if (priority) keys + SolanaPriorityFee.programKey() else keys,
+            readonlyUnsigned = if (priority) 3 else 2,
+            recentBlockhash = nonceValue,
+            instructions = listOfNotNull(
+                // AdvanceNonceAccount: accounts [nonce account, RecentBlockhashes sysvar, authority]; data u32 LE 4.
+                Instruction(program = 2, accounts = listOf(1, 3, 0), data = u32(ADVANCE_NONCE_ACCOUNT)),
+                // SetComputeUnitPrice: the ComputeBudget program, key 4, with no accounts.
+                if (priority) Instruction(program = 4, accounts = emptyList(), data = SolanaPriorityFee.instructionData()) else null,
+                // Transfer: accounts [from, to], both the account; data u32 LE 2, then 0 lamports as a u64 LE.
+                Instruction(program = 2, accounts = listOf(0, 0), data = transfer),
+            ),
+        )
+    }
+
+    /**
      * The nonce value that a nonce account holds, when [data] is an initialized nonce account whose authority is [authority]. The data is the
      * u32 LE version (1), the u32 LE state (1, initialized), the 32-byte authority, the 32-byte nonce value, then the u64 LE fee. Null for any other data.
      */

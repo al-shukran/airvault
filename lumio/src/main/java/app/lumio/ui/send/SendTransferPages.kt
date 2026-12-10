@@ -210,6 +210,7 @@ private val RING_INSET_DP = 6.dp
  * long the network usually takes, for the step that is confirming. [signedAtMs] and [sentAtMs] are the clock times of the first two steps, and the
  * confirming step reads "now" while it waits. [arrived] says the transfer has landed: the mark becomes a check, the last two steps are done, the words about
  * closing the screen go, and no step shows a time, since the landing time is not kept. Done goes back to the account; the explorer link is offered when the chain has one.
+ * [onCancel] opens the cancel from the Pending Send card; null leaves the card with no Cancel This Send row.
  */
 @Composable
 fun SendOnItsWayPage(
@@ -224,7 +225,7 @@ fun SendOnItsWayPage(
     explorerLabel: String?,
     onExplorer: () -> Unit,
     onDone: () -> Unit,
-    onCancel: () -> Unit,
+    onCancel: (() -> Unit)?,
     backLabel: String,
     onBack: () -> Unit,
     onLock: () -> Unit,

@@ -62,6 +62,7 @@ class SignedSendStepsTest {
                         lastChanceSeconds = seconds,
                         offline = null,
                         onLock = {},
+                        onCancel = {},
                     )
                 }
             }

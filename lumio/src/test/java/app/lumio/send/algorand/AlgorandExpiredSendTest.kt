@@ -360,6 +360,7 @@ class AlgorandExpiredSendTest {
                     lastChanceSeconds = 0,
                     offline = null,
                     onLock = {},
+                    onCancel = {},
                 )
             }
         }

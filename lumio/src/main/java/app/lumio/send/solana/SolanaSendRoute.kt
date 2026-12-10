@@ -35,6 +35,7 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.LocalSendStartKey
 import app.lumio.LumioApp
+import app.lumio.LumioRoute
 import app.lumio.LumioVault
 import app.lumio.backLabel
 import app.lumio.chains.ChainHoldings
@@ -484,6 +485,20 @@ internal fun SolanaSendRoute(
         }
     }
 
+    /**
+     * Opens the cancel of the sent [plan] (#2805 T3). A send placed in another send's nonce is stored as that send's attempt (recordSolanaBroadcast), so
+     * the cancel opens under the ID its stored attempt carries, read by its signature, and else under the plan's own ID.
+     */
+    fun openCancel(plan: SolanaSendPlan) {
+        val signature = sentSignature
+        scope.launch {
+            val stored = signature?.let { sig ->
+                withContext(io) { runCatching { vault?.attempts?.attemptsOf(plan.senderAddress)?.firstOrNull { it.txid == sig }?.sendId }.getOrNull() }
+            }
+            navController.navigate(LumioRoute.solanaCancel(walletId, accountId, stored ?: plan.sendId))
+        }
+    }
+
     /** Leaves a submit that did not send. A refusal for its blockhash or nonce goes to a step that makes a fresh one, with the words why. */
     fun leaveSubmit(current: SolanaSendStep.Submit) {
         val next = unsentExit(current)
@@ -782,6 +797,8 @@ internal fun SolanaSendRoute(
             onStop = { navController.popBackStack() },
             onDone = { if (current.setup) finishSetup() else navController.popBackStack() },
             onReview = { leaveSubmit(current) },
+            // The one-time setup is not a send, so it has nothing to cancel.
+            onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
             lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,
@@ -844,7 +861,7 @@ internal fun solanaFailure(error: Throwable, setup: Boolean, unknown: Boolean): 
 }
 
 /** The name of a Solana network on the send pages. */
-private fun solanaNetworkName(network: NetworkId): String = if (network.testnet) "Solana Devnet" else "Solana Mainnet-Beta"
+internal fun solanaNetworkName(network: NetworkId): String = if (network.testnet) "Solana Devnet" else "Solana Mainnet-Beta"
 
 /** The reason [text] is not a Solana address or a `solana:` link to one, or null when it is. */
 private fun solanaRecipientError(text: String): String? = runCatching { SolanaSendInput.recipientAddress(text) }
@@ -905,9 +922,10 @@ private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
  * Stores the broadcast of a Solana transaction. A one-time setup creates the nonce account and is not a send, so it stores no attempt. A send's slot is
  * its durable nonce value, which its plan carries as the blockhash. A send that names the nonce value of another send's pending attempt takes that send's
  * place, so it is stored as that send's next attempt, of the kind REPLACE. A token send's asset is the token, by its mint, named as [shown] names it, or by
- * its mint when [shown] is another coin; a SOL send's asset is SOL.
+ * its mint when [shown] is another coin; a SOL send's asset is SOL. A cancel ([cancel] true, #2805) is planned under its send's ID and stored as its next
+ * attempt, of the kind CANCEL.
  */
-internal suspend fun TxAttemptStore.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset) {
+internal suspend fun TxAttemptStore.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset, cancel: Boolean = false) {
     if (setup) return
     afterBroadcast {
         val token = plan.token
@@ -918,10 +936,14 @@ internal suspend fun TxAttemptStore.recordSolanaBroadcast(plan: SolanaSendPlan, 
             TxAsset(contract = token.mint, symbol = symbol, name = symbol, decimals = token.decimals)
         }
         val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
-        val replaced = reusedNonceAttempt(attemptsOf(plan.senderAddress).filter { it.sendId != plan.sendId }, plan.blockhash)?.sendId
+        val replaced = if (cancel) null else reusedNonceAttempt(attemptsOf(plan.senderAddress).filter { it.sendId != plan.sendId }, plan.blockhash)?.sendId
         recordBroadcast(
             replaced ?: plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
-            kind = if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
+            kind = when {
+                cancel -> AttemptKind.CANCEL
+                replaced != null -> AttemptKind.REPLACE
+                else -> AttemptKind.SEND
+            },
             amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
         )
     }
