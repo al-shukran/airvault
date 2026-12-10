@@ -7,6 +7,8 @@ import app.lensly.core.algorand.AlgoSignedTxn
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandFormat
+import app.lensly.app.autoAccountName
+import app.lumio.send.sendHeading
 import app.lumio.send.algorand.AlgorandAsset
 import app.lumio.send.algorand.AlgorandAssets
 import app.lumio.send.algorand.AlgorandFunds
@@ -90,7 +92,7 @@ class AlgorandSendScreenshotTest {
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
-            fromTitle = "Account 1",
+            fromTitle = SENDER_NAME,
             fromDetail = "${AlgorandFormat.amount(funds.balance)} available",
             asset = null,
             onAsset = null,
@@ -120,7 +122,7 @@ class AlgorandSendScreenshotTest {
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
-            fromTitle = "Account 1",
+            fromTitle = SENDER_NAME,
             fromDetail = "2500 USDC available",
             asset = "USDC",
             onAsset = {},
@@ -150,7 +152,7 @@ class AlgorandSendScreenshotTest {
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
-            fromTitle = "Account 1",
+            fromTitle = SENDER_NAME,
             fromDetail = "${AlgorandFormat.amount(funds.balance)} available",
             asset = null,
             onAsset = null,
@@ -176,7 +178,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReview() = compose.lumioSnapshot("algorand_send_review") {
         SendReviewPage(
-            heading = AnnotatedString("Send 1.5 ALGO from Account 1 to ${groupAddress(recipientAddress)}?"),
+            heading = sendHeading("1.5 ALGO", null, AnnotatedString(groupAddress(recipientAddress))),
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
@@ -202,7 +204,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReviewAsset() = compose.lumioSnapshot("algorand_send_review_asset") {
         SendReviewPage(
-            heading = AnnotatedString("Send 1.5 USDC from Account 1 to ${groupAddress(recipientAddress)}?"),
+            heading = sendHeading("1.5 USDC", null, AnnotatedString(groupAddress(recipientAddress))),
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
@@ -229,7 +231,7 @@ class AlgorandSendScreenshotTest {
     fun algorandSendReviewOptIn() = compose.lumioSnapshot("algorand_send_review_opt_in") {
         SendReviewPage(
             heading = AnnotatedString("Opt In to USDC (ASA $usdc)?"),
-            toTitle = "Account 1",
+            toTitle = SENDER_NAME,
             toDetail = "Your account",
             toAddress = optInPlan.fromAddress,
             validLine = "Address is valid on Algorand Testnet",
@@ -277,3 +279,6 @@ class AlgorandSendScreenshotTest {
         )
     }
 }
+
+/** The sending account as a released Lensly pairs it: its Auto-Name, which Lensly's review may not show, so the heading names no account (#3159, #3155). */
+private val SENDER_NAME = autoAccountName("Demo", 0)
