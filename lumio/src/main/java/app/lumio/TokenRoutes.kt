@@ -29,6 +29,7 @@ import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalances
 import app.lumio.tokens.TypedAddressLookup
 import app.lumio.tokens.holdingText
+import app.lumio.ui.home.chainIconOf
 import app.lumio.ui.kit.ChoiceGroup
 import app.lumio.ui.kit.ChoiceRow
 import app.lumio.ui.kit.ClearAirChoiceSheet
@@ -204,6 +205,7 @@ internal fun AddTokenRoute(
 
     AddTokenScreen(
         chainName = chain.name,
+        chainIcon = chainIconOf(app.registry, chainId, chain.name),
         defaults = current.defaults,
         custom = current.custom,
         address = address,
@@ -219,10 +221,6 @@ internal fun AddTokenRoute(
         },
         onLookUp = lookup::commit,
         onAdd = ::add,
-        onCancel = {
-            found = null
-            lookup.forget()
-        },
         onChangeNetwork = { choosingNetwork = true },
         onRemove = ::remove,
         onBack = { navController.popBackStack() },
