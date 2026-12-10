@@ -128,10 +128,11 @@ object ApprovalsPages {
         val states = networks.associate { it.chainId to (checks[it.chainId] ?: ApprovalCheck.Waiting) }
         val order = networks.mapIndexed { index, network -> network.chainId to index }.toMap()
         val names = networks.associate { it.chainId to it.name }
-        val rows = states.values.filterIsInstance<ApprovalCheck.Done>().flatMap { it.rows }
+        // A network still read shows the rows an indexer proposed and an allowance read showed open (#2762 D1), under Found So Far only.
+        val rows = states.values.flatMap { (it as? ApprovalCheck.Done)?.rows ?: (it as? ApprovalCheck.Checking)?.found.orEmpty() }
         val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revoking) }
         val wallets = accounts.map { it.walletId }.distinct().size
-        val running = networks.filter { states[it.chainId] == ApprovalCheck.Waiting || states[it.chainId] == ApprovalCheck.Checking }
+        val running = networks.filter { states[it.chainId] == ApprovalCheck.Waiting || states[it.chainId] is ApprovalCheck.Checking }
         if (running.isNotEmpty()) return checking(networks, accounts, states, lines, order, wallets)
         val failed = networks.filter { states[it.chainId] == ApprovalCheck.Incomplete }
         val checked = networks - failed.toSet()
@@ -198,7 +199,7 @@ object ApprovalsPages {
                 val check = states.getValue(network.chainId)
                 val status = when (check) {
                     is ApprovalCheck.Done -> "${check.rows.size} open"
-                    ApprovalCheck.Checking -> CHECKING
+                    is ApprovalCheck.Checking -> CHECKING
                     ApprovalCheck.Waiting -> WAITING
                     ApprovalCheck.Incomplete -> NOT_CHECKED
                 }

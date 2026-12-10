@@ -145,7 +145,7 @@ private fun NetworkRow(line: ApprovalNetworkLine, networkIconOf: (Long) -> Asset
         trailing = {
             val color = when (line.check) {
                 is ApprovalCheck.Done -> palette.ink
-                ApprovalCheck.Checking -> palette.sparkText
+                is ApprovalCheck.Checking -> palette.sparkText
                 ApprovalCheck.Waiting -> palette.ink2
                 ApprovalCheck.Incomplete -> palette.rose
             }
@@ -168,7 +168,7 @@ private fun CheckMark(check: ApprovalCheck) {
         is ApprovalCheck.Done -> Box(mark.clip(CircleShape).background(palette.ink), contentAlignment = Alignment.Center) {
             ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.background, size = 13.dp, stroke = 2.6f)
         }
-        ApprovalCheck.Checking -> Box(mark, contentAlignment = Alignment.Center) {
+        is ApprovalCheck.Checking -> Box(mark, contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.size(20.dp).rotate(45f).background(palette.spark.copy(alpha = 0.22f)))
             Box(modifier = Modifier.size(10.dp).rotate(45f).background(palette.spark))
         }
