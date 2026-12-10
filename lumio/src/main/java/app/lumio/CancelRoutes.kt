@@ -295,6 +295,7 @@ internal fun evmCancelCopyOf(
         nonce = cancel.nonce,
         ownName = fromName,
         ownLine = ownLine,
+        ownAddress = cancel.to,
         cancelFee = EvmFormat.amount(cancel.maxFeeWei, chain.decimals, chain.symbol),
         cancelGwei = EvmAdvanced.gwei(cancel.maxFeePerGas),
         above = cancel.maxFeePerGas > sendCap,

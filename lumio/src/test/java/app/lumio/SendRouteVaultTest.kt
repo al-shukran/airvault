@@ -115,6 +115,23 @@ class SendRouteVaultTest {
         assertTrue(calls.get() > 0, "The send is prepared on the network.")
     }
 
+    /**
+     * The Review heading names the sending account by the name the pairing carried, which a rename on Lensly after the pairing makes stale, so the page
+     * promises only the amount, address and fee that Lensly shows next, not its sentence (#3277).
+     */
+    @Test
+    fun theReviewSaysLenslyShowsTheSameAmountAddressAndFeeNotTheSameSentence() {
+        showSend(openVaultWithEthereumWallet(attached = true))
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+
+        assertTrue(shown("Send 0.01 ETH from "), "The send's Review page is shown. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertTrue(shown(SAME_AMOUNT), "The Review page does not say Lensly shows the same amount, address and fee.")
+        assertFalse(shown(SAME_SENTENCE), "The page says Lensly shows this same sentence, which names the account by its paired name.")
+    }
+
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
@@ -201,6 +218,8 @@ class SendRouteVaultTest {
         const val RECIPIENT = "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2"
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val WAIT_MS = 10_000L
+        const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
+        const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

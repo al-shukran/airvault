@@ -40,6 +40,7 @@ import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.pair.PairFixtures
 import app.lumio.send.SendAccountName
 import app.lumio.send.algorand.AlgorandCancel
+import app.lumio.ui.kit.addressLineText
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.SendFeeRateSheet
 import java.io.File
@@ -160,7 +161,7 @@ class BtcCancelRouteTest {
         compose.onNodeWithText("Cancel This Send").performClick()
 
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
-        compose.onNodeWithText("Lensly shows: send 0.74996084 BTC back to your account, fee 0.00003916 BTC.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0.74996084 BTC back to this account (${addressLineText(cancel.recipient)}), fee 0.00003916 BTC.").assertExists()
         compose.onNodeWithText("Go Back").assertExists()
         compose.onAllNodesWithText("Cancel Send").assertCountEquals(0)
     }

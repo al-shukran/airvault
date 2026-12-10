@@ -16,6 +16,7 @@ import app.lumio.send.algorand.AlgorandSend
 import app.lumio.send.algorand.AsaSend
 import app.lensly.ui.components.groupAddress
 import app.lumio.ui.send.SendAmountPage
+import app.lumio.ui.send.OPT_IN_HINT
 import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
@@ -253,7 +254,7 @@ class AlgorandSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
-            lenslyShows = SAME_AMOUNT_HINT,
+            lenslyShows = OPT_IN_HINT,
         )
     }
 
