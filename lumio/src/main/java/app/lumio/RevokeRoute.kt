@@ -51,7 +51,6 @@ import app.lumio.pair.plainNames
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.tokens.Erc20
-import app.lumio.ui.approvals.RevokeDeclinedPage
 import app.lumio.ui.approvals.RevokeDroppedPage
 import app.lumio.ui.approvals.RevokeFailedPage
 import app.lumio.ui.approvals.RevokeMismatchPage
@@ -187,7 +186,7 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
     return RevokeSetup(copy, wallet.fingerprint, load, reads, chain)
 }
 
-/** Where the revoke stands: its review, its code for Lensly, the scan of Lensly's reply, a reply for another request, a cancel, or its broadcast. */
+/** Where the revoke stands: its review, its code for Lensly, the scan of Lensly's reply, a reply for another request, or its broadcast. */
 private sealed interface RevokeStep {
     data object Loading : RevokeStep
 
@@ -198,8 +197,6 @@ private sealed interface RevokeStep {
     class Scanning(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : RevokeStep
 
     class Mismatch(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : RevokeStep
-
-    data object Declined : RevokeStep
 
     class Sending(val send: PreparedSend, val machine: SubmitMachine<*, String>) : RevokeStep
 }
@@ -213,7 +210,8 @@ internal fun revokeRequestParts(send: PreparedSend, fingerprint: Long, requestId
  * Show to Lensly shows the sign request of the built revoke, whose payload is [PreparedSend.payload], and the scan of Lensly's reply sends it at once,
  * once, through [broadcast]: there is no Last Chance and nothing to tap. A reply that signs anything else is never sent. Once the network takes it,
  * [watch] follows it, and the sent page shows its state in [watches]: "Revoked" only after an allowance read of 0 after its receipt. A broadcast the
- * network did not take marks the approval's row on the list. [onLeave] leaves the flow.
+ * network did not take marks the approval's row on the list. [onLeave] leaves the flow; Cancel Revoke on the show, scan and mismatch pages calls it too,
+ * so a cancel in Lumio returns to Token Approvals and never says Lensly refused (Decision 2026-12-10, #3337).
  */
 @Composable
 internal fun RevokeFlow(
@@ -315,7 +313,7 @@ internal fun RevokeFlow(
 
     BackHandler {
         when (val now = step) {
-            RevokeStep.Loading, is RevokeStep.Review, RevokeStep.Declined -> onLeave()
+            RevokeStep.Loading, is RevokeStep.Review -> onLeave()
             is RevokeStep.Show -> step = review?.let { RevokeStep.Review(it) } ?: RevokeStep.Loading
             is RevokeStep.Scanning -> step = RevokeStep.Show(now.send, now.requestId, now.parts)
             is RevokeStep.Mismatch -> startScan(now.send, now.requestId, now.parts)
@@ -351,7 +349,7 @@ internal fun RevokeFlow(
         is RevokeStep.Show -> SendShowPage(
             parts = now.parts,
             onNext = { startScan(now.send, now.requestId, now.parts) },
-            onCancel = { step = RevokeStep.Declined },
+            onCancel = onLeave,
             backLabel = backLabel,
             offline = offline,
             onBack = { step = RevokeStep.Review(review ?: return@SendShowPage) },
@@ -365,7 +363,7 @@ internal fun RevokeFlow(
             notice = notice,
             onText = { text -> onSignatureText(now, text) },
             onBack = { step = RevokeStep.Show(now.send, now.requestId, now.parts) },
-            onCancel = { step = RevokeStep.Declined },
+            onCancel = onLeave,
             backLabel = backLabel,
             onLock = onLock,
             body = RevokeCopy.SCAN_BODY,
@@ -376,12 +374,11 @@ internal fun RevokeFlow(
         is RevokeStep.Mismatch -> RevokeMismatchPage(
             copy = copy,
             onScanAgain = { startScan(now.send, now.requestId, now.parts) },
-            onCancel = { step = RevokeStep.Declined },
+            onCancel = onLeave,
             onBack = { startScan(now.send, now.requestId, now.parts) },
             backLabel = backLabel,
             onLock = onLock,
         )
-        RevokeStep.Declined -> RevokeDeclinedPage(copy = copy, onBack = onLeave, backLabel = backLabel, onLock = onLock)
         is RevokeStep.Sending -> {
             val sent by now.machine.state.collectAsState()
             when (val state = sent) {

@@ -27,12 +27,13 @@ data class TxPage(val items: List<TxFeedItem>, val count: Int) {
 /** The EVM network of [chain], as the store names it. */
 fun evmNetwork(chain: EvmChain): NetworkId = NetworkId(Networks.evm(chain.chainId), chain.testnet)
 
-/** The price key of the asset that [tx] moved: its token, or the native coin of its network. */
-fun assetIdOf(tx: LumioTx): AssetId = tx.asset.contract?.let { AssetId.Erc20(tx.network, it) } ?: AssetId.Native(tx.network)
+/** The price key of the asset that [tx] moved: its token (an ERC-20 contract, or an Algorand asset ID), or the native coin of its network. */
+fun assetIdOf(tx: LumioTx): AssetId = tx.asset.contract?.let { AssetId.token(tx.network, it) } ?: AssetId.Native(tx.network)
 
 /** The name of the chain that [network] is, as the feed shows it. */
 internal fun chainLabel(network: NetworkId, evm: Map<NetworkId, EvmChain>): String = when {
     network.isBtc -> if (network.testnet) "Bitcoin Testnet4" else "Bitcoin"
+    network.isAlgo -> if (network.testnet) "Algorand Testnet" else "Algorand"
     network.isEvm -> evm[network]?.name ?: "Chain ${network.name}"
     else -> network.name
 }

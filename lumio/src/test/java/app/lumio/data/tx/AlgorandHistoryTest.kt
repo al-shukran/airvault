@@ -1,0 +1,158 @@
+package app.lumio.data.tx
+
+import app.lensly.core.algorand.AlgorandAccount
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lumio.data.FakeClock
+import app.lumio.data.FakeProvider
+import app.lumio.data.db.LumioDatabase
+import app.lumio.data.provider.ALGORAND_TX_PAGE
+import app.lumio.data.provider.AlgorandIndexerTx
+import app.lumio.data.provider.AlgorandMove
+import app.lumio.data.provider.AlgorandTxPage
+import app.lumio.data.provider.AsaInfo
+import app.lumio.data.provider.Http
+import app.lumio.data.provider.Ops
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.algorand.ALGORAND_MAINNET
+import app.lumio.data.provider.algorand.ALGORAND_TESTNET
+import app.lumio.data.sched.Scheduler
+import java.io.File
+import java.math.BigInteger
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+/** The refresh of an Algorand history: every page, the decimals of every asset, all or nothing, and the end of Lumio's own pending sends. */
+@RunWith(RobolectricTestRunner::class)
+class AlgorandHistoryTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private lateinit var database: LumioDatabase
+    private lateinit var store: TxStore
+    private val me = AlgorandAccount.addressOf(ByteArray(32) { 1 })
+    private val friend = AlgorandAccount.addressOf(ByteArray(32) { 2 })
+    private val net = ALGORAND_TESTNET
+    private val lastValid = HashMap<String, Long>()
+
+    @Before
+    fun open() {
+        database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "history.db"))
+        store = TxStore(database.txs(), TxKeys.from(VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { 3 })))
+    }
+
+    @After
+    fun close() {
+        database.close()
+    }
+
+    private fun indexer(vararg nets: app.lumio.data.net.NetworkId = arrayOf(net)) =
+        FakeProvider("algorand", networks = nets.toSet(), ops = setOf(Ops.ALGO_TX_HISTORY, Ops.ALGO_ASSET_INFO))
+
+    private fun history(scope: CoroutineScope, provider: FakeProvider) = TxHistory(
+        scheduler = Scheduler(listOf(provider), { emptyMap() }, Http(OkHttpClient()), FakeClock(0L), Random(7), scope),
+        store = store,
+        spam = TxSpam(isKnownToken = { _, _ -> false }, isCustomToken = { _, _ -> false }),
+        nativeAsset = { null },
+        preferRpc = { false },
+        clock = FakeClock(0L),
+        algorandLastValid = { lastValid[it] },
+    )
+
+    private fun txid(n: Int) = n.toString().padStart(52, 'A').replace('0', 'B').replace('1', 'C').replace('8', 'D').replace('9', 'E')
+
+    private fun pay(n: Int, from: String = friend, to: String = me, amount: Long = 1_000_000) = AlgorandIndexerTx(
+        id = txid(n), type = "pay", sender = from, fee = BigInteger.valueOf(1000), roundTime = 1_700_000_000L + n, confirmedRound = 100L + n,
+        payment = AlgorandMove(to, BigInteger.valueOf(amount)),
+    )
+
+    private fun optIn(n: Int, assetId: ULong) = AlgorandIndexerTx(
+        id = txid(n), type = "axfer", sender = me, fee = BigInteger.valueOf(1000), roundTime = 1_700_000_000L, confirmedRound = 100L,
+        assetTransfer = AlgorandMove(me, BigInteger.ZERO, assetId = assetId),
+    )
+
+    private fun pending(n: Int) = LumioTx(
+        id = txIdOf(net, txid(n)), network = net, account = me, hash = txid(n), timestampMs = 1L, asset = ALGO_ASSET, amount = BigInteger.TEN,
+        direction = TxDirection.OUT, fee = null, counterparty = friend, status = TxStatus.PENDING, confirmations = 0L, inputData = null, memo = null,
+    )
+
+    private suspend fun rows() = store.search(TxQuery(accounts = setOf(me), includeSpam = true))
+
+    @Test
+    fun everyPageIsReadAndStored() = runBlocking {
+        val provider = indexer()
+        provider.outcomes.add(AlgorandTxPage(500L, "next", (1..ALGORAND_TX_PAGE).map { pay(it) }))
+        provider.outcomes.add(AlgorandTxPage(500L, "next2", listOf(pay(60))))
+        assertEquals(ALGORAND_TX_PAGE + 1, history(this, provider).refresh(net, me))
+        assertEquals(ALGORAND_TX_PAGE + 1, rows().size)
+        assertTrue(rows().all { it.status == TxStatus.CONFIRMED && store.isSettled(me, it.id) })
+    }
+
+    @Test
+    fun anAssetWhoseDecimalsCannotBeReadFailsTheWholeReadAndStoresNothing() = runBlocking {
+        val provider = indexer()
+        provider.outcomes.add(AlgorandTxPage(500L, null, listOf(pay(1), optIn(2, 31566704UL))))
+        provider.outcomes.add(ProviderError.Fatal("down"))
+        assertFailsWith<ProviderError> { history(this, provider).refresh(net, me) }
+        assertTrue(rows().isEmpty())
+    }
+
+    @Test
+    fun anOwnOptInOnMainnetIsNotHiddenAsSpam() = runBlocking {
+        val provider = indexer(ALGORAND_MAINNET)
+        provider.outcomes.add(AlgorandTxPage(500L, null, listOf(optIn(1, 31566704UL))))
+        provider.outcomes.add(AsaInfo(6, "USDC", "USDC"))
+        history(this, provider).refresh(ALGORAND_MAINNET, me)
+        assertFalse(store.search(TxQuery(accounts = setOf(me))).isEmpty(), "the opt-in is shown")
+    }
+
+    @Test
+    fun aPendingSendTheHistoryListsIsReplacedByItsConfirmedRow() = runBlocking {
+        store.put(listOf(pending(1)))
+        lastValid[txid(1)] = 1_000L
+        val provider = indexer()
+        provider.outcomes.add(AlgorandTxPage(200L, null, listOf(pay(1, from = me, to = friend))))
+        history(this, provider).refresh(net, me)
+        assertEquals(TxStatus.CONFIRMED, store.tx(me, pending(1).id)?.status)
+    }
+
+    @Test
+    fun aPendingSendEndsNotSentOnlyOnceTheIndexerHasReadPastItsLastValidRound() = runBlocking {
+        store.put(listOf(pending(1)))
+        lastValid[txid(1)] = 300L
+        val provider = indexer()
+        provider.outcomes.add(AlgorandTxPage(300L, null, emptyList()))
+        history(this, provider).refresh(net, me)
+        assertEquals(TxStatus.PENDING, store.tx(me, pending(1).id)?.status, "round 300 can still include it")
+
+        provider.outcomes.add(AlgorandTxPage(301L, null, emptyList()))
+        history(this, provider).refresh(net, me)
+        val ended = store.tx(me, pending(1).id)!!
+        assertEquals(TxStatus.FAILED, ended.status)
+        assertEquals(null, ended.fee, "it paid no fee")
+    }
+
+    @Test
+    fun aPendingRowNoAttemptNamesStaysPending() = runBlocking {
+        store.put(listOf(pending(1)))
+        val provider = indexer()
+        provider.outcomes.add(AlgorandTxPage(10_000L, null, emptyList()))
+        history(this, provider).refresh(net, me)
+        assertEquals(TxStatus.PENDING, store.tx(me, pending(1).id)?.status)
+    }
+}

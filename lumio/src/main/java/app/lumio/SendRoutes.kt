@@ -687,7 +687,8 @@ internal fun SendRoute(
                 primaryIcon = ClearAirGlyph.SCAN,
                 onPrimary = { startScan(now.send, now.requestId, now.parts, now.cancel) },
                 secondary = "Cancel Send",
-                onSecondary = { step = SendStep.Declined(now.send) },
+                // Lensly's reply was read, so nothing says Lensly did not sign: Cancel Send leaves the send (Decision 2026-12-10, #3346).
+                onSecondary = { navController.popBackStack() },
                 backLabel = backLabel,
                 onBack = { step = SendStep.Scanning(now.send, now.requestId, now.parts, now.cancel) },
                 onLock = onLock,

@@ -5,7 +5,10 @@ import app.lumio.btc.isBlockAt
 import app.lumio.data.Clock
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
+import app.lumio.data.provider.ALGORAND_TX_PAGE
 import app.lumio.data.provider.AddressTxs
+import app.lumio.data.provider.AlgorandAccountTxs
+import app.lumio.data.provider.AsaAssetInfo
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.HeadBlock
@@ -22,7 +25,7 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Reads one account's history from the providers and stores it. An EVM history is one page of the explorers' normal transactions and token transfers.
- * A Bitcoin history is the Esplora address list. Each row becomes a [LumioTx], is flagged by [TxSpam] against the counterparties the store already
+ * A Bitcoin history is the Esplora address list. An Algorand history is every page of the indexer's list (see [refreshAlgorand]). Each row becomes a [LumioTx], is flagged by [TxSpam] against the counterparties the store already
  * holds, and is written with [TxStore.put]. A Bitcoin refresh also removes the pending rows that the list no longer has. The Bitcoin scan hands its own
  * reads to [storeBitcoin], so a scan and a refresh store the same rows. An EVM refresh first settles the account's pending rows through [pendingReads],
  * since the explorers list no pending transaction: see [settlePending].
@@ -40,6 +43,8 @@ class TxHistory(
     private val pendingReads: PendingReads? = null,
     /** The pending EVM rows that one refresh found dropped, by account and id. The vault keeps it, so it lasts across refreshes until the vault locks. */
     private val dropNoticed: MutableSet<String> = HashSet(),
+    /** The last round an Algorand send [hash] is valid in, from its stored attempt, or null when no attempt names it. */
+    private val algorandLastValid: suspend (hash: String) -> Long? = { null },
 ) {
     /** The chain reads that settle a pending EVM row. */
     interface PendingReads {
@@ -72,6 +77,7 @@ class TxHistory(
             val tip = scheduler.run(TipHeight(net), priority)
             return storeBitcoin(net, address, scheduler.run(AddressTxs(net, address), priority), tip, priority)
         }
+        if (net.isAlgo) return refreshAlgorand(net, address, priority)
         if (net.isEvm) settlePending(net, address)
         if (!net.isEvm || preferRpc()) throw ProviderError.Unsupported()
         val native = nativeAsset(net) ?: throw ProviderError.Unsupported()
@@ -155,6 +161,39 @@ class TxHistory(
         }
         val stored = write(address, fetched)
         store.dropPending(address, net, fetched.mapTo(HashSet()) { it.id })
+        return stored
+    }
+
+    /**
+     * Reads the whole Algorand history of [address] on [net] from the indexer, page by page, then the decimals of every asset it moves, and stores it.
+     * The read is all or nothing: a page or an asset that cannot be read throws before anything is written, so no row is shown with a guessed scale.
+     *
+     * The indexer lists only confirmed transactions. A pending row (Lumio's own send) that the history now lists is replaced by it. One that it does not
+     * list ends as failed (Not Sent), with no fee, once the indexer had read past the last round the send was valid in ([algorandLastValid]), since no
+     * later round can include it: the first page's round is used, read before any later page. Until then it stays pending.
+     */
+    private suspend fun refreshAlgorand(net: NetworkId, address: String, priority: Priority): Int {
+        val first = scheduler.run(AlgorandAccountTxs(net, address), priority)
+        val txs = ArrayList(first.txs)
+        var page = first
+        val seen = HashSet<String>()
+        while (page.txs.size >= ALGORAND_TX_PAGE) {
+            val next = page.nextToken ?: break
+            if (!seen.add(next)) break
+            page = scheduler.run(AlgorandAccountTxs(net, address, next), priority)
+            txs += page.txs
+        }
+        val assets = algorandAssetIds(txs, address).associateWith { id -> algorandAssetOf(id, scheduler.run(AsaAssetInfo(net, id), priority)) }
+        val fetched = txs.flatMap { it.toLumioTxs(address, net, first.currentRound, assets) }
+        val stored = write(address, fetched)
+        val listed = fetched.mapTo(HashSet()) { it.id }
+        for (tx in store.pendingOf(address, net)) {
+            if (tx.id in listed) continue
+            val lastValid = algorandLastValid(tx.hash) ?: continue
+            if (first.currentRound > lastValid) {
+                store.put(listOf(tx.copy(status = TxStatus.FAILED, fee = null, confirmations = TxStore.finalityOf(net), blockNumber = null)))
+            }
+        }
         return stored
     }
 
