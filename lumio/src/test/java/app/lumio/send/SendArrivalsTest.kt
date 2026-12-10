@@ -381,6 +381,8 @@ class SendArrivalsTest {
         assertEquals(Landing.PENDING, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = ""), null, valid))
         assertEquals(Landing.LANDED, algorandLanding(AlgorandPendingInfo(confirmedRound = 12L, poolError = ""), null, valid))
         assertEquals(Landing.DROPPED, algorandLanding(AlgorandPendingInfo(confirmedRound = 0L, poolError = "overspend"), null, valid))
+        // A confirmed round wins over a pool error in the same answer: the send is in a block, so it is never called dropped.
+        assertEquals(Landing.LANDED, algorandLanding(AlgorandPendingInfo(confirmedRound = 12L, poolError = "overspend"), null, valid))
     }
 
     @Test

@@ -162,13 +162,14 @@ internal fun solanaLanding(status: SolanaStatus?, dropped: Boolean): Landing = w
 }
 
 /**
- * Algorand: while the pool holds the transaction, its answer decides: a pool error drops it (no block holds it), and a confirmed round lands it. Once the pool lets go,
+ * Algorand: while the pool holds the transaction, its answer decides: a confirmed round lands it, also when the answer carries a pool error, and a
+ * pool error without one drops it (no block holds it). Once the pool lets go,
  * [indexed] says whether the indexer holds the transaction, which lands it. Otherwise it was dropped once the indexer has read past the last round the
  * transaction was valid in, since no round after that can include it. Before then it is still pending.
  */
 internal fun algorandLanding(pool: AlgorandPendingInfo?, indexed: AlgorandIndexed?, lastValid: ULong): Landing = when {
-    pool != null && pool.poolError.isNotEmpty() -> Landing.DROPPED
     pool != null && pool.confirmedRound > 0 -> Landing.LANDED
+    pool != null && pool.poolError.isNotEmpty() -> Landing.DROPPED
     pool != null -> Landing.PENDING
     indexed?.confirmedRound != null -> Landing.LANDED
     indexed != null && indexed.indexerRound >= lastValid.toLong() -> Landing.DROPPED
