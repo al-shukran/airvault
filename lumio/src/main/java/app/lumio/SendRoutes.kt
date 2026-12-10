@@ -799,11 +799,11 @@ internal fun SendRoute(
             onLock = onLock,
         )
         is SendStep.Mismatch -> {
-            val toName = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to)
+            val toNotes = notesFor(now.send.to, ready.accounts, ready.wallet.addressBook)
             SendOutcomePage(
                 heading = "This Signature Is for a Different Send",
                 body = mismatchBody(amountText(now.send), fromName),
-                notes = mismatchNotes(amountText(now.send), toName),
+                notes = mismatchNotes(amountText(now.send), nameWithAddress(toNotes, now.send.to), nameDropped(toNotes)),
                 detail = null,
                 primary = "Scan Again",
                 primaryIcon = ClearAirGlyph.SCAN,
@@ -830,6 +830,7 @@ internal fun SendRoute(
             recipient = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
             address = now.send.to,
             summary = sendSummary(amountText(now.send), notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
+            nameDropped = nameDropped(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook)),
             network = now.send.chain.name,
             timing = EVM_SENT_TIMING,
             fromName = fromName,
@@ -961,6 +962,13 @@ internal fun notesName(notes: AddressNotes): String =
 internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: groupAddress(address)
 
+/**
+ * Whether the name [notesName] would give looks like part of an address and is dropped (#3423): the Address Book entry's name, or an account's
+ * Display Name with no entry name before it. A page that names the recipient through [nameWithAddress] or [sendSummary] says why when it is.
+ */
+internal fun nameDropped(notes: AddressNotes?): Boolean =
+    isAddressLikeName(notes?.entry?.name) || (plainNameOrNull(notes?.entry?.name) == null && isAddressLikeName(notes?.internal?.displayName))
+
 /** [address] in a sentence: "Name (address in groups)" when [notes] name it, else the address in groups. A name never stands for it alone. */
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(address)})" } ?: groupAddress(address)
@@ -1011,9 +1019,7 @@ internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
  */
 internal fun notesDetail(notes: AddressNotes): String {
     notes.internal?.let { own ->
-        val dropped = isAddressLikeName(notes.entry?.name) ||
-            (plainNameOrNull(notes.entry?.name) == null && isAddressLikeName(own.displayName)) ||
-            (plainNameOrNull(own.displayName) != null && isAddressLikeName(own.walletName))
+        val dropped = nameDropped(notes) || (plainNameOrNull(own.displayName) != null && isAddressLikeName(own.walletName))
         return withAddressLikeReason(own.reviewDetail(), dropped)
     }
     val entry = notes.entry ?: return ""
@@ -1050,10 +1056,13 @@ internal fun reviewHeading(send: PreparedSend, fromName: String, toName: Annotat
 /** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */
 internal fun mismatchBody(amount: String, fromName: String): String = "Nothing was sent, and your $amount is still in ${isolated(fromName)}."
 
-/** The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. */
-internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, String>> = listOf(
+/**
+ * The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. The note that names the
+ * recipient starts with [ADDRESS_LIKE_NAME_REASON] when [nameDropped] (#3423).
+ */
+internal fun mismatchNotes(amount: String, toName: String, nameDropped: Boolean): List<Pair<String, String>> = listOf(
     "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
-    "What You Can Do" to "On Lensly, check that it shows $amount to $toName, then scan its reply again.",
+    "What You Can Do" to withAddressLikeReason("On Lensly, check that it shows $amount to $toName, then scan its reply again.", nameDropped),
 )
 
 /**

@@ -189,6 +189,19 @@ class AddressLikeNameReasonTest {
         assertEquals(setOf(key), PortfolioReads.addressLikeParties(listOf(laterAddressLike)))
     }
 
+    /** #3423: the Last Chance, On Its Way and mismatch pages say why only when the name [nameWithAddress] would show is dropped. */
+    @Test
+    fun theSignedSendPagesCountOnlyTheNameTheyWouldShow() {
+        assertTrue(nameDropped(AddressNotes(null, entry)))
+        assertTrue(nameDropped(AddressNotes(account, null)))
+        assertTrue(nameDropped(AddressNotes(named, entry)))
+        assertFalse(nameDropped(AddressNotes(account, plain)))
+        assertFalse(nameDropped(AddressNotes(null, plain.copy(label = ADDRESS_LIKE))))
+        assertFalse(nameDropped(AddressNotes(named.copy(walletName = ADDRESS_LIKE), null)))
+        assertFalse(nameDropped(AddressNotes(account.copy(displayName = null), null)))
+        assertFalse(nameDropped(null))
+    }
+
     private companion object {
         const val ADDRESS_LIKE = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
     }
