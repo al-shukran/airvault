@@ -19,6 +19,8 @@ import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolanaCancelShape
+import app.lensly.core.parse.READER_FALLBACK
 import app.airvault.chains.solana.signer.SolanaDecoded
 import app.airvault.chains.solana.signer.SolanaRefusals
 import app.airvault.chains.solana.signer.toReview
@@ -130,6 +132,12 @@ private const val ALGORAND_UNREADABLE = "This Algorand request could not be revi
 
 /** The refusal of a request whose header or body is not the one its approval was given for. Nothing is signed for it (#656). */
 private const val NOT_THE_APPROVED_REQUEST = "This request changed after you approved it. Nothing was signed."
+
+/**
+ * The refusal of a request whose review, prepared again at sign time, is not the review that was approved: a registry package, a setting or a
+ * fault changed what Lensly shows for it. Nothing is signed for it.
+ */
+private const val NOT_THE_APPROVED_REVIEW = "What Lensly shows for this request changed after you approved it. Nothing was signed."
 
 /** The refusal of a typed-data request whose signData asks to sign other data than its body carries. Nothing is signed for it (#2020). */
 private const val SIGN_DATA_BODY_MISMATCH = "This request asks to sign different data from what it contains."
@@ -338,7 +346,8 @@ internal class VaultSignPorts(
     /**
      * Reviews the Solana [appRequest] against wallet [walletId]. The request must name a requestId, which its response echoes, and the wallet's
      * master fingerprint. The review uses the Solana public keys the wallet stores, so the seed is not read here. A request the rules refuse is
-     * [AppPrepared.Refused].
+     * [AppPrepared.Refused]. A request that carries a cancel (#2806) is refused whole with [READER_FALLBACK] unless [SolanaCancelShape.of] finds it
+     * to be the cancel of its transaction; its review then shows the cancel too.
      */
     private suspend fun solanaPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
         val decoded = guardedDecode(SolSignRequest.Result.Rejected(SOLANA_UNREADABLE)) { SolSignRequest.decode(appRequest.body) }
@@ -367,9 +376,9 @@ internal class VaultSignPorts(
             return@withContext AppPrepared.Refused("This request is for a different wallet")
         }
         val unknownCalls = readWallet { SettingsStore(it).load().unknownCallPolicy }
-        val checked = guardedDecode(SolanaRequestCheck.Result.Refused(SOLANA_UNREADABLE)) {
-            checkSolana(request, keys, SolanaTokensHolder.get(context), unknownCalls, RegistryHolder.get(context).solanaFees)
-        }
+        val tokens = SolanaTokensHolder.get(context)
+        val fees = RegistryHolder.get(context).solanaFees
+        val checked = guardedDecode(SolanaRequestCheck.Result.Refused(SOLANA_UNREADABLE)) { checkSolana(request, keys, tokens, unknownCalls, fees) }
         // The check refuses what the island refused, in the words it has always shown. A check that accepts it is refused all the same.
         val acceptance = when (verdict) {
             is Verdict.Accepted -> verdict.acceptance
@@ -381,17 +390,29 @@ internal class VaultSignPorts(
         when (checked) {
             is SolanaRequestCheck.Result.Ok -> {
                 val review = checked.review
-                val counterparties = counterpartiesOf(review.toReview())
+                // A cancel signed with the send (#2806) is checked under the same rules, and it must be the cancel of this send, or the whole request
+                // is refused. It is shown beside the send, and one hold signs both.
+                val cancel = SolanaCancelShape.requestOf(request)?.let { cancelRequest ->
+                    val cancelChecked = guardedDecode<SolanaRequestCheck.Result>(SolanaRequestCheck.Result.Refused(READER_FALLBACK)) {
+                        checkSolana(cancelRequest, keys, tokens, unknownCalls, fees)
+                    }
+                    (cancelChecked as? SolanaRequestCheck.Result.Ok)?.review?.let { SolanaCancelShape.of(review, it) }
+                        ?: return@withContext AppPrepared.Refused(READER_FALLBACK)
+                }
+                val signer = signerOf(wallet, review.accountIndex, review.signerAddress)
+                val shown = review.toReview()
+                val counterparties = counterpartiesOf(shown)
                 AppPrepared.Ready(
                     walletId = walletId,
                     request = appRequest,
-                    review = review.toReview(),
+                    review = cancel?.let { SolanaCancelShape.shownIn(shown, it, signer.name) } ?: shown,
                     accountIndex = review.accountIndex,
-                    signer = signerOf(wallet, review.accountIndex, review.signerAddress),
+                    signer = signer,
                     addressChain = SOLANA_FAMILY,
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, SOLANA_FAMILY),
                     acceptance = acceptance,
+                    signsCancel = cancel != null,
                 )
             }
             is SolanaRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
@@ -516,7 +537,8 @@ internal class VaultSignPorts(
      * them throws [KeyScopeViolation] before any key is derived. The seed is zeroed inside [WalletStore.withKeys]. A Bitcoin refusal reads as the
      * refusal of any other app: its reason is the message. The request, its header and its body, and the wallet and account that sign it, must be
      * the ones [approval] was given for, or nothing is signed and no key is opened (#656). The request is then prepared again, and it must be ready
-     * for the same wallet, account and signer, or nothing is signed and no key is opened (#2192).
+     * for the same wallet, account and signer, and its review must be the approved one, word for word, or nothing is signed and no key is opened
+     * (#2192). So every value the owner approved, a fee from the registry included, is the one Lensly computes for the request it signs.
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
         val session = gate.openSession() ?: throw WalletUnavailable()
@@ -527,8 +549,11 @@ internal class VaultSignPorts(
             // Every check of appPrepare, the island's verdict included, runs again on the request that is signed, before any key is opened.
             when (val again = appPrepare(ready.walletId, ready.request)) {
                 is AppPrepared.Refused -> throw IllegalArgumentException(again.reason)
-                is AppPrepared.Ready -> if (again.walletId != ready.walletId || again.accountIndex != ready.accountIndex || again.signer != ready.signer) {
-                    throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+                is AppPrepared.Ready -> {
+                    if (again.walletId != ready.walletId || again.accountIndex != ready.accountIndex || again.signer != ready.signer) {
+                        throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+                    }
+                    if (again.review != approval.review) throw IllegalArgumentException(NOT_THE_APPROVED_REVIEW)
                 }
             }
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)

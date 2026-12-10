@@ -31,7 +31,8 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
      * Reads the request before any key is opened: its sign request, its sign data as the review reads it, and the instructions of that sign data.
      * A request that a rule of the check refuses from the request alone ([SolanaRequestCheck.requestOnlyRefusal]) is [SolanaDecoded.Rejected] with
      * that rule's reason, so no key is opened for it (#2250). So is a request that [sign] refuses from the request and its header alone: one with
-     * no requestId, or whose header does not name exactly one signer on the request's own path.
+     * no requestId, or whose header does not name exactly one signer on the request's own path. The cancel the request carries (#2806) is read here
+     * too, and one that those rules refuse refuses the whole request with the reader's fallback sentence.
      */
     override fun decode(request: AppRequest): SolanaDecoded {
         val sol = when (val decoded = SolSignRequest.decode(request.body)) {
@@ -43,7 +44,11 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
         val signData = SolanaRequestCheck.readSignData(sol)
         val instructions = SolanaRequestCheck.instructionsOf(signData)
         SolanaRequestCheck.requestOnlyRefusal(sol, signData, instructions)?.let { return SolanaDecoded.Rejected(it) }
-        return SolanaDecoded.Ok(request, sol, signData, instructions)
+        val cancel = SolanaCancelShape.read(sol)
+        if (cancel != null && SolanaRequestCheck.requestOnlyRefusal(cancel.request, cancel.signData, cancel.instructions) != null) {
+            return SolanaDecoded.Rejected(READER_FALLBACK)
+        }
+        return SolanaDecoded.Ok(request, sol, signData, instructions, cancel)
     }
 
     /**
@@ -51,6 +56,10 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
      * be the account the request names, checked under the same rules as the review. A transaction is signed as the fields of its review encode it, and
      * those must equal the sign data. An off-chain message is signed the same way, from the fields of its review. Every refusal that does not need the
      * account's public key runs before that key is read.
+     *
+     * A request that carries a cancel (#2806) gets the cancel signed with the same key, in the same answer, only when [SolanaCancelShape.of] finds
+     * it to be the cancel of this transaction for the same account, and the approved review shows it; otherwise the whole request is refused with
+     * the reader's fallback sentence before any signature is made.
      */
     override fun sign(decoded: SolanaDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
@@ -78,9 +87,28 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
             SolSignType.MESSAGE -> OffchainSigned(checkNotNull(review.offchainMessage).signedFields()).bytes
         }
         require(signed.contentEquals(sol.signData)) { READER_FALLBACK }
+        val cancel = cancelOf(ok, review, approval, index, key)
         val signature = keys.signEd25519(Curve.ED25519_SLIP10, path, signed)
-        return SignResponse(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature))
+        val cancelSignature = cancel?.let { keys.signEd25519(Curve.ED25519_SLIP10, path, it) }
+        return SignResponse(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature, cancelSignature))
     }
+}
+
+/**
+ * The message of the cancel that [decoded] carries (#2806), checked before any signature is made, or null when it carries none. [SolanaSigner.decode]
+ * read it before any key was opened, so no byte is read here (#1910). It must pass the check under the account [index] whose key is [key], be the
+ * cancel of the transaction that [send] reviews ([SolanaCancelShape.of]), be shown by [approval]'s review, and be signed as its review's fields
+ * spell it out, or the whole request is refused with the reader's fallback sentence.
+ */
+private fun cancelOf(decoded: SolanaDecoded.Ok, send: SolanaRequestReview, approval: Approval, index: Int, key: ByteArray): ByteArray? {
+    if (decoded.sol.cancelSignData == null) return null
+    val read = decoded.cancel ?: throw IllegalArgumentException(READER_FALLBACK)
+    val checked = SolanaRequestCheck.checkSigner(read.request, read.signData, read.instructions, index, key)
+    val cancel = (checked as? SolanaRequestCheck.Result.Ok)?.review?.let { SolanaCancelShape.of(send, it) } ?: throw IllegalArgumentException(READER_FALLBACK)
+    require(SolanaCancelShape.isShownIn(approval.review)) { READER_FALLBACK }
+    val signed = SolanaSigned(cancel.signedFields()).bytes
+    require(signed.contentEquals(read.request.signData)) { READER_FALLBACK }
+    return signed
 }
 
 /** A sol-sign-request read before any key is opened. A refusal of the read is kept as its reason, which [SolanaSigner.sign] throws. */
@@ -91,6 +119,8 @@ sealed interface SolanaDecoded {
         val signData: SolanaRequestCheck.SignData,
         /** The instructions of [signData] as the review reads them, decoded before any key is opened. */
         val instructions: List<SolanaInstruction>,
+        /** The cancel the request carries (#2806), read before any key is opened, or null when it carries none. */
+        val cancel: SolanaCancelShape.Read? = null,
     ) : SolanaDecoded
 
     class Rejected(val reason: String) : SolanaDecoded

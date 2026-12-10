@@ -778,7 +778,8 @@ class VaultSignPortsTest {
 
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(mismatched, approval) } }
 
-            assertEquals("The account's network is not the request's chain.", refused.message)
+            // The review prepared again at sign time is not the approved one, so appSign stops before the signer's own chain check.
+            assertEquals("What Lensly shows for this request changed after you approved it. Nothing was signed.", refused.message)
         } finally {
             session.close()
         }
@@ -1169,7 +1170,8 @@ class VaultSignPortsTest {
 
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
 
-            assertEquals("The approval is for another chain.", refused.message)
+            // The review prepared again at sign time is not the approved one, so appSign stops before the signer's own chain check.
+            assertEquals("What Lensly shows for this request changed after you approved it. Nothing was signed.", refused.message)
         } finally {
             session.close()
         }
