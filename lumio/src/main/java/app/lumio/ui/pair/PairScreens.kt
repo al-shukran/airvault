@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
+import app.lensly.app.plainName
 import app.lensly.app.export.PairingPayload
 import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.camera.openAppSettings
@@ -246,7 +247,7 @@ private fun BookSection(
                 .drawBehind { if (index > 0) drawRect(color = palette.hairline, size = Size(size.width, 1.dp.toPx())) }
                 .padding(vertical = ClearAirSpacing.sm),
         ) {
-            Text(text = entry.name, style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = entry.plainName(), style = ClearAirType.rowTitle, color = palette.ink)
             addressChainLabel(entry.address)?.let { Text(text = it, style = ClearAirType.caption, color = palette.ink2) }
             Spacer(Modifier.height(BOOK_NOTE_GAP))
             ClearAirAddressGrid(address = entry.address, style = ADDRESS_LINE_STYLE, modifier = Modifier.fillMaxWidth(), dimmed = removed)

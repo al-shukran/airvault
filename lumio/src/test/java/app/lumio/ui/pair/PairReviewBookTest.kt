@@ -118,6 +118,36 @@ class PairReviewBookTest {
         compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
     }
 
+    /** A name with a direction character shows without it, and a name with nothing visible left shows its address in groups (issue #3230). */
+    @Test
+    fun aNameWithADirectionCharacterShowsPlainAndABlankNameShowsItsAddressInGroups() {
+        val bidi = AddressBookEntry("5f0c2a1e-0006", ATTACKER, "Bob\u202E", null)
+        val blank = AddressBookEntry("5f0c2a1e-0007", "0x8617E340B3D01FA5F11F306F4090FD50E238070D", " \u202E ", null)
+        val scanned = listOf(bidi, blank)
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(emptyList(), scanned),
+                    )
+                }
+            }
+        }
+
+        // The name shows without its direction character; the blank name's title is its address in groups, as well as the address line under it.
+        compose.onNodeWithText("NEW · 2").assertExists()
+        compose.onNodeWithText("Bob").assertExists()
+        compose.onAllNodesWithText(AddressGroups.group(blank.address)).assertCountEquals(2)
+    }
+
     private companion object {
         const val ATTACKER = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
     }
