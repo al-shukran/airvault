@@ -9,6 +9,11 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.ALGORAND_TXID
+import app.lumio.data.provider.ALGORAND_TX_PAGE
+import app.lumio.data.provider.AlgorandAccountTxs
+import app.lumio.data.provider.AlgorandIndexerTx
+import app.lumio.data.provider.AlgorandMove
+import app.lumio.data.provider.AlgorandTxPage
 import app.lumio.data.provider.AlgorandIndexed
 import app.lumio.data.provider.AlgorandIndexedTx
 import app.lumio.data.provider.AlgorandParams
@@ -89,6 +94,7 @@ class AlgorandAlgod(
             is Broadcast -> broadcast(req, http) as T
             is AsaHoldings -> holdings(req, http) as T
             is AsaAssetInfo -> assetInfo(req, http) as T
+            is AlgorandAccountTxs -> history(req, http) as T
             else -> throw ProviderError.Unsupported()
         }
     }
@@ -185,6 +191,66 @@ class AlgorandAlgod(
     }
 
     /**
+     * One page of an account's history from the indexer, `GET /v2/accounts/{address}/transactions?limit=50[&next=…]`. Every field a row needs must be
+     * there: a missing or malformed one fails the whole page, so no row is shown with a guessed value. An inner transaction carries the same fields
+     * except its ID.
+     */
+    private suspend fun history(req: AlgorandAccountTxs, http: Http): AlgorandTxPage {
+        val url = indexerUrl(req.net, "v2", "accounts", req.address, "transactions").newBuilder()
+            .addQueryParameter("limit", ALGORAND_TX_PAGE.toString())
+            .apply { req.next?.let { addQueryParameter("next", it) } }
+            .build()
+        val answer = answerObject(send(http, get(url)))
+        val txs = (answer["transactions"] as? JsonArray ?: throw ProviderError.Fatal(SHAPE)).map { indexerTx(it, inner = false) }
+        return AlgorandTxPage(
+            currentRound = answer["current-round"].whole(0L, Long.MAX_VALUE),
+            nextToken = (answer["next-token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() },
+            txs = txs,
+        )
+    }
+
+    /** One transaction of a history answer, with its inner transactions. [inner] says it is one, so it has no ID. */
+    private fun indexerTx(element: JsonElement, inner: Boolean): AlgorandIndexerTx {
+        val tx = element as? JsonObject ?: throw ProviderError.Fatal(SHAPE)
+        val type = tx["tx-type"].text()
+        val id = if (inner) null else tx["id"].text().also { if (!ALGORAND_TXID.matches(it)) throw ProviderError.Fatal(SHAPE) }
+        val note = tx["note"]?.base64()
+        return AlgorandIndexerTx(
+            id = id,
+            type = type,
+            sender = tx["sender"].address(),
+            fee = tx["fee"].amount(),
+            roundTime = tx["round-time"].whole(0L, Long.MAX_VALUE),
+            confirmedRound = tx["confirmed-round"].whole(1L, Long.MAX_VALUE),
+            payment = if (type == "pay") move(tx["payment-transaction"], "close-remainder-to", asset = false) else null,
+            assetTransfer = if (type == "axfer") move(tx["asset-transfer-transaction"], "close-to", asset = true) else null,
+            rekeyTo = tx["rekey-to"]?.address(),
+            note = note,
+            inner = (tx["inner-txns"] as? JsonArray).orEmpty().map { indexerTx(it, inner = true) },
+        )
+    }
+
+    /**
+     * What a payment or an asset transfer moves. The receiver and the amount must be there; a close target needs its close amount. [closeField] names the
+     * close target: `close-remainder-to` for a payment, `close-to` for an asset transfer.
+     */
+    private fun move(element: JsonElement?, closeField: String, asset: Boolean): AlgorandMove {
+        val move = element as? JsonObject ?: throw ProviderError.Fatal(SHAPE)
+        val closeTo = move[closeField]?.address()
+        return AlgorandMove(
+            receiver = move["receiver"].address(),
+            amount = move["amount"].amount(),
+            closeTo = closeTo,
+            closeAmount = if (closeTo != null) move["close-amount"].amount() else move["close-amount"]?.amount() ?: BigInteger.ZERO,
+            assetId = if (asset) move["asset-id"].whole(1L, Long.MAX_VALUE).toULong() else null,
+            assetSender = if (asset) move["sender"]?.address() else null,
+        )
+    }
+
+    /** An Algorand address. Anything else is a malformed answer. */
+    private fun JsonElement?.address(): String = text().also { if (!ADDRESS.matches(it)) throw ProviderError.Fatal(SHAPE) }
+
+    /**
      * Sends the signed transaction as msgpack, with `POST /v2/transactions`, and returns the transaction ID that algod answers with. A refusal by the
      * node is a 400, which is [ProviderError.Fatal]. A 400 that says the transaction is already in the ledger is a success, and answers with the ID
      * of the signed bytes.
@@ -264,11 +330,11 @@ class AlgorandAlgod(
 
         /**
          * The operations this provider serves on an Algorand network: balances, asset holdings, asset parameters, suggested parameters, pending
-         * transactions, indexed transactions and broadcasts.
+         * transactions, indexed transactions, account histories and broadcasts.
          */
         private val OPS = setOf(
             Ops.ALGO_NATIVE_BALANCE, Ops.ALGO_TOKEN_BALANCES, Ops.ALGO_ASSET_INFO, Ops.ALGO_SUGGESTED_PARAMS, Ops.ALGO_PENDING_TX,
-            Ops.ALGO_INDEXED_TX, Ops.ALGO_BROADCAST,
+            Ops.ALGO_INDEXED_TX, Ops.ALGO_BROADCAST, Ops.ALGO_TX_HISTORY,
         )
 
         /** Algonode answers eight account reads in about the time of one (measured), so the balance reads of a wallet may run eight at a time. */
