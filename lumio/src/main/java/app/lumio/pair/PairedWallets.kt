@@ -455,9 +455,12 @@ object PairedWallets {
         return wallet
     }
 
-    /** Internal for tests only: runs after a read of a wallet that Lumio 1.1.0 wrote and before its rewrite takes the session lock. */
+    /**
+     * Internal for tests only: runs during the rewrite of a wallet that Lumio 1.1.0 wrote, with false after the read and before the rewrite takes the
+     * session lock, and with true under the lock, after the META record was found unchanged and before the write.
+     */
     @Volatile
-    internal var beforeRewrite: (() -> Unit)? = null
+    internal var rewriteHook: ((locked: Boolean) -> Unit)? = null
 
     /**
      * Rewrites [wallet], read from a META record of Lumio 1.1.0 ([metaBytes], decoded as [meta]) and its Ethereum [accounts], in the current layout
@@ -468,7 +471,7 @@ object PairedWallets {
      * next read tries again. Damage done before this first read is not seen.
      */
     private fun rewrite1_1(session: VaultSession, id: String, metaBytes: ByteArray, meta: PairRecords.Meta, accounts: List<PairedAccount>, wallet: PairedWallet) {
-        beforeRewrite?.invoke()
+        rewriteHook?.invoke(false)
         val current = PairRecords.Meta(
             fingerprint = meta.fingerprint,
             createdAtMs = meta.createdAtMs,
@@ -487,7 +490,10 @@ object PairedWallets {
         }
         try {
             synchronized(session) {
-                if (session.getRecord(id, WalletRecordNames.META)?.contentEquals(metaBytes) == true) session.putRecords(id, records, emptyList())
+                if (session.getRecord(id, WalletRecordNames.META)?.contentEquals(metaBytes) == true) {
+                    rewriteHook?.invoke(true)
+                    session.putRecords(id, records, emptyList())
+                }
             }
         } catch (e: IllegalStateException) {
             // A locked session or a vault failure: the wallet stays in the layout of Lumio 1.1.0, which reads as before.

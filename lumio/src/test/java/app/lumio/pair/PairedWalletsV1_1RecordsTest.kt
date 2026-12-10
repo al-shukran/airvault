@@ -103,11 +103,11 @@ class PairedWalletsV1_1RecordsTest {
         val id = storeEveryChain(session)
         // Another creation time: a META record of Lumio 1.1.0 that differs from the one the read decoded.
         val changed = hex(META_1_1).also { it[12] = (it[12] + 1).toByte() }
-        PairedWallets.beforeRewrite = { session.putRecords(id, mapOf(WalletRecordNames.META to changed), emptyList()) }
+        PairedWallets.rewriteHook = { locked -> if (!locked) session.putRecords(id, mapOf(WalletRecordNames.META to changed), emptyList()) }
         try {
             PairedWallets.list(session)
         } finally {
-            PairedWallets.beforeRewrite = null
+            PairedWallets.rewriteHook = null
         }
 
         assertArrayEquals(changed, session.getRecord(id, WalletRecordNames.META))
@@ -119,6 +119,75 @@ class PairedWalletsV1_1RecordsTest {
         val wallet = PairedWallets.list(session).single()
         assertEquals(NO_NAMES_VERSION, session.getRecord(id, WalletRecordNames.META)!![0])
         assertEquals(PairRecords.decodeMeta(changed).createdAtMs, wallet.createdAtMs)
+    }
+
+    @Test
+    fun aWriteBetweenTheCheckAndTheRewriteWaitsForTheRewrite() {
+        val id = storeEveryChain(session)
+        val changed = hex(META_1_1).also { it[12] = (it[12] + 1).toByte() }
+        var other: Thread? = null
+        var otherWaited = false
+        // Another thread writes the META record (as a pairing would) after the rewrite found it unchanged and before the rewrite writes.
+        PairedWallets.rewriteHook = { locked ->
+            if (locked) {
+                other = Thread { session.putRecords(id, mapOf(WalletRecordNames.META to changed), emptyList()) }.also { it.start() }
+                other!!.join(500)
+                otherWaited = other!!.isAlive
+            }
+        }
+        try {
+            assertEquals(2, PairedWallets.list(session).single().evmAccounts.size)
+        } finally {
+            PairedWallets.rewriteHook = null
+        }
+        other!!.join(10_000)
+
+        assertTrue("the other write waits for the session lock that the rewrite holds", otherWaited)
+        // The other write lands after the rewrite, so the rewrite never writes over it.
+        assertArrayEquals(changed, session.getRecord(id, WalletRecordNames.META))
+    }
+
+    @Test
+    fun aRewriteThatCannotWriteChangesNothingAndTheReadStillReturnsTheWallet() {
+        val keys = MemoryKeystore()
+        val vaultKey = ByteArray(32) { (it * 7 + 3).toByte() }
+        val cases = mapOf<String, (VaultSession, VaultLayout, String) -> Unit>(
+            "locked session" to { session, _, _ -> session.close() },
+            // A directory where an account record's file is cannot be replaced: putRecords throws an IOException and puts the other files back.
+            "file error" to { _, layout, id -> layout.walletRecordFile(id, WalletRecordNames.account(1)).apply { delete(); mkdir(); resolve("x").writeText("x") } },
+        )
+        for ((case, fail) in cases) {
+            val layout = VaultLayout(tmp.newFolder())
+            val session = VaultSession(layout, keys, vaultKey.copyOf())
+            val id = storeEveryChain(session)
+            PairedWallets.rewriteHook = { locked -> if (!locked) fail(session, layout, id) }
+            val wallet = try {
+                PairedWallets.list(session).single()
+            } finally {
+                PairedWallets.rewriteHook = null
+            }
+            assertEquals(case, listOf(2, 1, 1, 1), listOf(wallet.evmAccounts.size, wallet.bitcoin.size, wallet.solana.size, wallet.algorand.size))
+
+            val reopened = VaultSession(layout, keys, vaultKey.copyOf())
+            assertArrayEquals(case, hex(META_1_1), reopened.getRecord(id, WalletRecordNames.META))
+            assertArrayEquals(case, hex(ACCOUNT_0_1_1), reopened.getRecord(id, WalletRecordNames.account(0)))
+        }
+    }
+
+    @Test
+    fun aWalletRemovedSinceTheReadIsNotWrittenAgain() {
+        val id = storeEveryChain(session)
+        PairedWallets.rewriteHook = { locked -> if (!locked) PairedWallets.delete(session, id) }
+        try {
+            PairedWallets.list(session)
+        } finally {
+            PairedWallets.rewriteHook = null
+        }
+
+        assertNull(session.getRecord(id, WalletRecordNames.META))
+        assertNull(session.getRecord(id, WalletRecordNames.account(0)))
+        PairedWallets.forget(session)
+        assertTrue(PairedWallets.list(session).isEmpty())
     }
 
     /** The records of a wallet that Lumio 1.1.0 wrote, with one Bitcoin, one Solana and one Algorand account. The chain records kept their layout since. */

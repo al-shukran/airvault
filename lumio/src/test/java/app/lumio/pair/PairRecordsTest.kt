@@ -69,6 +69,8 @@ class PairRecordsTest {
         val refused = runCatching { PairRecords.decodeMeta(PairRecords.encodeMeta(named).also { it[0] = 8 }) }.exceptionOrNull()
         assertTrue("a record without names that holds a name is refused", refused is IllegalArgumentException)
         assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), signsCancel = true, noNames = true)) }.isFailure)
+        // A record that Lumio 1.1.0 wrote is read, never written back, even one with no Ethereum address.
+        assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), written1_1 = true)) }.isFailure)
     }
 
     @Test
