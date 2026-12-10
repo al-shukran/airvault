@@ -1,0 +1,239 @@
+package app.lumio
+
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
+import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.evm.signer.EvmSigned
+import app.airvault.chains.evm.signer.signedFields
+import app.airvault.core.model.AccountId
+import app.lensly.DebugBtcFixture
+import app.lensly.app.VaultGate
+import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.partsOf
+import app.lensly.app.testVaultGate
+import app.lensly.core.evm.EvmFixtures
+import app.lensly.core.evm.TxSigner
+import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.wallet.Mnemonic
+import app.lensly.core.wallet.toHex
+import app.lensly.ui.navigation.GateOutcome
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.data.db.LumioDatabase
+import app.lumio.data.net.Networks
+import app.lumio.data.tx.AttemptKind
+import app.lumio.evm.EvmCancel
+import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmReads
+import app.lumio.evm.EvmSettings
+import app.lumio.evm.EvmSettingsStore
+import app.lumio.evm.PreparedSend
+import app.lumio.evm.rpcInUse
+import app.lumio.evm.testReads
+import app.lumio.network.NetworkMode
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairImport
+import app.lumio.pair.PairedWallets
+import com.sparrowwallet.hummingbird.UR
+import java.io.File
+import java.math.BigInteger
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.web3j.crypto.Hash
+
+/**
+ * The EVM cancel route itself (#3204), against a local RPC and a real open vault: the route reads the send's attempts from the vault its gate holds,
+ * and the cancel that Lensly's reply signs is broadcast and stored in that vault as the send's CANCEL attempt.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LumioApp::class, qualifiers = "w411dp-h2000dp-port-420dpi")
+class CancelRouteVaultTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val server = MockWebServer()
+    private val posts = AtomicInteger()
+    private val signerSeed = Mnemonic.toSeed(EvmFixtures.artMnemonic)
+    private val from = PairFixtures.address(signerSeed, 0)
+    private val requestId = ByteArray(16) { 7 }
+    private val sepolia = EvmChain(SEPOLIA_ID, "Sepolia", "ETH", 18, true, "https://sepolia.etherscan.io")
+    private val sendTxid = "0x" + "11".repeat(32)
+    private val send = PreparedSend(
+        chain = sepolia,
+        index = 0,
+        from = from,
+        to = "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2",
+        valueWei = BigInteger.valueOf(25).multiply(BigInteger.TEN.pow(16)),
+        nonce = 41,
+        gasLimit = BigInteger.valueOf(21_000),
+        maxFeePerGas = BigInteger.valueOf(2_400_000_000L),
+        maxPriorityFeePerGas = BigInteger.valueOf(1_000_000_000L),
+        balanceWei = BigInteger.TEN.pow(18),
+    )
+    private val database by lazy { LumioDatabase.open(ApplicationProvider.getApplicationContext(), File(tmp.root, "lumio.db")) }
+    private val gate: VaultGate by lazy {
+        testVaultGate(Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF), attach = { LumioVault(it, database) })
+    }
+    private val reads: EvmReads by lazy { testReads(settings()) }
+
+    @Before
+    fun start() {
+        server.dispatcher = rpc()
+        server.start()
+        goOnline()
+        DebugBtcFixture.take()
+    }
+
+    @After
+    fun stop() {
+        DebugBtcFixture.take()
+        server.close()
+        database.close()
+    }
+
+    @Test
+    fun theRouteStoresTheCancelItSendsInTheOpenVault() {
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+
+        awaitText("Cancel This Send")
+        scanReply(replySigning(cancelOf(opened)))
+
+        awaitText("Your Cancel Is on Its Way")
+        assertEquals(1, posts.get())
+        val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+    }
+
+    private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
+
+    /** A vault paired with the test key's Ethereum account 0, holding a pending 0.25 ETH send of that account as its first attempt. */
+    private fun openVaultWithPendingSend(): Opened = runBlocking {
+        assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
+        val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
+        val account = PairFixtures.ethereumAccount(0, "Art 0", seed = signerSeed)
+        PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))), nowMs = 100L)
+        val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
+        EvmSettingsStore.write(vault.session, settings())
+        vault.attempts.recordEvmBroadcast(send, sendTxid)
+        Opened(vault, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), from))
+    }
+
+    /** The cancel the route builds: the same attempts, settings and RPC answers give the same transaction. */
+    private fun cancelOf(opened: Opened): PreparedSend = runBlocking {
+        EvmCancel.load(reads, sepolia, from, 0, send.sendId, opened.vault.attempts.attempts(send.sendId)).fresh
+    }
+
+    private fun replySigning(signed: PreparedSend): String = partsOf(
+        EthSignatureEncoder.encode(requestId, TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))),
+    ).joinToString(" ")
+
+    private fun scanReply(reply: String) {
+        compose.onNodeWithText("Cancel This Send").performClick()
+        awaitText("Show This Cancel to Lensly")
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+    }
+
+    private fun showRoute(opened: Opened) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                CancelRoute(
+                    navController = rememberNavController(),
+                    gate = gate,
+                    walletId = opened.walletId,
+                    account = opened.accountId,
+                    mode = NetworkMode.TESTNET,
+                    chainId = SEPOLIA_ID,
+                    sendId = send.sendId,
+                    onLock = {},
+                    evmReads = reads,
+                    newRequestId = { requestId.copyOf() },
+                )
+            }
+        }
+    }
+
+    private fun awaitText(text: String) {
+        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+            throw AssertionError("No text \"$text\" on screen. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}", it)
+        }
+    }
+
+    private fun settings() = EvmSettings(addressCount = 1, enabled = setOf(SEPOLIA_ID), rpc = mapOf(SEPOLIA_ID to rpcInUse(server.url("/").toString())))
+
+    /** Answers as the RPC of Sepolia does for a cancel: the account's state and fees, and the broadcast, taken with the hash of its bytes. */
+    private fun rpc(): Dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val body = request.body?.utf8().orEmpty()
+            val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
+                "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
+                "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
+                "eth_getTransactionCount" -> "\"0x" + send.nonce.toString(16) + "\""
+                "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
+                "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                "eth_estimateGas" -> "\"0x5208\""
+                "eth_sendRawTransaction" -> {
+                    posts.incrementAndGet()
+                    "\"0x" + Hash.sha3(rawOf(body)).toHex() + "\""
+                }
+                else -> return MockResponse.Builder().code(400).build()
+            }
+            return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
+        }
+    }
+
+    private fun rawOf(body: String): ByteArray =
+        Regex("\"params\":\\[\"0x([0-9a-fA-F]+)\"]").find(body)!!.groupValues[1].chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    /** The cancel pages need a connection, so the test reports one: Robolectric starts with no network. */
+    private fun goOnline() {
+        val manager = ApplicationProvider.getApplicationContext<Context>().getSystemService(ConnectivityManager::class.java)
+        shadowOf(manager).setDefaultNetworkActive(true)
+        val network = checkNotNull(manager.activeNetwork)
+        val internet = NetworkCapabilities()
+        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType)
+            .invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(network, internet)
+    }
+
+    private companion object {
+        const val SEPOLIA_ID = 11_155_111L
+        const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val WAIT_MS = 10_000L
+        val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
+    }
+}
