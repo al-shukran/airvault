@@ -104,6 +104,7 @@ import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.DroppedSend
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.send.rememberSendOffline
@@ -806,6 +807,7 @@ internal fun AlgorandSendRoute(
             offline = offline,
             onLock = onLock,
             onCancel = { algorandCancelRouteOf(walletId, account, current.plan)?.let { navController.navigate(it) } },
+            droppedWords = if (current.plan is AsaSendPlan && current.plan.isOptIn) DroppedSend.OPT_IN else DroppedSend.SEND,
         )
     }
 }

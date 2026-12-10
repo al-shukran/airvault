@@ -96,6 +96,7 @@ import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.DroppedSend
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.PendingNonceRow
 import app.lumio.ui.send.SolanaFeeSheet
@@ -807,7 +808,8 @@ internal fun SolanaSendRoute(
             onDone = { if (current.setup) finishSetup() else navController.popBackStack() },
             onReview = { leaveSubmit(current) },
             // The one-time setup is not a send, so it has nothing to cancel.
-            onCancel = if (current.setup) null else ({ openCancel(current.plan) }),            lastChanceSeconds = transactions.lastChanceSeconds,
+            onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
+            droppedWords = if (current.setup) DroppedSend.SETUP else DroppedSend.SEND,            lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,

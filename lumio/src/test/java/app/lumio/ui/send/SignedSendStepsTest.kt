@@ -46,7 +46,13 @@ class SignedSendStepsTest {
         clock = { 0L },
     )
 
-    private fun show(machine: SubmitMachine<*, String>, seconds: Int, onStop: () -> Unit = {}, arrival: ArrivalWatch? = null) {
+    private fun show(
+        machine: SubmitMachine<*, String>,
+        seconds: Int,
+        onStop: () -> Unit = {},
+        arrival: ArrivalWatch? = null,
+        droppedWords: DroppedSend = DroppedSend.SEND,
+    ) {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -71,6 +77,7 @@ class SignedSendStepsTest {
                         offline = null,
                         onLock = {},
                         onCancel = {},
+                        droppedWords = droppedWords,
                     )
                 }
             }
@@ -239,10 +246,10 @@ class SignedSendStepsTest {
     }
 
     /** A sent transaction whose watch reads [landing] on [network] at once. */
-    private fun sentAndRead(network: NetworkId, landing: Landing) {
+    private fun sentAndRead(network: NetworkId, landing: Landing, droppedWords: DroppedSend = DroppedSend.SEND) {
         compose.mainClock.autoAdvance = false
         val arrivals = SendArrivals(CoroutineScope(Dispatchers.Unconfined), NoArrivalNotice, foreground = { true })
-        show(machine(AtomicInteger()), seconds = 0, arrival = ArrivalWatch(arrivals, network, "Your MON Has Arrived") { landing })
+        show(machine(AtomicInteger()), seconds = 0, arrival = ArrivalWatch(arrivals, network, "Your MON Has Arrived") { landing }, droppedWords = droppedWords)
         compose.waitForIdle()
         sendNow()
         compose.mainClock.advanceTimeBy(500L)
@@ -258,7 +265,7 @@ class SignedSendStepsTest {
         shows("It Did Not Go Through")
         shows("The network took the transaction, then did not complete it.")
         shows("The explorer shows the reason. A new send shows every detail again before Lensly signs it.")
-        shows(DroppedSend.HEADING, 0)
+        shows(DroppedSend.SEND.heading, 0)
     }
 
     private fun assertDroppedPage(happened: String) {
@@ -285,7 +292,29 @@ class SignedSendStepsTest {
         assertDroppedPage("The network can no longer include this send, so it will not confirm. You paid no fee for it.")
     }
 
-    /** #3321: an Algorand send past its last valid round, or out of the pool with an error. */
+    /** The Solana one-time setup is not a send: its dropped page names the setup (Decision 2026-12-10). */
+    @Test
+    fun aDroppedSetupSaysTheSetupNotASend() {
+        sentAndRead(NetworkId(Networks.SOL_DEVNET, testnet = true), Landing.DROPPED, DroppedSend.SETUP)
+        shows("This Setup Did Not Confirm")
+        shows("The network did not complete this setup.")
+        shows("The network can no longer include this setup, so it will not confirm. You paid no fee for it.")
+        shows("Start the setup again from the send. A new setup shows every detail again before Lensly signs it.")
+        shows("Your Send Did Not Confirm", 0)
+    }
+
+    /** An Algorand opt-in is not a send: its dropped page names the opt-in (Decision 2026-12-10). */
+    @Test
+    fun aDroppedOptInSaysTheOptInNotASend() {
+        sentAndRead(NetworkId(Networks.ALGO_TESTNET, testnet = true), Landing.DROPPED, DroppedSend.OPT_IN)
+        shows("This Opt-In Did Not Confirm")
+        shows("The network did not complete this opt-in.")
+        shows("No block included this opt-in, so you paid no fee for it.")
+        shows("Check the account's activity before you opt in again. A new opt-in shows every detail again before Lensly signs it.")
+        shows("Your Send Did Not Confirm", 0)
+    }
+
+    /** #3321: an Algorand send past its last valid round. */
     @Test
     fun aDroppedAlgorandSendSaysNoBlockIncludedIt() {
         sentAndRead(NetworkId(Networks.ALGO_TESTNET, testnet = true), Landing.DROPPED)
