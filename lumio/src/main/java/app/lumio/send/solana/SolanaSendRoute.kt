@@ -809,7 +809,8 @@ internal fun SolanaSendRoute(
             onReview = { leaveSubmit(current) },
             // The one-time setup is not a send, so it has nothing to cancel.
             onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
-            droppedWords = if (current.setup) DroppedSend.SETUP else DroppedSend.SEND,            lastChanceSeconds = transactions.lastChanceSeconds,
+            droppedWords = if (current.setup) DroppedSend.SETUP else DroppedSend.SEND,
+            lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
