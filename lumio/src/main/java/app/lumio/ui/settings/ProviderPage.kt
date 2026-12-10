@@ -73,7 +73,7 @@ private val DISC = 48.dp
 private val DISC_GLYPH = 26.dp
 private val DISC_GAP = 14.dp
 
-/** Frame p2-39: a fact row (Website, Used For) is 40 dp tall, with a 1 dp hairline under every row but the last. */
+/** Frame p2-39: a fact row (Website, Used For, Limits) is 40 dp tall, with a 1 dp hairline under every row but the last. */
 private val FACT_ROW = 40.dp
 
 /** Frame p2-39: the check of "Works without an API Key" is 15 dp, 8 dp before its words. */
@@ -130,6 +130,8 @@ fun ProviderPage(
                 if (url != null) add(Fact("Website", info.website.orEmpty()) { onOpenWebsite(url) })
                 add(Fact("Used For", info.usedFor))
             }
+            // A saved key lifts the limit: the row is left out then, as "Shared public limit" would not be true.
+            if (savedTail == null) add(Fact("Limits", if (keyRequired) "Needs an API key" else "Shared public limit"))
         }
         if (facts.isNotEmpty()) {
             Column(modifier = gutter.padding(top = 13.dp)) {
