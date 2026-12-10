@@ -25,8 +25,6 @@ import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.placeMark
-import app.lensly.app.plainLabel
-import app.lensly.app.plainName
 import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
@@ -87,7 +85,7 @@ import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
-import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.sendChoice
 import app.lumio.ui.send.SendCoin
 import app.lumio.ui.send.SendCoinControlPage
 import app.lumio.ui.send.SendConfirm
@@ -565,7 +563,7 @@ internal fun BtcSendRoute(
                 accounts = paired?.let { bitcoinOwnChoices(it, network, selected.account.receiveAddress(0)) }.orEmpty(),
                 addressBook = addressBook
                     .filter { btcRecipientError(it.address, network) == null }
-                    .map { entry -> SendChoice(title = entry.plainName(), detail = entry.plainLabel(), address = entry.address) },
+                    .map { it.sendChoice() },
                 onPick = { choice -> recipient = choice.address },
                 onScan = {
                     recipientStatus = RECIPIENT_SCAN_HINT

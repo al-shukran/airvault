@@ -5,6 +5,7 @@ import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.lensly.app.autoAccountName
 import app.lensly.app.export.PairingPayload
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.algorand.AlgorandAccount
@@ -15,9 +16,10 @@ import app.lumio.data.net.Networks
 
 /**
  * One account that a pairing of an already-paired wallet adds or removes: its [name], its app ([chain]), its derivation [path], and its [address]
- * in full. A Bitcoin account has no single address, so its [address] is null and it shows its name, app and path only.
+ * in full. A Bitcoin account has no single address, so its [address] is null and it shows its name, app and path only. [addressLikeName] is true when
+ * its name looks like part of an address, so [name] is its Auto-Name and the row says why (#3386).
  */
-data class DiffAccount(val chain: PairChain, val name: String, val path: String, val address: String?)
+data class DiffAccount(val chain: PairChain, val name: String, val path: String, val address: String?, val addressLikeName: Boolean = false)
 
 /**
  * What a pairing changes in the accounts of the paired wallet of its fingerprint. [conflict] is true when it gives an account path that the wallet
@@ -97,20 +99,23 @@ object PairAccountDiff {
     }
 
     // An Ethereum address is compared in one case: Lumio 1.1.0 kept the address in the case it was given.
-    private fun evm(index: Int, address: String, name: String) =
-        Held(address.lowercase(), DiffAccount(PairChain.EVM, name, pathText(EvmWallet.pathOf(index)), address))
+    private fun evm(index: Int, address: String, name: ShownName) =
+        Held(address.lowercase(), DiffAccount(PairChain.EVM, name.text, pathText(EvmWallet.pathOf(index)), address, name.addressLike))
 
-    private fun bitcoin(path: List<Long>, key: ByteArray, chainCode: ByteArray, name: String) =
-        Held(key.toHex() + chainCode.toHex(), DiffAccount(PairChain.BITCOIN, name, keyPathText(path), address = null))
+    private fun bitcoin(path: List<Long>, key: ByteArray, chainCode: ByteArray, name: ShownName) =
+        Held(key.toHex() + chainCode.toHex(), DiffAccount(PairChain.BITCOIN, name.text, keyPathText(path), address = null, addressLikeName = name.addressLike))
 
-    private fun solana(index: Int, key: ByteArray, name: String) =
-        Held(key.toHex(), DiffAccount(PairChain.SOLANA, name, pathText(SolanaWallet.pathOf(index)), SolanaAccount.addressOf(key)))
+    private fun solana(index: Int, key: ByteArray, name: ShownName) =
+        Held(key.toHex(), DiffAccount(PairChain.SOLANA, name.text, pathText(SolanaWallet.pathOf(index)), SolanaAccount.addressOf(key), name.addressLike))
 
-    private fun algorand(index: Int, key: ByteArray, name: String) =
-        Held(key.toHex(), DiffAccount(PairChain.ALGORAND, name, pathText(AlgorandWallet.pathOf(index)), AlgorandAccount.addressOf(key)))
+    private fun algorand(index: Int, key: ByteArray, name: ShownName) =
+        Held(key.toHex(), DiffAccount(PairChain.ALGORAND, name.text, pathText(AlgorandWallet.pathOf(index)), AlgorandAccount.addressOf(key), name.addressLike))
 
-    /** The name an account row shows: its name as plain text, or its Auto-Name when the name has nothing visible left. */
-    private fun shownName(name: String, auto: String): String = plainNameOrNull(name) ?: plainNameOf(auto)
+    /** The name an account row shows and whether its own name looks like part of an address (#3386). */
+    private class ShownName(val text: String, val addressLike: Boolean)
+
+    /** The name an account row shows: its name as plain text, or its Auto-Name when the name has nothing visible left or looks like part of an address. */
+    private fun shownName(name: String, auto: String): ShownName = ShownName(plainNameOrNull(name) ?: plainNameOf(auto), isAddressLikeName(name))
 
     /** A path as m/44'/60'/0'/0/0, a hardened step with its mark. */
     private fun pathText(steps: List<PathStep>): String = "m/" + steps.joinToString("/") { if (it.hardened) "${it.index}'" else "${it.index}" }

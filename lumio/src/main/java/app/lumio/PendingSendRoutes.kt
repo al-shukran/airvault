@@ -23,6 +23,8 @@ import app.lensly.app.EVM_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.YOUR_ACCOUNT
 import app.lensly.app.addressNotesOf
+import app.lensly.app.hasAddressLikeName
+import app.lensly.app.withAddressLikeReason
 import app.lensly.app.plainName
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -72,8 +74,8 @@ internal fun recipientOf(notes: AddressNotes?): Pair<String?, String?> {
     val entry = notes?.entry
     val own = notes?.internal
     return when {
-        own != null -> own.plainName() to YOUR_ACCOUNT
-        entry != null -> entry.plainName() to EvmPendingSend.ADDRESS_BOOK
+        own != null -> own.plainName() to withAddressLikeReason(YOUR_ACCOUNT, own.hasAddressLikeName())
+        entry != null -> entry.plainName() to withAddressLikeReason(EvmPendingSend.ADDRESS_BOOK, entry.hasAddressLikeName())
         else -> null to null
     }
 }

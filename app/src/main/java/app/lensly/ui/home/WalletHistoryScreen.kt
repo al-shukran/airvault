@@ -45,7 +45,9 @@ import app.lensly.app.InternalAccount
 import app.lensly.app.VisualIdentity
 import app.lensly.app.addressKeyOf
 import app.lensly.app.addressNotesOf
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainName
+import app.lensly.app.withAddressLikeReason
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.NoticeLevel
 import app.lensly.app.sign.ReviewKind
@@ -419,8 +421,7 @@ private fun BitcoinFacts(
             MonoText(btcText(output.amountSats))
             if (output.isOwnChange) {
                 // The change goes to the account that signed, named the way every other own account is: "Your change · <name>".
-                val name = accounts[addressKeyOf(facts.accountAddress)]?.plainName()
-                MutedText(listOfNotNull("Your change", name).joinToString(" · "))
+                MutedText(changeLine(accounts[addressKeyOf(facts.accountAddress)]))
             }
         }
     }
@@ -506,3 +507,10 @@ private fun timeOf(atMs: Long): String = zoned(atMs).format(DateTimeFormatter.of
 
 private fun dateTimeOf(atMs: Long): String =
     zoned(atMs).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+
+/**
+ * The line under the change of a Bitcoin send: "Your change · <name>", named the way every other own account is, with the reason above it when the
+ * account's Display Name looks like part of an address and its Auto-Name stands in (#3386).
+ */
+internal fun changeLine(account: InternalAccount?): String =
+    withAddressLikeReason(listOfNotNull("Your change", account?.plainName()).joinToString(" · "), isAddressLikeName(account?.displayName))

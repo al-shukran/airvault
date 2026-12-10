@@ -45,6 +45,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.InternalAccount
+import app.lensly.app.YOUR_ACCOUNT
+import app.lensly.app.hasAddressLikeName
+import app.lensly.app.isAddressLikeName
+import app.lensly.app.plainLabel
+import app.lensly.app.plainName
+import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.qr.AnimatedQr
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -89,6 +97,12 @@ internal const val STEP_SEND = 4
 
 /** An address the recipient can be picked from: its [title], its [detail] line and the [address] it sends to. */
 class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
+
+/** The choice of an Address Book [AddressBookEntry] on a recipient page: its name, else its address, and its label, with the reason a name that looks like part of an address is not shown (#3386). */
+fun AddressBookEntry.sendChoice(): SendChoice = SendChoice(title = plainName(), detail = withAddressLikeReason(plainLabel(), hasAddressLikeName()), address = address)
+
+/** The line under an own account on a recipient page: "Your account", with the reason when its Display Name looks like part of an address and its Auto-Name stands in (#3386). */
+fun ownAccountDetail(account: InternalAccount?): String = withAddressLikeReason(YOUR_ACCOUNT, isAddressLikeName(account?.displayName))
 
 /** What a screen reader says of a send row's detail and address: the [detail], then the whole address character by character. */
 private fun rowDetailSpoken(detail: String, address: String): String? =

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.lensly.app.addressKeyOf
+import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.components.lumioPress
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
@@ -95,10 +96,11 @@ fun ActivityRowItem(
     dayHeaders: Boolean = false,
     divider: Boolean = false,
     stacked: Boolean = false,
+    addressLike: Set<String> = emptySet(),
 ) {
     val palette = LocalClearAirPalette.current
     val tx = item.tx
-    val line = rememberActivityLine(item, names, zone, nowMs, dayHeaders)
+    val line = rememberActivityLine(item, names, zone, nowMs, dayHeaders, addressLike)
     val titleStyle = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
     val detailStyle = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body
     AddressRow(
@@ -147,11 +149,20 @@ fun ActivityRowItem(
 
 /** The text of [item]'s row, its party named from [names] by the counterparty's address key. */
 @Composable
-private fun rememberActivityLine(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, nowMs: Long?, dayHeaders: Boolean): ActivityLine {
-    val party = item.tx.counterparty?.let { names[addressKeyOf(it)] }
-    return remember(item, party, zone, nowMs, dayHeaders) {
-        ActivityText.line(item.tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts)
-    }
+private fun rememberActivityLine(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, nowMs: Long?, dayHeaders: Boolean, addressLike: Set<String>): ActivityLine {
+    val key = item.tx.counterparty?.let(::addressKeyOf)
+    val party = key?.let { names[it] }
+    val dropped = key != null && key in addressLike
+    return remember(item, party, dropped, zone, nowMs, dayHeaders) { activityLineOf(item, party, dropped, zone, nowMs, dayHeaders) }
+}
+
+/**
+ * The text of [item]'s row with its [party] name. When the party's name looks like part of an address and is not used ([addressLike]), the detail says
+ * why on a line above it (#3386).
+ */
+internal fun activityLineOf(item: TxFeedItem, party: String?, addressLike: Boolean, zone: ZoneId, nowMs: Long?, dayHeaders: Boolean): ActivityLine {
+    val line = ActivityText.line(item.tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts)
+    return if (addressLike) line.copy(detail = withAddressLikeReason(line.detail, true)) else line
 }
 
 /** A row's amount and, under it, its value in dollars or "Fee only". Money in is vault blue, a Not Sent amount ink2, and the rest ink. */
@@ -193,6 +204,7 @@ fun activityStacks(
     frame: Boolean = false,
     nowMs: Long? = null,
     dayHeaders: Boolean = false,
+    addressLike: Set<String> = emptySet(),
 ): Boolean {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -201,10 +213,10 @@ fun activityStacks(
     val titleStyle = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
     val detailStyle = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body
     val secondStyle = if (frame) USD_STYLE else ClearAirType.body
-    return remember(items, names, zone, shown, frame, nowMs, dayHeaders, widthPx, fiat) {
+    return remember(items, names, addressLike, zone, shown, frame, nowMs, dayHeaders, widthPx, fiat) {
         items.any { item ->
-            val party = item.tx.counterparty?.let { names[addressKeyOf(it)] }
-            val line = ActivityText.line(item.tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts)
+            val key = item.tx.counterparty?.let(::addressKeyOf)
+            val line = activityLineOf(item, key?.let { names[it] }, key != null && key in addressLike, zone, nowMs, dayHeaders)
             val valuePx = maxOf(
                 measurer.measure(Masking.amount(line.amount, hidden = !shown), if (frame) ClearAirType.rowValue.inLineBox() else ClearAirType.rowValue, softWrap = false).size.width,
                 secondLineOf(line, shown, fiat)?.let { measurer.measure(it, secondStyle, softWrap = false).size.width } ?: 0,
@@ -228,10 +240,11 @@ fun ActivityRowsColumn(
     frame: Boolean = false,
     nowMs: Long? = null,
     dayHeaders: Boolean = false,
+    addressLike: Set<String> = emptySet(),
     content: @Composable (stacked: Boolean) -> Unit,
 ) {
     BoxWithConstraints {
-        val stacked = activityStacks(items, names, zone, shown, constraints.maxWidth, frame, nowMs, dayHeaders)
+        val stacked = activityStacks(items, names, zone, shown, constraints.maxWidth, frame, nowMs, dayHeaders, addressLike)
         Column { content(stacked) }
     }
 }

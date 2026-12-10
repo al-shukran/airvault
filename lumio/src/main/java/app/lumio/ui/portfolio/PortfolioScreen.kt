@@ -130,6 +130,7 @@ fun PortfolioScreen(
     testnet: Boolean,
     recent: List<TxFeedItem>,
     names: Map<String, String>,
+    addressLike: Set<String> = emptySet(),
     zone: ZoneId,
     nowMs: Long = System.currentTimeMillis(),
     onOpenActivity: () -> Unit,
@@ -214,9 +215,9 @@ fun PortfolioScreen(
             if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
         }
         ActivityHeader(onOpenActivity = onOpenActivity)
-        ActivityRowsColumn(recent, names, zone, showBalance) { stacked ->
+        ActivityRowsColumn(recent, names, zone, showBalance, addressLike = addressLike) { stacked ->
             for (item in recent) {
-                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) }, stacked = stacked)
+                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) }, stacked = stacked, addressLike = addressLike)
             }
         }
     }
