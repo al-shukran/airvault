@@ -42,6 +42,8 @@ import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
+import app.airvault.chains.solana.signer.SolanaCancelShape
+import app.lensly.ui.flow.SolanaRequestFixtures
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
 import app.airvault.chains.solana.signer.SolanaTokenList
@@ -850,11 +852,38 @@ private fun cancelSolSample(): Review {
     return assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(signer))).review.toReview()
 }
 
+/** The recipient of the send that the approved frame presign-sol draws. */
+private const val PRESIGN_SOL_RECIPIENT = "4Nd1aNSTVAdHGB5BWaTNzFS8oQ8zBiBNggZY6CEGDB4T"
+
+/**
+ * The send that the approved frame presign-sol draws (#2806): 2,400 SOL from [CANCEL_SOL_SIGNER] at its durable nonce, with Lumio's compute price,
+ * and its cancel at 100000 lamports of priority fee, as the real [SolanaRequestCheck] reviews both, shown as the sign ports show them.
+ */
+private fun presignSolSample(): Review {
+    val signer = Base58.decode(CANCEL_SOL_SIGNER.address)
+    val nonceValue = ByteArray(32) { 7 }
+    fun reviewOf(message: ByteArray): SolanaRequestReview {
+        val request = SolSignRequest(
+            requestId = null,
+            signData = message,
+            derivationPath = listOf(PathStep(44, true), PathStep(501, true), PathStep(0, true)),
+            sourceFingerprint = null,
+            address = null,
+            origin = null,
+            signType = SolSignType.TRANSACTION,
+        )
+        return assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(signer))).review
+    }
+    val send = reviewOf(SolanaRequestFixtures.nonceSend(signer, Base58.decode(PRESIGN_SOL_RECIPIENT), 2_400_000_000_000L, nonceValue))
+    val cancel = checkNotNull(SolanaCancelShape.of(send, reviewOf(SolanaRequestFixtures.nonceCancel(signer, nonceValue))))
+    return SolanaCancelShape.shownIn(send.toReview(), cancel, CANCEL_SOL_SIGNER.name)
+}
+
 /** The Solana cancel review as the approved frame lensly-sol draws it: the app names the account Sol 0. */
 @Composable
-private fun CancelSolReviewScreen() {
+private fun CancelSolReviewScreen(review: Review = cancelSolSample(), signsBoth: Boolean = false) {
     ReviewScreen(
-        review = cancelSolSample(),
+        review = review,
         signer = CANCEL_SOL_SIGNER,
         addressNotes = mapOf(
             addressKeyOf(CANCEL_SOL_SIGNER.address) to AddressNotes(InternalAccount(displayName = null, autoName = "Sol 0", label = null), entry = null),
@@ -862,6 +891,7 @@ private fun CancelSolReviewScreen() {
         addressChain = SOLANA_FAMILY,
         onApprove = {},
         onReject = {},
+        signsBoth = signsBoth,
     )
 }
 
@@ -1245,6 +1275,23 @@ class SignScreenshotTest {
     @Test
     fun presignBtcStress() = compose.snapshotStressWith("presign_btc_stress", { withClock { scrollToEnd() } }) {
         CancelBtcReviewScreen(review = presignBtcSample(), signsBoth = true)
+    }
+
+    // The approved frame presign-sol (#2806): a Solana send with the cancel Lensly signs with it, scrolled to the cancel's section, at the phone size
+    // and at 360 dp, font 1.3.
+    @Test
+    fun presignSol() = compose.snapshotFramed("presign_sol", REVIEW_FRAME, 1f, {}) {
+        CancelSolReviewScreen(review = presignSolSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignSolEnd() = compose.snapshotFramed("presign_sol_end", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing(SolanaCancelShape.HEADING) } }) {
+        CancelSolReviewScreen(review = presignSolSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignSolStress() = compose.snapshotStressWith("presign_sol_stress", { withClock { scrollToEnd() } }) {
+        CancelSolReviewScreen(review = presignSolSample(), signsBoth = true)
     }
 
     @Test

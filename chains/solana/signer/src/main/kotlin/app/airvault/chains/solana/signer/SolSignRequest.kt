@@ -2,6 +2,7 @@ package app.airvault.chains.solana.signer
 
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.MalformedPayloadException
 import app.lensly.core.ur.PathStep
@@ -50,6 +51,11 @@ class SolSignRequest(
     val signType: SolSignType,
     /** The cluster the wallet states, or null when it names none. Keystone's requests name none. */
     val cluster: SolCluster? = null,
+    /**
+     * Key 8: the unsigned message of the cancel the wallet asks Lensly to sign with this transaction (#2806), for the same key path. Null when the
+     * wallet sent none, as every request before #2806 does. At most [MAX_CANCEL_SIGN_DATA_BYTES], and only for a transaction.
+     */
+    val cancelSignData: ByteArray? = null,
 ) {
     /** Outcome of [decode]. Decoding never throws, so every failure comes back as [Rejected]. */
     sealed interface Result {
@@ -67,8 +73,11 @@ class SolSignRequest(
         /** Largest signData accepted: 64 KiB. */
         const val MAX_SIGN_DATA_BYTES = ParserLimits.MAX_SIGN_DATA_BYTES
 
-        // The other fields are small, so the whole payload has the same fixed headroom as an eth-sign-request.
-        const val MAX_PAYLOAD_BYTES = MAX_SIGN_DATA_BYTES + 4096
+        /** Largest cancel (key 8) accepted: 1 KiB. A Solana cancel (advance the nonce, set the price, send 0 SOL to itself) is about 250 bytes. */
+        const val MAX_CANCEL_SIGN_DATA_BYTES = ParserLimits.MAX_CANCEL_SIGN_DATA_BYTES
+
+        // The other fields are small, so the whole payload has the same fixed headroom above the sign data and the cancel as an eth-sign-request.
+        const val MAX_PAYLOAD_BYTES = ParserLimits.MAX_APP_PAYLOAD_BYTES
         private const val UUID_TAG = 37L
         private const val REQUEST_ID_BYTES = 16
         private const val ADDRESS_BYTES = 32
@@ -131,7 +140,20 @@ class SolSignRequest(
             // The cluster is optional. A name Lensly does not hold is refused, so the review never shows a network it cannot name.
             val cluster = fields[7L]?.let { SolCluster.fromWire(textOf(it, "cluster")) ?: malformed("unsupported cluster") }
 
-            return SolSignRequest(requestId, signData, path, sourceFingerprint, address, origin, signType, cluster)
+            val cancelSignData = fields[8L]?.let { cancelSignDataOf(it, signType) }
+
+            return SolSignRequest(requestId, signData, path, sourceFingerprint, address, origin, signType, cluster, cancelSignData)
+        }
+
+        /**
+         * Key 8, the cancel to sign with the request. Only a transaction has a cancel, and the cancel must hold bytes within its cap; any other
+         * key 8 refuses the whole request with the reader fallback sentence, so the cancel adds no refusal text (#2806).
+         */
+        private fun cancelSignDataOf(item: Cbor, signType: SolSignType): ByteArray {
+            if (signType != SolSignType.TRANSACTION) malformed(READER_FALLBACK)
+            val bytes = (item as? Cbor.Bytes)?.value ?: malformed(READER_FALLBACK)
+            if (bytes.isEmpty() || bytes.size > MAX_CANCEL_SIGN_DATA_BYTES) malformed(READER_FALLBACK)
+            return bytes
         }
 
         private fun fieldsOf(root: Cbor): Map<Long, Cbor> {
@@ -139,7 +161,7 @@ class SolSignRequest(
             val fields = HashMap<Long, Cbor>()
             for ((key, value) in dict.entries) {
                 val number = uintOf(key, "map key")
-                if (number !in 1L..7L) malformed(UNKNOWN_REQUEST)
+                if (number !in 1L..8L) malformed(UNKNOWN_REQUEST)
                 if (fields.put(number, value) != null) malformed("duplicate map key")
             }
             return fields

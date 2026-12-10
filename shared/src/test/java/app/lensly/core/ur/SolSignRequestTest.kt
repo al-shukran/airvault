@@ -4,6 +4,7 @@ import app.airvault.chains.solana.signer.SolCluster
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.core.signer.UNKNOWN_REQUEST
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.wallet.toHex
 import com.sparrowwallet.hummingbird.UR
 import org.junit.Test
@@ -198,11 +199,32 @@ class SolSignRequestTest {
     }
 
     @Test
-    fun aKeyOutsideTheSevenFieldsIsRefusedIncludingOneFromTheFormerReservedRange() {
+    fun aKeyOutsideTheEightFieldsIsRefusedIncludingOneFromTheFormerReservedRange() {
         val fields = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
-        for (key in listOf(8L, 1000L)) {
+        for (key in listOf(9L, 1000L)) {
             assertEquals(UNKNOWN_REQUEST, rejectedReason(Cbor.encode(Cbor.Dict(fields + (Cbor.Uint(key) to Cbor.Uint(1L))))), "key $key")
         }
+    }
+
+    /** Key 8 is the cancel Lensly signs with a transaction (#2806): it reads up to its cap, and a request without it reads as before. */
+    @Test
+    fun aTransactionReadsItsCancelUpToTheCap() {
+        val atCap = ByteArray(SolSignRequest.MAX_CANCEL_SIGN_DATA_BYTES) { 1 }
+
+        assertContentEquals(atCap, okOf(SolSignRequest.decode(payload(cancel = Cbor.Bytes(atCap)))).cancelSignData)
+        assertNull(okOf(SolSignRequest.decode(payload())).cancelSignData)
+    }
+
+    /** Any other key 8 refuses the whole request with the reader's fallback sentence, so the cancel adds no refusal text (#2806). */
+    @Test
+    fun aCancelThatIsNotBytesWithinTheCapOfATransactionIsRefusedWithTheFallbackSentence() {
+        val cases = listOf(
+            "a cancel with a message to sign" to payload(signType = Cbor.Uint(2), cancel = Cbor.Bytes(ByteArray(32) { 1 })),
+            "a cancel that is not bytes" to payload(cancel = Cbor.Uint(1L)),
+            "an empty cancel" to payload(cancel = Cbor.Bytes(ByteArray(0))),
+            "a cancel one byte over the cap" to payload(cancel = Cbor.Bytes(ByteArray(SolSignRequest.MAX_CANCEL_SIGN_DATA_BYTES + 1))),
+        )
+        for ((case, bytes) in cases) assertEquals(READER_FALLBACK, rejectedReason(bytes), case)
     }
 
     private fun okOf(result: SolSignRequest.Result): SolSignRequest = assertIs<SolSignRequest.Result.Ok>(result).request
@@ -218,8 +240,9 @@ class SolSignRequestTest {
         origin: Cbor? = Cbor.Text("solflare"),
         signType: Cbor? = Cbor.Uint(1),
         cluster: Cbor? = null,
+        cancel: Cbor? = null,
     ): ByteArray = Cbor.encode(
-        dictOf(1L to requestId, 2L to signData, 3L to path, 4L to address, 5L to origin, 6L to signType, 7L to cluster),
+        dictOf(1L to requestId, 2L to signData, 3L to path, 4L to address, 5L to origin, 6L to signType, 7L to cluster, 8L to cancel),
     )
 
     /** The flat component list of a keypath: index, hardened flag, index, hardened flag, and so on. */

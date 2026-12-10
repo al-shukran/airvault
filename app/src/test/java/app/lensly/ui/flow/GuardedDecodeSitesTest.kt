@@ -116,6 +116,23 @@ class GuardedDecodeSitesTest {
         assertEquals(emptyList<String>(), callsWithin(shape, btcCancelDecoders, elsewhere), "$shapePath decodes outside its read, as line: decoder")
     }
 
+    /**
+     * SolanaSigner reads no request bytes on its sign path: sign and the cancel check it calls call no decoder, and SolanaCancelShape reads bytes
+     * only in its read, which SolanaSigner.decode calls before the keys open (#1910, #2806).
+     */
+    @Test
+    fun solanaSignPathDecodesNothing() {
+        val signerPath = "../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaSigner.kt"
+        val signer = codeOf(File(signerPath).readText())
+        val signPath = listOf("fun sign(", "private fun cancelOf(").map { bodyOf(signer, it) }
+        assertEquals(emptyList<String>(), callsWithin(signer, solanaCancelDecoders, signPath), "$signerPath decodes on its sign path, as line: decoder")
+        val shapePath = "../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaCancelShape.kt"
+        val shape = codeOf(File(shapePath).readText())
+        val read = shape.indexOf("fun read(")..bodyOf(shape, "fun read(").last
+        val elsewhere = listOf(0 until read.first, read.last + 1 until shape.length)
+        assertEquals(emptyList<String>(), callsWithin(shape, solanaCancelDecoders, elsewhere), "$shapePath decodes outside its read, as line: decoder")
+    }
+
     /** BtcSigner reads no script on its sign path: sign takes the scripts that BtcParsedScripts read before the keys opened (#1910). */
     @Test
     fun btcSignerDecodesNothingOnItsSignPath() {
@@ -348,6 +365,9 @@ class GuardedDecodeSitesTest {
 
     /** The decoders the sign path of the Solana request check must not call. */
     private val solanaSignDecoders = signDecoders + listOf("decodeInstructions(", "instructionsOf(", "readSignData(")
+
+    /** The decoders of a Solana cancel's bytes (#2806), which no sign path calls: the request check's readers, and the read that calls them. */
+    private val solanaCancelDecoders = solanaSignDecoders + listOf("SolanaCancelShape.read(")
 
     /** The decoders the key scope of VaultSignPorts must not call. */
     private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(", "checkAlgorand(")

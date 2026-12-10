@@ -19,6 +19,8 @@ import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolanaCancelShape
+import app.lensly.core.parse.READER_FALLBACK
 import app.airvault.chains.solana.signer.SolanaDecoded
 import app.airvault.chains.solana.signer.SolanaRefusals
 import app.airvault.chains.solana.signer.toReview
@@ -338,7 +340,8 @@ internal class VaultSignPorts(
     /**
      * Reviews the Solana [appRequest] against wallet [walletId]. The request must name a requestId, which its response echoes, and the wallet's
      * master fingerprint. The review uses the Solana public keys the wallet stores, so the seed is not read here. A request the rules refuse is
-     * [AppPrepared.Refused].
+     * [AppPrepared.Refused]. A request that carries a cancel (#2806) is refused whole with [READER_FALLBACK] unless [SolanaCancelShape.of] finds it
+     * to be the cancel of its transaction; its review then shows the cancel too.
      */
     private suspend fun solanaPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
         val decoded = guardedDecode(SolSignRequest.Result.Rejected(SOLANA_UNREADABLE)) { SolSignRequest.decode(appRequest.body) }
@@ -367,9 +370,9 @@ internal class VaultSignPorts(
             return@withContext AppPrepared.Refused("This request is for a different wallet")
         }
         val unknownCalls = readWallet { SettingsStore(it).load().unknownCallPolicy }
-        val checked = guardedDecode(SolanaRequestCheck.Result.Refused(SOLANA_UNREADABLE)) {
-            checkSolana(request, keys, SolanaTokensHolder.get(context), unknownCalls, RegistryHolder.get(context).solanaFees)
-        }
+        val tokens = SolanaTokensHolder.get(context)
+        val fees = RegistryHolder.get(context).solanaFees
+        val checked = guardedDecode(SolanaRequestCheck.Result.Refused(SOLANA_UNREADABLE)) { checkSolana(request, keys, tokens, unknownCalls, fees) }
         // The check refuses what the island refused, in the words it has always shown. A check that accepts it is refused all the same.
         val acceptance = when (verdict) {
             is Verdict.Accepted -> verdict.acceptance
@@ -381,17 +384,29 @@ internal class VaultSignPorts(
         when (checked) {
             is SolanaRequestCheck.Result.Ok -> {
                 val review = checked.review
-                val counterparties = counterpartiesOf(review.toReview())
+                // A cancel signed with the send (#2806) is checked under the same rules, and it must be the cancel of this send, or the whole request
+                // is refused. It is shown beside the send, and one hold signs both.
+                val cancel = SolanaCancelShape.requestOf(request)?.let { cancelRequest ->
+                    val cancelChecked = guardedDecode<SolanaRequestCheck.Result>(SolanaRequestCheck.Result.Refused(READER_FALLBACK)) {
+                        checkSolana(cancelRequest, keys, tokens, unknownCalls, fees)
+                    }
+                    (cancelChecked as? SolanaRequestCheck.Result.Ok)?.review?.let { SolanaCancelShape.of(review, it) }
+                        ?: return@withContext AppPrepared.Refused(READER_FALLBACK)
+                }
+                val signer = signerOf(wallet, review.accountIndex, review.signerAddress)
+                val shown = review.toReview()
+                val counterparties = counterpartiesOf(shown)
                 AppPrepared.Ready(
                     walletId = walletId,
                     request = appRequest,
-                    review = review.toReview(),
+                    review = cancel?.let { SolanaCancelShape.shownIn(shown, it, signer.name) } ?: shown,
                     accountIndex = review.accountIndex,
-                    signer = signerOf(wallet, review.accountIndex, review.signerAddress),
+                    signer = signer,
                     addressChain = SOLANA_FAMILY,
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, SOLANA_FAMILY),
                     acceptance = acceptance,
+                    signsCancel = cancel != null,
                 )
             }
             is SolanaRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
