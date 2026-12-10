@@ -51,6 +51,7 @@ internal fun AssetScreen(
     chart: PriceSeries? = null,
     activity: List<TxFeedItem> = emptyList(),
     names: Map<String, String> = emptyMap(),
+    addressLike: Set<String> = emptySet(),
     notice: String? = null,
     loadingActivity: Boolean = false,
     /** The note of the account's activity read that failed, shown with Retry above any rows read before; null when the read did not fail. */
@@ -105,9 +106,9 @@ internal fun AssetScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
             )
         }
-        ActivityRowsColumn(activity, names, zone, showBalance) { stacked ->
+        ActivityRowsColumn(activity, names, zone, showBalance, addressLike = addressLike) { stacked ->
             activity.forEach { item ->
-                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(item) }, stacked = stacked)
+                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(item) }, stacked = stacked, addressLike = addressLike)
             }
         }
     }

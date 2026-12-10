@@ -49,8 +49,18 @@ internal data class ReceiveNetwork(
     val label: String = name,
 )
 
-/** An account that can receive. [name], [label] and [group] are for the owner to read: the share text never has them. */
-internal data class ReceiveAccount(val name: String, val label: String?, val group: String?, val address: String, val index: Int? = null)
+/**
+ * An account that can receive. [name], [label] and [group] are for the owner to read: the share text never has them. [addressLikeName] is true when
+ * the account's Display Name or label looks like part of an address and is not shown, so its line says why (#3386).
+ */
+internal data class ReceiveAccount(
+    val name: String,
+    val label: String?,
+    val group: String?,
+    val address: String,
+    val index: Int? = null,
+    val addressLikeName: Boolean = false,
+)
 
 /** The account's name with its index after it, such as "PulsarNova #5", for the line that names the account. */
 internal fun accountTitleOf(account: ReceiveAccount): String = account.index?.let { "${account.name} #$it" } ?: account.name

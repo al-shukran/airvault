@@ -31,6 +31,7 @@ import app.lensly.app.addressChainLabel
 import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainName
 import app.lensly.app.plainNameOf
+import app.lensly.app.withAddressLikeReason
 import app.lensly.app.export.PairingPayload
 import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.camera.openAppSettings
@@ -190,7 +191,7 @@ private fun AppRow(app: String, value: String) {
 private fun AccountSection(title: String, accounts: List<DiffAccount>) {
     ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
     accounts.forEachIndexed { index, account ->
-        ClearAirRow(title = account.name, description = "${appOf(account.chain)} · ${account.path}", divider = index > 0)
+        ClearAirRow(title = account.name, description = withAddressLikeReason("${appOf(account.chain)} · ${account.path}", account.addressLikeName), divider = index > 0)
         account.address?.let { address ->
             ClearAirAddressGrid(
                 address = address,
