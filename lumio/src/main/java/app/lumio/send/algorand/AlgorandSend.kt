@@ -178,13 +178,16 @@ object AlgorandSend {
      * minimum. The fee grows with the size of the amount, so the amount and its fee need not settle on an exact balance; the largest that fits is
      * found by bisection, never above the largest amount a transaction carries. Zero when nothing can be sent.
      */
-    fun maxSendable(funds: AlgorandFunds, signer: ByteArray, to: ByteArray): BigInteger {
+    fun maxSendable(funds: AlgorandFunds, signer: ByteArray, to: ByteArray): BigInteger = maxSendable(funds) { estimateFee(funds, signer, to, it) }
+
+    /** As [maxSendable] above, with [feeOf] the fee of a payment of an amount, such as the fee of a payment placed in a pending send's lease. */
+    fun maxSendable(funds: AlgorandFunds, feeOf: (BigInteger) -> BigInteger): BigInteger {
         val available = funds.balance - funds.minimum
         var low = BigInteger.ZERO
         var high = available.min(SIGNED_LIMIT).max(BigInteger.ZERO)
         while (low < high) {
             val mid = (low + high + BigInteger.ONE).shiftRight(1)
-            if (mid + estimateFee(funds, signer, to, mid) <= available) low = mid else high = mid - BigInteger.ONE
+            if (mid + feeOf(mid) <= available) low = mid else high = mid - BigInteger.ONE
         }
         return low
     }
