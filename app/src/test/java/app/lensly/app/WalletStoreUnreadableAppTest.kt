@@ -93,6 +93,40 @@ class WalletStoreUnreadableAppTest {
     }
 
     /**
+     * A secret that opens but whose words make no seed (twelve words) fails Set Up Again before anything is written: the damaged record stays
+     * as it is and the App stays unreadable, so its page is still reachable (#3208 review).
+     */
+    @Test
+    fun setUpAgainErasesNothingWhenTheSecretMakesNoSeed() {
+        val id = walletWithThreeOfEach()
+        APPS_WITH_RECORDS.forEach { app -> flipOneByte(id, recordName(app)) }
+        session.putRecord(id, WalletRecords.SECRET, WalletRecords.encodeSecret(words.take(12), null))
+
+        APPS_WITH_RECORDS.forEach { app ->
+            val damaged = layout.walletRecordFile(id, recordName(app)).readBytes()
+            assertFailsWith<UnreadableSecret>(app.label) { store.setUpAppAgain(id, app) }
+            assertContentEquals(damaged, layout.walletRecordFile(id, recordName(app)).readBytes(), app.label)
+        }
+        assertEquals(APPS_WITH_RECORDS.toSet(), assertNotNull(store.meta(id)).unreadableApps)
+    }
+
+    /**
+     * Set Up Again replaces the damaged record and keeps the META record naming it in one write, so a failed write leaves the App unreadable
+     * as it was, and never an erased App with no record (#3208 review).
+     */
+    @Test
+    fun setUpAgainReplacesTheRecordInOneWrite() {
+        val id = walletWithThreeOfEach()
+        APPS_WITH_RECORDS.forEach { app ->
+            flipOneByte(id, recordName(app))
+            val before = session.writeCount
+            store.setUpAppAgain(id, app)
+            assertEquals(before + 1, session.writeCount, app.label)
+        }
+        assertEquals(emptySet(), assertNotNull(store.meta(id)).unreadableApps)
+    }
+
+    /**
      * A wallet with three accounts of each of Bitcoin, Solana and Algorand and one Ethereum account, next to another wallet, with [app]'s record
      * changed so that it does not open.
      */

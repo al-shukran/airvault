@@ -727,7 +727,7 @@ private fun AppUnreadableRoute(navController: NavHostController, gate: VaultGate
                     } catch (e: IllegalArgumentException) {
                         // A record that can be read again, or that another tap set up first, is refused with nothing erased.
                     } catch (e: IOException) {
-                        // Not saved: the wallet page shows the App as it is now, and Manage Apps can install it.
+                        // Nothing was written: the App stays unreadable, and the wallet page shows it so.
                     }
                     navController.popBackStack()
                 }

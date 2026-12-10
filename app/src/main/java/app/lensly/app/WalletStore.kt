@@ -532,22 +532,37 @@ class WalletStore(
     }
 
     /**
-     * Sets up [app] of wallet [id] again when its record cannot be read ([WalletMeta.unreadableApps], #3045): erases the record, then installs
-     * the App as [installApp] does, with its account at index 0. The App's other accounts, and for Bitcoin their profiles and the kept
-     * profiles, are not made again. The secret is read first, so a wallet whose secret cannot be read erases nothing. The wallet's other
-     * records are not touched.
+     * Sets up [app] of wallet [id] again when its record cannot be read ([WalletMeta.unreadableApps], #3045): replaces the record with the
+     * App's account at index 0, the one [installApp] makes. The App's other accounts, and for Bitcoin their profiles and the kept profiles,
+     * are not made again. The account is derived before anything is written, and the record is replaced in one write, so a failure leaves
+     * the App unreadable as it was and never erased without its new record (#3208 review). The wallet's other records are not touched.
      *
-     * @throws IllegalArgumentException if the wallet is missing, or [app]'s record can be read. Nothing is erased then.
-     * @throws UnreadableSecret if the wallet's secret cannot be read. Nothing is erased then.
+     * @throws IllegalArgumentException if the wallet is missing, or [app]'s record can be read. Nothing is written then.
+     * @throws UnreadableSecret if the wallet's secret cannot be read or makes no seed. Nothing is written then.
      */
     fun setUpAppAgain(id: String, app: WalletApp) {
-        mnemonicSecret(id).wipe()
+        val name = recordNameOf(app)
+        val seed = seedOf(id)
+        val bytes = try {
+            firstAppRecord(app, seed)
+        } finally {
+            seed.fill(0)
+        }
         synchronized(session) {
             val current = requireMeta(id)
             require(app in current.unreadableApps) { "The ${app.label} record of wallet $id can be read." }
-            eraseAppRecord(id, app, recordNameOf(app))
+            putAppRecord(id, app, name, bytes)
         }
-        app.firstAccount(this, id)
+    }
+
+    /** The record of [app] holding only its account at index 0 from [seed], as [WalletApp.firstAccount] makes it. */
+    private fun firstAppRecord(app: WalletApp, seed: ByteArray): ByteArray = when (app) {
+        WalletApp.BITCOIN -> WalletRecords.encodeBitcoinRecord(
+            BitcoinRecord(bitcoinAccountRecords(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, BulkPolicy.indexRange(0, 1))),
+        )
+        WalletApp.SOLANA -> WalletRecords.encodeSolanaKeys(listOf(SolanaAccount.publicKey(seed, 0)))
+        WalletApp.ALGORAND -> WalletRecords.encodeAlgorandKeys(listOf(AlgorandAccount.publicKey(seed, 0)))
+        WalletApp.ETHEREUM -> throw IllegalArgumentException("Ethereum keeps its accounts in the META record.")
     }
 
     /** The name of the record that holds [app]'s accounts. Ethereum keeps its accounts in the META record, so it has none. */
