@@ -213,13 +213,23 @@ class EvmCancelTest {
             val signature = TxSigner.signatureOf(first.payload, EvmSigned(first.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
             val refused = checkNotNull(first.tx.encodeSigned(signature))
 
-            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancel = refused.toHex()))) }
-            assertContentEquals(refused, loaded.refused)
-            assertFalse(loaded.fresh.tx.encodeSigned(signature).contentEquals(refused), "Lensly is never asked for the refused transaction again")
-            assertEquals(first.maxFeePerGas + BigInteger.ONE, loaded.fresh.maxFeePerGas)
-            assertEquals(first.maxPriorityFeePerGas, loaded.fresh.maxPriorityFeePerGas)
-            assertEquals(first.nonce, loaded.fresh.nonce)
-            assertSame(loaded.fresh, EvmCancel.unlike(loaded.fresh, refused), "a fee the sheet applies is raised only when it would be the refused one")
+            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex())))) }
+            assertContentEquals(refused, loaded.refused.single())
+            // The review opens with the cancel unlike every refused one (EvmCancelFlow).
+            val shown = EvmCancel.unlike(loaded.fresh, loaded.refused)
+            assertFalse(shown.tx.encodeSigned(signature).contentEquals(refused), "Lensly is never asked for the refused transaction again")
+            assertEquals(first.maxFeePerGas + BigInteger.ONE, shown.maxFeePerGas)
+            assertEquals(first.maxPriorityFeePerGas, shown.maxPriorityFeePerGas)
+            assertEquals(first.nonce, shown.nonce)
+            assertSame(shown, EvmCancel.unlike(shown, loaded.refused), "a fee the sheet applies is raised only when it would be a refused one")
+
+            // PR #3301 review (lanes A and B, finding 1): the node refused the cancel 1 wei higher too; neither refused cancel is planned again.
+            val secondSignature = TxSigner.signatureOf(shown.payload, EvmSigned(shown.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+            val second = checkNotNull(shown.tx.encodeSigned(secondSignature))
+            val twice = runBlocking {
+                EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex(), second.toHex()))))
+            }
+            assertEquals(first.maxFeePerGas + BigInteger.TWO, EvmCancel.unlike(twice.fresh, twice.refused).maxFeePerGas)
         } finally {
             server.close()
         }

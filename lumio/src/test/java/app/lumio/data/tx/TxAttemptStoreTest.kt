@@ -342,14 +342,21 @@ class TxAttemptStoreTest {
         )
         val raw = ByteArray(110) { (it + 7).toByte() }
         store.recordEvmBroadcast(evmSend(), hashOf(1), cancel = EvmSignedCancel(cancel, ByteArray(65) { 1 }, raw, signedAtMs = 1_700_000_000_000L))
-        assertNull(store.attempts(SEND).single().refusedCancel)
+        assertEquals(emptyList(), store.attempts(SEND).single().refusedCancels)
 
         store.dropPresignedCancel(SEND)
 
         val attempt = store.attempts(SEND).single()
         assertNull(attempt.presignedCancel)
-        assertEquals(raw.toHex(), attempt.refusedCancel)
-        assertContentEquals(raw, refusedCancelOf(store.attempts(SEND)))
+        assertEquals(listOf(raw.toHex()), attempt.refusedCancels)
+        assertContentEquals(raw, refusedCancelsOf(store.attempts(SEND)).single())
+
+        // PR #3301 review (lanes A and B, finding 1): every later refusal is kept too, once each, and a second drop changes nothing.
+        val later = ByteArray(110) { (it + 9).toByte() }
+        store.addRefusedCancel(SEND, later)
+        store.addRefusedCancel(SEND, later)
+        store.dropPresignedCancel(SEND)
+        assertEquals(listOf(raw.toHex(), later.toHex()), store.attempts(SEND).single().refusedCancels)
     }
 
     @Test

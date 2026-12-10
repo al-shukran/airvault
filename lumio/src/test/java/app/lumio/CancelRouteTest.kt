@@ -36,6 +36,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmSignedCancel
 import app.lumio.evm.RpcFailure
@@ -325,7 +326,7 @@ class CancelRouteTest {
 
         compose.waitUntil(timeoutMillis = 10_000) { shown("Change Fee") }
         compose.onNodeWithText("Cancel This Send").performClick()
-        val next = EvmCancel.unlike(presigned, stored.raw)
+        val next = EvmCancel.unlike(presigned, listOf(stored.raw))
         assertEquals(presigned.maxFeePerGas + BigInteger.ONE, next.maxFeePerGas)
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(next)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
@@ -335,7 +336,27 @@ class CancelRouteTest {
         assertEquals(2, broadcasts.get())
         val attempts = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
-        assertEquals(stored.raw.toHex(), attempts.first().refusedCancel)
+        assertEquals(listOf(stored.raw.toHex()), attempts.first().refusedCancels)
+    }
+
+    /**
+     * PR #3301 review (lanes A and B, finding 1): the node's refusal of a cancel signed on Lensly in this flow keeps its bytes with the send's attempt as
+     * refused, so a cancel planned again after a second refusal never asks Lensly to sign those bytes again.
+     */
+    @Test
+    fun aCancelSignedOnLenslyThatTheNodeRefusesStaysWithTheSendAsRefused() {
+        val (cancel, first) = cancelOfStoredSend()
+        showFlow(cancel, first, AtomicInteger(), network = { throw nodeRefusal("replacement transaction underpriced") })
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Was Not Sent") }
+
+        val signature = TxSigner.signatureOf(cancel.payload, EvmSigned(cancel.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+        val raw = checkNotNull(cancel.tx.encodeSigned(signature))
+        val refused = refusedCancelsOf(runBlocking { store.attempts(send.sendId) })
+        assertContentEquals(raw, refused.single())
+        assertEquals(cancel.maxFeePerGas + BigInteger.ONE, EvmCancel.unlike(cancel, refused).maxFeePerGas, "the cancel planned again is never these bytes")
     }
 
     /** Decision 2026-12-07 (frame presign-low): blocks take more than the stored cap, so the review offers a new cancel signed on Lensly first. */

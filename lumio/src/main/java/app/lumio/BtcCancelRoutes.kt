@@ -40,7 +40,7 @@ import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.TxAttemptStore
-import app.lumio.data.tx.refusedCancelOf
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -100,7 +100,7 @@ private sealed interface BtcCancelLoad {
         val confirmed: suspend () -> Boolean,
         val stored: BtcSignedCancel?,
         val storedCopy: BtcCancelCopy?,
-        val refused: ByteArray?,
+        val refused: List<ByteArray>,
     ) : BtcCancelLoad
 
     class Failed(val notice: String) : BtcCancelLoad
@@ -162,9 +162,9 @@ internal fun BtcCancelRoute(
                 val least = BtcCancel.leastRate(probe, attempts)
                 val start = ReplacementFee.bitcoinCancelRate(stopRate(suggested, FeeStop.Fast), attempts, probe.vsize) ?: error("No rate replaces the send.")
                 val own = sendAccountNameOf(wallet, wallet.bitcoinNames, index, wallet.bitcoinPlaceAt(index))
-                // A cancel an endpoint refused is never planned again byte for byte (#3294).
-                val refused = refusedCancelOf(attempts)
-                val cancel = BtcCancel.unlike(planAt(start), refused)
+                // The cancels the node refused, which the review never shows again byte for byte (BtcCancelFlow, #3294).
+                val refused = refusedCancelsOf(attempts)
+                val cancel = planAt(start)
                 val recipient = BtcCancel.sendOf(cancel, attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, BITCOIN_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
@@ -254,8 +254,10 @@ private sealed interface BtcCancelStep {
  * [broadcastStored], with no Lensly trip. When its fee is low now, the review offers a new cancel signed on Lensly first, and Send the Signed Cancel Now
  * sends the stored one. The node's own refusal of the stored bytes drops them from the send's attempt, and Try Again opens a new cancel signed on Lensly.
  *
- * No cancel the fee sheet plans, or Try Again opens, is the transaction of [refused], the signed bytes of the cancel Lensly signed with the send once an
- * endpoint refused them, or of the stored cancel once the node refused it in this flow: such a cancel pays 1 sat more ([BtcCancel.unlike], #3294).
+ * No cancel the review opens with, the fee sheet plans, or Try Again opens, is the transaction of [refused], the signed bytes of every cancel of the send
+ * the node refused, or of the stored cancel once the node refused it in this flow: such a cancel pays more, 1 sat per step ([BtcCancel.unlike], #3294).
+ * When that would leave its output below the dust limit, the review shows the dust words and keeps Cancel This Send off (Decision 2026-12-10). The
+ * node's refusal of a cancel signed on Lensly here keeps its bytes with the send ([btcCancelMachine]).
  */
 @Composable
 internal fun BtcCancelFlow(
@@ -275,14 +277,16 @@ internal fun BtcCancelFlow(
     stored: BtcSignedCancel? = null,
     storedCopy: BtcCancelCopy? = null,
     broadcastStored: suspend (BtcSignedCancel) -> String = { error("No cancel was stored with this send.") },
-    refused: ByteArray? = null,
+    refused: List<ByteArray> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
-    var cancel by remember { mutableStateOf(start) }
-    // The signed bytes an endpoint refused, which no cancel planned here may be: those of an earlier refusal, then the stored cancel's once refused.
+    val opening = remember { runCatching { BtcCancel.unlike(start, refused) } }
+    var cancel by remember { mutableStateOf(opening.getOrDefault(start)) }
+    // The signed bytes the node refused, which no cancel planned here may be: those of earlier refusals, then the stored cancel's once refused.
     var refusedBytes by remember { mutableStateOf(refused) }
-    // Why the rate the fee sheet applied cannot be planned, such as an output below the dust limit; the review keeps the last cancel that could.
-    var refusal by remember { mutableStateOf<String?>(null) }
+    // Why the cancel cannot be planned, such as an output below the dust limit, at the rate the fee sheet applied or once it pays more than a refused
+    // cancel; the review keeps the last cancel that could, or the one it opened with, and Cancel This Send stays off.
+    var refusal by remember { mutableStateOf(opening.exceptionOrNull()?.let { BtcCancel.notice(it, CANCEL_PREPARE_FAILED) }) }
     var step by remember { mutableStateOf<BtcCancelStep>(if (stored != null && storedCopy != null) BtcCancelStep.Presigned else BtcCancelStep.Review) }
     var sheetOpen by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -310,7 +314,7 @@ internal fun BtcCancelFlow(
                     notice = if (error is IllegalArgumentException) error.message ?: CANCEL_SIGNATURE_FAILED else CANCEL_SIGNATURE_FAILED
                 },
                 onSuccess = { paired ->
-                    val machine = btcCancelMachine(paired, scanning.cancel, broadcast, sendConfirmed, attempts)
+                    val machine = btcCancelMachine(paired, scanning.cancel, Transaction.write(paired.value.tx), broadcast, sendConfirmed, attempts)
                     step = BtcCancelStep.Sending(machine, copyOf(scanning.cancel), machine.signedAtMs)
                     machine.submit()
                 },
@@ -449,7 +453,7 @@ internal fun BtcCancelFlow(
             onTryAgain = {
                 if (now.machine.state.value.let { it is SubmitState.Failed && !it.retryable }) {
                     // The node refused the stored cancel: the new cancel is never its transaction (#3294).
-                    if (now.stored) refusedBytes = stored?.let { Transaction.write(it.tx) } ?: refusedBytes
+                    if (now.stored) stored?.let { refusedBytes = refusedBytes + Transaction.write(it.tx) }
                     runCatching { BtcCancel.unlike(cancel, refusedBytes) }
                         .onSuccess { cancel = it }
                         .onFailure { error -> refusal = BtcCancel.notice(error, CANCEL_PREPARE_FAILED) }
@@ -469,25 +473,39 @@ internal fun BtcCancelFlow(
 }
 
 /**
- * The submission of the signed cancel [signed] of [cancel]: one broadcast through [broadcast], at once, which, when the server refuses it, reads whether
- * an attempt of the send confirmed meanwhile ([BtcCancel.broadcast]). Once the network takes it, it is stored in [attempts] as the send's next attempt,
- * of kind CANCEL. A failure reads as [BtcCancel.failure] says.
+ * The submission of the signed cancel [signed] of [cancel], whose signed bytes are [raw]: one broadcast through [broadcast], at once, which, when the
+ * server refuses it, reads whether an attempt of the send confirmed meanwhile ([BtcCancel.broadcast]). Once the network takes it, it is stored in
+ * [attempts] as the send's next attempt, of kind CANCEL. The node's own refusal ([BtcCancel.refusedByNode]) keeps [raw] with the send, so no cancel
+ * planned again is those bytes (#3294). A failure reads as [BtcCancel.failure] says.
  */
 internal fun <S> btcCancelMachine(
     signed: S,
     cancel: BtcSendPlan,
+    raw: ByteArray,
     broadcast: suspend (S) -> String,
     sendConfirmed: suspend () -> Boolean,
     attempts: TxAttemptStore,
-): SubmitMachine<S, String> = SubmitMachine(
-    signed = signed,
-    broadcast = { now ->
-        withContext(Dispatchers.IO) {
-            BtcCancel.broadcast(sendConfirmed) { broadcast(now) }.also { txid -> attempts.recordBtcBroadcast(cancel, txid, AttemptKind.CANCEL) }
-        }
-    },
-    describe = BtcCancel::failure,
-)
+): SubmitMachine<S, String> {
+    var mayHaveLeft = false
+    return SubmitMachine(
+        signed = signed,
+        broadcast = { now ->
+            withContext(Dispatchers.IO) {
+                val txid = try {
+                    BtcCancel.broadcast(sendConfirmed) { broadcast(now) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
+                    if (BtcCancel.refusedByNode(e, mayHaveLeft)) attempts.keepRefusedCancel(cancel.sendId, raw)
+                    throw e
+                }
+                txid.also { attempts.recordBtcBroadcast(cancel, it, AttemptKind.CANCEL) }
+            }
+        },
+        describe = BtcCancel::failure,
+    )
+}
 
 /**
  * The submission of [stored], the cancel Lensly signed with the send (#2806), as it is, at once: as [btcCancelMachine], and a refusal that is final for

@@ -14,7 +14,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
-import app.lumio.data.tx.refusedCancelOf
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.pair.PairFixtures
 import app.lumio.send.SendAccountName
 import com.sparrowwallet.hummingbird.UR
@@ -205,19 +205,19 @@ class BtcCancelPresignedTest {
     @Test
     fun aCancelPlannedAfterTheNodeRefusedTheStoredOneIsNeverTheRefusedBytes() {
         val signed = signedCancel()
-        val attempts = listOf(attemptOf(null).copy(refusedCancel = BtcCancel.presignedCancelOf(signed).raw))
+        val attempts = listOf(attemptOf(null).copy(refusedCancels = listOf(BtcCancel.presignedCancelOf(signed).raw)))
         val sameChange = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = pool.pendingCoins)
         val again = BtcCancel.plan(watch, sameChange, attempts, signed.plan.feeRateSatPerVb)
         assertEquals(signed.tx.txid, again.tx.txid, "at the same rate and change address the plan is the refused transaction")
 
-        val refused = assertNotNull(refusedCancelOf(attempts))
+        val refused = refusedCancelsOf(attempts)
         val next = BtcCancel.unlike(again, refused)
         assertNotEquals(signed.tx.txid, next.tx.txid, "Lensly is never asked for the refused transaction again")
         assertEquals(again.feeSats + 1, next.feeSats)
         assertEquals(again.amountSats - 1, next.tx.txOut.single().amount.sat)
         assertEquals(again.tx.txIn, next.tx.txIn)
         assertEquals(again.tx.txOut.single().publicKeyScript, next.tx.txOut.single().publicKeyScript)
-        assertSame(again, BtcCancel.unlike(again, null))
+        assertSame(again, BtcCancel.unlike(again, emptyList()))
         assertSame(next, BtcCancel.unlike(next, refused))
     }
 

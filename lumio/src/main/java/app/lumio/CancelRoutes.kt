@@ -90,10 +90,12 @@ private const val BROADCAST_FAILED = "The transaction could not be sent. Check t
  * about the bytes and keeps Try Again on them: an endpoint that could not be reached, a provider that refused the request (a rejected key, a chain it
  * does not serve), a balance that can still change, and a failed read before the broadcast, which is marked [NotSent] ([EvmCancel.sendStored]).
  */
-internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFailure {
-    val refused = !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }
-    return SubmitFailure(cancelFailure(error, unknown).message, retryable = !refused)
-}
+internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFailure =
+    SubmitFailure(cancelFailure(error, unknown).message, retryable = !evmNodeRefused(error, unknown))
+
+/** True when [error] is the node's own refusal of the broadcast bytes: a JSON-RPC error answered to their broadcast, with no [unknown] outcome before it. */
+internal fun evmNodeRefused(error: Throwable, unknown: Boolean): Boolean =
+    !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }
 
 /** Drops the refused cancel Lensly signed with the send [sendId] from its attempt (#3174). A failure to write is not raised: the refusal still shows. */
 internal suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
@@ -103,6 +105,20 @@ internal suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
         throw e
     } catch (e: Exception) {
         // The page still shows the refusal, and an endpoint refuses the same bytes again if Cancel offers them.
+    }
+}
+
+/**
+ * Keeps [raw], the signed bytes of a cancel of the send [sendId] that the node refused, with the send's attempt, so no cancel planned again is those bytes
+ * (#3294). A failure to write is not raised: the refusal still shows.
+ */
+internal suspend fun TxAttemptStore.keepRefusedCancel(sendId: String, raw: ByteArray) {
+    try {
+        addRefusedCancel(sendId, raw)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The page still shows the refusal; a cancel planned again may then be these bytes, which the node refuses again.
     }
 }
 
@@ -136,7 +152,7 @@ private sealed interface CancelLoad {
         val stored: StoredCancel?,
         val storedCopy: EvmCancelCopy?,
         val attempts: TxAttemptStore,
-        val refused: ByteArray?,
+        val refused: List<ByteArray>,
     ) : CancelLoad
 
     class Failed(val notice: String) : CancelLoad
@@ -327,9 +343,9 @@ private sealed interface CancelStep {
  * [broadcastStored], with no trip to Lensly; it is stored the same way. When its fee is low now, the review offers a new cancel first. The node's refusal
  * of the stored cancel is never retried with the same bytes ([storedCancelFailure]): Try Again opens the review of a new cancel signed on Lensly.
  *
- * No cancel the review shows is the transaction of [refused], the signed bytes of the cancel Lensly signed with the send once an endpoint refused them,
- * or of the stored cancel once the node refused it in this flow: a fee the sheet applies, or the cancel Try Again opens, that would be one of them has a
- * fee cap 1 wei higher ([EvmCancel.unlike], #3294).
+ * No cancel the review shows is the transaction of [refused], the signed bytes of every cancel of the send the node refused, or of the stored cancel
+ * once the node refused it in this flow: the cancel the review opens with, a fee the sheet applies, or the cancel Try Again opens, that would be one of
+ * them has a higher fee cap, 1 wei per step ([EvmCancel.unlike], #3294). The node's refusal of a cancel signed on Lensly here keeps its bytes with the send.
  */
 @Composable
 internal fun EvmCancelFlow(
@@ -350,11 +366,11 @@ internal fun EvmCancelFlow(
     stored: StoredCancel? = null,
     storedCopy: EvmCancelCopy? = null,
     broadcastStored: suspend (StoredCancel) -> String = { error("No cancel was stored with this send.") },
-    refused: ByteArray? = null,
+    refused: List<ByteArray> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(EvmCancel.unlike(start, refused)) }
-    // The signed bytes an endpoint refused, which no cancel the review shows may be: those of an earlier refusal, then the stored cancel's once refused.
+    // The signed bytes the node refused, which no cancel the review shows may be: those of earlier refusals, then the stored cancel's once refused.
     var refusedBytes by remember { mutableStateOf(refused) }
     var step by remember { mutableStateOf<CancelStep>(if (stored != null && storedCopy != null) CancelStep.Presigned else CancelStep.Review) }
     var sheetOpen by remember { mutableStateOf(false) }
@@ -410,10 +426,21 @@ internal fun EvmCancelFlow(
                 },
                 onSuccess = { paired ->
                     val send = checkingNonce(signing.nonce, copyOf(signing), broadcast)
+                    var mayHaveLeft = false
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signed ->
-                            send(signed).also { txid -> withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, txid, AttemptKind.CANCEL) } }
+                            val txid = try {
+                                send(signed)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // The node's refusal of these bytes stays with the send, so no cancel planned again is them (#3294).
+                                mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
+                                if (evmNodeRefused(e, mayHaveLeft)) withContext(Dispatchers.IO) { attempts.keepRefusedCancel(signed.value.send.sendId, signed.value.raw) }
+                                throw e
+                            }
+                            txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, it, AttemptKind.CANCEL) } }
                         },
                         describe = ::cancelFailure,
                     )
@@ -603,7 +630,7 @@ internal fun EvmCancelFlow(
                             scope.launch { now.machine.submit() }
                         } else {
                             // The node refused the stored cancel: the new cancel is never its transaction (#3294).
-                            if (now.stored) refusedBytes = stored?.raw ?: refusedBytes
+                            if (now.stored) stored?.let { refusedBytes = refusedBytes + it.raw }
                             cancel = EvmCancel.unlike(cancel, refusedBytes)
                             step = CancelStep.Review
                         }

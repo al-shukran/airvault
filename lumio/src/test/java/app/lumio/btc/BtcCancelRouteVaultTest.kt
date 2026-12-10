@@ -31,6 +31,7 @@ import app.lensly.core.wallet.toHex
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.BtcCancelRoute
+import app.lumio.addressStatsOf
 import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.data.MonotonicClock
@@ -42,7 +43,12 @@ import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.provider.FeeEstimates
+import app.lumio.data.sched.Priority
 import app.lumio.data.tx.recordBroadcast
+import app.lumio.send.cancel.ReplacementFee
+import app.lumio.ui.send.FeeStop
+import app.lumio.ui.send.stopRate
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
@@ -136,10 +142,39 @@ class BtcCancelRouteVaultTest {
         compose.onAllNodesWithText("The send does not hold its amount.").assertCountEquals(0)
     }
 
+    /**
+     * PR #3301 review (lane A, finding 2): the route hands the cancels the node refused to the flow. With the transaction the route plans stored as
+     * refused, the review opens with the cancel that pays 1 sat more, never the refused one.
+     */
+    @Test
+    fun theRouteNeverOpensWithACancelTheNodeRefused() {
+        val opened = openVaultWithPendingSend(withAmount = true)
+        val planned = plannedCancel(opened)
+        val vault = checkNotNull(opened.gate.sessionAttachment() as? LumioVault)
+        runBlocking { vault.attempts.addRefusedCancel(SEND_ID, Transaction.write(planned.tx)) }
+        showRoute(opened)
+
+        awaitText(btcText(planned.feeSats + 1))
+        compose.onAllNodesWithText(btcText(planned.feeSats)).assertCountEquals(0)
+    }
+
+    /** The cancel the route plans for [opened], read the way the route reads it: the account's coins, the Fast rate raised to replace the send. */
+    private fun plannedCancel(opened: Opened): BtcSendPlan = runBlocking {
+        val vault = checkNotNull(opened.gate.sessionAttachment() as? LumioVault)
+        val net = BtcNetwork.TESTNET4.networkId()
+        val reads = scheduler()
+        val attempts = vault.attempts.attempts(SEND_ID)
+        val spendable = BtcSend.spendable(watch, reads, vault.addressStatsOf(net))
+        val suggested = BtcSend.feeSuggestion(runCatching { reads.run(FeeEstimates(net), Priority.FOREGROUND) }.getOrNull()).satPerVb
+        val probe = BtcCancel.plan(watch, spendable, attempts, BtcSendInput.feeRate("1"))
+        val start = checkNotNull(ReplacementFee.bitcoinCancelRate(stopRate(suggested, FeeStop.Fast), attempts, probe.vsize))
+        BtcCancel.plan(watch, spendable, attempts, start)
+    }
+
     private class Opened(val gate: VaultGate, val walletId: String)
 
-    /** A vault paired with the testnet4 account, holding the pending send [SEND_ID] as its first attempt, stored without its amount. */
-    private fun openVaultWithPendingSend(): Opened = runBlocking {
+    /** A vault paired with the testnet4 account, holding the pending send [SEND_ID] as its first attempt, stored with its amount when [withAmount]. */
+    private fun openVaultWithPendingSend(withAmount: Boolean = false): Opened = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertIs<CreateResult.Created>(vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
@@ -153,6 +188,7 @@ class BtcCancelRouteVaultTest {
         store.recordBroadcast(
             SEND_ID, watch.receiveAddress(0), BtcNetwork.TESTNET4.networkId(), PENDING_TXID, BigInteger.valueOf(282L),
             AttemptSlot.Bitcoin(listOf(outpointOf(coin))), AttemptKind.SEND, feeDetail = AttemptFeeDetail.Bitcoin(141L),
+            amount = BigInteger.valueOf(99_000L).takeIf { withAmount }, recipient = watch.receiveAddress(1).takeIf { withAmount },
         )
         Opened(gate, wallet.id)
     }

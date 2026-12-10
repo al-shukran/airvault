@@ -100,10 +100,10 @@ data class SendAttempt(
     /** The cancel Lensly signed with this attempt's send, or null when it signed none. */
     val presignedCancel: PresignedCancel? = null,
     /**
-     * The signed bytes, as lowercase hex without 0x, of the cancel Lensly signed with this attempt's send once an endpoint refused them
-     * ([TxAttemptStore.dropPresignedCancel], #3294), or null. A cancel planned for the send never has these bytes.
+     * The signed bytes, each as lowercase hex without 0x, of every cancel of this attempt's send that the node refused ([TxAttemptStore.dropPresignedCancel],
+     * [TxAttemptStore.addRefusedCancel], #3294), oldest first. A cancel planned for the send never has any of these bytes.
      */
-    val refusedCancel: String? = null,
+    val refusedCancels: List<String> = emptyList(),
 )
 
 /**
@@ -144,15 +144,12 @@ private data class AttemptPayload(
     val sendId: String? = null,
     val account: String? = null,
     val presignedCancel: PresignedCancel? = null,
-    val refusedCancel: String? = null,
+    val refusedCancels: List<String> = emptyList(),
 )
 
-/**
- * The signed bytes of the cancel Lensly signed with the send whose broadcasts are [attempts], once an endpoint refused them ([SendAttempt.refusedCancel],
- * #3294), or null when no endpoint refused them.
- */
-fun refusedCancelOf(attempts: List<SendAttempt>): ByteArray? =
-    attempts.firstNotNullOfOrNull { it.refusedCancel }?.let { runCatching { Numeric.hexStringToByteArray(it) }.getOrNull() }
+/** The signed bytes of every cancel the node refused of the send whose broadcasts are [attempts] ([SendAttempt.refusedCancels], #3294). */
+fun refusedCancelsOf(attempts: List<SendAttempt>): List<ByteArray> =
+    attempts.flatMap { it.refusedCancels }.mapNotNull { runCatching { Numeric.hexStringToByteArray(it) }.getOrNull() }
 
 /**
  * The broadcast attempts of each send, in Room. A send's ID is random, made when the send is prepared, and both are stored as keyed hashes, so the table
@@ -255,16 +252,31 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 
     /**
      * Removes the cancel Lensly signed with the send [sendId] from its attempts (#3174). An endpoint refused those bytes, so Cancel never offers them
-     * again and runs a new cancel signed on Lensly. The bytes stay as the attempt's [SendAttempt.refusedCancel], so a cancel planned again never asks
+     * again and runs a new cancel signed on Lensly. The bytes join the attempt's [SendAttempt.refusedCancels], so a cancel planned again never asks
      * Lensly to sign them again (#3294). Everything else in each attempt stays as it was.
      */
     suspend fun dropPresignedCancel(sendId: String) {
         for (row in dao.rowsOf(sendKeyOf(sendId))) {
-            val payload = payloadOf(row)?.takeIf { it.presignedCancel != null } ?: continue
-            val refused = payload.copy(presignedCancel = null, refusedCancel = payload.presignedCancel?.raw)
-            val plain = json.encodeToString(AttemptPayload.serializer(), refused).encodeToByteArray()
-            dao.replacePayload(row.sendKey, row.attemptIndex, Aead.seal(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), plain))
+            val payload = payloadOf(row) ?: continue
+            val kept = payload.presignedCancel ?: continue
+            replace(row, payload.copy(presignedCancel = null, refusedCancels = payload.refusedCancels + kept.raw))
         }
+    }
+
+    /**
+     * Keeps [raw], the signed bytes of a cancel of the send [sendId] that the node refused, with the send's first attempt ([SendAttempt.refusedCancels]),
+     * so a cancel planned again never asks Lensly to sign them again (#3294). Bytes kept already are not kept twice.
+     */
+    suspend fun addRefusedCancel(sendId: String, raw: ByteArray) {
+        val hex = Numeric.toHexStringNoPrefix(raw)
+        val row = dao.rowsOf(sendKeyOf(sendId)).firstOrNull() ?: return
+        val payload = payloadOf(row) ?: return
+        if (hex !in payload.refusedCancels) replace(row, payload.copy(refusedCancels = payload.refusedCancels + hex))
+    }
+
+    private suspend fun replace(row: TxAttemptRow, payload: AttemptPayload) {
+        val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
+        dao.replacePayload(row.sendKey, row.attemptIndex, Aead.seal(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), plain))
     }
 
     private fun payloadOf(row: TxAttemptRow): AttemptPayload? = try {
@@ -297,7 +309,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             sendId = payload.sendId,
             account = payload.account,
             presignedCancel = payload.presignedCancel,
-            refusedCancel = payload.refusedCancel,
+            refusedCancels = payload.refusedCancels,
         )
     } catch (e: GeneralSecurityException) {
         null
