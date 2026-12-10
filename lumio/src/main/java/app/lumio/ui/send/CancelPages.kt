@@ -249,6 +249,78 @@ internal class AlgorandCancelCopy(
 }
 
 /**
+ * What the review, the code and the sent page of a Bitcoin cancel say (frames cancel-btc, csent-btc), as text (#2805 T4). [amount] is the send's amount
+ * with its symbol, and [attempt] the number of the send's attempt shown, with its fee [sendFeeText] at [sendRate] sat/vB. [recipient] is the send's
+ * recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines, and [lenslyName] is the
+ * name Lensly's review shows for it, null when the pairing does not show it. The cancel spends the send's [coins] and pays [cancelAmount] back to the
+ * account at [cancelFee], [cancelRate] sat/vB; [above] says its fee is above every attempt's. [lenslyAmount] and [lenslyFee] are the cancel's amount
+ * and fee as Lensly's review prints them. [coinsRow] is the send review's Coins row value for the held coins among them, null when it spends none.
+ */
+internal class BtcCancelCopy(
+    override val amount: String,
+    val attempt: Int,
+    val sendFeeText: String,
+    val sendRate: String,
+    override val recipient: String,
+    val recipientName: String?,
+    override val ownName: String,
+    val lenslyName: String?,
+    val coins: Int,
+    val cancelAmount: String,
+    override val cancelFee: String,
+    val cancelRate: String,
+    val above: Boolean,
+    val lenslyAmount: String,
+    val lenslyFee: String,
+    override val network: String,
+    val coinsRow: String? = null,
+) : CancelCopy {
+    /** The coins as a count: "1 coin" or "2 coins". */
+    private val coinCount: String get() = if (coins == 1) "1 coin" else "${coins} coins"
+
+    /** The coins as a whole, as the frame's "Both coins" writes two: "The coin", "Both coins" or "All 3 coins". */
+    private val allCoins: String
+        get() = when (coins) {
+            1 -> "The coin"
+            2 -> "Both coins"
+            else -> "All ${coins} coins"
+        }
+
+    override val heading: String get() = "Cancel Your ${amount} Send?"
+
+    /** The review's first line. It says the fee is higher only while the cancel's fee is above the send's, as [feeDetail] does. */
+    override val intro: String
+        get() = "Lumio spends the same ${coinCount} as your send, back to your own address" + (if (above) ", with a higher fee" else "") +
+            ". Only one of the two can confirm."
+    override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
+    override val sendFee: String get() = "Fee ${sendFeeText} · ${sendRate} sat/vB"
+    override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
+    override val cancelValue: String get() = cancelAmount
+    override val cancelTo: String get() = "${allCoins}, less the fee, to ${isolated(ownName)}, your own address"
+    override val slotLabel: String get() = "Same Coins"
+    override val slotValue: String get() = if (coins == 1) "1 Coin" else "${coins} Coins"
+    override val slotDetail: String get() = if (coins == 1) "The coin your send spends" else "The coins your send spends"
+    override val feeDetail: String get() = "${cancelRate} sat/vB" + if (above) ", above your send's ${sendRate} sat/vB" else ""
+    override val cancelWins: String
+        get() = "The ${amount} stays with you: ${cancelAmount} comes back to ${isolated(ownName)}, ${allCoins.lowercase()} less the cancel's fee."
+    override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
+    override val fact: String get() = FACT
+
+    /**
+     * It names the account only by [lenslyName], as Lensly's review shows it, and the amount and fee as Lensly prints them (Decision 2026-12-10, #2805
+     * OPEN-1).
+     */
+    override val lenslyShows: String
+        get() = "Lensly shows: send ${lenslyAmount} back to " + (lenslyName?.let(::isolated) ?: "your account") + ", fee ${lenslyFee}."
+    override val sentSummary: String get() = "If it confirms first, your ${amount} send to ${groupAddress(recipient)} can no longer confirm."
+    override val staysTitle: String get() = "${amount} Stays With You"
+
+    companion object {
+        const val FACT = "The higher fee most likely wins, but if a block already holds your send, the cancel is refused."
+    }
+}
+
+/**
  * The cancel review of a pending send (frames cancel-eth, cancel-usdc, cancel-algo): what the cancel sends, in which slot, at what fee, and what happens if
  * either one confirms first. Every field is filled; only the fee changes, through [onChangeFee], which a chain with no fee sheet leaves null, and then no
  * Change Fee shows. [onCancel] goes on to Lensly, and Go Back leaves. A [refusal] shows under the fee and keeps Cancel This Send off (#3049).
@@ -322,6 +394,8 @@ internal fun CancelReviewPage(
         if (evm?.low == true) LowFeeNote(body = evm.lowBody)
         CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo)
         CancelFact(label = copy.slotLabel, value = copy.slotValue, detail = copy.slotDetail)
+        // The held coins the send spent, which the owner confirmed for it: the send review's Coins row, with no tick (Decision 2026-12-10).
+        (copy as? BtcCancelCopy)?.coinsRow?.let { CancelFact(label = "Coins", value = it, detail = null, mono = false) }
         CancelFact(label = EvmCancelCopy.FEE, value = copy.cancelFee, detail = copy.feeDetail) {
             if (evm?.presigned == true) return@CancelFact
             onChangeFee?.let { change ->

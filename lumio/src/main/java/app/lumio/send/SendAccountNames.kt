@@ -17,11 +17,12 @@ internal class SendAccountName(val label: String, val lenslyName: String?)
 
 /**
  * The name of account [index] of [wallet], whose pairing named that chain's accounts [names] in account order ([PairedWallet.solanaNames] or
- * [PairedWallet.algorandNames]). An empty name or the Auto-Name cut as the pairing cuts it ([PairRecords.cutAutoName]) is the Auto-Name.
+ * [PairedWallet.algorandNames]). An empty name or the Auto-Name cut as the pairing cuts it ([PairRecords.cutAutoName]) is the Auto-Name. The Auto-Name
+ * numbers the account by [place]: its index, except for a Bitcoin account, which its path numbers ([PairedWallet.bitcoinPlaceAt]).
  */
-internal fun sendAccountNameOf(wallet: PairedWallet, names: List<String?>, index: Int): SendAccountName {
-    val sent = names.getOrNull(index)?.takeUnless { it.isEmpty() || it == PairRecords.cutAutoName(wallet.autoNameBase, index) }
-    return SendAccountName(sent ?: autoAccountName(wallet.autoNameBase, index), sent)
+internal fun sendAccountNameOf(wallet: PairedWallet, names: List<String?>, index: Int, place: Int = index): SendAccountName {
+    val sent = names.getOrNull(index)?.takeUnless { it.isEmpty() || it == PairRecords.cutAutoName(wallet.autoNameBase, place) }
+    return SendAccountName(sent ?: autoAccountName(wallet.autoNameBase, place), sent)
 }
 
 /**

@@ -153,16 +153,17 @@ class ReplacementFeeTest {
     }
 
     @Test
-    fun twoPendingBitcoinAttemptsSumTheirFees() {
+    fun twoAttemptsOfOneSendArePaidAboveTheHigherNotTheirSum() {
+        // Any two attempts of one send spend a coin in common, so a pool holds only one of them (PR #3244 review): the cancel beats the higher fee.
         val attempts = listOf(btc(627, 209), btc(1_200, 209, index = 1))
-        assertEquals(627L + 1_200L + 178L, ReplacementFee.bitcoinMinimumFee(attempts, 178))
-        // 2,005 sat over 178 vB is 11.26 sat/vB, so 12.
-        assertEquals(12.0, ReplacementFee.bitcoinCancelRate(3.0, attempts, 178))
+        assertEquals(1_200L + 178L, ReplacementFee.bitcoinMinimumFee(attempts, 178))
+        // 1,378 sat over 178 vB is 7.74 sat/vB, so 8.
+        assertEquals(8.0, ReplacementFee.bitcoinCancelRate(3.0, attempts, 178))
     }
 
     @Test
     fun theBitcoinRateRuleIsMetForTheHighestRateAttempt() {
-        // A small attempt at 50 sat/vB: the summed fee (1,000 + 500 + 100 = 1,600) is below 50 sat/vB over 100 vB (5,000), so the rate rule decides.
+        // A small attempt at 50 sat/vB: the higher fee plus 1 sat/vB (1,000 + 100 = 1,100) is below 50 sat/vB over 100 vB (5,000), so the rate rule decides.
         assertEquals(5_001L, ReplacementFee.bitcoinMinimumFee(listOf(btc(1_000, 200), btc(500, 10, index = 1)), 100))
     }
 

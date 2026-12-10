@@ -1,0 +1,1 @@
+The Provider page shows the Limits row of its approved frame: "Needs an API key" for a provider that needs a key with none saved, "Shared public limit" for one that works without a key, and no row while a key is saved.
