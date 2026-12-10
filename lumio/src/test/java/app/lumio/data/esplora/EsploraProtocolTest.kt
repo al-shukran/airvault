@@ -463,6 +463,34 @@ class EsploraProtocolTest {
     fun aConfirmedSpendOfMoreThanWasFundedIsRefused(): Unit = runBlocking {
         reply(200, addressJson(chain = side(fundedSum = 1_000, spentSum = 1_001)))
         assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+
+        // A pending receive makes the combined balance positive, so only the confirmed check refuses it (#3333).
+        reply(200, addressJson(chain = side(fundedSum = 1_000, spentSum = 1_001), mempool = side(fundedSum = 5_000)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    /**
+     * A transaction count is accepted only in 0..Int.MAX_VALUE (#3333): a negative count, or one past it, such as a count that would wrap the sum
+     * of both sides and read a used address as unused, is refused.
+     */
+    @Test
+    fun aTransactionCountOutsideZeroToIntMaxIsRefused(): Unit = runBlocking {
+        val past = Int.MAX_VALUE.toLong() + 1
+        val refused = listOf(
+            addressJson(chain = side(txCount = -1)),
+            addressJson(mempool = side(txCount = -1)),
+            addressJson(chain = side(txCount = past)),
+            addressJson(mempool = side(txCount = past)),
+            addressJson(chain = side(fundedSum = 1_000, txCount = Long.MAX_VALUE), mempool = side(txCount = 1)),
+        )
+        for (answer in refused) {
+            reply(200, answer)
+            assertFailsWith<ProviderError.Unreadable>(answer) { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+        }
+        reply(200, addressJson(chain = side(txCount = Int.MAX_VALUE.toLong()), mempool = side(txCount = Int.MAX_VALUE.toLong())))
+        assertTrue(EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).used)
+        reply(200, addressJson())
+        assertFalse(EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).used)
     }
 
     @Test

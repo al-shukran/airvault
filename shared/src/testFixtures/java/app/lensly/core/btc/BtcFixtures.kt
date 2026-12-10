@@ -50,7 +50,7 @@ object BtcFixtures {
     /**
      * An unsigned PSBT that spends each spend's output 0 and pays [outputs]. Each input carries the previous transaction
      * unless [withPreviousTransaction] is false, in which case only the witness UTXO is carried. [sighash] applies to every input.
-     * [sequence] is every input's nSequence (replace-by-fee by default), and [lockTime] is the transaction's nLockTime.
+     * [sequence] is every input's nSequence (replace-by-fee by default), [lockTime] is the transaction's nLockTime, and [version] its version.
      */
     fun psbt(
         spends: List<Spend>,
@@ -59,9 +59,10 @@ object BtcFixtures {
         withPreviousTransaction: Boolean = true,
         sequence: Long = 0xFFFFFFFDL,
         lockTime: Long = 0L,
+        version: Long = 2L,
     ): Psbt {
         val tx = Transaction(
-            version = 2,
+            version = version,
             txIn = spends.map { TxIn(OutPoint(it.funding.hash, 0L), ByteVector.empty, sequence) },
             txOut = outputs,
             lockTime = lockTime,

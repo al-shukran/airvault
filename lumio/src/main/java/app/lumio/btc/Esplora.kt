@@ -101,17 +101,14 @@ internal object EsploraParse {
         val chain = side(root.obj("chain_stats"))
         val mempool = side(root.obj("mempool_stats"))
         // A mempool side may spend more than it funds (a pending spend of confirmed coins), but the confirmed chain may not, and the total may not be
-        // negative. No address holds more than every coin, so the confirmed, the unconfirmed and the combined balance stay inside the money range.
-        // The sums are exact.
+        // negative. No address holds more than every coin, so the combined balance stays inside the money range. Each sum is in 0..MAX_SATS
+        // ([sats]), so the confirmed balance is at most MAX_SATS and the unconfirmed one inside the money range either way: one check per bound
+        // that can fail, each pinned by its own test (#3333). The sums are exact.
         val confirmed = Math.subtractExact(chain.fundedSum, chain.spentSum)
         val combined = Math.addExact(confirmed, Math.subtractExact(mempool.fundedSum, mempool.spentSum))
         require(confirmed >= 0) { "the confirmed spend is more than was funded" }
-        require(confirmed <= MAX_SATS) { "the confirmed balance is out of range" }
         require(combined >= 0) { "the balance is negative" }
         require(combined <= MAX_SATS) { "the balance is out of range" }
-        requireAmount(chain.net, "the confirmed balance")
-        requireUnconfirmed(mempool.net, "the unconfirmed balance")
-        requireBalance(chain.net + mempool.net, "the balance")
         EsploraAddressStats(chain, mempool)
     }
 
@@ -218,7 +215,7 @@ internal object EsploraParse {
         fundedSum = o.sats("funded_txo_sum"),
         spentCount = o.long("spent_txo_count"),
         spentSum = o.sats("spent_txo_sum"),
-        txCount = o.long("tx_count"),
+        txCount = o.long("tx_count").also { require(it in 0..Int.MAX_VALUE) { "tx_count out of range" } },
     )
 
     /** A transaction whose inputs, or whose outputs, add up past the coin supply is not real: it is refused, so no sum after it can overflow. */
