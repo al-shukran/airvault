@@ -90,7 +90,7 @@ class PairRecordsTest {
 
     @Test
     fun aPairingThatAnnouncesTheFeatureIsStoredAndAReleasedCodeClearsIt() {
-        val released = PairImport.of(scanned(LabelledPairingGolden.FRAMES))
+        val released = PairImport.of(scanned(LabelledPairingGolden.LENSLY_1_3_0_FRAMES))
         assertFalse("a code from Lensly 1.3.0 announces no feature", released.signsCancel)
 
         PairedWallets.save(session, released.copy(signsCancel = true), nowMs = 1L)

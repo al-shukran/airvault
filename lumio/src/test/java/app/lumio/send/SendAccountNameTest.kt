@@ -2,7 +2,6 @@ package app.lumio.send
 
 import androidx.compose.ui.text.AnnotatedString
 import app.lensly.app.autoAccountName
-import app.lensly.app.isolated
 import app.lumio.data.net.Networks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
@@ -14,8 +13,8 @@ import org.junit.Test
 
 /**
  * How the Algorand and Solana send pages name the sending account (#3159). Lensly names account N by its Display Name, else "<base> N" counted from 0.
- * The heading Lensly is said to show names the account only by a name the pairing carries, since Lensly pairs these accounts with their Auto-Name
- * whatever Display Name it shows (#3155).
+ * The heading Lensly is said to show names no account: a released Lensly pairs these accounts with their Auto-Name whatever Display Name it shows, and
+ * a carried name can be renamed on Lensly after the pairing (#3155).
  */
 class SendAccountNameTest {
 
@@ -66,11 +65,8 @@ class SendAccountNameTest {
     }
 
     @Test
-    fun theHeadingNamesTheAccountOnlyByLenslysName() {
-        val bob = AnnotatedString("Bob")
-
-        assertEquals("Send 1.5 SOL to Bob?", sendHeading("1.5 SOL", null, bob).text)
-        assertEquals("Send 1.5 SOL from ${isolated("Savings")} to Bob?", sendHeading("1.5 SOL", "Savings", bob).text)
+    fun theHeadingNamesNoAccount() {
+        assertEquals("Send 1.5 SOL to Bob?", sendHeading("1.5 SOL", AnnotatedString("Bob")).text)
     }
 
     private fun walletOf(solanaNames: List<String?>, algorandNames: List<String?>, base: String = BASE) = PairedWallet(

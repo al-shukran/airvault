@@ -212,7 +212,7 @@ class PairedWalletsV1_1RecordsTest {
     @Test
     fun aCodeFromLensly1_3_0KeepsItsAutoNameBase() {
         val scanner = UrScanner()
-        LabelledPairingGolden.FRAMES.forEach { scanner.receive(it) }
+        LabelledPairingGolden.LENSLY_1_3_0_FRAMES.forEach { scanner.receive(it) }
 
         PairedWallets.save(session, PairImport.of(requireNotNull(scanner.result())), nowMs = 1L)
         val wallet = PairedWallets.list(session).single()

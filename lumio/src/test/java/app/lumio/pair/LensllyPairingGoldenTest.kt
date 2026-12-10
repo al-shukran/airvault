@@ -52,6 +52,21 @@ class LensllyPairingGoldenTest {
         assertEquals(Triple("Savings 1", null, null), named[unnamed].let { Triple(it.name, it.label, it.group) })
     }
 
+    /**
+     * Lensly's review names Solana and Algorand account 0 by account 0's Display Name, and the pairing now carries that name with its label and
+     * group (#3155). A code from released Lensly 1.3.0 carries the Auto-Names, which Lumio reads as before.
+     */
+    @Test
+    fun lumioReadsTheSolanaAndAlgorandDisplayNamesLenslyShows() {
+        val payload = imported()
+        val released = imported(LabelledPairingGolden.LENSLY_1_3_0_FRAMES)
+
+        for (namespace in listOf(Networks.SOLANA, Networks.ALGORAND)) {
+            assertEquals(namespace, listOf(Triple("Cold", "vault", "Long term")), PairImport.accountsOf(payload, namespace).map { Triple(it.name, it.label, it.group) })
+            assertEquals(namespace, listOf(Triple("Savings 0", null, null)), PairImport.accountsOf(released, namespace).map { Triple(it.name, it.label, it.group) })
+        }
+    }
+
     /** The place, among the Bitcoin accounts of [payload], of the mainnet account on [scriptType] at account [index]. */
     private fun keyOf(accounts: List<app.lensly.core.btc.BtcWatchOnlyAccount>, scriptType: ScriptType, index: Int): Int {
         val key = accounts.indexOfFirst {

@@ -131,7 +131,6 @@ object AlgorandCancel {
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
             recipientName = recipientName,
             ownName = own.label,
-            lenslyName = own.lenslyName,
             leaseStart = leaseStartOf(lease),
             lastValid = cancel.lastValid.toLong(),
             cancelFee = algoOf(cancel.fee),

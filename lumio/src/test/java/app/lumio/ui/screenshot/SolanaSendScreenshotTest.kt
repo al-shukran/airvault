@@ -21,6 +21,7 @@ import fr.acinq.bitcoin.Base58
 import app.lensly.ui.components.groupAddress
 import app.lumio.send.solana.SETUP_SIGN_TEXT
 import app.lumio.ui.send.SendAmountPage
+import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.send.SummaryRow
@@ -143,7 +144,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReview() = compose.lumioSnapshot("solana_send_review") {
         SendReviewPage(
-            heading = sendHeading("1.5 SOL", null, AnnotatedString(groupAddress(recipientText))),
+            heading = sendHeading("1.5 SOL", AnnotatedString(groupAddress(recipientText))),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -163,13 +164,14 @@ class SolanaSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 
     @Test
     fun solanaSendReviewToken() = compose.lumioSnapshot("solana_send_review_token") {
         SendReviewPage(
-            heading = sendHeading("1.5 USDC", null, AnnotatedString(groupAddress(recipientText))),
+            heading = sendHeading("1.5 USDC", AnnotatedString(groupAddress(recipientText))),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -189,6 +191,7 @@ class SolanaSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 
@@ -241,6 +244,7 @@ class SolanaSendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+            lenslyShows = SAME_AMOUNT_HINT,
         )
     }
 }

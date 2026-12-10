@@ -87,6 +87,7 @@ import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendReadingPage
 import app.lumio.ui.send.SendRecipientPage
+import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
@@ -639,7 +640,7 @@ internal fun AlgorandSendRoute(
             val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
             val canShow = balance != null && feeRow?.ticked != false
             SendReviewPage(
-                heading = algorandReviewHeading(current.plan, selected, accountName.lenslyName, notes),
+                heading = algorandReviewHeading(current.plan, selected, notes),
                 toTitle = toName,
                 toIndex = if (optIn) null else notes?.internal?.placeMark(),
                 toDetail = if (optIn) "Your account" else notes?.let(::notesDetail).orEmpty(),
@@ -657,6 +658,7 @@ internal fun AlgorandSendRoute(
                 offline = offline,
                 onBack = { backToStart() },
                 onLock = onLock,
+                lenslyShows = SAME_AMOUNT_HINT,
             )
         }
         is AlgorandSendStep.Request -> SendShowPage(
@@ -888,12 +890,12 @@ internal suspend fun TxAttemptStore.recordAlgorandBroadcast(plan: AlgorandSendPl
 }
 
 /**
- * The heading of an Algorand review: the opt-in question for [asset], or the send of its amount to the recipient [notes] name, from [lenslyName] when
- * the name Lensly shows for the sending account is known ([sendHeading]).
+ * The heading of an Algorand review: the opt-in question for [asset], or the send of its amount to the recipient [notes] name, with no sending
+ * account ([sendHeading]).
  */
-internal fun algorandReviewHeading(plan: AlgorandSendPlan, asset: AlgorandAsset, lenslyName: String?, notes: AddressNotes?): AnnotatedString =
+internal fun algorandReviewHeading(plan: AlgorandSendPlan, asset: AlgorandAsset, notes: AddressNotes?): AnnotatedString =
     if (plan is AsaSendPlan && plan.isOptIn) {
         AnnotatedString("Opt In to ${asset.symbol} (ASA ${asset.assetId})?")
     } else {
-        sendHeading(AlgorandAssets.amountText(plan, asset.symbol, asset.decimals), lenslyName, nameWithEnds(notes, plan.toAddress))
+        sendHeading(AlgorandAssets.amountText(plan, asset.symbol, asset.decimals), nameWithEnds(notes, plan.toAddress))
     }

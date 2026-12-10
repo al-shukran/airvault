@@ -136,6 +136,20 @@ class WalletStoreSolanaTest {
         assertEquals("Test 0", accounts.first().name)
     }
 
+    /** A renamed account is paired with the Display Name Lensly's review shows for it, and an account without one with its Auto-Name (#3155). */
+    @Test
+    fun thePairingNamesARenamedAccountByTheDisplayNameLenslyShows() {
+        val id = newWallet()
+        val seed = seed()
+        store.addSolanaAccounts(id, 1, cap)
+        store.saveAccountProfile(id, 0, AccountProfile(name = "Savings"))
+
+        val accounts = SolanaPairingKeys.paired(store, id, seed, HdWallet(seed).masterFingerprint)
+
+        assertEquals(listOf("Savings", "Test 1"), accounts.map { it.name })
+        assertEquals(store.accountNames(id, requireNotNull(store.meta(id)).accountCount)[0], accounts.first().name)
+    }
+
     @Test
     fun theSolanaAppIsListedAfterEthereum() {
         assertEquals(listOf(WalletApp.BITCOIN, WalletApp.ETHEREUM, WalletApp.SOLANA, WalletApp.ALGORAND), WalletApp.entries)
