@@ -151,7 +151,8 @@ internal fun SignedSendSteps(
 
 /**
  * The page of a signed transaction the network did not take, or may not have taken: where the [amount] is, what happened as [failed] says, and what
- * the owner can do. Try Again calls [onTryAgain], which sends the same signed bytes again when the failure is retryable and otherwise starts over.
+ * the owner can do. Try Again calls [onTryAgain], which sends the same signed bytes again when the failure is retryable and otherwise starts over; a
+ * null [onTryAgain] leaves Try Again out, and the page's one action goes back to the account.
  * [notTaken] replaces the line that says where the [amount] is when the network did not take the transaction, and [notTakenHeading] the heading
  * that says nothing left the account, as a cancel's page does: a send that confirmed while its cancel was signed has left the account (#3153).
  * [startAgain] is the words after [NO_LONGER_SENDABLE] that say how to start over.
@@ -161,7 +162,7 @@ internal fun SendFailedPage(
     failed: SubmitState.Failed,
     amount: String,
     fromName: String,
-    onTryAgain: () -> Unit,
+    onTryAgain: (() -> Unit)?,
     onDone: () -> Unit,
     backLabel: String,
     onLock: () -> Unit,
@@ -195,10 +196,10 @@ internal fun SendFailedPage(
         detail = failed.detail,
         bodyMinHeight = 62.dp,
         noteMinHeights = listOf(104.dp, 96.dp),
-        primary = "Try Again",
-        onPrimary = onTryAgain,
-        secondary = "Back to ${isolated(fromName)}",
-        onSecondary = onDone,
+        primary = if (onTryAgain != null) "Try Again" else "Back to ${isolated(fromName)}",
+        onPrimary = onTryAgain ?: onDone,
+        secondary = if (onTryAgain != null) "Back to ${isolated(fromName)}" else null,
+        onSecondary = if (onTryAgain != null) onDone else null,
         backLabel = backLabel,
         onBack = onDone,
         onLock = onLock,

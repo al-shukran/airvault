@@ -372,7 +372,8 @@ internal class BtcCancelCopy(
  * [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines,
  * and [ownAddress] is its address, the cancel's recipient. [nonceAccount] is the account's nonce account, whose
  * nonce value the send and the cancel both name. [cancelFee] is the cancel's whole fee and [priorityFee] its priority fee, null when the Priority Fee
- * switch is off. [lenslyMaxFee] is the cancel's max fee as Lensly's review prints it ("up to 5900 lamports").
+ * switch is off. [lenslyMaxFee] is the cancel's max fee as Lensly's review prints it ("up to 5900 lamports"). [signedAt] is the time Lensly signed the
+ * cancel with the send (#2806), null for a cancel signed on Lensly now.
  */
 internal class SolanaCancelCopy(
     override val amount: String,
@@ -388,7 +389,11 @@ internal class SolanaCancelCopy(
     val priorityFee: String?,
     val lenslyMaxFee: String,
     override val network: String,
+    val signedAt: String? = null,
 ) : CancelCopy {
+    /** The cancel Lensly signed with the send (#2806). Solana has no replacement minimum, so its fee is never low for the leader's order. */
+    override val presigned: Boolean get() = signedAt != null
+    override val next: String get() = presignedNext(signedAt, low = false)
     override val heading: String get() = "Cancel Your ${amount} Send?"
     override val intro: String get() = "Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the two can land."
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
@@ -401,7 +406,7 @@ internal class SolanaCancelCopy(
     /** The nonce account in groups of 4, cut to its two ends, as the frame and Lensly's review write it. */
     override val slotValue: String get() = AddressGroups.ends(nonceAccount)
     override val slotDetail: String get() = "Your nonce account, as your send uses it"
-    override val feeDetail: String get() = priorityFee?.let { "Priority fee ${it}" }.orEmpty()
+    override val feeDetail: String get() = if (presigned) presignedFeeDetail(signedAt) else priorityFee?.let { "Priority fee ${it}" }.orEmpty()
     override val cancelWins: String get() = "The ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, ${cancelFee}."
     override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
 

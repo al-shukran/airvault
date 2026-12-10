@@ -136,10 +136,11 @@ internal sealed interface SolanaSendStep {
     /**
      * A request for Lensly to sign, as shown. [plan] and [parts] stay as they are while it is on screen: Lensly's answer is checked against the request ID
      * of [plan], so a request that changed under the owner would refuse the answer to the one they scanned. [setup] is true for the one-time setup.
+     * [cancel] is the cancel Lensly signs with the send, which [parts] carries (#2806), or null when the request carries none.
      */
-    class Request(val plan: SolanaSendPlan, val parts: List<String>, val setup: Boolean = false) : SolanaSendStep
+    class Request(val plan: SolanaSendPlan, val parts: List<String>, val setup: Boolean = false, val cancel: SolanaSendPlan? = null) : SolanaSendStep
 
-    class Scanning(val plan: SolanaSendPlan, val parts: List<String>, val setup: Boolean = false) : SolanaSendStep
+    class Scanning(val plan: SolanaSendPlan, val parts: List<String>, val setup: Boolean = false, val cancel: SolanaSendPlan? = null) : SolanaSendStep
 
     /** The owner ended the send before Lensly's signature was scanned, so nothing reached Lumio. */
     class Declined(val plan: SolanaSendPlan) : SolanaSendStep
@@ -150,6 +151,7 @@ internal sealed interface SolanaSendStep {
         val parts: List<String>,
         val machine: SubmitMachine<*, String>,
         val setup: Boolean = false,
+        val cancel: SolanaSendPlan? = null,
     ) : SolanaSendStep
 }
 
@@ -375,10 +377,14 @@ internal fun SolanaSendRoute(
     }
 
     fun confirm(plan: SolanaSendPlan, setup: Boolean = false) {
-        runCatching { SolanaSend.requestParts(plan) }
+        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. A send placed
+        // in a pending send's nonce takes that send's place, so it gets none.
+        val replacing = reused?.let { (it.slot as? AttemptSlot.Solana)?.nonceValue == plan.blockhash.toHex() } == true
+        val cancel = if (setup) null else SolanaCancel.presigned(plan, paired?.signsCancel == true, replacing)
+        runCatching { SolanaSend.requestParts(plan, cancel) }
             .onSuccess { parts ->
                 notice = null
-                step = SolanaSendStep.Request(plan, parts, setup)
+                step = SolanaSendStep.Request(plan, parts, setup, cancel)
             }
             .onFailure { notice = REQUEST_FAILED }
     }
@@ -420,7 +426,7 @@ internal fun SolanaSendRoute(
         scanReading = null
         scanNotice = null
         notice = null
-        step = SolanaSendStep.Scanning(current.plan, current.parts, current.setup)
+        step = SolanaSendStep.Scanning(current.plan, current.parts, current.setup, current.cancel)
     }
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until the owner sends it on the next page. */
@@ -432,7 +438,9 @@ internal fun SolanaSendRoute(
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
-            val signed = withContext(io) { runCatching { SolanaSend.signed(current.plan, ur) } }
+            val signed = withContext(io) {
+                runCatching { SolanaSend.signed(current.plan, ur) to SolanaCancel.signedCancel(current.cancel, ur, System.currentTimeMillis()) }
+            }
             scanBusy = false
             signed.fold(
                 onFailure = { error ->
@@ -440,7 +448,7 @@ internal fun SolanaSendRoute(
                     scanReading = null
                     scanNotice = ownerWords(error, SIGNATURE_FAILED)
                 },
-                onSuccess = { send ->
+                onSuccess = { (send, cancel) ->
                     val attempts = store.attempts
                     val machine = SubmitMachine(
                         signed = send,
@@ -449,14 +457,14 @@ internal fun SolanaSendRoute(
                                 // A setup whose blockhash has run out is not sent: the owner is told so, and the setup is started again.
                                 current.plan.window?.let { SolanaSend.requireUnexpired(scheduler, network, it) }
                                 SolanaSend.broadcast(scheduler, signedSend).also { txid ->
-                                    attempts.recordSolanaBroadcast(current.plan, current.setup, txid, selected)
+                                    attempts.recordSolanaBroadcast(current.plan, current.setup, txid, selected, presigned = cancel)
                                 }
                             }
                         },
                         describe = { error, unknown -> solanaFailure(error, setup = current.setup, unknown = unknown) },
                     )
                     notice = null
-                    step = SolanaSendStep.Submit(current.plan, current.parts, machine, current.setup)
+                    step = SolanaSendStep.Submit(current.plan, current.parts, machine, current.setup, current.cancel)
                 },
             )
         }
@@ -543,7 +551,7 @@ internal fun SolanaSendRoute(
                 notice = null
                 step = if (current.setup) SolanaSendStep.Amount else SolanaSendStep.Review(current.plan)
             }
-            is SolanaSendStep.Scanning -> step = SolanaSendStep.Request(current.plan, current.parts, current.setup)
+            is SolanaSendStep.Scanning -> step = SolanaSendStep.Request(current.plan, current.parts, current.setup, current.cancel)
             is SolanaSendStep.Declined -> navController.popBackStack()
             is SolanaSendStep.Submit -> when (current.machine.state.value) {
                 SubmitState.Submitting -> Unit
@@ -761,7 +769,7 @@ internal fun SolanaSendRoute(
             reading = scanReading,
             notice = scanNotice,
             onText = { text -> onSignatureText(current, text) },
-            onBack = { step = SolanaSendStep.Request(current.plan, current.parts, current.setup) },
+            onBack = { step = SolanaSendStep.Request(current.plan, current.parts, current.setup, current.cancel) },
             onCancel = {
                 step = if (current.setup) SolanaSendStep.Request(current.plan, current.parts, current.setup) else SolanaSendStep.Declined(current.plan)
             },
@@ -830,7 +838,7 @@ internal fun loadSolanaSend(wallets: List<PairedWallet>, walletId: String, accou
 internal fun unsentExit(current: SolanaSendStep.Submit): SolanaSendStep {
     val refused = (current.machine.state.value as? SubmitState.Failed)?.retryable == false
     return when {
-        !refused -> SolanaSendStep.Request(current.plan, current.parts, current.setup)
+        !refused -> SolanaSendStep.Request(current.plan, current.parts, current.setup, current.cancel)
         current.setup -> SolanaSendStep.SetupReview(current.plan.recipientAddress, current.plan.lamports)
         else -> SolanaSendStep.Amount
     }
@@ -930,9 +938,16 @@ private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
  * its durable nonce value, which its plan carries as the blockhash. A send that names the nonce value of another send's pending attempt takes that send's
  * place, so it is stored as that send's next attempt, of the kind REPLACE. A token send's asset is the token, by its mint, named as [shown] names it, or by
  * its mint when [shown] is another coin; a SOL send's asset is SOL. A cancel ([cancel] true, #2805) is planned under its send's ID and stored as its next
- * attempt, of the kind CANCEL.
+ * attempt, of the kind CANCEL. [presigned], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806).
  */
-internal suspend fun TxAttemptStore.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset, cancel: Boolean = false) {
+internal suspend fun TxAttemptStore.recordSolanaBroadcast(
+    plan: SolanaSendPlan,
+    setup: Boolean,
+    txid: String,
+    shown: SolanaSendAsset,
+    cancel: Boolean = false,
+    presigned: SolanaSignedCancel? = null,
+) {
     if (setup) return
     afterBroadcast {
         val token = plan.token
@@ -952,6 +967,7 @@ internal suspend fun TxAttemptStore.recordSolanaBroadcast(plan: SolanaSendPlan, 
                 else -> AttemptKind.SEND
             },
             amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
+            presignedCancel = presigned?.let(SolanaCancel::presignedCancelOf),
         )
     }
 }

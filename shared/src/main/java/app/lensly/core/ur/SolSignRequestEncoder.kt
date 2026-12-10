@@ -33,6 +33,8 @@ object SolSignRequestEncoder {
         put(5L, request.origin?.let { Cbor.Text(it) })
         put(6L, Cbor.Uint(request.signType.wire.toLong()))
         put(7L, request.cluster?.let { Cbor.Text(it.wire) })
+        // The cancel Lensly signs with the transaction (#2806). Without one the payload is byte for byte the one released Lensly versions read.
+        put(8L, request.cancelSignData?.let { Cbor.Bytes(it) })
         return Cbor.Dict(fields)
     }
 
