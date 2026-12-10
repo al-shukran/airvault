@@ -23,7 +23,10 @@ enum class AlgorandWarning {
     /** The transaction is part of a group. Lensly shows only this transaction, not the others in the group. */
     GROUP,
 
-    /** The transaction carries a lease, which holds the sender's transaction with that lease until its last valid round. */
+    /**
+     * The transaction carries a lease, which holds the sender's transaction with that lease until its last valid round, and its valid window is
+     * longer than [ORDINARY_LEASE_WINDOW_ROUNDS]. A lease on an ordinary window, as on every send Lumio builds, shows no caution (#2798).
+     */
     LEASE,
 
     /** The fee is above [HIGH_FEE_MICRO_ALGOS] (0.1 ALGO). A fee of exactly that much is not warned about. */
@@ -36,6 +39,12 @@ enum class AlgorandWarning {
      */
     CANCEL,
 }
+
+/**
+ * The longest valid window, lastValid - firstValid in rounds, of an ordinary leased send: the window Lumio gives every send (1,000 rounds).
+ * Decision (2026-12-10, #2798): a leased transaction whose window is this long or shorter shows no lease caution; a longer one shows it.
+ */
+const val ORDINARY_LEASE_WINDOW_ROUNDS: ULong = 1_000UL
 
 /** The fee above which the review warns: 100,000 microAlgos (0.1 ALGO). Exactly this fee does not warn (#1955). */
 const val HIGH_FEE_MICRO_ALGOS: ULong = 100_000UL
@@ -75,8 +84,17 @@ class AlgorandRequestReview internal constructor(
             if (txn.fee > HIGH_FEE_MICRO_ALGOS) add(AlgorandWarning.HIGH_FEE)
             if (txn is AssetTransfer && asset == null) add(AlgorandWarning.UNKNOWN_ASSET)
             if (txn.group != null) add(AlgorandWarning.GROUP)
-            if (txn.lease != null) add(if (isCancel) AlgorandWarning.CANCEL else AlgorandWarning.LEASE)
+            if (txn.lease != null) {
+                if (isCancel) add(AlgorandWarning.CANCEL) else if (!hasOrdinaryWindow) add(AlgorandWarning.LEASE)
+            }
         }
+
+    /**
+     * Whether the valid window, lastValid - firstValid, is [ORDINARY_LEASE_WINDOW_ROUNDS] rounds or fewer. Rounds out of order, which the decoder
+     * refuses, count as a longer window, so the lease caution shows.
+     */
+    private val hasOrdinaryWindow: Boolean
+        get() = txn.lastValid >= txn.firstValid && txn.lastValid - txn.firstValid <= ORDINARY_LEASE_WINDOW_ROUNDS
 
     /**
      * Whether the transaction has the shape of a cancel (#2798), as Lumio builds one (#2797): a payment of 0 microAlgos from the signing account to

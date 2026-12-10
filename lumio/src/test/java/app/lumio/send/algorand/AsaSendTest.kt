@@ -3,6 +3,8 @@ package app.lumio.send.algorand
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
+import app.airvault.chains.algorand.signer.AlgorandWarning
+import app.airvault.chains.algorand.signer.ORDINARY_LEASE_WINDOW_ROUNDS
 import app.airvault.chains.algorand.signer.toReview
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
@@ -16,6 +18,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -200,6 +203,35 @@ class AsaSendTest {
         val sendRows = lenslyRows(send)
         assertTrue(sendRows.containsAll(listOf("Amount", "Receiver", "Fee")), "Lensly's review of the asset send shows $sendRows")
         assertEquals("Lensly shows this same amount, address and fee next.", algorandReviewHint(send))
+    }
+
+    /**
+     * Lumio leases every send on a window of [AlgorandSend.VALID_ROUNDS] rounds, and Lensly shows the lease caution only on a window longer than
+     * [ORDINARY_LEASE_WINDOW_ROUNDS] (#2798): Lensly's review of an ALGO send and of an asset send that Lumio builds carries the lease and no lease
+     * caution.
+     */
+    @Test
+    fun lenslyShowsNoLeaseCautionOnASendLumioBuilds() {
+        val testnet = params.copy(genesisHash = java.util.Base64.getDecoder().decode("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="))
+        val plans = mapOf(
+            "ALGO send" to AlgorandSend.plan(
+                ALGORAND_TESTNET,
+                AlgorandFunds(BigInteger.valueOf(10_000_000L), testnet),
+                fingerprint = 1L,
+                accountIndex = 0,
+                signer = signer,
+                to = recipient,
+                amount = BigInteger.valueOf(1_000_000L),
+            ),
+            "asset send" to transfer(funds = AlgorandFunds(transferFunds.balance, testnet)),
+        )
+        for ((name, plan) in plans) {
+            val review = assertIs<AlgorandRequestCheck.Result.Ok>(AlgorandRequestCheck.checkSigner(plan.txnBytes, index = 0, signer = signer)).review
+            assertNotNull(review.txn.lease, name)
+            assertEquals(AlgorandSend.VALID_ROUNDS.toULong(), review.txn.lastValid - review.txn.firstValid, name)
+            assertTrue(AlgorandWarning.LEASE !in review.warnings, "$name: ${review.warnings}")
+        }
+        assertTrue(AlgorandSend.VALID_ROUNDS.toULong() <= ORDINARY_LEASE_WINDOW_ROUNDS)
     }
 
     /** The labels of the rows of Lensly's review of [plan], from the bytes Lumio asks it to sign. */

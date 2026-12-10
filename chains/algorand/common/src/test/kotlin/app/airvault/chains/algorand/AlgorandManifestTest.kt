@@ -6,6 +6,7 @@ import app.airvault.core.model.ChainId
 import app.airvault.core.model.ChainManifest
 import app.airvault.core.model.ChainRegistry
 import app.airvault.core.model.Curve
+import app.airvault.core.model.Danger
 import app.airvault.core.model.PathTemplate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,5 +38,7 @@ class AlgorandManifestTest {
             listOf("algorand.note", "algorand.closeTo", "algorand.rekeyTo", "algorand.lease"),
             algorandManifest.fields.map { it.key.value },
         )
+        // A lease alone sets no minimum level: the review cautions only on a window longer than 1,000 rounds (#2798).
+        assertEquals(Danger.INFO, algorandManifest.fields.single { it.key.value == "algorand.lease" }.danger)
     }
 }

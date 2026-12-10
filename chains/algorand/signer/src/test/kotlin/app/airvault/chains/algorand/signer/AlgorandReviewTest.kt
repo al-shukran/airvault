@@ -51,11 +51,18 @@ class AlgorandReviewTest {
 
     private fun optIn(fee: ULong = 1_000UL) = assetTransfer(fee = fee, amount = 0UL, receiver = sender)
 
-    private fun assetTransfer(fee: ULong = 1_000UL, amount: ULong = 25UL, receiver: ByteArray = this.receiver, lease: ByteArray? = null) = AssetTransfer(
+    private fun assetTransfer(
+        fee: ULong = 1_000UL,
+        amount: ULong = 25UL,
+        receiver: ByteArray = this.receiver,
+        lease: ByteArray? = null,
+        firstValid: ULong = 100UL,
+        lastValid: ULong = 200UL,
+    ) = AssetTransfer(
         sender = sender,
         fee = fee,
-        firstValid = 100UL,
-        lastValid = 200UL,
+        firstValid = firstValid,
+        lastValid = lastValid,
         genesisId = network.genesisId,
         genesisHash = network.genesisHash,
         note = ByteArray(0),
@@ -273,19 +280,21 @@ class AlgorandReviewTest {
     }
 
     /**
-     * A shape near a cancel is reviewed as before, with today's lease caution and no facts: an amount above 0, another recipient (a replacement in
-     * the same lease), a close-to, a group, a note, and an asset transfer of 0 to the account itself.
+     * A shape near a cancel is reviewed as an ordinary leased transaction, with no cancel caution and no facts: an amount above 0, another recipient
+     * (a replacement in the same lease), a close-to, a group, a note, and an asset transfer of 0 to the account itself. On a window longer than
+     * 1,000 rounds each keeps the lease caution (#2798).
      */
     @Test
     fun aShapeNearACancelKeepsTheLeaseCaution() {
+        val long = 1_101UL
         val near = mapOf(
-            "1 microAlgo" to payment(lease = lease, receiver = sender, amount = 1UL),
-            "another recipient" to payment(lease = lease, amount = 0UL),
-            "a replacement" to payment(lease = lease),
-            "a close-to" to payment(lease = lease, receiver = sender, amount = 0UL, closeTo = ByteArray(32) { 5 }),
-            "a group" to payment(lease = lease, receiver = sender, amount = 0UL, group = ByteArray(32) { 2 }),
-            "a note" to payment(lease = lease, receiver = sender, amount = 0UL, note = byteArrayOf(1)),
-            "an asset transfer" to assetTransfer(amount = 0UL, receiver = sender, lease = lease),
+            "1 microAlgo" to payment(lease = lease, receiver = sender, amount = 1UL, lastValid = long),
+            "another recipient" to payment(lease = lease, amount = 0UL, lastValid = long),
+            "a replacement" to payment(lease = lease, lastValid = long),
+            "a close-to" to payment(lease = lease, receiver = sender, amount = 0UL, closeTo = ByteArray(32) { 5 }, lastValid = long),
+            "a group" to payment(lease = lease, receiver = sender, amount = 0UL, group = ByteArray(32) { 2 }, lastValid = long),
+            "a note" to payment(lease = lease, receiver = sender, amount = 0UL, note = byteArrayOf(1), lastValid = long),
+            "an asset transfer" to assetTransfer(amount = 0UL, receiver = sender, lease = lease, lastValid = long),
         )
         for ((name, txn) in near) {
             val review = reviewOf(txn)
@@ -293,6 +302,39 @@ class AlgorandReviewTest {
             assertTrue("algorand.cancel" !in review.codes(), name)
             assertEquals(emptyList(), review.facts, name)
         }
+    }
+
+    /**
+     * Decision (2026-12-10, #2798): the lease caution shows only when the valid window, lastValid - firstValid, is longer than 1,000 rounds. Lumio
+     * gives every send a window of exactly 1,000 rounds, so an ordinary leased send shows none; 1,001 rounds shows it, in the same words. The Lease
+     * row is shown either way.
+     */
+    @Test
+    fun theLeaseCautionShowsOnlyOnAWindowLongerThan1000Rounds() {
+        val first = 47_811_340UL
+        val windows = listOf(0UL to false, 999UL to false, 1_000UL to false, 1_001UL to true, 1_002UL to true, 100_000UL to true)
+        for ((window, shown) in windows) {
+            val txns = mapOf(
+                "payment" to payment(lease = lease, firstValid = first, lastValid = first + window),
+                "replacement" to payment(lease = lease, receiver = ByteArray(32) { 4 }, amount = 7UL, firstValid = first, lastValid = first + window),
+                "asset transfer" to assetTransfer(lease = lease, firstValid = first, lastValid = first + window),
+            )
+            for ((name, txn) in txns) {
+                val review = reviewOf(txn)
+                assertEquals(shown, "algorand.lease" in review.codes(), "$name, window $window")
+                assertTrue("Lease" in review.labels(), "$name, window $window")
+            }
+        }
+        assertEquals(
+            "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round 47812341.",
+            reviewOf(payment(lease = lease, firstValid = first, lastValid = first + 1_001UL)).warnings.single().message,
+        )
+    }
+
+    /** A cancel on Lumio's window of 1,000 rounds keeps its cancel caution: the window rule hides only the lease caution (#2798). */
+    @Test
+    fun aCancelOnA1000RoundWindowKeepsItsCancelCaution() {
+        assertEquals(listOf("algorand.cancel"), reviewOf(cancel()).codes())
     }
 
     /** A payment of 0 ALGO to the account itself without a lease takes no slot: it is no cancel, and it has no lease caution. */
