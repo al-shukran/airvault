@@ -1,0 +1,1 @@
+The fee sheet of an Ethereum send whose nonce is the nonce of your pending send no longer takes a fee below the least one that can replace it: a lower typed fee shows an error under its field, and the slider offers no stop below it.

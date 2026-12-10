@@ -68,8 +68,9 @@ internal const val NO_ESTIMATE_SHEET_NOTE =
  * [onApply], and an edit that is refused is dropped. With [noEstimate] the gas could not be estimated, and a note says the gas limit is a starting point.
  * While [inUse] holds a pending send of the account, Advanced lists the nonces in use under the Nonce field, as the approved frame us-sheet-eth draws it
  * (#2988): Next Nonce, then each pending send, highest nonce first. A tap on a row puts its nonce in the field, and the row whose nonce the field holds is
- * selected. The nonce's warning then sits under the list instead of with the fee warnings. With [least], the replacement minimum of a cancel (#2805,
- * Decision 2026-12-10), a fee below it is refused under its field and no stop below it is offered.
+ * selected. The nonce's warning then sits under the list instead of with the fee warnings. [least] gives the replacement minimum of a nonce: a cancel's
+ * (#2805) or that of a pending send whose nonce the field holds (#3220). While the field holds a nonce with one (Decision 2026-12-10), a fee below it
+ * is refused under its field and no stop below it is offered.
  */
 @Composable
 fun SendFeeSheet(
@@ -80,18 +81,19 @@ fun SendFeeSheet(
     initiallyAdvanced: Boolean = DebugDemoData.flag("fee:advanced"),
     noEstimate: Boolean = false,
     inUse: NoncesInUse? = null,
-    least: EvmFee? = null,
+    least: (nonce: Long) -> EvmFee? = { null },
     onApply: (PreparedSend) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
     var fields by remember(visible, current) { mutableStateOf(EvmAdvanced.fieldsOf(current)) }
     var advanced by remember(visible, current) { mutableStateOf(initiallyAdvanced) }
-    val check = EvmAdvanced.check(suggested, fields, least)
+    val replacing = fields.nonce.trim().toLongOrNull()?.let(least)
+    val check = EvmAdvanced.check(suggested, fields, replacing)
     val valid = check as? EvmAdvancedCheck.Valid
     val errors = (check as? EvmAdvancedCheck.Invalid)?.errors.orEmpty()
     val stop = stopOf(suggested, fields)
-    val offered = offeredStops(suggested, least)
+    val offered = offeredStops(suggested, replacing)
     val listed = inUse?.takeIf { advanced && it.pending.isNotEmpty() }
     val nonceWarning = valid?.let { EvmAdvanced.nonceWarning(suggested, it.send.nonce) }
     ClearAirSheet(
@@ -292,7 +294,7 @@ internal fun fieldsFor(suggested: PreparedSend, stop: FeeStop, current: EvmAdvan
     return current.copy(maxFeeGwei = gweiText(cap), maxPriorityGwei = gweiText(priority))
 }
 
-/** The stops whose fees are each at least [least], the replacement minimum of a cancel, or every stop when there is none (Decision 2026-12-10). */
+/** The stops whose fees are each at least [least], the replacement minimum of a pending send, or every stop when there is none (Decision 2026-12-10). */
 internal fun offeredStops(suggested: PreparedSend, least: EvmFee?): List<FeeStop> = FeeStop.entries.filter { stop ->
     val fields = fieldsFor(suggested, stop)
     least == null || (weiOf(fields.maxFeeGwei) >= least.maxFeePerGas && weiOf(fields.maxPriorityGwei) >= least.maxPriorityFeePerGas)
