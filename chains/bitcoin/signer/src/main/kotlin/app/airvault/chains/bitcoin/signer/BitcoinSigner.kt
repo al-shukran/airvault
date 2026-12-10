@@ -43,12 +43,12 @@ class BitcoinSigner(
         storedAccountPaths.any { it.steps == signer.path.take(ACCOUNT_DEPTH) }
 
     /**
-     * Reads the request before any key is opened: the UR type it was sent under, the PSBT its body holds, and the scripts of that PSBT that the
-     * signer reads as bytes. A body that does not read as a PSBT is refused as unreadable.
+     * Reads the request before any key is opened: the UR type it was sent under, the PSBT its body holds, the scripts of that PSBT that the
+     * signer reads as bytes, and the cancel the PSBT carries (#2806), if any. A body that does not read as a PSBT is refused as unreadable.
      */
     override fun decode(request: AppRequest): BitcoinDecoded {
         val psbt = BtcPsbt.parse(BtcPsbt.requestPsbt(request.body))
-        return BitcoinDecoded(request, BtcPsbt.requestUrType(request.body), psbt, BtcParsedScripts.of(psbt))
+        return BitcoinDecoded(request, BtcPsbt.requestUrType(request.body), psbt, BtcParsedScripts.of(psbt), BtcCancelShape.read(psbt))
     }
 
     /**
@@ -56,6 +56,10 @@ class BitcoinSigner(
      * under the UR type the request used. The approval must be for the request's chain. The signer reviews the PSBT against that account, signs the
      * inputs the account owns, and refuses the request as the review does, under this signer's policies. A request that names no account, or more
      * than one, is refused.
+     *
+     * A PSBT that carries a cancel (#2806) gets the cancel signed with the same keys, in the same answer, only when [BtcCancelShape.of] finds it to
+     * be the cancel of this send and the approved review shows it; otherwise the whole request is refused before any signature is made. The answer
+     * carries the signed cancel under [BtcCancelShape.KEY].
      */
     override fun sign(decoded: BitcoinDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val request = decoded.request
@@ -63,15 +67,47 @@ class BitcoinSigner(
         val account = accountOf(request.header.signers)
         require(chainIdOf(account.network) == request.header.chain) { ACCOUNT_CHAIN_REFUSED }
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.fingerprint, keys, inputPolicy, sourcePolicy, feeThresholds)
-        val signed = signer.sign(decoded.psbt, decoded.scripts, keys, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
-        return SignResponse(decoded.urType, BtcPsbt.cborOf(signed.psbt))
+        val confirmed = UNVERIFIED_CHECK in approval.acknowledged
+        val cancel = cancelOf(decoded, signer, approval)
+        val signed = signer.sign(decoded.psbt, decoded.scripts, keys, unverifiedAmountsConfirmed = confirmed)
+        val answer = cancel?.let { read ->
+            val signedCancel = signer.sign(read.psbt, read.scripts, keys, unverifiedAmountsConfirmed = confirmed)
+            BtcCancelShape.answerWith(signed.psbt, BtcCancelShape.signedTransactionOf(signedCancel.psbt))
+        } ?: signed.psbt
+        return SignResponse(decoded.urType, BtcPsbt.cborOf(answer))
     }
 }
 
 /**
- * A Bitcoin request read before any key is opened: the request, the UR type it was sent under, the PSBT its body holds, and the scripts of that PSBT.
+ * The cancel that [decoded] carries (#2806), checked before any signature is made, or null when it carries none. [BitcoinSigner.decode] read it
+ * before any key was opened, so no byte is read here (#1910). It must be the cancel of the send that [signer] reviews ([BtcCancelShape.of]), and
+ * [approval]'s review must show it, or the whole request is refused with the reader's fallback sentence.
  */
-class BitcoinDecoded(val request: AppRequest, val urType: String, val psbt: Psbt, val scripts: BtcParsedScripts)
+private fun cancelOf(decoded: BitcoinDecoded, signer: BtcSigner, approval: Approval): BtcCancelShape.Read? {
+    if (!BtcCancelShape.carries(decoded.psbt)) return null
+    val read = decoded.cancel ?: throw BtcRefusedException(BtcRefusal.NotItsCancel)
+    val send = signer.review(decoded.psbt, decoded.scripts)
+    val cancel = try {
+        signer.review(read.psbt, read.scripts)
+    } catch (e: BtcRefusedException) {
+        throw BtcRefusedException(BtcRefusal.NotItsCancel)
+    }
+    val shaped = BtcCancelShape.of(send, cancel) ?: throw BtcRefusedException(BtcRefusal.NotItsCancel)
+    if (!BtcCancelShape.isShownIn(approval.review, shaped)) throw BtcRefusedException(BtcRefusal.NotItsCancel)
+    return read
+}
+
+/**
+ * A Bitcoin request read before any key is opened: the request, the UR type it was sent under, the PSBT its body holds, the scripts of that PSBT,
+ * and the cancel the PSBT carries (#2806), or null when it carries none or one that does not read.
+ */
+class BitcoinDecoded(
+    val request: AppRequest,
+    val urType: String,
+    val psbt: Psbt,
+    val scripts: BtcParsedScripts,
+    val cancel: BtcCancelShape.Read? = null,
+)
 
 /** The reason for a signer that is not the master fingerprint of an account path m/purpose'/coin'/account' of a Bitcoin script type. */
 private const val ACCOUNT_REFUSED = "The request does not name a Bitcoin account of the form m/purpose'/coin'/account'."
