@@ -25,8 +25,6 @@ import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.placeMark
-import app.lensly.app.plainLabel
-import app.lensly.app.plainName
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaTokenAccounts
 import app.lensly.core.wallet.toHex
@@ -85,7 +83,7 @@ import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
-import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.sendChoice
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
@@ -588,7 +586,7 @@ internal fun SolanaSendRoute(
                 accounts = paired?.let { solanaOwnChoices(it, from.address) }.orEmpty(),
                 addressBook = addressBook
                     .filter { solanaRecipientError(it.address) == null }
-                    .map { entry -> SendChoice(title = entry.plainName(), detail = entry.plainLabel(), address = entry.address) },
+                    .map { it.sendChoice() },
                 onPick = { choice -> recipient = choice.address },
                 onScan = {
                     recipientStatus = RECIPIENT_HINT

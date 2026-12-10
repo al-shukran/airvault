@@ -27,9 +27,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
+import app.lensly.app.hasAddressLikeName
 import app.lensly.app.plainName
+import app.lensly.app.plainNameOrNull
+import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -121,11 +125,20 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
     }
 }
 
+/**
+ * The line under an entry's name in the list: its label as plain text, else its network, with the reason when its name or label looks like part of an
+ * address and is not shown (#3386).
+ */
+internal fun entryRowDescription(entry: AddressBookEntry): String? {
+    val line = plainNameOrNull(entry.label) ?: addressChainLabel(entry.address)
+    return if (line == null) ADDRESS_LIKE_NAME_REASON.takeIf { entry.hasAddressLikeName() } else withAddressLikeReason(line, entry.hasAddressLikeName())
+}
+
 /** The rows of [entries], each with a hairline on its top edge from the second row on, which begins where its text does. */
 @Composable
 private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry) -> Unit) {
     entries.forEachIndexed { index, entry ->
-        val network = entry.label ?: addressChainLabel(entry.address)
+        val network = entryRowDescription(entry)
         // The name as plain text, or the address in groups when the name has nothing visible left, as the address sheet shows it.
         val name = entry.plainName()
         ClearAirRow(

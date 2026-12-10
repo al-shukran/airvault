@@ -29,8 +29,6 @@ import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.placeMark
-import app.lensly.app.plainLabel
-import app.lensly.app.plainName
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
@@ -96,7 +94,7 @@ import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.leaseNote
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
-import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.sendChoice
 import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendOption
@@ -637,7 +635,7 @@ internal fun AlgorandSendRoute(
                 accounts = algorandOwnChoices(wallet, address),
                 addressBook = wallet.addressBook
                     .filter { AlgorandSend.recipientError(it.address) == null }
-                    .map { entry -> SendChoice(title = entry.plainName(), detail = entry.plainLabel(), address = entry.address) },
+                    .map { it.sendChoice() },
                 onPick = { choice -> recipient = choice.address },
                 onScan = {
                     recipientStatus = RECIPIENT_HINT

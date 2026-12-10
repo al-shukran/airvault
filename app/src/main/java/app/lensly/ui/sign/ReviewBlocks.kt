@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import app.airvault.core.model.ChainId
 import app.lensly.app.ADDRESS_NOTES_MAX_LENGTH
 import app.lensly.app.AddressBookEntry
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressNotes
+import app.lensly.app.hasAddressLikeName
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.headline
 import app.lensly.app.isAddressValue
@@ -81,7 +83,7 @@ internal data class RiskItem(val text: String, val tone: BannerTone, val check: 
  * The header of a review: the network, named in full and large, with its raw [chainDetail] under it and the testnet badge in the warning
  * colour when [testnet] is set. Under it come the [networkFact] row, when a review has one, then the account that signs and its wallet, and
  * the address of that account in full, beside [addressLogo], the logo the review's other addresses show. [networkIcon] is the logo of
- * the network, when it has one.
+ * the network, when it has one. [nameNote], when set, says under them why a name is not shown (#3386).
  */
 @Composable
 internal fun ReviewHeader(
@@ -96,6 +98,7 @@ internal fun ReviewHeader(
     networkIcon: (@Composable () -> Unit)? = null,
     networkFact: ReviewFact? = null,
     accountLabel: String = "Account",
+    nameNote: String? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,6 +124,8 @@ internal fun ReviewHeader(
         networkFact?.let { ReviewFactRow(label = it.label, value = it.value, mono = it.mono) }
         ReviewFactRow(label = accountLabel, value = account, mono = false)
         wallet?.let { ReviewFactRow(label = "Wallet", value = it, mono = false) }
+        // Why the account or wallet name is not shown: it looks like part of an address (#3386).
+        nameNote?.let { NoteText(it) }
         Spacer(Modifier.height(LenslySpacing.xxs))
         Text(text = "Address", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -536,11 +541,13 @@ internal fun ReviewAddress(
 /**
  * The notes of an address that are not its bold line, in sans: the wallet of an account of another wallet, the Address Book name when an
  * account holds the bold line, the Address Book label and notes, and "Not in address book" when the Address Book holds no entry for it.
- * Before signing, an address in no entry and no account also gets the first-time line and the lookalike warning.
+ * Before signing, an address in no entry and no account also gets the first-time line and the lookalike warning. A name or label of the account or
+ * the entry that looks like part of an address is not shown, and the first line says why (#3386).
  */
 @Composable
 internal fun AddressNoteLines(notes: AddressNotes?, modifier: Modifier = Modifier, beforeSigning: Boolean = true) {
     Column(modifier = modifier.fillMaxWidth()) {
+        if (notes?.hasAddressLikeName() == true) NoteText(ADDRESS_LIKE_NAME_REASON)
         plainNameOrNull(notes?.internal?.walletName)?.let { ReviewFactRow(label = "Wallet", value = it, mono = false) }
         val entry = notes?.entry
         if (entry == null) {

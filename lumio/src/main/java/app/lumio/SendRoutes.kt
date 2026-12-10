@@ -36,7 +36,13 @@ import app.airvault.chains.evm.signer.showsCalldataHash
 import app.airvault.core.model.AccountId
 import app.airvault.core.model.AddressGroups
 import app.lensly.DebugBtcFixture
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
+import app.lensly.app.hasAddressLikeName
+import app.lensly.app.isAddressLikeName
+import app.lensly.app.withAddressLikeReason
+import app.lumio.ui.send.ownAccountDetail
+import app.lumio.ui.send.sendChoice
 import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.InternalAccount
@@ -567,11 +573,9 @@ internal fun SendRoute(
                 hint = bitcoinHint(recipient),
                 canContinue = chain != null && recipient.isNotBlank() && recipientError(recipient) == null,
                 accounts = ready.accounts.filterKeys { it.startsWith("0x") && it != addressKeyOf(ready.from) }.map { (address, account) ->
-                    SendChoice(title = accountName(account), detail = "Your account", address = address)
+                    SendChoice(title = accountName(account), detail = ownAccountDetail(account), address = address)
                 },
-                addressBook = ready.wallet.addressBook.map { entry ->
-                    SendChoice(title = entry.plainName(), detail = entry.plainLabel(), address = entry.address)
-                },
+                addressBook = ready.wallet.addressBook.map { it.sendChoice() },
                 onPick = { choice -> recipient = choice.address },
                 onScan = {
                     recipientScanStatus = RECIPIENT_SCAN_HINT
@@ -1000,11 +1004,21 @@ internal fun isFirstTime(notes: AddressNotes?): Boolean = notes?.internal == nul
 internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
     notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(it.address)}.") }.orEmpty()
 
+/**
+ * The line under the recipient's title ([nameOrAddress]) on the Amount and Review pages. Its first line says why ([ADDRESS_LIKE_NAME_REASON], #3386) only
+ * when a name the title or this line would show looks like part of an address: the entry's name, an account's Display Name with no entry name before
+ * it, the wallet name of a named account, or the label of an entry that is no account. A label or name neither of them shows is not counted.
+ */
 internal fun notesDetail(notes: AddressNotes): String {
-    notes.internal?.let { return it.reviewDetail() }
+    notes.internal?.let { own ->
+        val dropped = isAddressLikeName(notes.entry?.name) ||
+            (plainNameOrNull(notes.entry?.name) == null && isAddressLikeName(own.displayName)) ||
+            (plainNameOrNull(own.displayName) != null && isAddressLikeName(own.walletName))
+        return withAddressLikeReason(own.reviewDetail(), dropped)
+    }
     val entry = notes.entry ?: return ""
     val saved = entry.plainLabel()
-    return if (entry.chain?.namespace == EVM_FAMILY.namespace) "$saved\n$SAVED_FOR_ALL_EVM" else saved
+    return withAddressLikeReason(if (entry.chain?.namespace == EVM_FAMILY.namespace) "$saved\n$SAVED_FOR_ALL_EVM" else saved, entry.hasAddressLikeName())
 }
 
 /** The line under the label of an EVM entry: the same account is on every EVM network. */
@@ -1078,7 +1092,9 @@ internal fun reviewRows(
  * unnamed one keeps "Name (address)".
  */
 internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String, index: Int, walletName: String): SummaryRow {
-    if (account?.let { plainNameOrNull(it.displayName) } == null) return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})")
+    if (account?.let { plainNameOrNull(it.displayName) } == null) {
+        return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})", note = ADDRESS_LIKE_NAME_REASON.takeIf { isAddressLikeName(account?.displayName) })
+    }
     val line = "${isolated(fromName)} #$index · ${isolated(walletName)}"
     val address = groupAddress(from)
     return SummaryRow("From", line, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address)))

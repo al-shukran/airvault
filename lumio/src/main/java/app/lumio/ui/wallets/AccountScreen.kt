@@ -84,6 +84,7 @@ internal fun AccountScreen(
     assets: List<AssetRowModel> = emptyList(),
     activity: List<TxFeedItem> = emptyList(),
     names: Map<String, String> = emptyMap(),
+    addressLike: Set<String> = emptySet(),
     onAsset: (AssetRowModel) -> Unit = {},
     onAddAsset: (() -> Unit)? = null,
     onOpenTransaction: (TxFeedItem) -> Unit = {},
@@ -155,6 +156,7 @@ internal fun AccountScreen(
                     account = account,
                     activity = activity,
                     names = names,
+                    addressLike = addressLike,
                     loadingActivity = loadingActivity,
                     failed = activityFailed,
                     onRetry = onRetryActivity,
@@ -299,6 +301,7 @@ private fun LazyListScope.activityItems(
     account: WalletAccount,
     activity: List<TxFeedItem>,
     names: Map<String, String>,
+    addressLike: Set<String>,
     loadingActivity: Boolean,
     failed: Boolean,
     onRetry: () -> Unit,
@@ -328,11 +331,11 @@ private fun LazyListScope.activityItems(
         activity.isEmpty() && loadingActivity -> item(key = "activity-loading") { LoadingRow() }
         activity.isEmpty() -> item(key = "activity-empty") { EmptyLine("No activity yet. Your first receive will appear here.") }
         else -> item(key = "activity-rows") {
-            ActivityRowsColumn(activity, names, zone, showBalance) { stacked ->
+            ActivityRowsColumn(activity, names, zone, showBalance, addressLike = addressLike) { stacked ->
                 Column {
                 activity.forEachIndexed { index, entry ->
                     if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
-                    ActivityRowItem(item = entry, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(entry) }, stacked = stacked)
+                    ActivityRowItem(item = entry, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(entry) }, stacked = stacked, addressLike = addressLike)
                 }
                 }
             }
