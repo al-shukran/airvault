@@ -380,6 +380,19 @@ class WalletStoreBitcoinTest {
         assertEquals(listOf(Triple("Cold", "vault", "Long term"), Triple("Savings 1", null, null)), ethereum.map { it.labelled() })
     }
 
+    /** A new Bitcoin account name that reads as an address is refused with the reason, and nothing is saved (#3316). */
+    @Test
+    fun aNewAddressLikeBitcoinAccountNameIsRefusedWithTheReason() {
+        val id = newWallet()
+        store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap)
+        val account = store.bitcoinAccounts(id)[1]
+
+        val refused = assertFailsWith<IllegalArgumentException> { store.saveBitcoinProfile(id, account, AccountProfile(name = "0x71C7 656E \u2026 976F")) }
+
+        assertEquals(ADDRESS_LIKE_NAME_REASON, refused.message)
+        assertEquals(AccountProfile(), store.bitcoinAccounts(id)[1].profile)
+    }
+
     @Test
     fun aBitcoinProfileIsStoredWithItsAccountAndReadBack() {
         val id = newWallet()
@@ -452,7 +465,8 @@ class WalletStoreBitcoinTest {
     fun aProfileThatDoesNotFitTheBitcoinRecordIsRefusedAndTheAccountKeepsItsOwn() {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.TAPROOT, BtcNetwork.MAINNET, 99, BulkCap.HUNDRED.accounts)
-        val long = AccountProfile(name = "N".repeat(32), label = "L".repeat(16), group = "G".repeat(16))
+        // A name at the limit that does not read as an address (#3316).
+        val long = AccountProfile(name = "Savings for the family home trip", label = "L".repeat(16), group = "G".repeat(16))
 
         // Each account takes a long profile in turn, until the record of the wallet has no room for one more.
         val refusal = (0 until 100).firstNotNullOfOrNull { position ->

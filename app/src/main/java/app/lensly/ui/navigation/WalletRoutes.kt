@@ -51,7 +51,7 @@ import app.lensly.app.WalletProfile
 import app.lensly.app.WalletReviewRecord
 import app.lensly.app.WalletStore
 import app.lensly.app.WalletWriter
-import app.lensly.app.displayNameOf
+import app.lensly.app.typedDisplayNameOf
 import app.lensly.app.export.AccountExport
 import app.lensly.app.sessionReads
 import app.lensly.app.sign.ReviewRecord
@@ -556,8 +556,8 @@ private fun NameRoute(navController: NavHostController, gate: VaultGate, entry: 
 }
 
 /** Why [name] cannot be a wallet's name, or null when it can. */
-private fun nameRefusal(name: String): String? = try {
-    displayNameOf(name)
+internal fun nameRefusal(name: String): String? = try {
+    typedDisplayNameOf(name)
     null
 } catch (e: IllegalArgumentException) {
     e.message

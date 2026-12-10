@@ -179,6 +179,15 @@ class AddressBookStoreTest {
         }
     }
 
+    /** A typed label that reads as an address is refused with the reason, as a name is (#3326). */
+    @Test
+    fun anAddressLikeLabelIsRefusedWithTheReason() {
+        val carol = "0x52908400098527886E0F7030069857D2E4169EE7"
+        val refused = assertFailsWith<IllegalArgumentException> { addressBookEntryOf("new", carol, "Carol", "0x71C7 656E", emptyList()) }
+        assertEquals(ADDRESS_LIKE_NAME_REASON, refused.message)
+        assertEquals("Exchange", addressBookEntryOf("new", carol, "Carol", "Exchange", emptyList()).label)
+    }
+
     @Test
     fun anAddressLikeNameIsRefusedAtSaveButAStoredOneStillReads() {
         val carol = "0x52908400098527886E0F7030069857D2E4169EE7"

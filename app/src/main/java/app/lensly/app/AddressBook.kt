@@ -23,7 +23,7 @@ fun isValidAddressNotes(notes: String): Boolean = notes.length <= ADDRESS_NOTES_
  * address is in the book once on its chain. The chain is the one the address is valid on.
  *
  * @throws IllegalArgumentException with the reason, when the address is not a valid Ethereum, Bitcoin, Solana or Algorand address, another
- * entry of [book] has the address on the same chain, the name is not a Display Name or looks like an address, the label or group is too long or has a control or
+ * entry of [book] has the address on the same chain, the name or the label looks like an address, the name is not a Display Name, the label or group is too long or has a control or
  * hidden character, or the notes are too long or have one.
  */
 fun addressBookEntryOf(
@@ -47,6 +47,7 @@ fun addressBookEntryOf(
     require(!looksLikeAddressName(shownName)) { ADDRESS_LIKE_NAME_REASON }
     val shownLabel = label.trim()
     require(shownLabel.isEmpty() || isValidProfileText(shownLabel)) { "Enter a label of up to $PROFILE_TEXT_MAX_LENGTH characters." }
+    requireNotAddressLike(shownLabel)
     val shownNotes = notes.trim()
     require(shownNotes.isEmpty() || isValidAddressNotes(shownNotes)) {
         "Enter notes of up to $ADDRESS_NOTES_MAX_LENGTH characters, with no control or hidden character."

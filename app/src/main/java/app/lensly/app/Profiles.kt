@@ -162,6 +162,14 @@ fun profileTextOf(raw: String): String {
 }
 
 /**
+ * [profileTextOf] of a label the owner types. A label that looks like part of an address is refused with [ADDRESS_LIKE_NAME_REASON], since every
+ * screen drops it (#3326). Stored labels are read with [profileTextOf].
+ *
+ * @throws IllegalArgumentException if the trimmed label is not valid, or looks like part of an address.
+ */
+fun typedLabelOf(raw: String): String = profileTextOf(raw).also { requireNotAddressLike(it) }
+
+/**
  * The display record of one account. A null field is the default: the Auto-Name for [name], the generated Visual Identity
  * for [colour] and [icon], and no label and no group. An account whose profile is empty has no record at all.
  */
@@ -216,7 +224,7 @@ sealed interface StyleChange {
 
 /** This change with its label or group name trimmed and checked. @throws IllegalArgumentException if not valid. */
 internal fun StyleChange.checked(): StyleChange = when (this) {
-    is StyleChange.Label -> StyleChange.Label(label?.let(::profileTextOf))
+    is StyleChange.Label -> StyleChange.Label(label?.let(::typedLabelOf))
     is StyleChange.Group -> StyleChange.Group(group?.let(::profileTextOf))
     else -> this
 }
@@ -224,7 +232,7 @@ internal fun StyleChange.checked(): StyleChange = when (this) {
 /** This profile with its Display Name, label and group trimmed and checked. @throws IllegalArgumentException if not valid. */
 internal fun AccountProfile.checked(): AccountProfile = copy(
     name = name?.let(::displayNameOf),
-    label = label?.let(::profileTextOf),
+    label = label?.let(::typedLabelOf),
     group = group?.let(::profileTextOf),
 )
 
@@ -250,5 +258,5 @@ data class WalletProfile(
 internal fun WalletProfile.checked(): WalletProfile {
     val names = groups.map(::profileTextOf).distinct()
     require(names.size <= WALLET_MAX_GROUPS) { "A wallet sits in at most $WALLET_MAX_GROUPS groups." }
-    return copy(label = label?.let(::profileTextOf), groups = names)
+    return copy(label = label?.let(::typedLabelOf), groups = names)
 }

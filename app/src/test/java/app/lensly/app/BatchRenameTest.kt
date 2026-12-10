@@ -173,14 +173,17 @@ class BatchRenameTest {
     fun aBaseNameWhoseGeneratedNameWouldBeTooLongIsRefused() {
         val id = newWallet(13)
 
-        // The largest selected index is 12, two digits, so the base may take 29 characters and no more.
-        assertFailsWith<IllegalArgumentException> { store.renameAccounts(id, listOf(1, 12), "x".repeat(30)) }
+        // The largest selected index is 12, two digits, so the base may take 29 characters and no more. The base reads as a name, not as an
+        // address (#3316).
+        val base = "Savings for my family at home"
+        assertEquals(29, base.length)
+        assertFailsWith<IllegalArgumentException> { store.renameAccounts(id, listOf(1, 12), base + "s") }
         assertNull(store.accountName(id, 1))
         assertNull(store.accountName(id, 12))
 
-        store.renameAccounts(id, listOf(1, 12), "x".repeat(29))
+        store.renameAccounts(id, listOf(1, 12), base)
         val longest = assertNotNull(store.accountName(id, 12))
-        assertEquals("x".repeat(29) + " 12", longest)
+        assertEquals("$base 12", longest)
         assertEquals(DISPLAY_NAME_MAX_LENGTH, longest.length)
     }
 
