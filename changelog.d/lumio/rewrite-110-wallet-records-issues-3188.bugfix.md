@@ -1,0 +1,1 @@
+A wallet that Lumio 1.1.0 paired is stored again in the current format the first time it is read, so a damaged Bitcoin, Solana or Algorand record of it later makes the wallet read as unreadable instead of showing no accounts of that App.

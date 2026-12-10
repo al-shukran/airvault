@@ -427,13 +427,15 @@ object PairedWallets {
             .orEmpty()
         val solana = records[WalletRecordNames.SOLANA]?.let { PairRecords.decodeSolana(it) }.orEmpty()
         val algorand = records[WalletRecordNames.ALGORAND]?.let { PairRecords.decodeAlgorand(it) }.orEmpty()
-        // A record that Lumio 1.1.0 wrote holds no names, and its accounts show no name beyond their Auto-Name.
+        // A record that Lumio 1.1.0 wrote holds no names, so it cannot tell a record that does not open from an absent one until its first read
+        // rewrites it (see [rewrite1_1]). The rewrite holds one null name per account, and its accounts, like those of Lumio 1.1.0, show no name
+        // beyond their Auto-Name.
         val named = listOf(meta.bitcoinNames to bitcoin.size, meta.solanaNames to solana.size, meta.algorandNames to algorand.size)
         require(named.all { (names, count) -> names.isEmpty() || names.size == count }) { "A name is missing from the wallet record." }
         // An empty name is an Auto-Name cut as the pairing cuts it: it is built again from the account's index, so it reads as Lensly sent it.
         fun sent(names: List<String?>, indexOf: (Int) -> Int): List<String?> =
-            names.mapIndexed { position, name -> if (name == "") PairRecords.cutAutoName(meta.autoNameBase, indexOf(position)) else name }
-        return PairedWallet(
+            if (meta.noNames) emptyList() else names.mapIndexed { position, name -> if (name == "") PairRecords.cutAutoName(meta.autoNameBase, indexOf(position)) else name }
+        val wallet = PairedWallet(
             id = id,
             name = meta.name,
             autoNameBase = meta.autoNameBase,
@@ -449,5 +451,50 @@ object PairedWallets {
             bitcoinUsed = bitcoin.map { used[BtcAccountRef(id, it).key] ?: BtcUsed.NONE },
             signsCancel = meta.signsCancel,
         )
+        if (meta.written1_1) rewrite1_1(session, id, records.getValue(WalletRecordNames.META), meta, accounts, wallet)
+        return wallet
+    }
+
+    /** Internal for tests only: runs after a read of a wallet that Lumio 1.1.0 wrote and before its rewrite takes the session lock. */
+    @Volatile
+    internal var beforeRewrite: (() -> Unit)? = null
+
+    /**
+     * Rewrites [wallet], read from a META record of Lumio 1.1.0 ([metaBytes], decoded as [meta]) and its Ethereum [accounts], in the current layout
+     * (#3188). That META record counts no Bitcoin, Solana or Algorand accounts, so a record of them that does not open would read as no accounts;
+     * once rewritten, the counts in the META record make it read as unreadable. The account records go first and the META record last, in one write
+     * under the session lock, and only while the META record still holds [metaBytes]: one that a pairing or a removal changed since the read is left
+     * as it is. A crash between the files leaves account records that the old META record still reads. A write that fails changes nothing, and the
+     * next read tries again. Damage done before this first read is not seen.
+     */
+    private fun rewrite1_1(session: VaultSession, id: String, metaBytes: ByteArray, meta: PairRecords.Meta, accounts: List<PairedAccount>, wallet: PairedWallet) {
+        beforeRewrite?.invoke()
+        val current = PairRecords.Meta(
+            fingerprint = meta.fingerprint,
+            createdAtMs = meta.createdAtMs,
+            name = meta.name,
+            autoNameBase = meta.autoNameBase,
+            ethereumCount = meta.ethereumCount,
+            bitcoinNames = List(wallet.bitcoin.size) { null },
+            solanaNames = List(wallet.solana.size) { null },
+            algorandNames = List(wallet.algorand.size) { null },
+            noNames = true,
+        )
+        // buildMap keeps the order of its entries, which is the order putRecords writes the files in.
+        val records = buildMap {
+            accounts.forEach { put(WalletRecordNames.account(it.index), PairRecords.encodeAccount(PairRecords.Account(it.address, it.name, it.label, it.group))) }
+            put(WalletRecordNames.META, PairRecords.encodeMeta(current))
+        }
+        try {
+            synchronized(session) {
+                if (session.getRecord(id, WalletRecordNames.META)?.contentEquals(metaBytes) == true) session.putRecords(id, records, emptyList())
+            }
+        } catch (e: IllegalStateException) {
+            // A locked session or a vault failure: the wallet stays in the layout of Lumio 1.1.0, which reads as before.
+        } catch (e: IllegalArgumentException) {
+            // The wallet was removed since the read.
+        } catch (e: java.io.IOException) {
+            // A file that could not be written: putRecords put the others back.
+        }
     }
 }
