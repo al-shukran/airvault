@@ -276,7 +276,7 @@ object AlgorandCancel {
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient and fee, and the
-     * cancel's fee against the highest fee of the attempts. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientName] the recipient, null when nothing names it,
+     * cancel's fee against the highest fee of the attempts, and whether other attempts that are not cancels share the lease the cancel takes. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientName] the recipient, null when nothing names it,
      * and [network] the network. [signedAtMs] is when Lumio read Lensly's reply for the cancel Lensly signed with the send (#2806), else null. Throws
      * IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
@@ -306,6 +306,7 @@ object AlgorandCancel {
             above = attempts.all { cancel.fee > it.plannedFee },
             network = network,
             signedAt = signedAtMs?.let { clockOf(it) },
+            othersStopped = attempts.count { it.kind != AttemptKind.CANCEL } > 1,
         )
     }
 

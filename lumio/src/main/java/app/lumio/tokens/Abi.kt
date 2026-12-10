@@ -151,6 +151,61 @@ internal object Erc20 {
 }
 
 /**
+ * Uniswap Permit2 (github.com/Uniswap/permit2, `src/interfaces/IAllowanceTransfer.sol`), which holds allowances of its own on top of the ERC-20
+ * allowance an owner gives it (#3341): what each spender may move of each token of each owner through it, and until when. Its address is the same on
+ * every chain it is deployed to; the bundled spender list names it there, and its code is checked each night (`tools/spender-names`). The selectors,
+ * topics, the reply of [allowance] and the gas of [approve] were checked on its Ethereum deployment on 2026-12-11.
+ */
+object Permit2 {
+    /** Its address, in EIP-55 form. */
+    const val ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+
+    /** The selector of allowance(address owner, address token, address spender), which returns (uint160 amount, uint48 expiration, uint48 nonce). */
+    const val ALLOWANCE = "0x927da105"
+
+    /** The selector of approve(address token, address spender, uint160 amount, uint48 expiration). */
+    const val APPROVE = "0x87517c45"
+
+    /** Topic 0 of Approval(address indexed owner, address indexed token, address indexed spender, uint160 amount, uint48 expiration). */
+    const val APPROVAL_TOPIC = "0xda9fa7c1b00402c17d0161b249b1ab8bbec047c5a52207b9c112deffd817036b"
+
+    /** Topic 0 of Permit(address indexed owner, address indexed token, address indexed spender, uint160 amount, uint48 expiration, uint48 nonce). */
+    const val PERMIT_TOPIC = "0xc6a377bfc4eb120024a8ac08eef205be16b817020812c73223e81d1bdb9708ec"
+
+    private val MAX_AMOUNT = BigInteger.ONE.shiftLeft(160)
+    private val MAX_EXPIRATION = BigInteger.ONE.shiftLeft(48)
+
+    /** What [Permit2] lets a spender move: up to [amount] of the token, while the block time is at or before [expiration] (seconds). */
+    data class Allowance(val amount: BigInteger, val expiration: Long)
+
+    /** The call data of allowance(owner, token, spender). Throws IllegalArgumentException when one is not an address. */
+    fun allowance(owner: String, token: String, spender: String): String =
+        ALLOWANCE + listOf(owner, token, spender).joinToString("") { Abi.hex(Abi.addressWord(it)).removePrefix("0x") }
+
+    /**
+     * The amount and expiration of an allowance read. The answer is exactly three words, the amount below 2^160 and the expiration and nonce below
+     * 2^48; anything else throws [AbiException], so a malformed answer never reads as an allowance.
+     */
+    fun allowanceOf(reply: String): Allowance {
+        val bytes = Abi.bytes(reply)
+        if (bytes.size != 3 * Abi.WORD) throw AbiException("A Permit2 allowance answer is three words, not ${bytes.size} bytes.")
+        val amount = Abi.uint(bytes, 0)
+        val expiration = Abi.uint(bytes, Abi.WORD)
+        val nonce = Abi.uint(bytes, 2 * Abi.WORD)
+        if (amount >= MAX_AMOUNT || expiration >= MAX_EXPIRATION || nonce >= MAX_EXPIRATION) throw AbiException("A Permit2 allowance answer is out of range.")
+        return Allowance(amount, expiration.toLong())
+    }
+
+    /**
+     * The call data of approve(token, spender, 0, 0): the revoke of what [spender] may move of [token] through Permit2. Permit2 stores the amount 0,
+     * and an expiration of 0 stands for the block time of the revoke. Throws IllegalArgumentException when [token] or [spender] is not an address.
+     */
+    fun revoke(token: String, spender: String): String =
+        APPROVE + Abi.hex(Abi.addressWord(token)).removePrefix("0x") + Abi.hex(Abi.addressWord(spender)).removePrefix("0x") +
+            Abi.hex(Abi.word(0)).removePrefix("0x") + Abi.hex(Abi.word(0)).removePrefix("0x")
+}
+
+/**
  * Multicall3 (https://www.multicall3.com), the contract that runs many calls in one call. Its address is the same on every chain it is deployed to.
  * A chain without it answers a call to that address with no data, so the caller reads each token on its own then.
  */

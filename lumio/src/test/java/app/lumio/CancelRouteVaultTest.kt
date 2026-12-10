@@ -171,20 +171,58 @@ class CancelRouteVaultTest {
     }
 
     /**
-     * PR #3363 review (lane A): the Pending Send card of the sent screen and of the transaction page keeps Cancel This Send while the send is not
-     * confirmed (spec round 3), so the route it opens is what keeps a second cancel from starting. With a cancel of the send out, the route builds no
-     * cancel: Pending Send opens in its place and reads Cancelling Your Send, with no Cancel This Send (frame cancelling-eth).
+     * #3389 (Decision 2026-12-10, replacing the PR #3363 behaviour): with a cancel of the send out, Cancel This Send offers a new cancel at a fee above
+     * it. The cancel out at 14 gwei (priority fee 2 gwei) sets the least, so the review opens at 15.4 gwei (2.2 gwei) and says that only one of the
+     * attempts can confirm; the cancel Lensly signs is sent and stored as the send's second cancel.
      */
     @Test
-    fun withACancelOutTheRouteOpensPendingSendAndStartsNoSecondCancel() {
+    fun withACancelOutTheRouteOffersANewCancelAboveIt() {
         val opened = openVaultWithPendingSend()
-        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelOf(opened), "0x" + "22".repeat(32), AttemptKind.CANCEL) }
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelAt(14_000_000_000L, 2_000_000_000L), "0x" + "22".repeat(32), AttemptKind.CANCEL) }
         showRouteInGraph(opened)
 
-        awaitText("Cancelling Your Send")
-        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
-        assertEquals(0, compose.onAllNodesWithText("Show This Cancel to Lensly").fetchSemanticsNodes().size)
-        assertEquals(0, posts.get())
+        awaitText("At most · 15.4 gwei, above your send's 2.4 gwei")
+        awaitText("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the attempts can confirm.")
+        assertEquals(0, compose.onAllNodesWithText("Cancelling Your Send").fetchSemanticsNodes().size)
+        val next = cancelAt(15_400_000_000L, 2_200_000_000L)
+        scanReply(replySigning(next))
+
+        awaitText("Your Cancel Is on Its Way")
+        awaitText("Only one of the attempts can confirm.")
+        assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
+        val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL, AttemptKind.CANCEL), stored.map { it.kind })
+    }
+
+    /**
+     * #3398: another send of the account pending at the send's nonce (placed there through the nonce field) sets the cancel's least fee too. With it at
+     * 20 gwei (priority fee 3 gwei), the cancel opens at 22 gwei (3.3 gwei), not at the 4 gwei the send's own attempt allows, which the node would refuse
+     * as underpriced.
+     */
+    @Test
+    fun anotherSendAtTheNonceSetsTheCancelsLeastFee() {
+        val opened = openVaultWithPendingSend()
+        val other = PreparedSend(
+            chain = sepolia,
+            index = 0,
+            from = from,
+            to = send.to,
+            valueWei = BigInteger.TEN.pow(16),
+            nonce = 41,
+            gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(20_000_000_000L),
+            maxPriorityFeePerGas = BigInteger.valueOf(3_000_000_000L),
+            balanceWei = BigInteger.TEN.pow(18),
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(other, "0x" + "33".repeat(32)) }
+        showRoute(opened)
+
+        awaitText("At most · 22 gwei, above your send's 2.4 gwei")
+        val next = cancelAt(22_000_000_000L, 3_300_000_000L)
+        scanReply(replySigning(next))
+
+        awaitText("Your Cancel Is on Its Way")
+        assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
     }
 
     /**
@@ -219,8 +257,23 @@ class CancelRouteVaultTest {
 
     /** The cancel the route builds: the same attempts, settings and RPC answers give the same transaction. */
     private fun cancelOf(opened: Opened): PreparedSend = runBlocking {
-        EvmCancel.load(reads, sepolia, from, 0, send.sendId, opened.vault.attempts.attempts(send.sendId)).fresh
+        EvmCancel.load(reads, sepolia, from, 0, send.sendId, opened.vault.attempts.attempts(send.sendId), opened.vault.attempts.attemptsOf(from)).fresh
     }
+
+    /** A cancel of the send at [cap] and [tip] wei per gas, with the gas of a plain transfer, as the route builds one. */
+    private fun cancelAt(cap: Long, tip: Long): PreparedSend = PreparedSend(
+        chain = sepolia,
+        index = 0,
+        from = from,
+        to = from,
+        valueWei = BigInteger.ZERO,
+        nonce = 41,
+        gasLimit = BigInteger.valueOf(21_000),
+        maxFeePerGas = BigInteger.valueOf(cap),
+        maxPriorityFeePerGas = BigInteger.valueOf(tip),
+        balanceWei = BigInteger.TEN.pow(18),
+        sendId = send.sendId,
+    )
 
     private fun signatureOf(signed: PreparedSend): ByteArray =
         TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))

@@ -17,6 +17,7 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Priority
 import app.lumio.tokens.CustomTokenLookup
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalances
 import com.sparrowwallet.hummingbird.UR
@@ -35,7 +36,8 @@ import java.util.UUID
  * token contract with transfer([to], [valueWei]) and no value, so [valueWei] is in the token's base units.
  *
  * A [SendKind.REVOKE] moves nothing (#2762): the transaction calls the [token] contract with approve([to], 0) and no value, so [to] is the spender
- * whose allowance becomes 0, and [valueWei] must be 0 ([EvmRevoke]).
+ * whose allowance becomes 0, and [valueWei] must be 0 ([EvmRevoke]). A [SendKind.PERMIT2_REVOKE] does the same for an allowance held inside Permit2
+ * (#3341): it calls Permit2 with approve([token], [to], 0, 0).
  */
 class PreparedSend(
     val chain: EvmChain,
@@ -115,16 +117,16 @@ class PreparedSend(
     )
 }
 
-/** What a [PreparedSend] does: moves the native coin or a token, or revokes a spender's allowance on a token (#2762). */
-enum class SendKind { TRANSFER, REVOKE }
+/** What a [PreparedSend] does: moves the native coin or a token, or revokes a spender's allowance on a token (#2762) or inside Permit2 (#3341). */
+enum class SendKind { TRANSFER, REVOKE, PERMIT2_REVOKE }
 
 /** The call a send makes: the [target] address, the native [value] it carries, and the [data]. */
 private class Call(val target: String, val value: BigInteger, val data: String)
 
 /**
  * The call of a send of [valueWei] to [to]: a native transfer, or the token contract's transfer(to, amount) when a [token] is sent. A
- * [SendKind.REVOKE] is the [token] contract's approve(to, 0) with no value; it throws IllegalArgumentException without a token, with an amount other
- * than 0, or with a spender or contract [EvmRevoke.requireRevocable] refuses.
+ * [SendKind.REVOKE] is the [token] contract's approve(to, 0) with no value, and [SendKind.PERMIT2_REVOKE] Permit2's approve(token, to, 0, 0); each
+ * throws IllegalArgumentException without a token, with an amount other than 0, or with a spender or contract [EvmRevoke.requireRevocable] refuses.
  */
 private fun callOf(to: String, valueWei: BigInteger, token: Token?, kind: SendKind = SendKind.TRANSFER): Call = when (kind) {
     SendKind.TRANSFER -> if (token == null) {
@@ -137,6 +139,12 @@ private fun callOf(to: String, valueWei: BigInteger, token: Token?, kind: SendKi
         require(valueWei.signum() == 0) { "A revoke moves nothing: its amount is 0." }
         EvmRevoke.requireRevocable(token, to)
         Call(Keys.toChecksumAddress(token.contract), BigInteger.ZERO, Erc20.approve(to, BigInteger.ZERO))
+    }
+    SendKind.PERMIT2_REVOKE -> {
+        requireNotNull(token) { "A revoke names its token." }
+        require(valueWei.signum() == 0) { "A revoke moves nothing: its amount is 0." }
+        EvmRevoke.requireRevocable(token, to)
+        Call(Permit2.ADDRESS, BigInteger.ZERO, Permit2.revoke(token.contract, to))
     }
 }
 

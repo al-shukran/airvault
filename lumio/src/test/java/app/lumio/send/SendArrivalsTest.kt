@@ -132,6 +132,23 @@ class SendArrivalsTest {
         assertEquals(Landing.DROPPED, landing.value)
     }
 
+    /** #3359: a Solana send whose nonce another transaction took will not land, so its watch ends there. */
+    @Test
+    fun aSendWhoseNonceWasTakenEndsTakenAndIsNotReadAgain() = runTest {
+        var reads = 0
+        val landing = SendArrivals(backgroundScope, FakeNotice(permitted = true), foreground = { true })
+            .watch(network, "tx", notify = true) {
+                reads++
+                Landing.TAKEN
+            }
+
+        advanceTimeBy(100_000)
+        runCurrent()
+
+        assertEquals(1, reads)
+        assertEquals(Landing.TAKEN, landing.value)
+    }
+
     @Test
     fun aFailedReadCountsAsPendingAndIsReadAgain() = runTest {
         var reads = 0

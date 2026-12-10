@@ -4,6 +4,7 @@ import app.lensly.core.registry.Amounts
 import app.lensly.ui.components.groupAddress
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
+import app.lumio.tokens.Permit2
 import app.lumio.ui.kit.addressLineText
 import java.math.BigInteger
 
@@ -26,7 +27,8 @@ enum class SpenderSource(val detail: String) {
  * The words of the revoke of one approval (#2762 T6; frames t-revoke and t-revoke-sent of the approved package, and the 14 states of the D4 round), word
  * for word. [symbol] and [tokenName] name the token, [network] and [chainId] its network, and [coin] the network's coin. [spender] is the spender's name,
  * "Unknown Spender" when nothing names it ([source]), and [spenderAddress] its address. [account], [index], [walletName] and [owner] are the account that
- * holds the approval. Every sentence that is not about an allowance read of 0 says the spender may still be able to move the token.
+ * holds the approval. Every sentence that is not about an allowance read of 0 says the spender may still be able to move the token. A [permit2] revoke
+ * is of an allowance held inside Permit2 (#3341).
  */
 class RevokeCopy(
     val symbol: String,
@@ -43,6 +45,7 @@ class RevokeCopy(
     val index: Int?,
     val walletName: String,
     val owner: String,
+    val permit2: Boolean = false,
 ) {
     private val spenderWithAddress: String get() = "$spender ${groupAddress(spenderAddress)}"
     private val mayStillMove: String get() = "$spenderWithAddress may still be able to move your $symbol."
@@ -56,6 +59,12 @@ class RevokeCopy(
     /** The Allowance row's value before the arrow: "Unlimited" or the amount. */
     fun allowanceValue(allowance: BigInteger): String = allowanceText(allowance, symbol, decimals)
     val allowanceAfter: String get() = "0 $symbol"
+
+    /** The label of the Allowance row, which names Permit2 for an allowance held inside it. */
+    val allowanceLabel: String get() = if (permit2) PERMIT2_ALLOWANCE else ALLOWANCE
+
+    /** The line above Show to Lensly. Lensly cannot read a call to Permit2 yet, so a Permit2 revoke says what Lensly does with it instead. */
+    val next: String get() = if (permit2) PERMIT2_NEXT else NEXT
     fun maxFee(send: PreparedSend): String = EvmFormat.amount(send.maxFeeWei, coinDecimals, coin)
 
     val readFailedBody: String get() = "Lumio could not read what this revoke needs from $network, so it did not build it. Nothing was signed or sent."
@@ -67,7 +76,12 @@ class RevokeCopy(
     fun noFundsBody(send: PreparedSend): String =
         "This account holds ${Amounts.format(send.balanceWei, coinDecimals)} $coin on $network, and the revoke can cost up to " +
             "${Amounts.format(send.maxFeeWei, coinDecimals)} $coin. Add $coin, then try again."
-    val zeroBody: String get() = "$spenderWithAddress has an allowance of 0 for your $symbol on $network now. There is no fee to pay."
+    /** Nothing to Revoke. A Permit2 allowance that expired reads 0 too, so a Permit2 revoke says what Permit2 lets the spender move, not what it holds. */
+    val zeroBody: String get() = if (permit2) {
+        "$spenderWithAddress can move none of your $symbol through Permit2 on $network now. There is no fee to pay."
+    } else {
+        "$spenderWithAddress has an allowance of 0 for your $symbol on $network now. There is no fee to pay."
+    }
 
     // The sent page (t-revoke-sent, rs-done, rs-unread, rs-notzero).
     val summary: String get() = "$symbol on $network, for $spenderWithAddress"
@@ -83,7 +97,12 @@ class RevokeCopy(
     val unknownBody: String get() = "Your revoke may have reached the network. Until it confirms, $mayStillMove"
 
     // The pages a send shares, in a revoke's words (D4 section 5).
-    val mismatchNext: String get() = "On Lensly, check that it shows $spenderWithAddress and an allowance of 0 for $symbol, then scan its reply again."
+    /** Lensly cannot read a call to Permit2 yet, so for a Permit2 revoke it shows the call to Permit2 and its raw data, not the spender and the 0. */
+    val mismatchNext: String get() = if (permit2) {
+        "On Lensly, check that it shows a call to Permit2 ${groupAddress(Permit2.ADDRESS)}, then scan its reply again."
+    } else {
+        "On Lensly, check that it shows $spenderWithAddress and an allowance of 0 for $symbol, then scan its reply again."
+    }
 
     companion object {
         const val TITLE = "Revoke Approval"
@@ -97,6 +116,9 @@ class RevokeCopy(
         const val NETWORK = "Network"
         const val FROM = "From"
         const val ALLOWANCE = "Allowance"
+        const val PERMIT2_ALLOWANCE = "Permit2 Allowance"
+        const val PERMIT2_NEXT =
+            "Lensly cannot read this call to Permit2 yet. It warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse."
         const val MAX_FEE = "Max Fee"
         const val READ_FAILED_TITLE = "Lumio Could Not Prepare This Revoke"
         const val NO_ESTIMATE_TITLE = "Lumio Did Not Build This Revoke"
