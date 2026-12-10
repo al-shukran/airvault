@@ -27,6 +27,8 @@ data class BitcoinReviewed(
     val acceptance: RequestAcceptance,
     /** What the Address Book and the wallet's own Bitcoin accounts say of each output address, keyed by [addressKeyOf]. */
     val addressNotes: Map<String, AddressNotes> = emptyMap(),
+    /** The review of the cancel the request carries with its send (#2806), which `BtcCancelShape.of` found to be its cancel, or null for none. */
+    val cancel: BtcReview? = null,
 )
 
 /**

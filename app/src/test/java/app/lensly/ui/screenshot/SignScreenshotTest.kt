@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
+import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
@@ -737,41 +738,71 @@ private const val CANCEL_BTC_CHANGE = "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6e
  * The cancel that the approved frame lensly-btc draws (#2807): two coins of the account, 0.5 and 0.25 BTC, back to its own change in one output,
  * less a fee of 3916 sats at 22 sat/vB. The signer marks that output as the account's change once it has derived its script.
  */
-private fun cancelBtcSample(): Review {
-    fun paid(address: String) =
-        BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(Chain.Mainnet.chainHash, address).right!!)), Chain.Mainnet.chainHash)
-    fun coin(index: Int, sats: Long) = BtcReviewInput(
-        index = index,
-        outPoint = OutPoint(TxHash(ByteVector32(ByteArray(32) { (index + 1).toByte() })), 0L),
-        amountSats = sats,
-        amountVerified = true,
-        ownerPath = KeyPath("m/84'/0'/0'/0/$index"),
-        sequence = 0xFFFFFFFDL,
-        spentScript = paid(CANCEL_BTC_SIGNER.address),
-    )
-    val review = BtcReview(
+private fun cancelBtcSample(): Review =
+    bitcoinReviewOf(cancelBtcReview(), BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, CANCEL_BTC_SIGNER.address)
+
+/** The script of a mainnet [address], with the address it pays. */
+private fun btcPaid(address: String) =
+    BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(Chain.Mainnet.chainHash, address).right!!)), Chain.Mainnet.chainHash)
+
+/** Coin [index] of [CANCEL_BTC_SIGNER], worth [sats], at its receive address [index]. */
+private fun btcCoin(index: Int, sats: Long) = BtcReviewInput(
+    index = index,
+    outPoint = OutPoint(TxHash(ByteVector32(ByteArray(32) { (index + 1).toByte() })), 0L),
+    amountSats = sats,
+    amountVerified = true,
+    ownerPath = KeyPath("m/84'/0'/0'/0/$index"),
+    sequence = 0xFFFFFFFDL,
+    spentScript = btcPaid(CANCEL_BTC_SIGNER.address),
+)
+
+/** The signer's review of the cancel of the frames lensly-btc (#2807) and presign-btc (#2806). */
+private fun cancelBtcReview() = BtcReview(
+    inputPolicy = InputVerificationPolicy.STRICT,
+    inputs = listOf(btcCoin(0, 50_000_000L), btcCoin(1, 25_000_000L)),
+    outputs = listOf(BtcReviewOutput(0, btcPaid(CANCEL_BTC_CHANGE), 74_996_084L, isOwnChange = true, changeIndex = 0)),
+    feeSats = 3_916L,
+    requiresConfirmation = false,
+    estimatedVsize = 178L,
+    lockTime = 0L,
+)
+
+/** The recipient of the send that the approved frame presign-btc draws. The frame's address is drawn, so a valid mainnet address stands in. */
+private const val PRESIGN_BTC_RECIPIENT = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"
+
+/**
+ * The send that the approved frame presign-btc draws (#2806): 0.73 BTC from the same two coins as [cancelBtcReview], with 0.01999373 BTC back to
+ * the account's change, at 627 sats and 3 sat/vB, and its cancel shown as the sign ports show it.
+ */
+private fun presignBtcSample(): Review {
+    val send = BtcReview(
         inputPolicy = InputVerificationPolicy.STRICT,
-        inputs = listOf(coin(0, 50_000_000L), coin(1, 25_000_000L)),
-        outputs = listOf(BtcReviewOutput(0, paid(CANCEL_BTC_CHANGE), 74_996_084L, isOwnChange = true, changeIndex = 0)),
-        feeSats = 3_916L,
+        inputs = listOf(btcCoin(0, 50_000_000L), btcCoin(1, 25_000_000L)),
+        outputs = listOf(
+            BtcReviewOutput(0, btcPaid(PRESIGN_BTC_RECIPIENT), 73_000_000L, isOwnChange = false, changeIndex = null),
+            BtcReviewOutput(1, btcPaid(CANCEL_BTC_CHANGE), 1_999_373L, isOwnChange = true, changeIndex = 0),
+        ),
+        feeSats = 627L,
         requiresConfirmation = false,
-        estimatedVsize = 178L,
+        estimatedVsize = 209L,
         lockTime = 0L,
     )
-    return bitcoinReviewOf(review, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, CANCEL_BTC_SIGNER.address)
+    val review = bitcoinReviewOf(send, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, CANCEL_BTC_SIGNER.address)
+    return BtcCancelShape.shownIn(review, cancelBtcReview(), CANCEL_BTC_SIGNER.name)
 }
 
 /** The Bitcoin cancel review as the approved frame lensly-btc draws it: the app names the account's receive and change addresses Savings. */
 @Composable
-private fun CancelBtcReviewScreen() {
+private fun CancelBtcReviewScreen(review: Review = cancelBtcSample(), signsBoth: Boolean = false) {
     val savings = AddressNotes(InternalAccount(displayName = null, autoName = "Savings", label = null), entry = null)
     ReviewScreen(
-        review = cancelBtcSample(),
+        review = review,
         signer = CANCEL_BTC_SIGNER,
         addressNotes = mapOf(addressKeyOf(CANCEL_BTC_SIGNER.address) to savings, addressKeyOf(CANCEL_BTC_CHANGE) to savings),
         addressChain = BITCOIN_FAMILY,
         onApprove = {},
         onReject = {},
+        signsBoth = signsBoth,
     )
 }
 
@@ -1197,6 +1228,23 @@ class SignScreenshotTest {
     @Test
     fun presignLenslyStress() = compose.snapshotStressWith("presign_lensly_stress", { withClock { scrollToEnd() } }) {
         CancelReviewScreen(review = presignSample(), signsBoth = true)
+    }
+
+    // The approved frame presign-btc (#2806): a Bitcoin send with the cancel Lensly signs with it, scrolled to the cancel's section, at the phone size
+    // and at 360 dp, font 1.3.
+    @Test
+    fun presignBtc() = compose.snapshotFramed("presign_btc", REVIEW_FRAME, 1f, {}) {
+        CancelBtcReviewScreen(review = presignBtcSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignBtcEnd() = compose.snapshotFramed("presign_btc_end", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing(BtcCancelShape.HEADING) } }) {
+        CancelBtcReviewScreen(review = presignBtcSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignBtcStress() = compose.snapshotStressWith("presign_btc_stress", { withClock { scrollToEnd() } }) {
+        CancelBtcReviewScreen(review = presignBtcSample(), signsBoth = true)
     }
 
     @Test

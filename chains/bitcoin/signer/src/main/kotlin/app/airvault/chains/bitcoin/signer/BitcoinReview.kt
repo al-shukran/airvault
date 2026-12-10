@@ -27,7 +27,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The decimal places of a satoshi: one BTC is 10^8 satoshis. */
-private const val SAT_DECIMALS = 8
+internal const val SAT_DECIMALS = 8
 
 /** The code of the warning on unverified amounts. The owner ticks it before a request that needs confirmation can be signed. */
 const val UNVERIFIED_AMOUNTS_CODE = "bitcoin.unverified-amounts"

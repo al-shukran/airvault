@@ -4,6 +4,7 @@ import android.content.Context
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.algorandManifest
 import app.airvault.chains.bitcoin.signer.BitcoinSigner
+import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
@@ -432,7 +433,9 @@ internal class VaultSignPorts(
                 settings.bitcoinFeeThresholds,
                 book,
             )
-            val review = bitcoinReviewOf(reviewed.review, reviewed.account.network, reviewed.account.scriptType, reviewed.signer.address)
+            val shown = bitcoinReviewOf(reviewed.review, reviewed.account.network, reviewed.account.scriptType, reviewed.signer.address)
+            // A cancel signed with the send (#2806) is shown beside it, and one hold signs both.
+            val review = reviewed.cancel?.let { BtcCancelShape.shownIn(shown, it, reviewed.signer.name) } ?: shown
             AppPrepared.Ready(
                 walletId = walletId,
                 request = request,
@@ -444,6 +447,7 @@ internal class VaultSignPorts(
                 addressNotes = reviewed.addressNotes,
                 acceptance = reviewed.acceptance,
                 bitcoin = bitcoinRecordFactsOf(reviewed, review),
+                signsCancel = reviewed.cancel != null,
             )
         } catch (e: BtcRefusedException) {
             AppPrepared.Refused(e.refusal.reason)
