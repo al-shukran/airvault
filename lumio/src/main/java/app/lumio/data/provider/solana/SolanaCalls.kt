@@ -184,9 +184,16 @@ internal class SolanaCalls(
                 blockTimeS = fields["blockTime"].present()?.whole(Long.MIN_VALUE, Long.MAX_VALUE),
                 failed = fields["err"].present() != null,
                 lamportDelta = balanceChange(req.address, transaction),
+                recentBlockhash = recentBlockhash(transaction),
             )
         }
     }
+
+    /**
+     * The recent blockhash the message of [tx] names, or null when the answer does not show it. A durable-nonce transaction names its nonce there.
+     */
+    private fun recentBlockhash(tx: JsonObject): String? =
+        tx["transaction"].asObject()["message"].asObject()["recentBlockhash"].present()?.matching(PUBLIC_KEY)
 
     /**
      * The change in lamports of [address] in [tx], or null when the answer does not show its balance. Balances are listed in the order of the
