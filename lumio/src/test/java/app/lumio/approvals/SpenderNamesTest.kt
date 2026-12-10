@@ -44,6 +44,8 @@ class SpenderNamesTest {
         val permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3"
         assertThrows(IllegalArgumentException::class.java) { SpenderNames.parse(list(line(permit2.uppercase().replace("0X", "0x")))) }
         assertThrows(IllegalArgumentException::class.java) { SpenderNames.parse(list(line(permit2, name = " "))) }
+        // Shown as stored, so a name that is not plain text (a direction character here) is refused where the list is read.
+        assertThrows(IllegalArgumentException::class.java) { SpenderNames.parse(list(line(permit2, name = "Uniswap Permit2\u202E"))) }
         assertThrows(IllegalArgumentException::class.java) { SpenderNames.parse(list(line(permit2), line(permit2, name = "Other"))) }
         assertEquals(2, SpenderNames.parse(list(line(permit2), line(permit2, chainId = 10))).size)
     }
