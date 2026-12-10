@@ -145,7 +145,7 @@ class MintNameSpokenTest {
             }
         }
 
-        assertRead("Send $said", said, "1.5 $said available", "! More than your available 1.5 $said")
+        assertRead("Send $said", said, "1.5 $said available", "More than your available 1.5 $said")
     }
 
     @Test

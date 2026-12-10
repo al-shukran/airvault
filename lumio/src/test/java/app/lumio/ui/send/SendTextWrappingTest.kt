@@ -290,7 +290,7 @@ class SendTextWrappingTest {
         val error = "A send that hasn't confirmed yet is using these coins. Wait for it, or replace or cancel it in Pending Send."
         setAtFontScale { amountPage(amountError = error) }
 
-        assertStatusShownWhole(error)
+        assertStatusShownWhole(error, glyph = "")
     }
 
     /** The fee rate warning of the Bitcoin fee sheet is shown whole (#2934). */
@@ -363,8 +363,8 @@ class SendTextWrappingTest {
      * The status mark "! [text]" is shown whole: its last line ends at the end of the text, no line is cut off at the bottom or wider than its box,
      * and it takes more than one line, so the check shows the wrapping.
      */
-    private fun assertStatusShownWhole(text: String) {
-        val shown = "! $text"
+    private fun assertStatusShownWhole(text: String, glyph: String = "! ") {
+        val shown = "$glyph$text"
         val node = compose.onNodeWithText(shown, useUnmergedTree = true).fetchSemanticsNode()
         val layout = layoutOf(node)
         assertEquals(shown.length, layout.getLineEnd(layout.lineCount - 1), "the status is cut after \"${shown.take(layout.getLineEnd(layout.lineCount - 1))}\"")

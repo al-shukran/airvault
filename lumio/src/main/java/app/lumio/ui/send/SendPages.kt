@@ -71,6 +71,7 @@ import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.lineWidth
 import app.lumio.ui.kit.spokenAddress
+import app.lumio.ui.kit.spokenMint
 import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
@@ -390,7 +391,12 @@ fun SendAmountPage(
         Spacer(Modifier.height(18.dp))
         SendAmountInput(value = amount, onValueChange = onAmount, symbol = symbol, error = amountError)
         amountError?.let {
-            ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
+            // The warning is one centred line: the alert glyph, a 6 dp gap, then the text (frame p2-22). The glyph is decorative, as on the field error.
+            Row(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.rose, size = 15.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(text = it, modifier = Modifier.spokenMint(it), style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.rose)
+            }
         } ?: leaves?.let {
             Text(
                 text = it,
