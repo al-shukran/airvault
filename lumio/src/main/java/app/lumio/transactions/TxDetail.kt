@@ -6,6 +6,7 @@ import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.btc.BtcPortfolio
 import app.lumio.data.net.NetworkId
+import app.lumio.data.price.Price
 import app.lumio.data.tx.ALGO_ASSET
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptOfTx
@@ -62,8 +63,7 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
     val attempt = if (tx.status == TxStatus.PENDING) vault.attempts.attemptOf(tx.hash)?.let { pageAttemptOf(tx, chain, it) } else null
     return TxDetail(
         tx = tx,
-        // A send that was never confirmed moved nothing, so it has no value in dollars.
-        usd = price?.takeIf { !ActivityText.isNotSent(tx) }?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
+        usd = pageUsdOf(tx, price),
         comment = vault.txs.comment(txId)?.text,
         chain = chainLabel(tx.network, chains),
         feeText = feeText(tx, chain),
@@ -72,6 +72,13 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
         attempt = attempt,
     )
 }
+
+/**
+ * The value in dollars of [tx] at [price], or null. A send that was never confirmed moved nothing, and a transaction that moved nothing, such as an
+ * opt-in, has no value either: its page shows no "$0.00" (the approved t-optin frame draws none).
+ */
+internal fun pageUsdOf(tx: LumioTx, price: Price?): Double? =
+    price?.takeIf { !ActivityText.isNotSent(tx) && tx.amount.signum() != 0 }?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd }
 
 /** The fee of [tx] with its symbol, such as "0.00021 ETH", or null when the account paid no fee. */
 internal fun feeText(tx: LumioTx, chain: EvmChain?): String? {
