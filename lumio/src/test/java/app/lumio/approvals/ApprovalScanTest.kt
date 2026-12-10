@@ -37,6 +37,11 @@ class ApprovalScanTest {
         var allowanceFails = false
         val allowanceReads = ArrayList<Triple<String, String, String>>()
 
+        /** The head of the node that answers allowance reads, null for [head]. It answers as of its head, so an approval after it reads 0 there. */
+        var allowanceNodeHead: Long? = null
+        val approvedAt = HashMap<Triple<String, String, String>, Long>()
+        val allowanceMinBlocks = ArrayList<Long>()
+
         override suspend fun head(chain: EvmChain): Long = head
 
         override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> {
@@ -49,10 +54,16 @@ class ApprovalScanTest {
             return found
         }
 
-        override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String): BigInteger {
-            allowanceReads += Triple(token, owner, spender)
+        override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger {
+            val key = Triple(token, owner, spender)
+            allowanceReads += key
+            allowanceMinBlocks += minBlock
             if (allowanceFails) throw ProviderError.Transient()
-            return allowances[Triple(token, owner, spender)] ?: BigInteger.ZERO
+            // As EvmCalls refuses a call on an endpoint behind the asked block (#3179).
+            val nodeHead = allowanceNodeHead ?: head
+            if (nodeHead < minBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+            if ((approvedAt[key] ?: 0L) > nodeHead) return BigInteger.ZERO
+            return allowances[key] ?: BigInteger.ZERO
         }
     }
 
@@ -62,6 +73,7 @@ class ApprovalScanTest {
     private fun FakeChain.approve(block: Long, token: String, spender: String, allowance: BigInteger, by: String = owner) {
         events += ApprovalLog(token, by, spender, block)
         allowances[Triple(token, by, spender)] = allowance
+        approvedAt[Triple(token, by, spender)] = block
     }
 
     private fun scan(chain: FakeChain, tokens: List<String> = listOf(usdc, dai), owners: List<String> = listOf(owner)) =
@@ -116,6 +128,21 @@ class ApprovalScanTest {
         chain.allowanceFails = true
 
         assertEquals(ApprovalCheck.Incomplete, scan(chain))
+    }
+
+    /** #3179: a node behind the head could answer an allowance from before the approval, as 0, so its read fails and the network is incomplete. */
+    @Test
+    fun anAllowanceFromANodeBehindTheHeadLeavesTheNetworkIncomplete() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(990L, usdc, permit2, unlimited)
+        chain.allowanceNodeHead = 980L
+
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        // The allowance is asked of a node that holds the head.
+        assertEquals(listOf(1_000L), chain.allowanceMinBlocks)
+
+        chain.allowanceNodeHead = null
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), scan(chain))
     }
 
     @Test
@@ -230,7 +257,8 @@ class ApprovalScanTest {
             override suspend fun head(chain: EvmChain) = of(chain).head(chain)
             override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long) =
                 of(chain).logs(chain, tokens, owners, fromBlock, toBlock)
-            override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String) = of(chain).allowance(chain, token, owner, spender)
+            override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long) =
+                of(chain).allowance(chain, token, owner, spender, minBlock)
         }
         val states = runBlocking {
             ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, listOf(usdc)), ApprovalTarget(base, listOf(usdc))), listOf(owner)).toList()

@@ -5,6 +5,7 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EvmLog
 import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Broadcast
@@ -469,6 +470,41 @@ class EvmCallsTest {
         assertEquals(1, run(approvals).size)
         heads.addAll(listOf(heldHead, "\"0x12d690\""))
         assertEquals(1, run(approvals).size)
+    }
+
+    /**
+     * #3179: a call with a minimum block, as the approvals scan reads an allowance, is answered only by an endpoint that holds that block, its head read
+     * before and after the call, as for the events (#3168). A call without one reads the latest block alone, as before.
+     */
+    @Test
+    fun aContractCallWithAMinimumBlockFailsOnAnEndpointBehindIt() {
+        fun methods() = bodies.map { Regex("\"method\":\"([^\"]+)\"").find(it)!!.groupValues[1] }
+        val word = "0x" + "00".repeat(31) + "07"
+        answers["eth_call"] = "\"$word\""
+        // Any head read past the queued ones is well ahead.
+        answers["eth_blockNumber"] = "\"0x12d690\""
+        val held = ContractCall(ETH, usdc, "0xdd62ed3e", minBlock = 1_234_567L)
+
+        // One block behind before the call.
+        heads.add("\"0x12d686\"")
+        assertThrows(ProviderError.Fatal::class.java) { run(held) }
+
+        // At the block before the call, one block lower after it.
+        heads.addAll(listOf(heldHead, "\"0x12d686\""))
+        assertThrows(ProviderError.Fatal::class.java) { run(held) }
+
+        // At the block before the call and not lower after it: read at the latest block.
+        bodies.clear()
+        heads.addAll(listOf(heldHead, heldHead))
+        assertEquals(word, run(held))
+        assertEquals(listOf("eth_blockNumber", "eth_call", "eth_blockNumber"), methods())
+        assertTrue(bodies[1], bodies[1].contains("\"latest\""))
+
+        bodies.clear()
+        assertEquals(word, run(ContractCall(ETH, usdc, "0xdd62ed3e")))
+        assertEquals(listOf("eth_call"), methods())
+
+        assertThrows(IllegalArgumentException::class.java) { ContractCall(ETH, usdc, "0x", minBlock = -1L) }
     }
 
     /** #2762 T2: the read names at least one token and one owner, each an address, and a block range that is not reversed. */

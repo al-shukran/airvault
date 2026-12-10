@@ -23,8 +23,8 @@ interface ApprovalReads {
     /** The Approval events of [owners] on [tokens] from [fromBlock] to [toBlock], both included, from an endpoint that holds every one of those blocks. */
     suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog>
 
-    /** What [spender] may still take of [owner]'s [token] now. */
-    suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String): BigInteger
+    /** What [spender] may still take of [owner]'s [token] now, from an endpoint that holds block [minBlock]: one behind it answers from older state (#3179). */
+    suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger
 }
 
 /** [ApprovalReads] through the app's EVM reads, at the priority of a screen the owner is looking at. */
@@ -34,8 +34,8 @@ class EvmApprovalReads(private val reads: EvmReads) : ApprovalReads {
     override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> =
         reads.approvalLogs(chain, tokens, owners, fromBlock, toBlock)
 
-    override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String): BigInteger =
-        Erc20.allowanceOf(reads.call(chain, token, Erc20.allowance(owner, spender)))
+    override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
+        Erc20.allowanceOf(reads.heldCall(chain, token, Erc20.allowance(owner, spender), minBlock))
 }
 
 /** One open approval: [spender] may take up to [allowance] of [owner]'s [token] on [chainId], as an allowance read answered it. Addresses in lower case. */
@@ -63,7 +63,7 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
  * The approvals check of #2762. On each network it reads the Approval events of the owners from the first block it has not read to the head, in
  * windows: the first window is the whole range, a failed window is read again at half its size, a read window doubles the next one, and a failed
  * one-block window ends the network as [ApprovalCheck.Incomplete]. Each token and spender an event named, and each one the cache named, gets an
- * allowance read; an allowance above 0 is a row. Any failure leaves the network incomplete, never with fewer rows.
+ * allowance read from an endpoint that holds the head; an allowance above 0 is a row. Any failure leaves the network incomplete, never with fewer rows.
  */
 class ApprovalScan(private val reads: ApprovalReads, private val cache: ApprovalCache) {
     /** The state of every network of [targets], sent again each time one changes. Networks are checked at the same time. */
@@ -120,8 +120,9 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
             }
             if (read.readTo < head) return ApprovalCheck.Incomplete
         }
+        // An endpoint behind the head could answer from before an approval and read it as revoked, so each allowance is asked of one that holds it (#3179).
         val rows = candidates.mapNotNull { (owner, candidate) ->
-            val allowance = reads.allowance(chain, candidate.token, owner, candidate.spender)
+            val allowance = reads.allowance(chain, candidate.token, owner, candidate.spender, minBlock = head)
             if (allowance.signum() > 0) ApprovalRow(chain.chainId, candidate.token, owner, candidate.spender, allowance) else null
         }
         return ApprovalCheck.Done(rows)

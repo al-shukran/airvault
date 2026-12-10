@@ -64,7 +64,7 @@ internal object EvmCalls {
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
             is TxByHash -> transaction(req.hash, call("eth_getTransactionByHash", strings(req.hash), nullIsAnswer = true))
             is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
-            is ApprovalLogs -> heldApprovalLogs(req) { method, params -> call(method, params) }
+            is ApprovalLogs -> held(req.toBlock, { method, params -> call(method, params) }) { approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req))))) }
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -89,7 +89,9 @@ internal object EvmCalls {
             }
             is ContractCall -> {
                 val transaction = JsonObject(mapOf("to" to JsonPrimitive(req.to), "data" to JsonPrimitive(req.data)))
-                hexData(call("eth_call", JsonArray(listOf(transaction, JsonPrimitive(LATEST)))))
+                val read = { hexData(call("eth_call", JsonArray(listOf(transaction, JsonPrimitive(LATEST))))) }
+                val minBlock = req.minBlock
+                if (minBlock == null) read() else held(minBlock, { method, params -> call(method, params) }, read)
             }
             else -> throw ProviderError.Unsupported()
         }
@@ -185,18 +187,19 @@ internal object EvmCalls {
     )
 
     /**
-     * The Approval events of [req], from an endpoint that holds every asked block (#3168). The endpoint's own head is read before and after the
-     * eth_getLogs call. A head below [ApprovalLogs.toBlock] means the endpoint can answer only up to its head, so the answer can lack the events of the
-     * blocks it does not hold; a head that went back between the two reads means another node answered behind the same address. Either way the read
-     * fails, so another endpoint is asked, and a lagging node never reads as fewer approvals.
+     * [read] from an endpoint that holds block [minBlock]: the Approval events up to [ApprovalLogs.toBlock] (#3168), or an allowance at the approvals
+     * scan's head (#3179). The endpoint's own head is read before and after [read]. A head below [minBlock] means the endpoint answers only from older
+     * blocks, so an event read can lack the events of the blocks it does not hold, and an allowance read can answer from before an approval; a head
+     * that went back between the two reads means another node answered behind the same address. Either way the read fails, so another endpoint is
+     * asked, and a lagging node never reads as fewer approvals.
      */
-    private fun heldApprovalLogs(req: ApprovalLogs, call: (String, JsonArray) -> JsonElement): List<ApprovalLog> {
+    private fun <T> held(minBlock: Long, call: (String, JsonArray) -> JsonElement, read: () -> T): T {
         val before = count(call("eth_blockNumber", NO_PARAMS))
-        if (before < req.toBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
-        val logs = approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req)))))
+        if (before < minBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+        val value = read()
         val after = count(call("eth_blockNumber", NO_PARAMS))
         if (after < before) throw ProviderError.Fatal("The endpoint went back to an earlier block while it was read.")
-        return logs
+        return value
     }
 
     /**

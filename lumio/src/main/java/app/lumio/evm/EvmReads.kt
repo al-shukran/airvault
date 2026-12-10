@@ -112,6 +112,10 @@ class EvmReads(
     override suspend fun call(chain: EvmChain, to: String, data: String): String =
         run(chain, Priority.VISIBLE, ContractCall(net(chain), to, data))
 
+    /** The return data of a read-only call of [to] with [data] on [chain], in hex, from an endpoint that holds block [minBlock] (#3179). */
+    suspend fun heldCall(chain: EvmChain, to: String, data: String, minBlock: Long): String =
+        run(chain, Priority.VISIBLE, ContractCall(net(chain), to, data, minBlock))
+
     /**
      * What the pool knows about [providerId] now, or null when it does not hold that provider. The owner's own RPC is not in the pool: its status is
      * the worst of its addresses' ([customStatusOf]) on the chains that are on, and null while none of them has an address.

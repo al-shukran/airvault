@@ -219,13 +219,15 @@ data class TrendingList(val coins: List<TrendingCoin>, val asOfMs: Long)
 
 /**
  * A read-only contract call on an EVM network: [data] is the call's encoded input (a selector and its arguments) sent to [to], at the latest
- * block. The answer is the call's return data as hex text, `0x` when the address holds no code. Lumio uses it for token balances and token
- * metadata, and the arguments it sends are public: an owner's address, a token contract, and nothing that is secret.
+ * block. The answer is the call's return data as hex text, `0x` when the address holds no code. Lumio uses it for token balances, token
+ * metadata and allowances, and the arguments it sends are public: an owner's address, a token contract, and nothing that is secret. With
+ * [minBlock], only an endpoint that holds that block answers (#3179), as one behind it would answer from older state.
  */
-class ContractCall(net: NetworkId, val to: String, val data: String) : Request<String>(net, Ops.EVM_CALL) {
+class ContractCall(net: NetworkId, val to: String, val data: String, val minBlock: Long? = null) : Request<String>(net, Ops.EVM_CALL) {
     init {
         require(EVM_ADDRESS.matches(to)) { "Not an EVM address." }
         require(HEX_DATA.matches(data)) { "The call data is not hex." }
+        require(minBlock == null || minBlock >= 0) { "Not a block number." }
     }
 }
 
