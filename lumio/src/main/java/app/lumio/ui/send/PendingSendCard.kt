@@ -27,11 +27,12 @@ import app.lumio.ui.kit.ClearAirIcon
 
 /**
  * The Pending Send card of a send that is not confirmed: under the sent screen's close line, or under the hero of the transaction page. Its first row, Pending
- * Send, has [summary] under its title. Its second row, Cancel This Send, calls [onCancel]. The first row takes no action yet: the Pending Send screen is not built.
+ * Send, has [summary] under its title and opens Pending Send ([onOpen], #2764); null leaves it with no action, on a chain whose Pending Send is not
+ * built. Its second row, Cancel This Send, calls [onCancel].
  * A transfer with nothing to cancel, as the Solana one-time setup, passes a null [onCancel] and the card has no Cancel This Send row (#2805).
  */
 @Composable
-fun PendingSendCard(summary: String, onCancel: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun PendingSendCard(summary: String, onCancel: (() -> Unit)?, modifier: Modifier = Modifier, onOpen: (() -> Unit)? = null) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = modifier
@@ -41,7 +42,10 @@ fun PendingSendCard(summary: String, onCancel: (() -> Unit)?, modifier: Modifier
             .background(palette.raised),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+                .padding(start = 18.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
