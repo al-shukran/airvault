@@ -33,6 +33,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
+import app.lumio.LumioVault
+import app.lumio.data.db.LumioDatabase
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.config.ProviderConfigStore
@@ -84,6 +87,13 @@ class SolanaSendRouteTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
+
+    private val database by lazy { LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "lumio.db")) }
+
+    @After
+    fun closeDatabase() {
+        database.close()
+    }
 
     private val server = MockWebServer()
     private val blockhashReads = AtomicInteger()
@@ -303,7 +313,7 @@ class SolanaSendRouteTest {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = testVaultGate(vault)
+            val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))

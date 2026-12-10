@@ -37,7 +37,9 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.LumioApp
+import app.lumio.LumioVault
 import app.lumio.data.MonotonicClock
+import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.Http
@@ -74,6 +76,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -91,6 +94,13 @@ class AlgorandSendRouteTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
+
+    private val database by lazy { LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "lumio.db")) }
+
+    @After
+    fun closeDatabase() {
+        database.close()
+    }
 
     private val server = MockWebServer()
     private val schedulerScope = CoroutineScope(SupervisorJob())
@@ -310,7 +320,7 @@ class AlgorandSendRouteTest {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = testVaultGate(vault)
+            val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
             val result = vault.unlock(OPENER.toCharArray())
             assertIs<UnlockResult.Unlocked>(result)
             val session: VaultSession = result.session
