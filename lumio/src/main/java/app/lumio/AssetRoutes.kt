@@ -72,6 +72,7 @@ import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.receive.ReceiveFlowSheet
 import app.lumio.ui.receive.receiveCoinStartOf
 import app.lumio.ui.transactions.ActivityRowItem
+import app.lumio.ui.transactions.ActivityRowsColumn
 import app.lumio.ui.wallets.AssetRows
 import app.lumio.ui.wallets.NATIVE_ASSET_KEY
 import app.lumio.wallets.WalletAccount
@@ -243,6 +244,7 @@ internal fun AssetRoute(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
                     )
                 }
+                ActivityRowsColumn(rows, page.names, ZoneId.systemDefault(), display.showAssets, frame = true, nowMs = now) { stacked ->
                 rows.forEach { item ->
                     ActivityRowItem(
                         item = item,
@@ -252,7 +254,9 @@ internal fun AssetRoute(
                         onClick = { wallet?.let { navController.navigate(LumioRoute.transaction(it.id, item.tx.account, item.tx.id)) } },
                         frame = true,
                         nowMs = now,
+                        stacked = stacked,
                     )
+                }
                 }
             }
         },

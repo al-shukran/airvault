@@ -1,0 +1,1 @@
+An Algorand row opens its transaction page: an asset transfer names its "Asset ID", an opt-in reads "Opted In to {unit}", a send that rekeyed or closed the account shows a "Control Moved To" or "Remaining Balance Sent To" card, and a send that was never confirmed reads "Not Sent" with no fee, no hash and no explorer link.

@@ -108,7 +108,7 @@ fun ActivityList(
                 color = palette.ink2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.lg),
             )
-            filter.sort == ActivitySort.NEWEST -> {
+            filter.sort == ActivitySort.NEWEST -> ActivityRowsColumn(items, names, zone, showBalance, frame = true, nowMs = nowMs, dayHeaders = true) { stacked ->
                 var section: String? = null
                 for (item in items) {
                     val day = ActivityText.section(item.tx.timestampMs, nowMs, zone)
@@ -122,11 +122,13 @@ fun ActivityList(
                         )
                         section = day
                     }
-                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs, dayHeaders = true, divider = !first)
+                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs, dayHeaders = true, divider = !first, stacked = stacked)
                 }
             }
-            else -> items.forEachIndexed { index, item ->
-                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs, divider = index > 0)
+            else -> ActivityRowsColumn(items, names, zone, showBalance, frame = true, nowMs = nowMs) { stacked ->
+                items.forEachIndexed { index, item ->
+                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs, divider = index > 0, stacked = stacked)
+                }
             }
         }
     }
