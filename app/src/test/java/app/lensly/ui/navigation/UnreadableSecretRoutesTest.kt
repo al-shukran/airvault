@@ -13,6 +13,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.lensly.app.AccountProfile
 import app.lensly.app.SessionReads
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
@@ -43,7 +44,8 @@ import org.robolectric.annotation.Config
  * Every hidden screen that reads a wallet's seed, with a wallet whose stored secret cannot be read: a raw 00 byte in its passphrase (a form
  * writeUTF never writes), a sealed file that does not open, or twelve words that make no seed. Each one leads to the notice that the wallet
  * could not be read, derives nothing and saves nothing, and the app does not crash (#2996). So does Add Account on a wallet whose Bitcoin,
- * Solana or Algorand record stopped decoding while its list was open (#3043).
+ * Solana or Algorand record stopped decoding while its list was open (#3043). An account profile record that does not open is never shown or
+ * saved over with a default: the Ethereum account list and the account editor lead to the same notice (#3187).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h640dp-port-mdpi")
@@ -217,6 +219,34 @@ class UnreadableSecretRoutesTest {
         assertContentEquals(damaged, session.getRecord(id, name), "nothing is saved")
     }
 
+    /** The Ethereum account list reads every account's profile, so one whose record does not open is not listed with a default (#3187). */
+    @Test
+    fun openingTheEthereumAccountsWithAnAccountProfileThatDoesNotOpenLeadsToTheUnreadableWalletNotice() {
+        val id = walletWith(WalletApp.ETHEREUM)
+        store.saveAccountProfile(id, 0, AccountProfile(name = "Main"))
+        val damaged = damageSealedRecord(id, WalletRecords.accountRecord(0))
+
+        val nav = show(HiddenRoute.app(id, WalletApp.ETHEREUM))
+
+        assertUnreadable(nav)
+        assertContentEquals(damaged, VaultLayout(tmp.root).walletRecordFile(id, WalletRecords.accountRecord(0)).readBytes(), "nothing is saved")
+    }
+
+    /** The account's profile record stops opening while its editor is open: Save leads to the notice, not to a refusal in the editor (#3187). */
+    @Test
+    fun savingAnAccountProfileWhoseRecordStoppedOpeningLeadsToTheUnreadableWalletNotice() {
+        val id = walletWith(WalletApp.ETHEREUM)
+        store.saveAccountProfile(id, 0, AccountProfile(name = "Main"))
+        val nav = show(HiddenRoute.editAccount(id, 0))
+        waitForText("Main")
+        val damaged = damageSealedRecord(id, WalletRecords.accountRecord(0))
+
+        compose.onNodeWithText("Save", ignoreCase = true).performClick()
+
+        assertUnreadable(nav)
+        assertContentEquals(damaged, VaultLayout(tmp.root).walletRecordFile(id, WalletRecords.accountRecord(0)).readBytes(), "nothing is saved")
+    }
+
     /** One wallet cannot be read, so Close leaves the notice for the wallet list and the vault stays open (#3026). */
     @Test
     fun closingTheUnreadableWalletNoticeReturnsToTheWalletListWithTheVaultOpen() {
@@ -274,6 +304,15 @@ class UnreadableSecretRoutesTest {
         val sealed = file.readBytes()
         sealed[sealed.size / 2] = (sealed[sealed.size / 2].toInt() xor 1).toByte()
         file.writeBytes(sealed)
+    }
+
+    /** Changes one byte of the sealed file of record [name] of wallet [id], so it no longer opens. Returns the changed file. */
+    private fun damageSealedRecord(id: String, name: String): ByteArray {
+        val file = VaultLayout(tmp.root).walletRecordFile(id, name)
+        val sealed = file.readBytes()
+        sealed[sealed.size / 2] = (sealed[sealed.size / 2].toInt() xor 1).toByte()
+        file.writeBytes(sealed)
+        return sealed
     }
 
     /** Overwrites the stored secret of wallet [id] with twelve words, which decode but make no seed. */

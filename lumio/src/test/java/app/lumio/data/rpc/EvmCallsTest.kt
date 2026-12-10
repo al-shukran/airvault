@@ -111,6 +111,14 @@ class EvmCallsTest {
     }
 
     @Test
+    fun aReceiptBlockNumberOverSixtyThreeBitsIsLeftOut() {
+        // 2^64 + 16 would read as block 16 if it were cut to a Long.
+        answers["eth_getTransactionReceipt"] = "{\"status\":\"0x1\",\"blockNumber\":\"0x10000000000000010\"}"
+
+        assertEquals(EvmReceipt(success = true), run(TxReceipt(ETH, hash)))
+    }
+
+    @Test
     fun aBlockHashIsTheHashOfTheBlockAtThatNumberInLowerCase() {
         answers["eth_getBlockByNumber"] = """{"number":"0x112a880","hash":"0x${"CD".repeat(32)}"}"""
 
@@ -269,6 +277,17 @@ class EvmCallsTest {
     }
 
     @Test
+    fun aTransactionCountOverSixtyThreeBitsIsFatal() {
+        // 2^64 + 5 and 2^64 + 7 would read as counts 5 and 7 if they were cut to a Long: a wrong nonce for the next send.
+        answers["eth_getTransactionCount"] = "\"0x10000000000000005\""
+        assertThrows(ProviderError.Fatal::class.java) { run(Nonce(ETH, address, pending = false)) }
+
+        answers[LATEST_COUNT] = "\"0x5\""
+        answers["eth_getTransactionCount"] = "\"0x10000000000000007\""
+        assertThrows(ProviderError.Fatal::class.java) { run(Nonce(ETH, address, pending = true)) }
+    }
+
+    @Test
     fun anAddressThatIsNotAnEvmAddressIsRefusedBeforeAnyCall() {
         assertThrows(IllegalArgumentException::class.java) { run(NativeBalance(ETH, "0x123")) }
         assertEquals(0, server.requestCount)
@@ -344,6 +363,14 @@ class EvmCallsTest {
         answers["eth_chainId"] = "\"0xaa36a7\""
 
         assertEquals(11155111L, EvmCalls.chainId(client, server.url("/").toString(), allowLocalHttp = true))
+    }
+
+    @Test
+    fun aChainIdOverSixtyThreeBitsIsFatal() {
+        // 2^64 + 1 would read as chain 1 if it were cut to a Long.
+        answers["eth_chainId"] = "\"0x10000000000000001\""
+
+        assertThrows(ProviderError.Fatal::class.java) { EvmCalls.chainId(client, server.url("/").toString(), allowLocalHttp = true) }
     }
 
     private val usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"

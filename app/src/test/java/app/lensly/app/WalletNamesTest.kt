@@ -197,8 +197,9 @@ class WalletNamesTest {
         assertFailsWith<IllegalArgumentException> { store.resetAccountName(id, 1) }
     }
 
+    /** A record the META record does not name is absent, whatever its file holds, so the account shows its Auto-Name (#3187). */
     @Test
-    fun aDamagedNameRecordShowsTheAutoName() {
+    fun aNameRecordTheMetaRecordDoesNotNameShowsTheAutoName() {
         val id = newWallet()
         session.putRecord(id, WalletRecords.accountRecord(0), byteArrayOf(9, 0, 1, 'x'.code.toByte()))
 

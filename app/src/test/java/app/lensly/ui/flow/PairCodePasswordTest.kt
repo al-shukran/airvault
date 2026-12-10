@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
+import app.lensly.app.AccountProfile
 import app.lensly.app.AppNotInstalled
 import app.lensly.app.NoAppsInstalled
 import app.lensly.app.WalletApp
@@ -258,6 +259,39 @@ class PairCodePasswordTest {
         compose.waitUntil(timeoutMillis = 5_000) { unreadable == 1 }
         assertEquals(0, unavailable, "the notice is about the wallet, not the device")
         compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
+    }
+
+    /** The AirVault code names every account. An account profile record that does not open is not paired with a default name (#3187). */
+    @Test
+    fun aLumioCodeOfAWalletWhoseAccountProfileDoesNotOpenLeavesForTheUnreadableWalletNotice() {
+        val layout = VaultLayout(tmp.root)
+        val session = VaultSession(layout, MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        try {
+            val store = WalletStore(session)
+            val id = store.create(name = "MAIN", deviceGenerated = false, words = List(23) { "abandon" } + "art", passphrase = null, nowMs = 1L)
+            store.installAll(id)
+            store.saveAccountProfile(id, 0, AccountProfile(name = "Main"))
+            val file = layout.walletRecordFile(id, WalletRecords.accountRecord(0))
+            val sealed = file.readBytes()
+            sealed[sealed.size / 2] = (sealed[sealed.size / 2].toInt() xor 1).toByte()
+            file.writeBytes(sealed)
+            var unreadable = 0
+            var unavailable = 0
+            showCode(
+                check = { PasswordCheck.Accepted },
+                onUnavailable = { unavailable++ },
+                onUnreadable = { unreadable++ },
+                lumioParts = { store.pairingParts(id, brotli = null) },
+            )
+            type(APP_PASSWORD)
+            pressDone()
+
+            compose.waitUntil(timeoutMillis = 5_000) { unreadable == 1 }
+            assertEquals(0, unavailable, "the notice is about the wallet, not the device")
+            compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
+        } finally {
+            session.close()
+        }
     }
 
     /** Twelve words decode, but they make no seed. */

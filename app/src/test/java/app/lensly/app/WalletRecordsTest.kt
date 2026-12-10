@@ -107,14 +107,15 @@ class WalletRecordsTest {
         }
     }
 
-    /** The largest Single Key META record, with a 32-character name of 3-byte characters, takes 148 bytes of its 8,192-byte record. */
+    /** The largest Single Key META record, with a 32-character name of 3-byte characters, takes 163 bytes of its 8,192-byte record. */
     @Test
     fun theLargestSingleKeyMetaFitsItsRecord() {
         val name = "\u4E2D".repeat(DISPLAY_NAME_MAX_LENGTH)
         val bytes = WalletRecords.encodeMeta(singleKeyMeta(name))
 
-        // Version, kind, name (2 + 96), time, device flag, count, two flags, public key.
-        assertEquals(1 + 1 + 2 + 96 + 8 + 1 + 4 + 1 + 1 + 33, bytes.size)
+        // Version, kind, name (2 + 96), time, device flag, count, two flags, the App record byte, the profile records (a flag and 13 bytes),
+        // public key.
+        assertEquals(1 + 1 + 2 + 96 + 8 + 1 + 4 + 1 + 1 + 1 + 1 + 13 + 33, bytes.size)
         assertTrue(bytes.size <= WalletFolder.META_CAPACITY)
         assertEquals(name, WalletRecords.decodeMeta(id, bytes).name)
     }
@@ -189,11 +190,13 @@ class WalletRecordsTest {
             masterFingerprintHex = "3442193e",
             accountKeys = listOf(xpub),
         )
-        // The fingerprint's UTF length is at offset 26, after the name ("Savings" ends at 11), the time, the device flag, the count and the
-        // two flags, so its second digit is at offset 29. A raw 00 byte reads as U+0000, and 07 as U+0007.
+        // The fingerprint's UTF length is at offset 41, after the name ("Savings" ends at 11), the time, the device flag, the count, the two
+        // flags, the App byte and the profile records (14 bytes), so its second digit is at offset 44. A raw 00 byte reads as U+0000, and 07
+        // as U+0007.
         for (byte in listOf(0x00, 0x07)) {
             val bytes = WalletRecords.encodeMeta(meta)
-            bytes[29] = byte.toByte()
+            assertEquals('4'.code, bytes[44].toInt())
+            bytes[44] = byte.toByte()
             assertFailsWith<IllegalArgumentException>("%02X".format(byte)) { WalletRecords.decodeMeta(id, bytes) }
         }
         for (fingerprint in listOf("3442193E", "3442193", "3442193e0", "")) {
@@ -328,5 +331,123 @@ class WalletRecordsTest {
         val expected = 9 + accounts.size * 72 + 4 + name.toByteArray(Charsets.UTF_8).size
 
         assertEquals(expected, WalletRecords.encodeBitcoinRecord(BitcoinRecord(accounts)).size)
+    }
+
+    /**
+     * The largest Mnemonic META record, with a 32-character name of 3-byte characters, 100 accounts, all three App records and every profile
+     * record, takes 7,844 bytes of its 8,192-byte record.
+     */
+    @Test
+    fun theLargestMnemonicMetaFitsItsRecord() {
+        val name = "\u4E2D".repeat(DISPLAY_NAME_MAX_LENGTH)
+        val meta = WalletMeta(
+            id = id,
+            name = name,
+            createdAtMs = 1L,
+            deviceGenerated = false,
+            accountCount = 100,
+            masterFingerprintHex = "3442193e",
+            accountKeys = List(100) { xpub },
+            appRecords = setOf(WalletApp.BITCOIN, WalletApp.SOLANA, WalletApp.ALGORAND),
+            accountProfileRecords = (0 until 100).toSet(),
+            walletProfileRecord = true,
+        )
+        val bytes = WalletRecords.encodeMeta(meta)
+
+        // Version, kind, name (2 + 96), time, device flag, count, two flags, the App record byte, the profile records (a flag and 13 bytes),
+        // fingerprint (2 + 8), key count, and per account a public key and a chain code (each a length and its bytes) and a parent fingerprint.
+        assertEquals(1 + 1 + 2 + 96 + 8 + 1 + 4 + 1 + 1 + 1 + 1 + 13 + 2 + 8 + 4 + 100 * (4 + 33 + 4 + 32 + 4), bytes.size)
+        assertEquals(7_844, bytes.size)
+        assertTrue(bytes.size <= WalletFolder.META_CAPACITY)
+        val decoded = WalletRecords.decodeMeta(id, bytes)
+        assertEquals(meta.appRecords, decoded.appRecords)
+        assertEquals(meta.accountProfileRecords, decoded.accountProfileRecords)
+        assertTrue(decoded.walletProfileRecord)
+    }
+
+    /** The META record names the Apps whose own record the wallet holds, one bit each after the complete flag, and refuses a bit it does not know (#3044). */
+    @Test
+    fun metaKeepsTheAppsWhoseOwnRecordTheWalletHolds() {
+        val base = WalletMeta(
+            id = id,
+            name = "Savings",
+            createdAtMs = 1L,
+            deviceGenerated = false,
+            accountCount = 0,
+            masterFingerprintHex = "3442193e",
+            accountKeys = emptyList(),
+        )
+        val apps = listOf(WalletApp.BITCOIN, WalletApp.SOLANA, WalletApp.ALGORAND)
+        for (mask in 0 until 8) {
+            val named = apps.filterIndexed { bit, _ -> mask and (1 shl bit) != 0 }.toSet()
+            assertEquals(named, WalletRecords.decodeMeta(id, WalletRecords.encodeMeta(base.copy(appRecords = named))).appRecords, "$mask")
+        }
+        // Ethereum keeps its accounts in the META record and has no record of its own to name.
+        assertFailsWith<IllegalArgumentException> { WalletRecords.encodeMeta(base.copy(appRecords = setOf(WalletApp.ETHEREUM))) }
+
+        // Version, kind, name (a length and 7 bytes), created-at, device-generated, account count, backed up, complete: then the App byte.
+        val at = 1 + 1 + 2 + 7 + 8 + 1 + 4 + 1 + 1
+        val bytes = WalletRecords.encodeMeta(base.copy(appRecords = setOf(WalletApp.SOLANA)))
+        assertEquals(8, bytes[0].toInt())
+        assertEquals(2, bytes[at].toInt())
+        for (unknown in listOf(8, 16, 64, 128, 255)) {
+            assertFailsWith<IllegalArgumentException>("$unknown") { WalletRecords.decodeMeta(id, bytes.copyOf().also { it[at] = unknown.toByte() }) }
+        }
+
+        // A Single Key wallet holds no App record, and a META record that names one is refused.
+        assertFailsWith<IllegalArgumentException> { WalletRecords.encodeMeta(singleKeyMeta("Imported").copy(appRecords = setOf(WalletApp.BITCOIN))) }
+        val single = WalletRecords.encodeMeta(singleKeyMeta("Imported"))
+        val singleAt = 1 + 1 + 2 + 8 + 8 + 1 + 4 + 1 + 1
+        assertEquals(0, single[singleAt].toInt())
+        assertFailsWith<IllegalArgumentException> { WalletRecords.decodeMeta(id, single.copyOf().also { it[singleAt] = 1 }) }
+    }
+
+    /**
+     * The META record names the profile records the wallet holds after the App byte: a flag for the wallet's, then one bit for each account's,
+     * account N in bit N % 8 of byte N / 8 of 13 bytes. An account a wallet cannot keep is refused, written or read (#3187).
+     */
+    @Test
+    fun metaKeepsTheProfileRecordsTheWalletHolds() {
+        val base = WalletMeta(
+            id = id,
+            name = "Savings",
+            createdAtMs = 1L,
+            deviceGenerated = false,
+            accountCount = 0,
+            masterFingerprintHex = "3442193e",
+            accountKeys = emptyList(),
+        )
+        for (named in listOf(emptySet(), setOf(0), setOf(7, 8), setOf(0, 42, 99), (0 until 100).toSet())) {
+            for (wallet in listOf(false, true)) {
+                val decoded = WalletRecords.decodeMeta(id, WalletRecords.encodeMeta(base.copy(accountProfileRecords = named, walletProfileRecord = wallet)))
+                assertEquals(named, decoded.accountProfileRecords, "$named")
+                assertEquals(wallet, decoded.walletProfileRecord, "$named")
+            }
+        }
+        assertFailsWith<IllegalArgumentException> { WalletRecords.encodeMeta(base.copy(accountProfileRecords = setOf(100))) }
+        assertFailsWith<IllegalArgumentException> { WalletRecords.encodeMeta(base.copy(accountProfileRecords = setOf(-1))) }
+
+        // Version, kind, name (a length and 7 bytes), created-at, device-generated, account count, backed up, complete, the App byte: then
+        // the wallet's flag and the 13 bytes of the accounts'.
+        val at = 1 + 1 + 2 + 7 + 8 + 1 + 4 + 1 + 1 + 1
+        val bytes = WalletRecords.encodeMeta(base.copy(accountProfileRecords = setOf(0, 9, 99), walletProfileRecord = true))
+        assertEquals(1, bytes[at].toInt())
+        assertEquals(1, bytes[at + 1].toInt())
+        assertEquals(2, bytes[at + 2].toInt())
+        assertEquals(8, bytes[at + 13].toInt())
+        // Bits 100 to 103 of the last byte name no account a wallet can keep.
+        for (unknown in listOf(16, 32, 64, 128)) {
+            assertFailsWith<IllegalArgumentException>("$unknown") { WalletRecords.decodeMeta(id, bytes.copyOf().also { it[at + 13] = unknown.toByte() }) }
+        }
+
+        // A Single Key wallet names its account's and its own profile records in the same place.
+        val single = singleKeyMeta("Imported").copy(accountProfileRecords = setOf(0), walletProfileRecord = true)
+        val singleAt = 1 + 1 + 2 + 8 + 8 + 1 + 4 + 1 + 1 + 1
+        val singleBytes = WalletRecords.encodeMeta(single)
+        assertEquals(1, singleBytes[singleAt].toInt())
+        assertEquals(1, singleBytes[singleAt + 1].toInt())
+        val decodedSingle = WalletRecords.decodeMeta(id, singleBytes)
+        assertEquals(setOf(0), decodedSingle.accountProfileRecords)
+        assertTrue(decodedSingle.walletProfileRecord)
     }
 }
