@@ -2,7 +2,6 @@ package app.lumio.transactions
 
 import app.lensly.ui.components.groupAddress
 import app.lumio.btc.BtcCancel
-import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.btcText
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
@@ -37,7 +36,7 @@ object BtcReplace {
      */
     fun viewOf(
         attempts: List<SendAttempt>,
-        plan: BtcSendPlan,
+        plan: Replacement,
         network: String,
         fast: Boolean,
         review: Boolean,
@@ -72,10 +71,10 @@ object BtcReplace {
             amountDetail = if (plan.amountSats == baseSats) "Same as attempt $number" else "Changed · attempt $number sends ${btcText(baseSats)}",
             fee = btcText(plan.feeSats),
             feeDetail = if (review) rate else (if (fast) "Fast" else "Set by you") + " · " + rate,
-            nonce = coinsText(plan.coins.size),
+            nonce = coinsText(plan.coins),
             nonceDetail = when {
                 !review -> EvmReplace.FIXED
-                plan.coins.size == baseCoins -> "Same as attempt $number"
+                plan.coins == baseCoins -> "Same as attempt $number"
                 else -> "Changed · attempt $number spends ${coinsText(baseCoins).lowercase()}"
             },
             network = if (review) network else null,
@@ -90,6 +89,9 @@ object BtcReplace {
             slotLabel = SAME_COINS,
         )
     }
+
+    /** What a replacement's pages show of its plan: its [recipient], [amountSats], [feeSats], its virtual size [vsize] and the number of [coins] it spends. */
+    class Replacement(val recipient: String, val amountSats: Long, val feeSats: Long, val vsize: Long, val coins: Int)
 
     /** A count of coins as the slot row shows it: "1 Coin", "2 Coins". */
     private fun coinsText(count: Int): String = if (count == 1) "1 Coin" else "$count Coins"

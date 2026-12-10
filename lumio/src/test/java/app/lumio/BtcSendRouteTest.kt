@@ -504,7 +504,35 @@ class BtcSendRouteTest {
     private fun amountSats(): Long =
         BtcSendInput.amountSats(compose.onAllNodes(hasSetTextAction())[0].fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
 
-    private fun showSend(wallet: OpenWallet, restoration: StateRestorationTester? = null) {
+    @Test
+    fun replaceSendStartsFromThePendingSendAndReviewsAReplacementOfItsCoins() {
+        // #2764 T4 (frames redit-btc, rreview-btc): Replace Send opens prefilled from the pending send, keeps its coin, starts at the Fast stop raised to what
+        // replaces it, and its review names the coins as the same as attempt 1. Another send's pending coins are never offered.
+        val held = pendingCoin(40_000L)
+        val other = pendingCoin(30_000L, seed = 0x3C)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held), OTHER_TXID to listOf(other)))
+        stored = listOf(
+            attemptSpending(held).copy(amount = BigInteger.valueOf(20_000L), recipient = account.receiveAddress(1)),
+            // A later pending send of the account: the one a new send's fee sheet would offer, which a replacement of the first never takes.
+            attemptSpending(other).copy(txid = OTHER_TXID, sentAtMs = 5L, amount = BigInteger.valueOf(10_000L), recipient = account.receiveAddress(2), sendId = "other-send"),
+        )
+        estimates.complete(mapOf(3 to 4.0))
+        showSend(openVaultWithBitcoinWallet(), replaceSendId = "pending-send")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Replace Your ${btcText(20_000L)} Send") }
+
+        assertTrue(shown("The replacement spends the same coin as your send, so only one of the two can confirm. Change what you need."))
+        // Fast is twice the 4 sat/vB estimate; the pending send paid 2 sat/vB, so 8 sat/vB replaces it.
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Fast · 8 sat/vB · was 2 sat/vB") }
+        compose.onNodeWithText("Review Replacement").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Replace Your Send with ${btcText(20_000L)} to") }
+
+        assertTrue(shown("1 Coin"), "The review does not spend the pending send's one coin.")
+        assertTrue(shown("Same as attempt 1"), "The review does not say the coins are attempt 1's.")
+        assertTrue(shownPart("Both are signed. Only one can confirm."), "The review does not say only one can confirm.")
+        assertTrue(shown("Go Back"), "The replacement's way out is not Go Back.")
+    }
+
+    private fun showSend(wallet: OpenWallet, restoration: StateRestorationTester? = null, replaceSendId: String? = null) {
         goOnline()
         val content: @Composable () -> Unit = {
             LumenTheme {
@@ -519,6 +547,7 @@ class BtcSendRouteTest {
                         readCoins = { if (readFails) throw IOException("unreachable") else coins },
                         readFeeEstimates = { estimates.await() },
                         readStoredAttempts = { stored },
+                        replaceSendId = replaceSendId,
                     )
                 }
             }
@@ -584,10 +613,10 @@ class BtcSendRouteTest {
     }
 
     /** A coin of [sats] at the account's receive address 0 that a pending send spends. */
-    private fun pendingCoin(sats: Long): BtcCoin {
+    private fun pendingCoin(sats: Long, seed: Byte = 0x5A): BtcCoin {
         val funding = Transaction(
             version = 2,
-            txIn = listOf(TxIn(OutPoint(TxHash(ByteVector32(ByteArray(32) { 0x5A })), 0L), ByteVector.empty, 0xFFFFFFFFL)),
+            txIn = listOf(TxIn(OutPoint(TxHash(ByteVector32(ByteArray(32) { seed })), 0L), ByteVector.empty, 0xFFFFFFFFL)),
             txOut = listOf(TxOut(Satoshi(sats), ByteVector(scriptOf(BtcNetwork.TESTNET4, account.receiveAddress(0))))),
             lockTime = 0L,
         )
@@ -653,6 +682,7 @@ class BtcSendRouteTest {
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
         val PENDING_TXID = "b".repeat(64)
+        val OTHER_TXID = "c".repeat(64)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

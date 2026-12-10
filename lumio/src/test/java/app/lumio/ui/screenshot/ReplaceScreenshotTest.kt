@@ -5,7 +5,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.lumio.transactions.BtcPendingFrames
 import app.lumio.transactions.ReplaceFrames
+import app.lumio.transactions.ReplaceView
 import app.lumio.ui.send.ReplaceEditPage
 import app.lumio.ui.send.ReplaceReviewPage
 import org.junit.Rule
@@ -17,7 +19,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The goldens of Replace Send (#2764 T3), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
- * the light one: the replacement as it starts (redit-eth) and its review (rreview-eth). Recorded with `record-goldens.yml`.
+ * the light one: the replacement as it starts (redit-eth) and its review (rreview-eth), and the same of a Bitcoin send (redit-btc, rreview-btc, #2764 T4).
+ * Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -30,8 +33,8 @@ class ReplaceScreenshotTest {
     private val small = DpSize(360.dp, 800.dp)
 
     @Composable
-    private fun Edit() = ReplaceEditPage(
-        view = ReplaceFrames.reditEth(),
+    private fun Edit(view: ReplaceView = ReplaceFrames.reditEth()) = ReplaceEditPage(
+        view = view,
         onChangeRecipient = {},
         onChangeAmount = {},
         onChangeFee = {},
@@ -45,9 +48,9 @@ class ReplaceScreenshotTest {
     )
 
     @Composable
-    private fun Review() = ReplaceReviewPage(
-        view = ReplaceFrames.rreviewEth(),
-        heading = AnnotatedString("Replace Your Send with 4.85 ETH to Lena Park?"),
+    private fun Review(view: ReplaceView = ReplaceFrames.rreviewEth(), heading: String = "Replace Your Send with 4.85 ETH to Lena Park?") = ReplaceReviewPage(
+        view = view,
+        heading = AnnotatedString(heading),
         warnings = emptyList(),
         confirms = emptyList(),
         canShow = true,
@@ -86,4 +89,32 @@ class ReplaceScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun rreviewEthLargeFontLight() = compose.lumioSnapshot("rreview_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Review() }
+
+    @Test
+    fun reditBtc() = compose.lumioSnapshot("redit_btc") { Edit(BtcPendingFrames.reditBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun reditBtcLight() = compose.lumioSnapshot("redit_btc_light") { Edit(BtcPendingFrames.reditBtc()) }
+
+    @Test
+    fun reditBtcLargeFont() = compose.lumioSnapshot("redit_btc_font_1_3", frame = small, fontScale = 1.3f) { Edit(BtcPendingFrames.reditBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun reditBtcLargeFontLight() = compose.lumioSnapshot("redit_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Edit(BtcPendingFrames.reditBtc()) }
+
+    @Test
+    fun rreviewBtc() = compose.lumioSnapshot("rreview_btc") { Review(BtcPendingFrames.rreviewBtc(), "Replace Your Send with 0.73 BTC to Lena Park?") }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun rreviewBtcLight() = compose.lumioSnapshot("rreview_btc_light") { Review(BtcPendingFrames.rreviewBtc(), "Replace Your Send with 0.73 BTC to Lena Park?") }
+
+    @Test
+    fun rreviewBtcLargeFont() = compose.lumioSnapshot("rreview_btc_font_1_3", frame = small, fontScale = 1.3f) { Review(BtcPendingFrames.rreviewBtc(), "Replace Your Send with 0.73 BTC to Lena Park?") }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun rreviewBtcLargeFontLight() = compose.lumioSnapshot("rreview_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Review(BtcPendingFrames.rreviewBtc(), "Replace Your Send with 0.73 BTC to Lena Park?") }
 }

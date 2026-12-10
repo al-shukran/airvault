@@ -970,7 +970,8 @@ internal fun BtcSendRoute(
 private fun btcReplaceViewOf(attempts: List<SendAttempt>, plan: BtcSendPlan, fast: Boolean, review: Boolean, notes: AddressNotes?): ReplaceView {
     val (name, line) = recipientOf(notes)
     val rows = BtcPendingSend.viewOf(attempts, ownName = "", recipientName = null, recipientLine = null, blocksRate = null, nowMs = System.currentTimeMillis()).attempts
-    return BtcReplace.viewOf(attempts, plan, btcNetworkName(plan.network), fast, review, name, line, rows)
+    val shown = BtcReplace.Replacement(plan.recipient, plan.amountSats, plan.feeSats, plan.vsize, plan.coins.size)
+    return BtcReplace.viewOf(attempts, shown, btcNetworkName(plan.network), fast, review, name, line, rows)
 }
 
 /**
