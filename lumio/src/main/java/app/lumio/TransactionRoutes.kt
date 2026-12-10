@@ -29,12 +29,15 @@ import app.lensly.ui.navigation.PickerStop
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.tx.CommentImportException
 import app.lumio.data.tx.TxCommentTransfer
+import app.lumio.data.net.Networks
+import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.TxQuery
 import app.lumio.data.tx.TxStore
 import app.lumio.pair.PairedWallet
 import app.lumio.pair.plainNames
 import app.lumio.portfolio.TransactionPage
+import app.lumio.transactions.PendingAttempt
 import app.lumio.ui.settings.CommentBackupRows
 import app.lumio.ui.transactions.AddressInfoSheet
 import app.lumio.ui.transactions.TransactionDetailScreen
@@ -93,14 +96,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 onExplorer = { page.detail.explorerUrl?.let { openExplorer(context, it) } },
                 onBack = { navController.popBackStack() },
                 onLock = onLock,
-                onCancelSend = { sendId ->
-                    val tx = page.detail.tx
-                    val chainId = tx.network.chain.caip2.substringAfter(':').toLongOrNull()
-                    if (tx.network.isEvm && chainId != null) {
-                        val account = AccountId.of(tx.network.chain, Keys.toChecksumAddress(tx.account))
-                        navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId))
-                    }
-                },
+                onCancelSend = { sendId -> cancelRouteOf(walletId, page.detail.tx, page.detail.attempt, sendId)?.let { navController.navigate(it) } },
             )
             sheet?.let { address ->
                 val wallet = page.wallet
@@ -124,6 +120,20 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 )
             }
         }
+    }
+}
+
+/**
+ * The route that the Cancel This Send row of [tx]'s page opens for its send [sendId], of the wallet [walletId]: the EVM cancel on the chain of [tx], or the
+ * Bitcoin cancel of the account that sent [attempt], the pending attempt the page shows. Null on a chain whose cancel no transaction page opens.
+ */
+internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttempt?, sendId: String): String? {
+    val network = tx.network
+    return when {
+        network.isEvm -> LumioRoute.cancel(walletId, AccountId.of(network.chain, Keys.toChecksumAddress(tx.account)), Networks.evmIdOf(network.chain), sendId)
+        // A Bitcoin page's row is one of many addresses of the account: the attempt holds the account's own key, its first receive address.
+        network.isBtc -> attempt?.account?.let { LumioRoute.btcCancel(walletId, AccountId.of(network.chain, it), sendId) }
+        else -> null
     }
 }
 

@@ -22,8 +22,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The transaction page of a pending Ethereum send at the approved frame's size (411 dp at 100 %), in the dark theme and the light one: the Pending Send card
- * under the hero, the hero's value in dollars, and the Max Fee row with its attempt lines. Recorded with `record-goldens.yml`.
+ * The transaction page of a pending Ethereum send and of a pending Bitcoin send at the approved frames' size (411 dp at 100 %), in the dark theme and the light
+ * one: the Pending Send card under the hero, the hero's value in dollars, and the Max Fee row (Fee on Bitcoin) with its attempt lines. Recorded with
+ * `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -62,6 +63,50 @@ class TransactionDetailPendingScreenshotTest {
         attempt = PendingAttempt(number = 1, attempts = 1, maxFee = "0.0000504 ETH", gwei = "2.4"),
     )
 
+    private val btcMe = "bc1qk3m0b5hc4lw5uhs4qgp2v6tyl3tq9f9n7k2m"
+    private val btcHash = "53ab6592" + "0".repeat(48) + "6015ba4c"
+
+    /** The Bitcoin send of frame p-txdetail: 0.0042 BTC, whose third attempt pays 0.00001974 BTC. */
+    private fun btcDetail(): TxDetail = TxDetail(
+        tx = LumioTx(
+            id = "BTC:pending",
+            network = NetworkId(Networks.BTC_MAINNET, testnet = false),
+            account = btcMe,
+            hash = btcHash,
+            timestampMs = 1_796_652_120_000L,
+            asset = TxAsset(contract = null, symbol = "BTC", name = "Bitcoin", decimals = 8),
+            amount = BigInteger("420000"),
+            direction = TxDirection.OUT,
+            fee = null,
+            counterparty = "bc1q5nvh3pwxgxu24erzjqlyf4x067r4yz3umy38l0",
+            status = TxStatus.PENDING,
+            confirmations = 0L,
+            inputData = null,
+            memo = null,
+        ),
+        usd = 455.36,
+        comment = null,
+        chain = "Bitcoin",
+        feeText = null,
+        explorerUrl = "https://mempool.space/tx/" + btcHash,
+        flags = emptyList(),
+        attempt = PendingAttempt(number = 3, attempts = 3, maxFee = "0.00001974 BTC", gwei = null, sendId = "the-btc-send", account = btcMe),
+    )
+
+    @Composable
+    private fun btcPage() = TransactionDetailScreen(
+        detail = btcDetail(),
+        accountNames = mapOf(addressKeyOf(btcMe) to "Savings"),
+        book = emptyList(),
+        backLabel = "Activity",
+        showBalance = true,
+        onAddress = {},
+        onExplorer = {},
+        onBack = {},
+        onLock = {},
+        zone = ZoneOffset.UTC,
+    )
+
     @Composable
     private fun page() = TransactionDetailScreen(
         detail = detail(),
@@ -82,4 +127,11 @@ class TransactionDetailPendingScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun transactionDetailPendingEthLight() = compose.lumioSnapshot("transaction_detail_pending_eth_light") { page() }
+
+    @Test
+    fun transactionDetailPendingBtc() = compose.lumioSnapshot("transaction_detail_pending_btc") { btcPage() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun transactionDetailPendingBtcLight() = compose.lumioSnapshot("transaction_detail_pending_btc_light") { btcPage() }
 }
