@@ -2,16 +2,23 @@ package app.lumio
 
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
+import app.lumio.approvals.ApprovalAccount
 import app.lumio.approvals.ApprovalCheck
+import app.lumio.approvals.ApprovalKey
 import app.lumio.approvals.ApprovalNetwork
 import app.lumio.approvals.ApprovalsFixture
 import app.lumio.approvals.ApprovalsPage
 import app.lumio.approvals.ApprovalsPages
 import app.lumio.approvals.SpenderNames
+import app.lumio.approvals.SpenderSource
+import app.lumio.evm.EvmChain
 import app.lumio.pair.PairedAccount
 import app.lumio.pair.PairedWallet
+import app.lumio.tokens.Token
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The names the Token Approvals screen reads from the paired wallets (#2762 T5): plain text only, as on Send. */
@@ -136,5 +143,30 @@ class ApprovalsSetupTest {
             ),
             shown,
         )
+    }
+    /**
+     * #3386: the revoke review reads its two marks from the same names as the list. An account whose Display Name looks like part of an address, and a
+     * spender whose held name does, say why on the From row and the spender card; a plain account and a spender with a plain name do not.
+     */
+    @Test
+    fun aRevokeOfAnAddressLikeAccountOrSpenderSaysWhyOnItsReview() {
+        val book = listOf(AddressBookEntry("1", ApprovalsFixture.PERMIT2, addressLike, null), AddressBookEntry("2", ApprovalsFixture.ONE_INCH, "My Router", null))
+        val wallets = listOf(wallet(book, PairedAccount(0, own, addressLike, null, null), PairedAccount(1, second, "Savings", null, null)))
+        val accounts = approvalAccountsOf(wallets)
+        val setup = ApprovalsSetup(emptyList(), emptyList(), accounts, emptyMap(), approvalNamesOf(wallets), listed, emptyMap(), emptyMap(), approvalAddressLikeOf(wallets))
+        val chain = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
+        val usdt = Token(1L, "0xdac17f958d2ee523a2206206994597c13d831ec7", "USDT", "Tether USD", 6)
+        fun copyOf(account: ApprovalAccount, spender: String) =
+            revokeCopyOf(setup, wallets, ApprovalKey(1L, usdt.contract, account.address.lowercase(), spender), chain, account, usdt)
+
+        val marked = copyOf(accounts[0], ApprovalsFixture.PERMIT2)
+        assertEquals("Uniswap Permit2", marked.spender)
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n${SpenderSource.LIST.detail}", marked.spenderDetail)
+        assertTrue(marked.fromDetail.startsWith("$ADDRESS_LIKE_NAME_REASON\nVault"))
+
+        val plain = copyOf(accounts[1], ApprovalsFixture.ONE_INCH)
+        assertEquals("My Router", plain.spender)
+        assertEquals(SpenderSource.BOOK.detail, plain.spenderDetail)
+        assertFalse(plain.fromDetail.contains(ADDRESS_LIKE_NAME_REASON))
     }
 }
