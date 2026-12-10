@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
@@ -45,7 +46,12 @@ class SettingsReadFailureRetryTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val gate: VaultGate by lazy { openedGate() }
+    private val app: LumioApp by lazy { ApplicationProvider.getApplicationContext<LumioApp>() }
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF) }
+    private val gate: VaultGate by lazy { openedGate(testVaultGate(vault)) }
+
+    /** The app's own gate, opened: the Network route reads the vault that the app holds. */
+    private val appGate: VaultGate by lazy { openedGate(app.vaultGate) }
 
     @Test
     fun theTokenListPageKeepsItsFrameWhenTheReadFails() {
@@ -90,6 +96,29 @@ class SettingsReadFailureRetryTest {
         assertEquals(2, reads.get())
     }
 
+    @Test
+    fun theNetworkPageKeepsItsFrameWhenTheReadFails() {
+        val reads = AtomicInteger()
+        showPage {
+            EvmNetworkRoute(
+                navController = rememberNavController(),
+                gate = appGate,
+                chainId = 1L,
+                onLock = {},
+                readSettings = { reads.incrementAndGet(); throw IllegalStateException("unreadable") },
+            )
+        }
+
+        compose.waitUntil(TIMEOUT_MS) { shown(NETWORK_MESSAGE) }
+        assertTrue(shown("Network"))
+        compose.onNodeWithContentDescription("Back to Networks").assertExists()
+        assertTrue(shown("Retry"))
+
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(TIMEOUT_MS) { reads.get() == 2 }
+        assertEquals(2, reads.get())
+    }
+
     private fun showPage(content: @Composable () -> Unit) {
         compose.setContent {
             LumenTheme {
@@ -102,17 +131,13 @@ class SettingsReadFailureRetryTest {
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
-    /** An opened vault: the routes read the session the gate holds. */
-    private fun openedGate(): VaultGate {
-        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
-        return runBlocking {
-            assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = testVaultGate(vault)
-            val result = vault.unlock(OPENER.toCharArray())
-            assertTrue(result is UnlockResult.Unlocked)
-            gate.adopt((result as UnlockResult.Unlocked).session, gate.unlockEpoch())
-            gate
-        }
+    /** The gate with an opened vault: the routes read the session the gate holds. */
+    private fun openedGate(gate: VaultGate): VaultGate = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
+        val result = vault.unlock(OPENER.toCharArray())
+        assertTrue(result is UnlockResult.Unlocked)
+        gate.adopt((result as UnlockResult.Unlocked).session, gate.unlockEpoch())
+        gate
     }
 
     private companion object {
@@ -120,6 +145,7 @@ class SettingsReadFailureRetryTest {
         const val TIMEOUT_MS = 10_000L
         const val TOKEN_MESSAGE = "The token list could not be read. Try again."
         const val NETWORKS_MESSAGE = "The network settings could not be read. Try again."
+        const val NETWORK_MESSAGE = "This network's settings could not be read. Try again."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
