@@ -67,13 +67,22 @@ class CancelShapeTest {
         }
     }
 
+    /** A legacy or EIP-2930 cancel pays by gas price: a higher one is accepted, the send's own is refused, and the review shows "Gas Price". */
     @Test
-    fun aLegacyCancelMustPayAHigherGasPrice() {
-        val send = UnsignedTx(TxType.LEGACY_EIP155, BigInteger.ONE, BigInteger.valueOf(41), OTHER, BigInteger.TEN, "0x", BigInteger.valueOf(21_000), gwei(20), null, null)
-        val cancel = send.copy(to = SENDER, value = BigInteger.ZERO, gasPrice = gwei(22))
+    fun aLegacyOrEip2930CancelMustPayAHigherGasPriceAndShowsIt() {
+        for ((type, dataType) in listOf(TxType.LEGACY_EIP155 to DataType.TRANSACTION, TxType.EIP2930 to DataType.TYPED_TRANSACTION)) {
+            val send = UnsignedTx(type, BigInteger.ONE, BigInteger.valueOf(41), OTHER, BigInteger.TEN, "0x", BigInteger.valueOf(21_000), gwei(20), null, null)
+            val cancel = send.copy(to = SENDER, value = BigInteger.ZERO, gasPrice = gwei(22))
 
-        assertEquals(cancel, shapeOf(send, bytesOf(cancel), DataType.TRANSACTION, SENDER))
-        assertNull(shapeOf(send, bytesOf(cancel.copy(gasPrice = gwei(20))), DataType.TRANSACTION, SENDER))
+            assertEquals(cancel, shapeOf(send, bytesOf(cancel), dataType, SENDER), "$type")
+            assertNull(shapeOf(send, bytesOf(cancel.copy(gasPrice = gwei(20))), dataType, SENDER), "$type")
+            val section = CancelShape.shownIn(reviewOf(), cancel, "PulsarNova", null).sections.single { it.heading == CancelShape.HEADING }
+            assertEquals(
+                listOf("To" to "Your account · PulsarNova", "Value" to "0 base units", "Nonce" to "41", "Gas Price" to "22 gwei", "Max Fee" to "462000000000000 base units"),
+                section.rows.map { it.label to it.value.text() },
+                "$type",
+            )
+        }
     }
 
     @Test
