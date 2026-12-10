@@ -4,6 +4,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.data.price.Price
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.tx.ALGO_ASSET
@@ -13,6 +14,7 @@ import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
 import app.lumio.transactions.TxDetail
 import app.lumio.transactions.explorerUrl
+import app.lumio.transactions.pageUsdOf
 import app.lumio.transactions.feeText
 import java.math.BigInteger
 import java.time.ZoneOffset
@@ -114,6 +116,15 @@ class AlgorandTransactionPageTest {
         render(tx(TxDirection.OUT, "0", ALGO_ASSET, party = null).copy(txType = "keyreg"))
         assertEquals(2, count("Other Transaction"))
         assertEquals(0, count("Other Transaction 0"))
+    }
+
+    @Test
+    fun anOptInOrANotSentSendHasNoDollarValueAndASendHasOne() {
+        // The page of a priced asset's opt-in drew "$0.00" in its hero; the t-optin frame draws none (#3348 review, same class).
+        val price = Price(usd = 1.0, change24hPct = null, asOfMs = 0L, stale = false)
+        assertNull(pageUsdOf(tx(TxDirection.SELF, "0", usdc, party = null), price))
+        assertNull(pageUsdOf(tx(TxDirection.OUT, "250000000", ALGO_ASSET, status = TxStatus.FAILED, fee = null), price))
+        assertEquals(2.5, pageUsdOf(tx(TxDirection.OUT, "2500000", usdc), price)!!, 1e-9)
     }
 
     @Test
