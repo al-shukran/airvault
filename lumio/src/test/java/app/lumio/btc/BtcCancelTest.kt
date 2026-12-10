@@ -289,4 +289,14 @@ class BtcCancelTest {
         }
         assertEquals(emptyList(), own)
     }
+
+    @Test
+    fun aPlanRefusalShowsOnlyTheOwnersWordsOfTheCancelsOwnChecks() {
+        val fallback = "The send could not be prepared. Try again."
+        for (words in listOf(BtcCancel.CONFIRMED, BELOW_DUST_WORDS)) {
+            assertEquals(words, BtcCancel.notice(IllegalArgumentException(words), fallback))
+        }
+        assertEquals(fallback, BtcCancel.notice(IllegalArgumentException("The send does not hold its amount."), fallback))
+        assertEquals(fallback, BtcCancel.notice(IllegalStateException(BELOW_DUST_WORDS), fallback))
+    }
 }

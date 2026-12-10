@@ -49,7 +49,9 @@ import app.lumio.data.provider.ProviderCatalog
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.recordBroadcast
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
@@ -187,10 +189,19 @@ class AlgorandCancelRouteVaultTest {
         assertEquals(listOf(AttemptKind.SEND), runBlocking { opened.vault.attempts.attempts(opened.sendId) }.map { it.kind })
     }
 
+    @Test
+    fun aStoredAttemptThatLacksItsAssetGivesTheRoutesOwnWords() {
+        val opened = openVaultWithPendingSend(keepAsset = false)
+        showRoute(opened)
+
+        awaitText("The send could not be prepared. Try again.")
+        compose.onAllNodesWithText("The send does not hold its asset.").assertCountEquals(0)
+    }
+
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId, val fingerprint: Long, val sendId: String)
 
-    /** A vault paired with one wallet whose Algorand account 0 is the test key, holding a pending 1 ALGO send of that account as its first attempt. */
-    private fun openVaultWithPendingSend(): Opened = runBlocking {
+    /** A vault paired with one wallet whose Algorand account 0 is the test key, holding a pending 1 ALGO send of that account as its first attempt; without its asset when [keepAsset] is false, as a store that lost the part would hold it. */
+    private fun openVaultWithPendingSend(keepAsset: Boolean = true): Opened = runBlocking {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
         val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
         val account = PairingAccount(
@@ -201,7 +212,14 @@ class AlgorandCancelRouteVaultTest {
         PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null))), nowMs = 100L)
         val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
         val send = AlgorandSend.plan(ALGORAND_TESTNET, funds, wallet.fingerprint, 0, signer, recipient, BigInteger.valueOf(1_000_000L))
-        vault.attempts.recordAlgorandBroadcast(send, AlgorandAssets.native, sendTxid)
+        if (keepAsset) {
+            vault.attempts.recordAlgorandBroadcast(send, AlgorandAssets.native, sendTxid)
+        } else {
+            vault.attempts.recordBroadcast(
+                send.sendId, send.fromAddress, send.network, sendTxid, send.fee, AlgorandSend.attemptSlot(send), AttemptKind.SEND,
+                amount = send.amount, recipient = send.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+            )
+        }
         Opened(vault, wallet.id, AccountId.of(Networks.ALGO_TESTNET, address), wallet.fingerprint, send.sendId)
     }
 

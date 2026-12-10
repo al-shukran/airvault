@@ -276,4 +276,14 @@ class AlgorandCancelTest {
         assertTrue(AlgorandCancel.anyConfirmed(attempts) { txid -> if (txid == "TX1") Landing.LANDED else Landing.PENDING })
         assertFalse(AlgorandCancel.anyConfirmed(attempts) { Landing.REFUSED })
     }
+
+    @Test
+    fun aPrepareRefusalShowsOnlyTheOwnersWordsOfTheCancelsOwnChecks() {
+        val fallback = "The send could not be prepared. Try again."
+        for (words in listOf(AlgorandCancel.CONFIRMED, AsaSend.NOT_ENOUGH_ALGO, AlgorandSlot.SEND_EXPIRED_WORDS)) {
+            assertEquals(words, AlgorandCancel.notice(IllegalArgumentException(words), fallback))
+        }
+        assertEquals(fallback, AlgorandCancel.notice(IllegalArgumentException("The send does not hold its asset."), fallback))
+        assertEquals(fallback, AlgorandCancel.notice(IllegalStateException(AsaSend.NOT_ENOUGH_ALGO), fallback))
+    }
 }

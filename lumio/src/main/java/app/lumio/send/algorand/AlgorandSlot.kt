@@ -41,6 +41,9 @@ object AlgorandSlot {
     /** The slot that every attempt of the send holds, checked. */
     private class Slot(val sendId: String, val lease: ByteArray, val firstValid: ULong, val lastValid: ULong)
 
+    /** The refusal of a cancel whose send's last valid round has passed: nothing can take the send's place (the expiry check of [cancelOf]). */
+    internal const val SEND_EXPIRED_WORDS = "The network has passed the last valid round of this send, so nothing can take its place."
+
     private val LEASE_HEX = Regex("[0-9a-f]{${AlgorandSend.LEASE_BYTES * 2}}")
 
     /**
@@ -197,9 +200,7 @@ object AlgorandSlot {
         val slot = requireNotNull(slots.singleOrNull()) { "The attempts of this send do not share one lease and one pair of valid rounds." }
         val lease = requireNotNull(slot.lease?.takeIf(LEASE_HEX::matches)) { "This send has no lease, so nothing can take its place." }
         require(slot.firstValid >= 0 && slot.firstValid <= slot.lastValid) { "The valid rounds of this send are out of order." }
-        require(!AlgorandSend.expired(funds.params.lastRound, slot.lastValid.toULong())) {
-            "The network has passed the last valid round of this send, so nothing can take its place."
-        }
+        require(!AlgorandSend.expired(funds.params.lastRound, slot.lastValid.toULong())) { SEND_EXPIRED_WORDS }
         require(fee.bitLength() < Long.SIZE_BITS && attempts.all { fee > it.plannedFee }) { "The fee must be above the fee of every attempt of this send." }
         return Slot(sendId, lease.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), slot.firstValid.toULong(), slot.lastValid.toULong())
     }
