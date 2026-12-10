@@ -4,6 +4,7 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressKeyOf
 import app.lumio.pair.PairedWallet
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.junit.Test
 
 /** The names the activity shows for a party follow the Address Book's rule: the wallet paired last names a shared entry. */
@@ -21,5 +22,15 @@ class PartyNamesTest {
 
         assertEquals("Alice B.", PortfolioReads.partyNames(listOf(repaired, stale))[addressKeyOf(alice.address)])
         assertEquals("Alice B.", PortfolioReads.partyNames(listOf(stale, repaired))[addressKeyOf(alice.address)])
+    }
+
+    @Test
+    fun aBookNameWithNothingVisibleIsLeftOutAndADirectionCharacterIsRemovedFromAName() {
+        val blank = alice.copy(name = " \u202E ")
+        val bob = AddressBookEntry("5f0c2a1e-0002", "0x1234567890abcdef1234567890abcdef12345678", "Bob\u202E", null)
+        val names = PortfolioReads.partyNames(listOf(wallet("a", createdAtMs = 100L, bookRank = 0, blank, bob)))
+
+        assertNull(names[addressKeyOf(alice.address)])
+        assertEquals("Bob", names[addressKeyOf(bob.address)])
     }
 }

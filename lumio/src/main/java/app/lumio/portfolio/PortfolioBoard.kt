@@ -3,6 +3,7 @@ package app.lumio.portfolio
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lensly.app.plainNameOrNull
 import app.lensly.core.vault.VaultSession
 import app.lumio.LumioApp
 import app.lumio.LumioVault
@@ -259,9 +260,12 @@ internal object PortfolioReads {
     private fun evmChains(app: LumioApp, settings: EvmSettings, mode: NetworkMode): List<EvmChain> =
         EvmCatalog.chains(app.registry, settings).filter { it.chainId in settings.enabled && mode.holds(it) }
 
-    /** The names of the parties that the address book and the wallets' own accounts name, by their key. */
+    /**
+     * The names of the parties that the address book and the wallets' own accounts name, by their key. A book name with nothing visible left is
+     * left out, so the row of that party shows its address.
+     */
     fun partyNames(wallets: List<PairedWallet>): Map<String, String> {
-        val book = sharedAddressBook(wallets).associate { addressKeyOf(it.address) to it.name }
+        val book = sharedAddressBook(wallets).mapNotNull { entry -> plainNameOrNull(entry.name)?.let { addressKeyOf(entry.address) to it } }.toMap()
         val own = ownAccountsOf(wallets).plainNames()
         return own + book
     }
