@@ -24,12 +24,6 @@ import org.robolectric.annotation.GraphicsMode
 /** How far an element may sit from where the frame draws it, in dp. */
 private const val TOLERANCE_DP = 1f
 
-/**
- * Frame p2-39 draws a Limits row (40 dp) that the page leaves out, as no limit sentence holds both with and without a key. Everything the frame draws
- * after that row sits this much higher on the page.
- */
-private const val NO_LIMITS_ROW_DP = 40f
-
 /** The Provider page's layout against the approved frame p2-39, at its 360 dp width and density 1, so a pixel is a dp. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h740dp-port-night-mdpi")
@@ -89,11 +83,16 @@ class ProviderPageLayoutTest {
         assertAt("Anonymous chip", compose.onNodeWithTag(PROVIDER_CHIP_TAG), 20f, 151f)
         assertAt("Website label", compose.onNodeWithText("Website", useUnmergedTree = true), 20f, 194f)
         assertAt("Used For label", compose.onNodeWithText("Used For"), 20f, 234f)
-        assertAt("networks eyebrow", compose.onNodeWithText("SUPPORTED NETWORKS · 14"), 20f, 318f - NO_LIMITS_ROW_DP)
-        assertAt("chain dots", compose.onNodeWithTag(CHAIN_DOTS_TAG), 20f, 345.5f - NO_LIMITS_ROW_DP)
-        assertAt("network names", compose.onNodeWithText("Network 0", substring = true), 78f, 337f - NO_LIMITS_ROW_DP)
-        assertAt("key eyebrow", compose.onNodeWithText("CONFIGURE API KEY"), 20f, 390f - NO_LIMITS_ROW_DP)
-        assertAt("key hint", compose.onNodeWithText("Stored in the vault", substring = true), 22f, 482f - NO_LIMITS_ROW_DP)
+        assertAt("Limits label", compose.onNodeWithText("Limits"), 20f, 274f)
+        // The limit ends at the gutter; it has no arrow after it.
+        val limit = compose.onNodeWithText("Shared public limit").bounds()
+        assertEquals(340f, limit.right, TOLERANCE_DP, "the Limits value ends where the frame's does")
+        assertEquals(274f, limit.top, TOLERANCE_DP, "the Limits value shares its label's line")
+        assertAt("networks eyebrow", compose.onNodeWithText("SUPPORTED NETWORKS · 14"), 20f, 318f)
+        assertAt("chain dots", compose.onNodeWithTag(CHAIN_DOTS_TAG), 20f, 345.5f)
+        assertAt("network names", compose.onNodeWithText("Network 0", substring = true), 78f, 337f)
+        assertAt("key eyebrow", compose.onNodeWithText("CONFIGURE API KEY"), 20f, 390f)
+        assertAt("key hint", compose.onNodeWithText("Stored in the vault", substring = true), 22f, 482f)
         // The address ends 18 dp before the gutter: its 12.5 dp arrow follows 5.5 dp after it.
         val value = compose.onNodeWithText("blockscout.com", useUnmergedTree = true).bounds()
         assertEquals(322f, value.right, TOLERANCE_DP, "the Website address ends where the frame's does")

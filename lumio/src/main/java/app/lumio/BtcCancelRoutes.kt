@@ -1,0 +1,476 @@
+package app.lumio
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.navigation.NavHostController
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.model.AccountId
+import app.lensly.DebugBtcFixture
+import app.lensly.app.BITCOIN_FAMILY
+import app.lensly.app.VaultGate
+import app.lensly.app.addressNotesOf
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
+import app.lumio.btc.BtcCancel
+import app.lumio.btc.BtcPortfolio
+import app.lumio.btc.BtcSend
+import app.lumio.btc.BtcSendInput
+import app.lumio.btc.BtcSendPlan
+import app.lumio.btc.BtcSignedSend
+import app.lumio.btc.btcText
+import app.lumio.btc.indexerOf
+import app.lumio.btc.networkId
+import app.lumio.btc.settlement
+import app.lumio.data.provider.FeeEstimates
+import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.evm.SignatureScan
+import app.lumio.evm.SignatureStep
+import app.lumio.network.NetworkMode
+import app.lumio.pair.PairedWallets
+import app.lumio.pair.ownAccountsOf
+import app.lumio.send.Landing
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import app.lumio.send.algorand.AlgorandCancel
+import app.lumio.send.cancel.ReplacementFee
+import app.lumio.send.sendAccountNameOf
+import app.lumio.ui.scan.ReplyReading
+import app.lumio.ui.send.BtcCancelCopy
+import app.lumio.ui.send.CANCEL_SCAN_BODY
+import app.lumio.ui.send.CANCEL_STEPS
+import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelNoLongerPendingPage
+import app.lumio.ui.send.CancelReviewPage
+import app.lumio.ui.send.CancelSentPage
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.FeeStop
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.SendFailedPage
+import app.lumio.ui.send.SendFeeRateSheet
+import app.lumio.ui.send.SendReadingPage
+import app.lumio.ui.send.SendShowPage
+import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.rememberSendOffline
+import app.lumio.ui.send.stopRate
+import app.lumio.wallets.WalletAccounts
+import com.sparrowwallet.hummingbird.UR
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val CANCEL_PREPARE_FAILED = "The send could not be prepared. Try again."
+private const val CANCEL_REQUEST_FAILED = "The sign request could not be made. Try again."
+private const val CANCEL_SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
+private const val CANCEL_NO_BROWSER = "No browser can open the explorer."
+
+/** What the cancel route reads before its review opens: the cancel and what its review and fee sheet need, or why it could not be built. */
+private sealed interface BtcCancelLoad {
+    /**
+     * [cancel] at the Fast stop raised to [leastRate], the replacement minimum; [planAt] plans it again at another rate. [store] is the open vault's
+     * attempt store, and [confirmed] reads whether an attempt of the send has confirmed.
+     */
+    class Ready(
+        val cancel: BtcSendPlan,
+        val planAt: (Double) -> BtcSendPlan,
+        val leastRate: Double,
+        val suggestedRate: Double,
+        val copyOf: (BtcSendPlan) -> BtcCancelCopy,
+        val store: TxAttemptStore,
+        val confirmed: suspend () -> Boolean,
+    ) : BtcCancelLoad
+
+    class Failed(val notice: String) : BtcCancelLoad
+}
+
+/**
+ * The cancel of the pending Bitcoin send [sendId] from [account] of the wallet [walletId] (#2805 T4, flow A): the cancel review, Show This Cancel to
+ * Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the open vault,
+ * the account's coins and the network's fee estimate, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends
+ * only a signed answer that carries the cancel's own transaction, with every input signed. The fee starts at the Fast stop of the fee sheet, raised to the
+ * replacement minimum over the send's attempts ([ReplacementFee.bitcoinCancelRate]).
+ */
+@Composable
+internal fun BtcCancelRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    walletId: String,
+    account: AccountId,
+    mode: NetworkMode,
+    sendId: String,
+    onLock: () -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val context = LocalContext.current
+    val offline = rememberSendOffline(app)
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    // A lock closes the session while this route is still composed for its exit transition; nothing below may read it.
+    if (session == null) return
+    val backLabel = navController.backLabel()
+    // The vault this cancel began under, so a lock and a decoy unlock during it cannot move its reads or its address reservation to the decoy's memo.
+    val vault = remember(session) { app.lumioVault()?.takeIf { it.session === session } }
+    val load by produceState<BtcCancelLoad?>(initialValue = null, session, walletId, account, mode, sendId) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val open = checkNotNull(vault) { "No vault is open." }
+                val wallets = PairedWallets.list(session)
+                val wallet = wallets.firstOrNull { it.id == walletId } ?: error("No such wallet.")
+                val index = WalletAccounts.indexOf(wallet, account) ?: error("No such account.")
+                val selected = bitcoinAccountRef(session, walletId, index, mode)?.account ?: error("No such account.")
+                val net = selected.network.networkId()
+                val attempts = open.attempts.attempts(sendId)
+                val confirmed: suspend () -> Boolean = { attempts.any { app.scheduler.settlement(net, it.txid, Priority.FOREGROUND) == Landing.LANDED } }
+                val spendable = BtcSend.spendable(selected, app.scheduler, open.addressStatsOf(net), indexer = indexerOf(open.configs(), app.http))
+                // No attempt's coins pending: the send confirmed, or it left the pool. Only the first is said, and only when the network shows it.
+                if (BtcCancel.pendingAttempt(spendable, attempts) == null) {
+                    throw IllegalArgumentException(BtcCancel.notPendingWords(confirmed, CANCEL_PREPARE_FAILED))
+                }
+                val estimates = runCatching { app.scheduler.run(FeeEstimates(net), Priority.FOREGROUND) }.getOrNull()
+                val suggested = BtcSend.feeSuggestion(estimates).satPerVb
+                val planAt = { rate: Double -> BtcCancel.plan(selected, spendable, attempts, rate) }
+                // The cancel's size does not change with its rate, so one plan gives the least rate and the size the Fast stop is raised for.
+                val probe = planAt(BtcSendInput.feeRate("1"))
+                val least = BtcCancel.leastRate(probe, attempts)
+                val start = ReplacementFee.bitcoinCancelRate(stopRate(suggested, FeeStop.Fast), attempts, probe.vsize) ?: error("No rate replaces the send.")
+                val own = sendAccountNameOf(wallet, wallet.bitcoinNames, index, wallet.bitcoinPlaceAt(index))
+                val cancel = planAt(start)
+                val recipient = BtcCancel.sendOf(cancel, attempts)?.recipient.orEmpty()
+                val notes = addressNotesOf(recipient, BITCOIN_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
+                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                val network = btcNetworkName(selected.network)
+                val copyOf = { plan: BtcSendPlan -> BtcCancel.copyOf(plan, attempts, own, recipientName, network) }
+                copyOf(cancel)
+                BtcCancelLoad.Ready(cancel, planAt, least, suggested, copyOf, open.attempts, confirmed)
+            }.getOrElse { error -> BtcCancelLoad.Failed(if (error is IllegalArgumentException) error.message ?: CANCEL_PREPARE_FAILED else CANCEL_PREPARE_FAILED) }
+        }
+    }
+    fun openExplorer(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, CANCEL_NO_BROWSER, Toast.LENGTH_SHORT).show()
+        }
+    }
+    when (val now = load) {
+        null, is BtcCancelLoad.Failed -> {
+            BackHandler { navController.popBackStack() }
+            SendReadingPage(
+                title = EvmCancelCopy.TITLE,
+                notice = (now as? BtcCancelLoad.Failed)?.notice,
+                backLabel = backLabel,
+                onBack = { navController.popBackStack() },
+                onLock = onLock,
+            )
+        }
+        is BtcCancelLoad.Ready -> BtcCancelFlow(
+            start = now.cancel,
+            planAt = now.planAt,
+            leastRate = now.leastRate,
+            suggestedRate = now.suggestedRate,
+            copyOf = now.copyOf,
+            broadcast = { signed ->
+                val net = signed.value.plan.network.networkId()
+                BtcCancel.send(signed, vault.addressStatsOf(net)) { BtcSend.broadcast(app.scheduler, signed) }
+            },
+            attempts = now.store,
+            sendConfirmed = now.confirmed,
+            onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(now.cancel.network, txid)) },
+            onLeave = { navController.popBackStack() },
+            backLabel = backLabel,
+            offline = offline,
+            onLock = onLock,
+        )
+    }
+}
+
+/** Where the cancel stands: its review, its code for Lensly, the scan of Lensly's reply, and its broadcast, which starts the moment the reply is read. */
+private sealed interface BtcCancelStep {
+    data object Review : BtcCancelStep
+
+    class Show(val cancel: BtcSendPlan, val parts: List<String>) : BtcCancelStep
+
+    class Scanning(val cancel: BtcSendPlan, val parts: List<String>) : BtcCancelStep
+
+    class Sending(val machine: SubmitMachine<*, String>, val copy: BtcCancelCopy) : BtcCancelStep
+}
+
+/**
+ * The pages of a Bitcoin cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet plans it again through [planAt],
+ * at no rate below [leastRate], the replacement minimum (Decision 2026-12-10, #2805 OPEN-2); its stops come from [suggestedRate]. [copyOf] gives the
+ * words of a cancel. When the whole reply is read and it is the signed cancel ([BtcSend.signed]), [broadcast] runs at once, once: there is no Last Chance
+ * and nothing to tap. Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. When the network refuses it,
+ * [sendConfirmed] reads whether an attempt of the send confirmed meanwhile ([BtcCancel.broadcast]); then the page says the send is no longer pending and
+ * offers no Try Again. [onLeave] leaves the flow.
+ */
+@Composable
+internal fun BtcCancelFlow(
+    start: BtcSendPlan,
+    planAt: (Double) -> BtcSendPlan,
+    leastRate: Double,
+    suggestedRate: Double,
+    copyOf: (BtcSendPlan) -> BtcCancelCopy,
+    broadcast: suspend (PairedSignature<BtcSignedSend>) -> String,
+    attempts: TxAttemptStore,
+    sendConfirmed: suspend () -> Boolean,
+    onExplorer: (String) -> Unit,
+    onLeave: () -> Unit,
+    backLabel: String,
+    offline: String?,
+    onLock: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var cancel by remember { mutableStateOf(start) }
+    // Why the rate the fee sheet applied cannot be planned, such as an output below the dust limit; the review keeps the last cancel that could.
+    var refusal by remember { mutableStateOf<String?>(null) }
+    var step by remember { mutableStateOf<BtcCancelStep>(BtcCancelStep.Review) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var scan by remember { mutableStateOf(SignatureScan()) }
+    var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
+    var scanBusy by remember { mutableStateOf(false) }
+
+    fun startScan(now: BtcCancelStep.Show) {
+        scan = SignatureScan()
+        scanReading = null
+        notice = null
+        step = BtcCancelStep.Scanning(now.cancel, now.parts)
+    }
+
+    /** Checks Lensly's reply against the cancel and, when it is the signed cancel, sends it at once. */
+    fun applySignature(scanning: BtcCancelStep.Scanning, ur: UR) {
+        scanBusy = true
+        scope.launch {
+            val checked = withContext(Dispatchers.Default) { runCatching { BtcSend.signed(scanning.cancel, ur) } }
+            scanBusy = false
+            checked.fold(
+                onFailure = { error ->
+                    scan = SignatureScan()
+                    scanReading = null
+                    notice = if (error is IllegalArgumentException) error.message ?: CANCEL_SIGNATURE_FAILED else CANCEL_SIGNATURE_FAILED
+                },
+                onSuccess = { paired ->
+                    val machine = btcCancelMachine(paired, scanning.cancel, broadcast, sendConfirmed, attempts)
+                    step = BtcCancelStep.Sending(machine, copyOf(scanning.cancel))
+                    machine.submit()
+                },
+            )
+        }
+    }
+
+    fun onSignatureText(scanning: BtcCancelStep.Scanning, text: String) {
+        if (scanBusy) return
+        when (val result = scan.onText(text)) {
+            is SignatureStep.Reading -> scanReading = ReplyReading(result.received, result.expected)
+            is SignatureStep.Complete -> {
+                scanReading = scanReading?.let { ReplyReading(it.expected, it.expected) }
+                applySignature(scanning, result.ur)
+            }
+            SignatureStep.Refused -> {
+                scan = SignatureScan()
+                scanReading = null
+                notice = CANCEL_SIGNATURE_FAILED
+            }
+            SignatureStep.Ignored -> Unit
+        }
+    }
+
+    // A debug build can read a fixture in place of the camera, as the send does. Release builds have no fixture.
+    LaunchedEffect(step) {
+        val now = step
+        if (now is BtcCancelStep.Scanning) DebugBtcFixture.take()?.split(' ')?.forEach { onSignatureText(now, it) }
+    }
+
+    BackHandler {
+        when (val now = step) {
+            BtcCancelStep.Review -> onLeave()
+            is BtcCancelStep.Show -> step = BtcCancelStep.Review
+            is BtcCancelStep.Scanning -> step = BtcCancelStep.Show(now.cancel, now.parts)
+            is BtcCancelStep.Sending -> if (now.machine.state.value !is SubmitState.Submitting) onLeave()
+        }
+    }
+
+    when (val now = step) {
+        BtcCancelStep.Review -> {
+            CancelReviewPage(
+                copy = copyOf(cancel),
+                onCancel = {
+                    val showing = cancel
+                    runCatching { showing.parts() }
+                        .onSuccess { parts ->
+                            notice = null
+                            step = BtcCancelStep.Show(showing, parts)
+                        }
+                        .onFailure { notice = CANCEL_REQUEST_FAILED }
+                },
+                onChangeFee = { sheetOpen = true },
+                backLabel = backLabel,
+                offline = offline,
+                onBack = onLeave,
+                onLock = onLock,
+                refusal = refusal,
+            )
+            SendFeeRateSheet(
+                visible = sheetOpen,
+                suggestedRate = suggestedRate,
+                rate = cancel.feeRateSatPerVb,
+                networkFee = btcText(cancel.feeSats),
+                timing = BTC_TIMING,
+                onApply = { text ->
+                    runCatching { planAt(BtcSendInput.feeRate(text, leastRate)) }
+                        .onSuccess {
+                            cancel = it
+                            refusal = null
+                        }
+                        .onFailure { error -> refusal = error.message ?: CANCEL_PREPARE_FAILED }
+                },
+                onClose = { sheetOpen = false },
+                minimum = leastRate,
+            )
+        }
+        is BtcCancelStep.Show -> SendShowPage(
+            parts = now.parts,
+            onNext = { startScan(now) },
+            onCancel = { step = BtcCancelStep.Review },
+            backLabel = backLabel,
+            offline = offline,
+            onBack = { step = BtcCancelStep.Review },
+            onLock = onLock,
+            heading = EvmCancelCopy.QR_HEADING,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            shows = copyOf(now.cancel).lenslyShows,
+            leaveLabel = GO_BACK,
+        )
+        is BtcCancelStep.Scanning -> SignatureScanScreen(
+            reading = scanReading,
+            notice = notice,
+            onText = { text -> onSignatureText(now, text) },
+            onBack = { step = BtcCancelStep.Show(now.cancel, now.parts) },
+            onCancel = { step = BtcCancelStep.Show(now.cancel, now.parts) },
+            backLabel = backLabel,
+            onLock = onLock,
+            body = CANCEL_SCAN_BODY,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            leaveLabel = GO_BACK,
+        )
+        is BtcCancelStep.Sending -> BtcCancelSending(
+            machine = now.machine,
+            copy = now.copy,
+            scanReading = scanReading,
+            onTryAgain = { scope.launch { now.machine.submit() } },
+            onExplorer = onExplorer,
+            onLeave = onLeave,
+            backLabel = backLabel,
+            onLock = onLock,
+        )
+    }
+}
+
+/**
+ * The submission of the signed cancel [signed] of [cancel]: one broadcast through [broadcast], at once, which, when the server refuses it, reads whether
+ * an attempt of the send confirmed meanwhile ([BtcCancel.broadcast]). Once the network takes it, it is stored in [attempts] as the send's next attempt,
+ * of kind CANCEL. A failure reads as [BtcCancel.failure] says.
+ */
+internal fun <S> btcCancelMachine(
+    signed: S,
+    cancel: BtcSendPlan,
+    broadcast: suspend (S) -> String,
+    sendConfirmed: suspend () -> Boolean,
+    attempts: TxAttemptStore,
+): SubmitMachine<S, String> = SubmitMachine(
+    signed = signed,
+    broadcast = { now ->
+        withContext(Dispatchers.IO) {
+            BtcCancel.broadcast(sendConfirmed) { broadcast(now) }.also { txid -> attempts.recordBtcBroadcast(cancel, txid, AttemptKind.CANCEL) }
+        }
+    },
+    describe = BtcCancel::failure,
+)
+
+/**
+ * The pages of a cancel being sent by [machine]: the scan page while it is sent, Your Cancel Is on Its Way once the network took it, and the failure
+ * page. A refusal after an attempt of the send confirmed says the send is no longer pending and offers no Try Again; any other failure keeps Try Again
+ * ([onTryAgain]), which sends the same signed cancel again, and never says that the send is unchanged.
+ */
+@Composable
+internal fun BtcCancelSending(
+    machine: SubmitMachine<*, String>,
+    copy: BtcCancelCopy,
+    scanReading: ReplyReading?,
+    onTryAgain: () -> Unit,
+    onExplorer: (String) -> Unit,
+    onLeave: () -> Unit,
+    backLabel: String,
+    onLock: () -> Unit,
+) {
+    val state by machine.state.collectAsState()
+    when (val sent = state) {
+        SubmitState.Idle, SubmitState.Submitting -> SignatureScanScreen(
+            reading = scanReading,
+            notice = null,
+            onText = {},
+            onBack = {},
+            onCancel = {},
+            backLabel = backLabel,
+            onLock = onLock,
+            body = CANCEL_SCAN_BODY,
+            step = CANCEL_STEP_SIGN,
+            steps = CANCEL_STEPS,
+            leaveLabel = GO_BACK,
+        )
+        is SubmitState.Sent -> CancelSentPage(
+            copy = copy,
+            signedAtMs = machine.signedAtMs,
+            sentAtMs = sent.sentAtMs,
+            explorerLabel = "View on Explorer",
+            onExplorer = { onExplorer(sent.id) },
+            onDone = onLeave,
+            backLabel = backLabel,
+            onLock = onLock,
+        )
+        is SubmitState.Failed -> if (sent.retryable) {
+            // The cancel pays its coins back to the account, so only its fee can have left it: that is the amount the page names.
+            SendFailedPage(
+                failed = sent,
+                amount = copy.cancelFee,
+                fromName = copy.ownName,
+                onTryAgain = onTryAgain,
+                onDone = onLeave,
+                backLabel = backLabel,
+                onLock = onLock,
+                notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
+                notTaken = EvmCancelCopy.NOT_SENT,
+            )
+        } else {
+            // A final failure is a refusal after an attempt of the send confirmed ([BtcCancel.SendConfirmed]): nothing is left to cancel.
+            CancelNoLongerPendingPage(
+                body = BtcCancel.CONFIRMED,
+                whatHappened = AlgorandCancel.NO_LONGER_SENDABLE,
+                whatYouCanDo = AlgorandCancel.CHECK_ACTIVITY,
+                detail = sent.detail,
+                fromName = copy.ownName,
+                onDone = onLeave,
+                backLabel = backLabel,
+                onLock = onLock,
+            )
+        }
+    }
+}

@@ -156,11 +156,12 @@ private const val SIGNATURE_FAILED = "That code could not be used. Scan the sign
 private const val BROADCAST_FAILED = "The transaction could not be sent. Check the balance, then try again."
 private const val NETWORK_FAILED = "The Bitcoin network could not be read. Try again."
 private const val NO_BROWSER = "No browser can open the explorer."
-private const val TIMING = "Usually 10–60 minutes for the first confirmation"
+/** The timing line of a Bitcoin send's fee sheet and sent screen. */
+internal const val BTC_TIMING = "Usually 10–60 minutes for the first confirmation"
 private const val SETTLE_MS = 700L
 
 /** The address readings of [net] that this vault took. A send reads them only while its vault is open; a locked one gets an empty memo that dies with the call. */
-private fun LumioVault?.addressStatsOf(net: NetworkId) = (this?.addressStats ?: AddressStatsCache()).forNetwork(net)
+internal fun LumioVault?.addressStatsOf(net: NetworkId) = (this?.addressStats ?: AddressStatsCache()).forNetwork(net)
 
 /** The account a Bitcoin send is from: [Missing] when the vault has no such account on the side the owner chose. */
 private sealed interface BtcSendLoad {
@@ -633,7 +634,7 @@ internal fun BtcSendRoute(
                     suggestedRate = suggestedRate ?: sheetRate,
                     rate = sheetRate,
                     networkFee = feeRow.text,
-                    timing = TIMING,
+                    timing = BTC_TIMING,
                     onApply = { text ->
                         if (text != feeAtOpen) feeEdited = true
                         feeRate = text
@@ -748,7 +749,7 @@ internal fun BtcSendRoute(
                 recipient = toName,
                 address = current.plan.recipient,
                 network = btcNetworkName(network),
-                timing = TIMING,
+                timing = BTC_TIMING,
                 fromName = fromName,
                 arrival = app.arrivalsOf(session)?.let { arrivals ->
                     ArrivalWatch(
@@ -774,6 +775,8 @@ internal fun BtcSendRoute(
                     notice = null
                     step = BtcSendStep.Review(current.plan)
                 },
+                // A send that replaced a pending send is stored as that send's attempt, so its cancel opens under that send's ID.
+                onCancel = { navController.navigate(LumioRoute.btcCancel(walletId, account, current.plan.replacing?.sendId ?: current.plan.sendId)) },
                 lastChanceSeconds = transactions.lastChanceSeconds,
                 backLabel = backLabel,
                 offline = offline,
@@ -944,15 +947,16 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
 
 /**
  * Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. A send that spends the coins of
- * a pending send ([BtcSendPlan.replacing]) takes that send's place, so it is stored as that send's next attempt, of the kind REPLACE.
+ * a pending send ([BtcSendPlan.replacing]) takes that send's place, so it is stored as that send's next attempt, of the kind REPLACE. A cancel
+ * ([app.lumio.btc.BtcCancel]) is planned under its send's ID and stored with [kind] CANCEL.
  */
-internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: String) {
+internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: String, kind: AttemptKind? = null) {
     afterBroadcast {
         val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
         val replaced = plan.replacing?.sendId
         recordBroadcast(
             replaced ?: plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
-            kind = if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
+            kind = kind ?: if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
             amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
         )
     }
