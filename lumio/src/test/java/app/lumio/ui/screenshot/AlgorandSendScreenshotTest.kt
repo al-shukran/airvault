@@ -178,7 +178,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReview() = compose.lumioSnapshot("algorand_send_review") {
         SendReviewPage(
-            heading = sendHeading("1.5 ALGO", null, AnnotatedString(groupAddress(recipientAddress))),
+            heading = sendHeading("1.5 ALGO", AnnotatedString(groupAddress(recipientAddress))),
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
@@ -204,7 +204,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReviewAsset() = compose.lumioSnapshot("algorand_send_review_asset") {
         SendReviewPage(
-            heading = sendHeading("1.5 USDC", null, AnnotatedString(groupAddress(recipientAddress))),
+            heading = sendHeading("1.5 USDC", AnnotatedString(groupAddress(recipientAddress))),
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,

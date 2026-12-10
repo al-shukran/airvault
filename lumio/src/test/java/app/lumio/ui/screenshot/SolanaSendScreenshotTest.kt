@@ -143,7 +143,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReview() = compose.lumioSnapshot("solana_send_review") {
         SendReviewPage(
-            heading = sendHeading("1.5 SOL", null, AnnotatedString(groupAddress(recipientText))),
+            heading = sendHeading("1.5 SOL", AnnotatedString(groupAddress(recipientText))),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -169,7 +169,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReviewToken() = compose.lumioSnapshot("solana_send_review_token") {
         SendReviewPage(
-            heading = sendHeading("1.5 USDC", null, AnnotatedString(groupAddress(recipientText))),
+            heading = sendHeading("1.5 USDC", AnnotatedString(groupAddress(recipientText))),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,

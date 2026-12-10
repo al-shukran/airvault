@@ -89,11 +89,13 @@ object BitcoinPairingKeys : PairingKeys {
 
 /**
  * The Solana accounts: one Ed25519 key for each Solana account, m/44'/501'/N', and one account for each, named as Lensly shows it. The public
- * keys are the ones the wallet stores, and each is the address, so the pairing carries the 32 bytes of the key and no chain code.
+ * keys are the ones the wallet stores, and each is the address, so the pairing carries the 32 bytes of the key and no chain code. Account N carries
+ * the profile of account N, whose Display Name Lensly's review shows for it, or its Auto-Name (#3155).
  */
 object SolanaPairingKeys : PairingKeys {
     override fun paired(store: WalletStore, id: String, seed: ByteArray, fingerprint: Int): List<PairingAccount> {
         val meta = requireNotNull(store.meta(id)) { "No wallet $id." }
+        val profiles = store.accountProfiles(id, meta.accountCount)
         return store.solanaKeys(id).mapIndexed { index, publicKey ->
             pairedAccount(
                 export = AccountExport(
@@ -103,7 +105,7 @@ object SolanaPairingKeys : PairingKeys {
                     chainCode = null,
                     kind = AddressKind.DEFAULT,
                 ),
-                profile = null,
+                profile = profiles[index],
                 autoName = autoAccountName(meta.autoNameBase, index),
             )
         }
@@ -113,10 +115,12 @@ object SolanaPairingKeys : PairingKeys {
 /**
  * The Algorand accounts: one Ed25519 key for each Algorand account, m/44'/283'/N'/0/0, and one account for each, named as Lensly shows it. The
  * public keys are the ones the wallet stores, and each is the key the address is made of, so the pairing carries the 32 bytes and no chain code.
+ * Account N carries the profile of account N, whose Display Name Lensly's review shows for it, or its Auto-Name (#3155).
  */
 object AlgorandPairingKeys : PairingKeys {
     override fun paired(store: WalletStore, id: String, seed: ByteArray, fingerprint: Int): List<PairingAccount> {
         val meta = requireNotNull(store.meta(id)) { "No wallet $id." }
+        val profiles = store.accountProfiles(id, meta.accountCount)
         return store.algorandKeys(id).mapIndexed { index, publicKey ->
             pairedAccount(
                 export = AccountExport(
@@ -126,7 +130,7 @@ object AlgorandPairingKeys : PairingKeys {
                     chainCode = null,
                     kind = AddressKind.DEFAULT,
                 ),
-                profile = null,
+                profile = profiles[index],
                 autoName = autoAccountName(meta.autoNameBase, index),
             )
         }

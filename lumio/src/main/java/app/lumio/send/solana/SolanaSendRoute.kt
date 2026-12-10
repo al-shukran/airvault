@@ -670,7 +670,7 @@ internal fun SolanaSendRoute(
             }
             val toName = nameOrAddress(notes, current.plan.recipientAddress)
             SendReviewPage(
-                heading = sendHeading(solanaAmountText(current.plan, selected.symbol), accountName.lenslyName, nameWithEnds(notes, current.plan.recipientAddress)),
+                heading = sendHeading(solanaAmountText(current.plan, selected.symbol), nameWithEnds(notes, current.plan.recipientAddress)),
                 toTitle = toName,
                 toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),

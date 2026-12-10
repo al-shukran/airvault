@@ -2,16 +2,15 @@ package app.lumio.send
 
 import androidx.compose.ui.text.AnnotatedString
 import app.lensly.app.autoAccountName
-import app.lensly.app.isolated
 import app.lumio.headingWithRecipient
 import app.lumio.pair.PairRecords
 import app.lumio.pair.PairedWallet
 
 /**
- * The name of a Solana or Algorand account on its send pages (#3159). Lensly's review names account N by its Display Name, else by its Auto-Name
- * "<base> N", counted from 0. [lenslyName] is the name Lensly's review gives the account when the pairing shows it: a name other than the Auto-Name
- * that the pairing carries. It is null when the pairing carries only the Auto-Name, since Lensly pairs these accounts with their Auto-Name even when
- * it shows a Display Name for them (#3155). [label] is the name Lumio's own lines give the account: [lenslyName], else the Auto-Name.
+ * The name of an account on its send pages (#3159). Lensly's review names account N by its Display Name, else by its Auto-Name "<base> N", counted
+ * from 0. [lenslyName] is a name other than the Auto-Name that the pairing carries: the Display Name Lensly showed when it was paired. It is null
+ * when the pairing carries only the Auto-Name, as a released Lensly pairs every Solana and Algorand account whatever Display Name it shows (#3155).
+ * [label] is the name Lumio's own lines give the account: [lenslyName], else the Auto-Name.
  */
 internal class SendAccountName(val label: String, val lenslyName: String?)
 
@@ -26,8 +25,8 @@ internal fun sendAccountNameOf(wallet: PairedWallet, names: List<String?>, index
 }
 
 /**
- * The heading of a send of [amount] to [recipient], in the sentence Lensly shows. It names the sending account only by [lenslyName], the name Lensly
- * shows for it, and leaves the account out when that name is not known.
+ * The heading of a Solana or Algorand send of [amount] to [recipient], in the sentence Lensly shows. It names no sending account: a released Lensly
+ * pairs these accounts with their Auto-Name whatever Display Name its review shows, and a name the pairing carries can be renamed on Lensly after
+ * the pairing (#3155), so no name in it is known to be the one Lensly shows.
  */
-internal fun sendHeading(amount: String, lenslyName: String?, recipient: AnnotatedString): AnnotatedString =
-    headingWithRecipient(if (lenslyName == null) "Send $amount to " else "Send $amount from ${isolated(lenslyName)} to ", recipient)
+internal fun sendHeading(amount: String, recipient: AnnotatedString): AnnotatedString = headingWithRecipient("Send $amount to ", recipient)

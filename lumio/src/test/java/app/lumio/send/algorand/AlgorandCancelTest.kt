@@ -80,11 +80,11 @@ class AlgorandCancelTest {
         assertFailsWith<IllegalArgumentException> { build(attempts, at, landing) }.message.orEmpty()
 
     /**
-     * The code page's "Lensly shows" line names the account only by a name the pairing carries, which Lensly's review shows. An Auto-Name is no evidence
-     * of the name Lensly shows (#3155), so with it the line names no account; Lumio's own lines still name the account by its Auto-Name (#3159).
+     * The code page's "Lensly shows" line names no account (#3155): an Auto-Name is no evidence of the name Lensly shows, and a Display Name the pairing
+     * carries can be renamed on Lensly after the pairing. Lumio's own lines name the account by the carried name, else its Auto-Name (#3159).
      */
     @Test
-    fun theCancelNamesTheAccountOnlyAsLenslyShowsIt() {
+    fun theCancelsLenslyLineNamesNoAccountEvenForARenamedAccount() {
         val wallet = PairedWallet(
             id = "w", name = "Savings", autoNameBase = "Algo", fingerprint = 1L, createdAtMs = 0L, bitcoin = emptyList(), algorand = listOf(signer, recipient),
         )
@@ -94,7 +94,7 @@ class AlgorandCancelTest {
         val named = wallet.copy(algorandNames = listOf("Payroll", null))
         val payroll = AlgorandCancel.copyOf(build(), listOf(attempt()), sendAccountNameOf(named, named.algorandNames, 0), null, "Algorand Testnet")
         assertEquals("Payroll", payroll.ownName)
-        assertEquals("Lensly shows: send 0 ALGO to \u2068Payroll\u2069, fee ${payroll.cancelFee}.", payroll.lenslyShows)
+        assertEquals("Lensly shows: send 0 ALGO, fee ${payroll.cancelFee}.", payroll.lenslyShows)
     }
 
     @Test
@@ -214,7 +214,7 @@ class AlgorandCancelTest {
     fun theWordsAreTheFramesWords() {
         val to = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ"
         val copy = AlgorandCancelCopy(
-            amount = "18,000 ALGO", token = null, attempt = 1, sendFeeText = "0.001 ALGO", recipient = to, recipientName = null, ownName = "Algo 0", lenslyName = null,
+            amount = "18,000 ALGO", token = null, attempt = 1, sendFeeText = "0.001 ALGO", recipient = to, recipientName = null, ownName = "Algo 0",
             leaseStart = "K7f2 Qm9x", lastValid = 47_812_340L, cancelFee = "0.01 ALGO", above = true, network = "Algorand Mainnet",
         )
         val grouped = "MXQ4 3KBN 63OX X7N3 4XFV XRWA HZMO XMEC CLRR 3WY5 QRY5 BOO4 K3CQ EIKK EQ"

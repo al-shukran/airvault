@@ -165,6 +165,20 @@ class WalletStoreAlgorandTest {
         assertEquals("Test 0", accounts.first().name)
     }
 
+    /** A renamed account is paired with the Display Name Lensly's review shows for it, and an account without one with its Auto-Name (#3155). */
+    @Test
+    fun thePairingNamesARenamedAccountByTheDisplayNameLenslyShows() {
+        val id = newWallet()
+        val seed = seed()
+        store.addAlgorandAccounts(id, 1, cap)
+        store.saveAccountProfile(id, 0, AccountProfile(name = "Savings"))
+
+        val accounts = AlgorandPairingKeys.paired(store, id, seed, HdWallet(seed).masterFingerprint)
+
+        assertEquals(listOf("Savings", "Test 1"), accounts.map { it.name })
+        assertEquals(store.accountNames(id, requireNotNull(store.meta(id)).accountCount)[0], accounts.first().name)
+    }
+
     @Test
     fun theKeyAccessOfAWalletSignsWithTheStoredKeyOfTheAccountItIsAskedFor() {
         val id = newWallet()

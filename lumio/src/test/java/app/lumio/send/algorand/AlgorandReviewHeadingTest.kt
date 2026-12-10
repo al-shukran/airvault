@@ -35,7 +35,7 @@ class AlgorandReviewHeadingTest {
         val asset = AlgorandAssets.asset(assetId, spoof)
         val plan = AlgorandAssets.plan(asset, ALGORAND_TESTNET, funds, 1L, 0, signer, signer, BigInteger.ZERO, recipientOptedIn = false)
 
-        val heading = algorandReviewHeading(plan, asset, "Main", null).text
+        val heading = algorandReviewHeading(plan, asset, null).text
 
         assertEquals("Opt In to USD (ASA 123)?", heading)
         assertEquals(0, Bidi(heading, Bidi.DIRECTION_LEFT_TO_RIGHT).getLevelAt(heading.indexOf("ASA")))
@@ -46,19 +46,19 @@ class AlgorandReviewHeadingTest {
         val asset = AlgorandAssets.choices(listOf(AsaHolding(assetId, BigInteger("3000000"), frozen = false)), mapOf(assetId to spoof)).last()
         val plan = AlgorandAssets.plan(asset, ALGORAND_TESTNET, funds, 1L, 0, signer, recipient, BigInteger("2500000"), recipientOptedIn = true)
 
-        val heading = algorandReviewHeading(plan, asset, "Main", null).text
+        val heading = algorandReviewHeading(plan, asset, null).text
 
-        assertTrue(heading, heading.startsWith("Send 2.5 USD from \u2068Main\u2069 to "))
-        assertEquals(0, Bidi(heading, Bidi.DIRECTION_LEFT_TO_RIGHT).getLevelAt(heading.indexOf("from")))
+        assertTrue(heading, heading.startsWith("Send 2.5 USD to "))
+        assertEquals(0, Bidi(heading, Bidi.DIRECTION_LEFT_TO_RIGHT).getLevelAt(heading.indexOf(" to ") + 1))
     }
 
-    /** Without the name Lensly shows for the sending account, the heading Lensly is said to show names no account (#3159, #3155). */
+    /** The heading Lensly is said to show names no account: no name Lumio holds is known to be the one Lensly shows (#3159, #3155). */
     @Test
-    fun aSendHeadingWithoutLenslysNameNamesNoAccount() {
+    fun aSendHeadingNamesNoAccount() {
         val asset = AlgorandAssets.native
         val plan = AlgorandAssets.plan(asset, ALGORAND_TESTNET, funds, 1L, 0, signer, recipient, BigInteger("2500000"), recipientOptedIn = true)
 
-        val heading = algorandReviewHeading(plan, asset, null, null).text
+        val heading = algorandReviewHeading(plan, asset, null).text
 
         assertTrue(heading, heading.startsWith("Send 2.5 ALGO to "))
         assertTrue(heading, " from " !in heading && "Account" !in heading)
