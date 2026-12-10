@@ -583,12 +583,27 @@ jobs:
       - name: Build both release APKs twice and compare them
         run: scripts/ci/check-reproducible-build.sh
 
+  # #2762 D3 (R4): every line of Lumio's bundled spender-name list (lumio/src/main/assets/approvals/spenders.json) still holds, on its
+  # network, the code it held when its source was read: eth_getCode on public RPCs, compared by SHA-256. A deployment can change without a
+  # commit here, so it runs on every scheduled run, as full does. Stdlib Python, no build.
+  spender-names:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check every listed spender on chain
+        run: python3 -I tools/spender-names/check_code.py
+
   report:
     # Guideline 2.5: one issue per failing check, named for the check. A run that fails a check with an open issue comments on
     # that issue instead. This one job reads the needs results, so parallel failures cannot open several issues.
     # Only master reports: a manual run on a branch cannot restore master's dependency cache once the branch changes a Gradle file
     # (fuzz fails on that miss by design), and it checks code that is not on master, so its failures are not master's.
-    needs: [build, full, screenshots, fuzz, emulator, kani, reproducible]
+    needs: [build, full, screenshots, fuzz, emulator, kani, reproducible, spender-names]
     if: failure() && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
