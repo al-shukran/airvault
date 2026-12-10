@@ -820,7 +820,7 @@ internal fun effectiveRateNote(chosenRate: Double, droppedChangeSats: Long): Str
  * sheet's stops is. A rate typed with more decimals keeps them all, so the note never names a rate the owner did not choose.
  */
 internal fun chosenRateText(satPerVb: Double): String {
-    val exact = BigDecimal.valueOf(satPerVb).stripTrailingZeros()
+    val exact = BigDecimal.valueOf(satPerVb)
     return "${exact.setScale(maxOf(exact.scale(), 1)).toPlainString()} sat/vB"
 }
 
