@@ -61,6 +61,7 @@ fun SettingsFrame(
     onLock: () -> Unit,
     backLabel: String = SETTINGS_BACK,
     sheet: @Composable () -> Unit = {},
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, sheet = sheet) {
@@ -71,10 +72,13 @@ fun SettingsFrame(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { page.viewport = it.boundsInWindow() }
-                    .verticalScroll(page.state),
+                    .verticalScroll(page.state)
+                    .then(if (footer == null) Modifier else Modifier.weight(1f)),
                 content = content,
             )
         }
+        // A footer is pinned under the scrolling content, and only a page that passes one has its content share the height with it.
+        footer?.invoke()
     }
 }
 
