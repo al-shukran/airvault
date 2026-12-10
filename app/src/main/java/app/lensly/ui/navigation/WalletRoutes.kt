@@ -70,6 +70,7 @@ import app.lensly.ui.flow.checkAppPassword
 import app.lensly.ui.gate.UNREADABLE_WALLET_MESSAGE
 import app.lensly.ui.gate.UnavailableScreen
 import app.lensly.ui.home.ActivityScreen
+import app.lensly.ui.home.AppUnreadableScreen
 import app.lensly.ui.home.AlgorandAccountsScreen
 import app.lensly.ui.home.BitcoinAccountsScreen
 import app.lensly.ui.home.BulkGenerateScreen
@@ -149,6 +150,9 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
     }
     vaultComposable(HiddenRoute.APP, arguments = walletIdArguments() + appArgument()) { entry ->
         HiddenBackdrop { AppRoute(navController, gate, entry.walletId(), entry.walletApp()) }
+    }
+    vaultComposable(HiddenRoute.APP_UNREADABLE, arguments = walletIdArguments() + appArgument()) { entry ->
+        HiddenBackdrop { AppUnreadableRoute(navController, gate, entry.walletId(), entry.walletApp()) }
     }
     vaultComposable(HiddenRoute.BULK, arguments = walletIdArguments() + appArgument()) { entry ->
         HiddenBackdrop { BulkRoute(navController, gate, entry.walletId(), entry.walletApp()) }
@@ -675,11 +679,61 @@ private fun DetailRoute(navController: NavHostController, gate: VaultGate, walle
         walletPosition = position,
         accounts = counts,
         onBack = { navController.popBackStack() },
-        onOpenApp = { app -> navController.navigate(HiddenRoute.app(walletId, app)) },
+        onOpenApp = { app ->
+            navController.navigate(if (app in shown.unreadableApps) HiddenRoute.appUnreadable(walletId, app) else HiddenRoute.app(walletId, app))
+        },
         onManageApps = { navController.navigate(HiddenRoute.apps(walletId)) },
         onShowSecret = { navController.navigate(HiddenRoute.showSecret(walletId)) },
         onHistory = { navController.navigate(HiddenRoute.history(walletId)) },
         onEditWallet = { navController.navigate(HiddenRoute.editWallet(walletId)) },
+        onDeleteWallet = { navController.navigate(HiddenRoute.deleteWallet(walletId)) },
+    )
+}
+
+/**
+ * The page of [app] of wallet [walletId] when its record cannot be read (#3045). Set Up Again erases the record and makes the App again, then
+ * returns to the wallet page, which reads the wallet again. Delete Wallet opens today's Delete Wallet flow. An App whose record can be read,
+ * such as one set up again meanwhile, leaves this page for the wallet page.
+ */
+@Composable
+private fun AppUnreadableRoute(navController: NavHostController, gate: VaultGate, walletId: String, app: WalletApp) {
+    val session = rememberOpenSession(navController, gate) ?: return
+    val scope = rememberCoroutineScope()
+    var wallet by remember(walletId) { mutableStateOf<WalletMeta?>(null) }
+    var busy by remember(walletId, app) { mutableStateOf(false) }
+
+    LaunchedEffect(walletId, app) {
+        whileUnlocked(navController, gate) {
+            val meta = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
+            if (meta == null || app !in meta.unreadableApps) navController.popBackStack() else wallet = meta
+        }
+    }
+
+    val shown = wallet ?: return
+    AppUnreadableScreen(
+        app = app,
+        walletName = shown.name,
+        busy = busy,
+        onBack = { navController.popBackStack() },
+        onSetUpAgain = {
+            busy = true
+            scope.launch {
+                whileUnlocked(navController, gate) {
+                    try {
+                        withContext(Dispatchers.IO) { WalletStore(session).setUpAppAgain(walletId, app) }
+                    } catch (e: UnreadableWallet) {
+                        // The wallet itself cannot be read: whileUnlocked shows that.
+                        throw e
+                    } catch (e: IllegalArgumentException) {
+                        // A record that can be read again, or that another tap set up first, is refused with nothing erased.
+                    } catch (e: IOException) {
+                        // Not saved: the wallet page shows the App as it is now, and Manage Apps can install it.
+                    }
+                    navController.popBackStack()
+                }
+                busy = false
+            }
+        },
         onDeleteWallet = { navController.navigate(HiddenRoute.deleteWallet(walletId)) },
     )
 }

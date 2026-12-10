@@ -46,7 +46,13 @@ class WalletDetailScreenTest {
 
     /** The wallet screen of one wallet with [accounts] Ethereum accounts and [bitcoin] Bitcoin accounts. */
     @Composable
-    private fun Detail(route: Route, accounts: Int, bitcoin: Int, kind: WalletKind = WalletKind.MNEMONIC) {
+    private fun Detail(
+        route: Route,
+        accounts: Int,
+        bitcoin: Int,
+        kind: WalletKind = WalletKind.MNEMONIC,
+        unreadableApps: Set<WalletApp> = emptySet(),
+    ) {
         WalletDetailScreen(
             wallet = WalletMeta(
                 id = "w1",
@@ -58,6 +64,7 @@ class WalletDetailScreenTest {
                 accountKeys = emptyList(),
                 kind = kind,
                 autoNameBase = "Seed wallet",
+                unreadableApps = unreadableApps,
             ),
             walletProfile = WalletProfile(),
             walletPosition = 0,
@@ -89,6 +96,25 @@ class WalletDetailScreenTest {
         compose.onNodeWithText("2 accounts").assertIsDisplayed()
         compose.onNodeWithText("Ethereum").assertIsDisplayed()
         compose.onNodeWithText("3 accounts").assertIsDisplayed()
+    }
+
+    /** An App whose record cannot be read keeps its row, with a caution line in place of its count, and the row still opens (#3045). */
+    @Test
+    fun anAppWhoseRecordCannotBeReadKeepsItsRowWithACautionAndOpens() {
+        val route = Route()
+        compose.setContent {
+            LumenTheme {
+                Detail(route, accounts = 3, bitcoin = 0, unreadableApps = setOf(WalletApp.BITCOIN))
+            }
+        }
+
+        compose.onNodeWithText("Bitcoin").assertIsDisplayed()
+        compose.onNodeWithText("Could not be read").assertIsDisplayed()
+        compose.onNodeWithText("0 accounts").assertDoesNotExist()
+        compose.onNodeWithText("No Apps Installed").assertDoesNotExist()
+        compose.onNodeWithText("Ethereum").assertIsDisplayed()
+        compose.onNodeWithText("Bitcoin").performClick()
+        assertEquals(WalletApp.BITCOIN, route.opened)
     }
 
     @Test

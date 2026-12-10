@@ -185,6 +185,13 @@ data class WalletMeta(
     val accountProfileRecords: Set<Int> = emptySet(),
     /** True when the wallet holds its profile record, which is then read as a record in [accountProfileRecords] is (#3187). */
     val walletProfileRecord: Boolean = false,
+    /**
+     * The Apps whose own record the META record names and that does not open or does not decode, in [WalletApp] order (#3045). [WalletStore.meta]
+     * reads it; no record stores it. Only such an App is refused: it shows no account, every write of its record is refused, and so is a sign
+     * request for it, while the wallet stays listed and its other Apps work as before. [WalletStore.setUpAppAgain] erases its record and makes
+     * the App again.
+     */
+    val unreadableApps: Set<WalletApp> = emptySet(),
 ) {
     /**
      * The address of [singleKeyPublicKey], derived from it, so no stored text is shown as the address (#3142). Null for a Mnemonic wallet.
@@ -314,10 +321,10 @@ class WalletStore(
     }
 
     /**
-     * The metadata of wallet [id], or null if it does not exist or cannot be read. A wallet whose Bitcoin, Solana or Algorand record cannot be
-     * read cannot be read either, so it is never shown as a wallet without those accounts, and no write replaces the record (#2995, #3033).
-     * Neither can a wallet whose profile record its metadata names and that cannot be read, so the wallet never shows the default look in
-     * place of its own, and no profile save replaces the record (#3187).
+     * The metadata of wallet [id], or null if it does not exist or cannot be read. A Bitcoin, Solana or Algorand record that cannot be read
+     * refuses only its App (#3045): the App is in [WalletMeta.unreadableApps], it is never shown as an App without those accounts, and no
+     * write replaces the record (#2995, #3033). A wallet whose profile record its metadata names and that cannot be read cannot be read, so
+     * the wallet never shows the default look in place of its own, and no profile save replaces the record (#3187).
      */
     fun meta(id: String): WalletMeta? {
         // One batch, so the Keystore unwraps the wallet's key once for the six records, not once per record.
@@ -325,11 +332,16 @@ class WalletStore(
         val bytes = records[WalletRecords.META] ?: return null
         return try {
             val meta = WalletRecords.decodeMeta(id, bytes)
-            decodedBitcoinRecord(meta, records[WalletRecords.BITCOIN]) ?: return null
-            decodedSolanaKeys(meta, records[WalletRecordNames.SOLANA]) ?: return null
-            decodedAlgorandKeys(meta, records[WalletRecordNames.ALGORAND]) ?: return null
+            val unreadable = WalletApp.entries.filterTo(LinkedHashSet()) { app ->
+                when (app) {
+                    WalletApp.BITCOIN -> decodedBitcoinRecord(meta, records[WalletRecords.BITCOIN]) == null
+                    WalletApp.ETHEREUM -> false
+                    WalletApp.SOLANA -> decodedSolanaKeys(meta, records[WalletRecordNames.SOLANA]) == null
+                    WalletApp.ALGORAND -> decodedAlgorandKeys(meta, records[WalletRecordNames.ALGORAND]) == null
+                }
+            }
             decodedWalletProfile(meta, records[WalletRecords.PROFILE]) ?: return null
-            meta.copy(autoNameBase = decodedBaseName(records[WalletRecords.BASE_NAME]) ?: return null)
+            meta.copy(autoNameBase = decodedBaseName(records[WalletRecords.BASE_NAME]) ?: return null, unreadableApps = unreadable)
         } catch (e: IOException) {
             null
         } catch (e: IllegalArgumentException) {
@@ -490,11 +502,14 @@ class WalletStore(
      * full the oldest are dropped, so an uninstall is never refused for them. An App that is not installed is left as it is.
      *
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key wallet, whose one account is its Ethereum account.
+     * @throws UnreadableWallet if [app]'s record cannot be read. Nothing is written then.
      */
     fun uninstallApp(id: String, app: WalletApp) {
         synchronized(session) {
             val current = requireMeta(id)
             require(current.kind == WalletKind.MNEMONIC) { SINGLE_KEY_NO_UNINSTALL }
+            // A record that cannot be read is never replaced or erased here: only [setUpAppAgain] erases it (#3045).
+            if (app in current.unreadableApps) throw UnreadableWallet("The ${app.label} record of wallet $id cannot be read.")
             if (app !in installedApps(id)) return
             when (app) {
                 WalletApp.BITCOIN -> {
@@ -514,6 +529,33 @@ class WalletStore(
                 WalletApp.ALGORAND -> eraseAppRecord(id, WalletApp.ALGORAND, WalletRecordNames.ALGORAND)
             }
         }
+    }
+
+    /**
+     * Sets up [app] of wallet [id] again when its record cannot be read ([WalletMeta.unreadableApps], #3045): erases the record, then installs
+     * the App as [installApp] does, with its account at index 0. The App's other accounts, and for Bitcoin their profiles and the kept
+     * profiles, are not made again. The secret is read first, so a wallet whose secret cannot be read erases nothing. The wallet's other
+     * records are not touched.
+     *
+     * @throws IllegalArgumentException if the wallet is missing, or [app]'s record can be read. Nothing is erased then.
+     * @throws UnreadableSecret if the wallet's secret cannot be read. Nothing is erased then.
+     */
+    fun setUpAppAgain(id: String, app: WalletApp) {
+        mnemonicSecret(id).wipe()
+        synchronized(session) {
+            val current = requireMeta(id)
+            require(app in current.unreadableApps) { "The ${app.label} record of wallet $id can be read." }
+            eraseAppRecord(id, app, recordNameOf(app))
+        }
+        app.firstAccount(this, id)
+    }
+
+    /** The name of the record that holds [app]'s accounts. Ethereum keeps its accounts in the META record, so it has none. */
+    private fun recordNameOf(app: WalletApp): String = when (app) {
+        WalletApp.BITCOIN -> WalletRecords.BITCOIN
+        WalletApp.SOLANA -> WalletRecordNames.SOLANA
+        WalletApp.ALGORAND -> WalletRecordNames.ALGORAND
+        WalletApp.ETHEREUM -> throw IllegalArgumentException("Ethereum keeps its accounts in the META record.")
     }
 
     /**
@@ -583,7 +625,7 @@ class WalletStore(
 
     /**
      * The Bitcoin accounts of wallet [id], in the order they were added. A wallet with none, or with a record that cannot be read,
-     * has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]).
+     * has an empty list. A record that cannot be read refuses only its App (see [meta], #3045).
      */
     fun bitcoinAccounts(id: String): List<BitcoinAccountRecord> = readBitcoinRecord(id)?.accounts.orEmpty()
 
@@ -657,7 +699,7 @@ class WalletStore(
 
     /**
      * The public keys of the Solana accounts of wallet [id], in account order: account N is the key at position N. A wallet with none, or
-     * with a record that cannot be read, has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]). The
+     * with a record that cannot be read, has an empty list. A record that cannot be read refuses only its App (see [meta], #3045). The
      * record holds no secret.
      */
     fun solanaKeys(id: String): List<ByteArray> = readSolanaKeys(id).orEmpty()
@@ -726,7 +768,7 @@ class WalletStore(
 
     /**
      * The public keys of the Algorand accounts of wallet [id], in account order: account N is the key at position N. A wallet with none, or
-     * with a record that cannot be read, has an empty list. A record that cannot be read makes the whole wallet unreadable (see [meta]). The
+     * with a record that cannot be read, has an empty list. A record that cannot be read refuses only its App (see [meta], #3045). The
      * record holds no secret.
      */
     fun algorandKeys(id: String): List<ByteArray> = readAlgorandKeys(id).orEmpty()
@@ -911,11 +953,14 @@ class WalletStore(
      * which the JVM tests use. The pairing asks for no App Password, and it carries public data only.
      *
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key, which has no account key to pair.
+     * @throws UnreadableWallet if the record of an App cannot be read ([WalletMeta.unreadableApps]). Lumio replaces what it holds for the
+     * wallet with the pairing, so a pairing without that App would drop its accounts from Lumio (#3045).
      * @throws NoAppsInstalled if no App is installed in the wallet, so it has no account to pair.
      */
     fun pairingParts(id: String, brotli: BrotliCompressor? = BrotliEncoder): List<String> {
         val meta = requireMeta(id)
         require(meta.kind == WalletKind.MNEMONIC) { "A Single Key has no account key to pair." }
+        if (meta.unreadableApps.isNotEmpty()) throw UnreadableWallet("An App record of wallet $id cannot be read.")
         // Checked before the seed is derived. Lumio refuses a pairing with no account, so none is built.
         val installed = installedApps(id)
         if (installed.isEmpty()) throw NoAppsInstalled()

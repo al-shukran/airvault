@@ -179,7 +179,7 @@ class WalletStoreAlgorandTest {
     }
 
     @Test
-    fun anAlgorandRecordThatCannotBeReadMakesTheWalletUnreadableAndNoWriteReplacesIt() {
+    fun anAlgorandRecordThatCannotBeReadRefusesOnlyAlgorandAndNoWriteReplacesIt() {
         val id = newWallet()
         store.addAlgorandAccounts(id, 2, cap)
         assertEquals(3, store.algorandKeys(id).size)
@@ -193,10 +193,10 @@ class WalletStoreAlgorandTest {
         assertFailsWith<UnreadableWallet> { store.uninstallApp(id, WalletApp.ALGORAND) }
         assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.ALGORAND))
 
-        // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Algorand account. Opening
-        // the vault keeps it.
-        assertNull(store.meta(id))
-        assertTrue(store.list().none { it.id == id })
+        // Only the Algorand App is refused (#3045): the wallet stays listed with Algorand named as unreadable, and not as a wallet with no
+        // Algorand account. Opening the vault keeps it.
+        assertEquals(setOf(WalletApp.ALGORAND), store.meta(id)?.unreadableApps)
+        assertTrue(store.list().any { it.id == id })
         store.dropIncomplete()
         assertTrue(id in session.listWallets())
     }

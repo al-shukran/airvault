@@ -78,7 +78,8 @@ private const val SECRET_WARNING =
 /**
  * One wallet: its name in the display face, its Visual Identity, its label and groups, its Apps, and its options. Each installed App is a
  * row with its logo and its account count, and a tap on the row calls [onOpenApp], which opens that App's accounts. [accounts] holds the
- * number of accounts of every App; an App with none is not installed. [onManageApps] opens the Apps screen, where Apps are installed and
+ * number of accounts of every App; an App with none is not installed. An App of [WalletMeta.unreadableApps] keeps its row with a caution line,
+ * and a tap on it calls [onOpenApp] too (#3045). [onManageApps] opens the Apps screen, where Apps are installed and
  * uninstalled. A wallet with no installed App says so and offers that screen.
  *
  * The wallet's options open from the overflow icon or a long press on the header. They hold [onEditWallet], [onHistory],
@@ -184,7 +185,8 @@ fun WalletDetailScreen(
                 }
             }
             item(key = "apps") {
-                val installed = WalletApp.entries.filter { (accounts[it] ?: 0) > 0 }
+                // An App whose record cannot be read keeps its row and its place, so it can be set up again (#3045).
+                val installed = WalletApp.entries.filter { (accounts[it] ?: 0) > 0 || it in wallet.unreadableApps }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (installed.isEmpty()) {
                         InlineBanner(title = "No Apps Installed", message = "Install an app to add accounts.", tone = BannerTone.Info)
@@ -193,7 +195,11 @@ fun WalletDetailScreen(
                     LumioIsland {
                         installed.forEachIndexed { index, app ->
                             if (index > 0) IslandDivider()
-                            AppRow(app = app, count = accounts.getValue(app), onClick = { onOpenApp(app) })
+                            if (app in wallet.unreadableApps) {
+                                UnreadableAppRow(app = app, onClick = { onOpenApp(app) })
+                            } else {
+                                AppRow(app = app, count = accounts.getValue(app), onClick = { onOpenApp(app) })
+                            }
                         }
                         // A Single Key wallet has only its Ethereum account, so its Apps cannot change.
                         if (wallet.kind != WalletKind.SINGLE_KEY) {
@@ -250,6 +256,19 @@ private fun AppRow(app: WalletApp, count: Int, onClick: () -> Unit) {
         leading = { AppIcon(app = app, size = 32.dp) },
         onClick = onClick,
         modifier = Modifier.tapHaptic(haptics),
+    )
+}
+
+/** An App whose record cannot be read: its logo and its name, and a caution line in place of its account count. A tap calls [onClick]. */
+@Composable
+private fun UnreadableAppRow(app: WalletApp, onClick: () -> Unit) {
+    val haptics = rememberKeyHaptics()
+    LumioRow(
+        title = app.label,
+        leading = { AppIcon(app = app, size = 32.dp) },
+        onClick = onClick,
+        modifier = Modifier.tapHaptic(haptics),
+        supporting = { UnreadableAppLine(text = UNREADABLE_APP_ROW, gap = 5.dp) },
     )
 }
 

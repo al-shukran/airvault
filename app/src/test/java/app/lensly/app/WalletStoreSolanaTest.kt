@@ -143,7 +143,7 @@ class WalletStoreSolanaTest {
     }
 
     @Test
-    fun aSolanaRecordThatCannotBeReadMakesTheWalletUnreadableAndNoWriteReplacesIt() {
+    fun aSolanaRecordThatCannotBeReadRefusesOnlySolanaAndNoWriteReplacesIt() {
         val id = newWallet()
         store.addSolanaAccounts(id, 2, cap)
         assertEquals(3, store.solanaKeys(id).size)
@@ -157,10 +157,10 @@ class WalletStoreSolanaTest {
         assertFailsWith<UnreadableWallet> { store.uninstallApp(id, WalletApp.SOLANA) }
         assertContentEquals(damaged, session.getRecord(id, WalletRecordNames.SOLANA))
 
-        // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Solana account. Opening
-        // the vault keeps it.
-        assertNull(store.meta(id))
-        assertTrue(store.list().none { it.id == id })
+        // Only the Solana App is refused (#3045): the wallet stays listed with Solana named as unreadable, and not as a wallet with no
+        // Solana account. Opening the vault keeps it.
+        assertEquals(setOf(WalletApp.SOLANA), store.meta(id)?.unreadableApps)
+        assertTrue(store.list().any { it.id == id })
         store.dropIncomplete()
         assertTrue(id in session.listWallets())
     }

@@ -26,6 +26,8 @@ internal object HiddenRoute {
     const val DETAIL = "detail/{walletId}"
     // One App of a wallet and its accounts. Reached from the App rows of the wallet detail.
     const val APP = "app/{walletId}/{app}"
+    // One App of a wallet whose record cannot be read: what happened, and Set Up Again or Delete Wallet (#3045). Reached from its row.
+    const val APP_UNREADABLE = "app-unreadable/{walletId}/{app}"
     // The Apps of a wallet, each installed or uninstalled. Reached from Manage Apps on the wallet detail.
     const val APPS = "apps/{walletId}"
     const val BULK = "bulk/{walletId}/{app}"
@@ -133,6 +135,8 @@ internal object HiddenRoute {
     fun bulk(walletId: String, app: WalletApp): String = "bulk/$walletId/${app.routeId}"
 
     fun app(walletId: String, app: WalletApp): String = "app/$walletId/${app.routeId}"
+
+    fun appUnreadable(walletId: String, app: WalletApp): String = "app-unreadable/$walletId/${app.routeId}"
 
     fun apps(walletId: String): String = "apps/$walletId"
 
