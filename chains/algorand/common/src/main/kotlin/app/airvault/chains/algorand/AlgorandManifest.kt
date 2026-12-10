@@ -62,11 +62,13 @@ val algorandManifest: ChainManifest = ChainManifest(
             label = "Rekey To",
             danger = Danger.DANGER,
         ),
+        // A lease alone sets no minimum level: every send Lumio builds carries one. The review cautions only on a valid window longer than
+        // 1,000 rounds (Decision 2026-12-10, #2798; ORDINARY_LEASE_WINDOW_ROUNDS in the signer).
         FieldSpec(
             key = FieldKey("algorand.lease"),
             kind = FieldKind.MemoBytes(maxBytes = null, fixedLength = 32),
             label = "Lease",
-            danger = Danger.CAUTION,
+            danger = Danger.INFO,
         ),
     ),
 )
