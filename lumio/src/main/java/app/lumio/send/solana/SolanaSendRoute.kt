@@ -795,7 +795,7 @@ internal fun SolanaSendRoute(
             onDone = { if (current.setup) finishSetup() else navController.popBackStack() },
             onReview = { leaveSubmit(current) },
             // The one-time setup is not a send, so it has nothing to cancel.
-            onCancel = if (current.setup) ({}) else ({ openCancel(current.plan) }),
+            onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
             lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,

@@ -12,6 +12,7 @@ import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.toHex
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
@@ -19,8 +20,12 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
+import app.lumio.data.tx.recordBroadcast
+import app.lumio.send.FAILED_AFTER_UNKNOWN
+import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
 import java.io.File
 import java.math.BigInteger
@@ -184,7 +189,27 @@ class SolanaCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") }
         assertEquals(1, broadcasts.get())
         compose.onNodeWithText(SolanaCancel.NONCE_USED).assertExists()
+        // The cancel never left, so the page does not say it may have reached the network.
+        compose.onNodeWithText(NO_LONGER_SENDABLE).assertExists()
+        compose.onAllNodesWithText(FAILED_AFTER_UNKNOWN).assertCountEquals(0)
         compose.onAllNodesWithText("Try Again").assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * Another send stored under another ID names the same nonce value, as a send from a second paired phone can: the cancel is still stored under the send
+     * it was planned for, never as that other send's attempt (DeepSeek, #3279).
+     */
+    @Test
+    fun aCancelIsStoredUnderItsOwnSendWhenAnotherSendNamesTheSameNonce() {
+        val cancel = cancelOfStoredSend()
+        runBlocking {
+            store.recordBroadcast(
+                "other-send", send.senderAddress, send.network, "O".repeat(87), BigInteger.valueOf(send.feeLamports), AttemptSlot.Solana(nonceValue.toHex()),
+            )
+            store.recordSolanaBroadcast(cancel, setup = false, txid = signature, shown = SolanaAssets.native, cancel = true)
+        }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts("other-send") }.map { it.kind })
     }
 }

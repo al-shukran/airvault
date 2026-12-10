@@ -28,9 +28,10 @@ import app.lumio.ui.kit.ClearAirIcon
 /**
  * The Pending Send card of a send that is not confirmed: under the sent screen's close line, or under the hero of the transaction page. Its first row, Pending
  * Send, has [summary] under its title. Its second row, Cancel This Send, calls [onCancel]. The first row takes no action yet: the Pending Send screen is not built.
+ * A transfer with nothing to cancel, as the Solana one-time setup, passes a null [onCancel] and the card has no Cancel This Send row (#2805).
  */
 @Composable
-fun PendingSendCard(summary: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+fun PendingSendCard(summary: String, onCancel: (() -> Unit)?, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = modifier
@@ -55,31 +56,33 @@ fun PendingSendCard(summary: String, onCancel: () -> Unit, modifier: Modifier = 
             }
             ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink2, size = 16.dp)
         }
-        Box(modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp).height(1.dp).background(palette.hairline))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onCancel)
-                .padding(start = 18.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier.size(32.dp).clip(CircleShape).background(palette.background),
-                contentAlignment = Alignment.Center,
+        if (onCancel != null) {
+            Box(modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp).height(1.dp).background(palette.hairline))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onCancel)
+                    .padding(start = 18.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ClearAirIcon(glyph = ClearAirGlyph.CLOSE, color = palette.ink, size = 16.dp, stroke = 2f)
+                Box(
+                    modifier = Modifier.size(32.dp).clip(CircleShape).background(palette.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ClearAirIcon(glyph = ClearAirGlyph.CLOSE, color = palette.ink, size = 16.dp, stroke = 2f)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Cancel This Send", style = ClearAirType.rowTitle, color = palette.ink)
+                    Text(
+                        text = "Wrong address or amount? Lumio can try to stop it before it confirms.",
+                        style = ClearAirType.caption,
+                        color = palette.ink2,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink2, size = 16.dp)
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Cancel This Send", style = ClearAirType.rowTitle, color = palette.ink)
-                Text(
-                    text = "Wrong address or amount? Lumio can try to stop it before it confirms.",
-                    style = ClearAirType.caption,
-                    color = palette.ink2,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink2, size = 16.dp)
         }
     }
 }

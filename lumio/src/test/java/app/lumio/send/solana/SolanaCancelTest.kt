@@ -14,6 +14,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
+import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
 import fr.acinq.bitcoin.Base58
@@ -154,5 +155,41 @@ class SolanaCancelTest {
         assertEquals(NO_LONGER_SENDABLE, afterUnknown.message)
         assertFalse(afterUnknown.retryable)
         assertTrue(SolanaCancel.failure(ProviderError.Transient(), unknown = false).retryable)
+        // The line under the body: the cancel never left before a refusal with a known outcome; after an unknown one it may have reached the network.
+        assertEquals(NO_LONGER_SENDABLE, SolanaCancel.whatHappened(known.message))
+        assertEquals(FAILED_AFTER_UNKNOWN, SolanaCancel.whatHappened(afterUnknown.message))
+    }
+
+    /** A cancel moves nothing and is stored under the send it stops, so a new send in the same nonce names the send, not the cancel (DeepSeek, #3279). */
+    @Test
+    fun aNewSendInTheNonceNamesTheSendNotItsCancel() {
+        val sent = send(first, 2_400_000_000_000L)
+        val sendAttempt = attemptOf(sent, 0, AttemptKind.SEND, sent.sendId, 1L)
+        val cancel = cancelOf(listOf(sendAttempt))
+        val attempts = listOf(sendAttempt, attemptOf(cancel, 1, AttemptKind.CANCEL, sent.sendId, 2L))
+        assertEquals(sendAttempt, reusedNonceAttempt(attempts, nonceValue))
+    }
+
+    /** Only a refusal worded for the owner reaches the page; a stored attempt that lacks a part gives the route's own words (DeepSeek, #3279). */
+    @Test
+    fun onlyTheOwnersWordsReachThePage() {
+        val sent = send(first, 2_400_000_000_000L)
+        val whole = attemptOf(sent, 0, AttemptKind.SEND, sent.sendId, 1L)
+        val noId = assertFailsWith<IllegalArgumentException> { cancelOf(listOf(whole.copy(sendId = null))) }
+        assertEquals(FALLBACK, SolanaCancel.notice(noId, FALLBACK))
+        val noAsset = assertFailsWith<IllegalArgumentException> {
+            SolanaCancel.copyOf(cancelOf(listOf(whole)), listOf(whole.copy(asset = null)), SendAccountName("Sol 0", null), null, "Solana Devnet")
+        }
+        assertEquals(FALLBACK, SolanaCancel.notice(noAsset, FALLBACK))
+        val moved = assertFailsWith<IllegalArgumentException> { cancelOf(listOf(whole), held = ByteArray(32) { 0x18 }) }
+        assertEquals(SolanaCancel.NONCE_USED, SolanaCancel.notice(moved, FALLBACK))
+        val low = assertFailsWith<IllegalArgumentException> { cancelOf(listOf(whole), funds = BigInteger.ONE) }
+        assertEquals(SolanaCancel.LOW_BALANCE, SolanaCancel.notice(low, FALLBACK))
+        assertEquals(NONCE_UNUSABLE, SolanaCancel.notice(IllegalArgumentException(NONCE_UNUSABLE), FALLBACK))
+        assertEquals(FALLBACK, SolanaCancel.notice(IllegalStateException(SolanaCancel.NONCE_USED), FALLBACK))
+    }
+
+    private companion object {
+        const val FALLBACK = "The send could not be prepared. Try again."
     }
 }

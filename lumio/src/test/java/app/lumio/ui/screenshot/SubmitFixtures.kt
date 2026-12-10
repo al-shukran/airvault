@@ -58,5 +58,6 @@ internal fun SubmitFixture(
         lastChanceSeconds = TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS,
         offline = null,
         onLock = {},
+        onCancel = {},
     )
 }

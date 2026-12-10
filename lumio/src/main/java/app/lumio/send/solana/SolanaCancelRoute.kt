@@ -131,7 +131,7 @@ internal fun SolanaCancelRoute(
                 val copyOf = { plan: SolanaSendPlan -> SolanaCancel.copyOf(plan, attempts, own, recipientName, solanaNetworkName(network)) }
                 copyOf(cancel)
                 SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts)
-            }.getOrElse { error -> SolanaCancelLoad.Failed(if (error is IllegalArgumentException) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
+            }.getOrElse { error -> SolanaCancelLoad.Failed(SolanaCancel.notice(error, PREPARE_FAILED)) }
         }
     }
     fun openExplorer(url: String) {
@@ -312,7 +312,7 @@ internal fun SolanaCancelFlow(
                             cancel = it
                             refusal = null
                         }
-                        .onFailure { error -> refusal = error.message ?: PREPARE_FAILED }
+                        .onFailure { error -> refusal = SolanaCancel.notice(error, PREPARE_FAILED) }
                 },
                 onClose = { sheetOpen = false },
             )

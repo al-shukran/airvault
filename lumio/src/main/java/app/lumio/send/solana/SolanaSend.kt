@@ -27,6 +27,7 @@ import app.lumio.data.provider.SolanaBlockHeight
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import com.sparrowwallet.hummingbird.UR
@@ -111,11 +112,12 @@ internal const val SETUP_EXPIRED = "The setup is too old for the network, so no 
 /**
  * The attempt among [attempts] that a new send naming [nonceValue] would reuse the nonce of: an attempt whose durable nonce value is [nonceValue], the one
  * sent last when there are several. A durable transaction that lands advances the nonce, so an attempt with the same value has not landed and can still
- * land, and only one of the two can go through. Null when no attempt names it, and when [nonceValue] is null, as for the one-time setup, which names no nonce.
+ * land, and only one of the two can go through. A cancel is never the attempt: it moves nothing and is stored under the send it stops, which is the attempt
+ * (#2805). Null when no attempt names it, and when [nonceValue] is null, as for the one-time setup, which names no nonce.
  */
 fun reusedNonceAttempt(attempts: List<SendAttempt>, nonceValue: ByteArray?): SendAttempt? {
     val value = nonceValue?.toHex() ?: return null
-    return attempts.filter { (it.slot as? AttemptSlot.Solana)?.nonceValue == value }.maxByOrNull { it.sentAtMs }
+    return attempts.filter { it.kind != AttemptKind.CANCEL && (it.slot as? AttemptSlot.Solana)?.nonceValue == value }.maxByOrNull { it.sentAtMs }
 }
 
 /** What the owner reads when a send is refused because the nonce it names has moved since the send was prepared. */

@@ -107,6 +107,15 @@ object SolanaCancel {
         }
     }
 
+    /**
+     * What the cancel's pages show for [error], a cancel that could not be planned: the words of a refusal the owner can read ([NONCE_USED], [LOW_BALANCE],
+     * [NONCE_UNUSABLE]), else [fallback]. No other message reaches the owner, such as that of a stored attempt that lacks a part the cancel needs.
+     */
+    internal fun notice(error: Throwable, fallback: String): String =
+        error.message?.takeIf { error is IllegalArgumentException && it in OWNER_WORDS } ?: fallback
+
+    private val OWNER_WORDS = setOf(NONCE_USED, LOW_BALANCE, NONCE_UNUSABLE)
+
     /** The line under a final failure's body ([failure]): the signed cancel can no longer be sent, or, after an unknown outcome, may have reached it. */
     internal fun whatHappened(message: String): String = if (message == NONCE_USED) NO_LONGER_SENDABLE else FAILED_AFTER_UNKNOWN
 
