@@ -33,6 +33,8 @@ import app.lumio.ui.kit.ChoiceGroup
 import app.lumio.ui.kit.ChoiceRow
 import app.lumio.ui.kit.ClearAirChoiceSheet
 import app.lumio.ui.kit.ClearAirSheet
+import app.lumio.ui.settings.ReadFailedContent
+import app.lumio.ui.settings.SettingsFrame
 import app.lumio.ui.tokens.AddTokenScreen
 import app.lumio.ui.tokens.TokenHolding
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +45,7 @@ import kotlinx.coroutines.withContext
  * What [AddTokenRoute] reads from the vault: the chain and its bundled tokens with the owner's own, every chain a token can be added on (for Change),
  * and the first Ethereum account of the active wallet, which holds the token. A null [chain] means the chain is not listed.
  */
-private class TokenListState(
+internal class TokenListState(
     val chain: EvmChain?,
     val chains: List<EvmChain>,
     val defaults: List<Token>,
@@ -91,6 +93,7 @@ internal fun AddTokenRoute(
     chainId: Long,
     selection: NetworkSelection,
     onLock: () -> Unit,
+    readList: (suspend () -> TokenListState)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
@@ -106,14 +109,22 @@ internal fun AddTokenRoute(
     var holding by remember { mutableStateOf<TokenHolding?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var choosingNetwork by remember { mutableStateOf(false) }
-    val state by produceState<TokenListState?>(initialValue = null, session, chainId, version) {
+    val state by produceState<Result<TokenListState>?>(initialValue = null, session, chainId, version) {
         value = if (session == null) {
             null
         } else {
-            withContext(Dispatchers.IO) { runCatching { loadTokens(app, session, chainId, selection) }.getOrNull() }
+            withContext(Dispatchers.IO) { runCatching { readList?.invoke() ?: loadTokens(app, session, chainId, selection) } }
         }
     }
-    val current = state ?: return
+    val loaded = state ?: return
+    val current = loaded.getOrNull()
+    if (current == null) {
+        // A list that cannot be read keeps the frame: the title and the back label stay, the page says so, and Retry reads it again.
+        SettingsFrame(title = "Add Token", offline = rememberSettingsOffline(), onBack = { navController.popBackStack() }, onLock = onLock, backLabel = "Networks") {
+            ReadFailedContent(text = "The token list could not be read. Try again.", onRetry = { version++ })
+        }
+        return
+    }
     val chain = current.chain
     if (chain == null) {
         LaunchedEffect(Unit) { navController.popBackStack() }

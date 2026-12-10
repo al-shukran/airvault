@@ -75,6 +75,39 @@ class PairAccountDiffTest {
         assertTrue(PairAccountDiff.diff(wallet(evm = 1), pairing(changed)).conflict)
     }
 
+    @Test
+    fun aNameShowsAsPlainTextAndANameWithNothingVisibleAsItsAutoName() {
+        val stored = wallet(evm = 0)
+        val scanned = pairing(PairFixtures.ethereumAccount(0, "Bob\u202E"), PairFixtures.ethereumAccount(1, " \u202E "))
+
+        val diff = PairAccountDiff.diff(stored, scanned)
+
+        assertEquals(
+            listOf(
+                DiffAccount(PairChain.EVM, "Bob", "m/44'/60'/0'/0/0", PairFixtures.address(PairFixtures.seed, 0)),
+                DiffAccount(PairChain.EVM, "Demo 1", "m/44'/60'/1'/0/0", PairFixtures.address(PairFixtures.seed, 1)),
+            ),
+            diff.added,
+        )
+    }
+
+    @Test
+    fun aStoredNameShowsAsPlainTextAndANameWithNothingVisibleAsItsAutoName() {
+        val stored = wallet(evm = 0).copy(evmAccounts = PairFixtures.evmAccounts(2).mapIndexed { index, account ->
+            account.copy(name = if (index == 0) "Bob\u202E" else " \u202E ")
+        })
+
+        val diff = PairAccountDiff.diff(stored, pairing())
+
+        assertEquals(
+            listOf(
+                DiffAccount(PairChain.EVM, "Bob", "m/44'/60'/0'/0/0", PairFixtures.address(PairFixtures.seed, 0)),
+                DiffAccount(PairChain.EVM, "Demo 1", "m/44'/60'/1'/0/0", PairFixtures.address(PairFixtures.seed, 1)),
+            ),
+            diff.removed,
+        )
+    }
+
     private fun evm(index: Int): PairingAccount = PairFixtures.ethereumAccount(index, "Demo $index")
 
     /** The pairing of the demo seed's fingerprint that carries [accounts]. */

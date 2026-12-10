@@ -23,6 +23,7 @@ import app.lensly.core.btc.BtcAccountSelection
 import app.lensly.core.btc.claimsAccount
 import app.lensly.core.btc.pathRequestAccounts
 import app.lensly.core.btc.pathRequestClaims
+import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
 import app.lensly.core.btc.BtcNetwork
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
@@ -997,7 +998,9 @@ class WalletStore(
     /**
      * Reviews a Bitcoin request [psbt] against wallet [id]. The request must spend from exactly one of the wallet's Bitcoin accounts,
      * and the review is what the owner reads before signing. The seed is derived for the check and zeroed after it. The review holds
-     * public data only, so no App Password is needed for it.
+     * public data only, so no App Password is needed for it. A request that carries a cancel of its send (#2806) has the cancel reviewed by the
+     * same account and checked by [BtcCancelShape.of]; a cancel that does not read, or is not the cancel of this send, refuses the whole request
+     * with [BtcRefusal.NotItsCancel].
      *
      * @throws BtcRefusedException when a rule refuses the request. Nothing is derived for signing then.
      * @throws UnreadableWallet if a stored account key is not the one the seed gives its account (#3032, #3103).
@@ -1021,6 +1024,12 @@ class WalletStore(
             input.derivationPaths.values.map { it.masterKeyFingerprint } + input.taprootDerivationPaths.values.map { it.masterKeyFingerprint }
         }
         if (fingerprints.any { it !in 0L..UINT32_MASK }) throw BtcRefusedException(BtcRefusal.NotAPsbt)
+        // The cancel's bytes are read before seedOf opens the keys too (#1910, #2806).
+        val cancelRead = if (BtcCancelShape.carries(psbt)) {
+            guardedDecode<BtcCancelShape.Read?>(null) { BtcCancelShape.read(psbt) } ?: throw BtcRefusedException(BtcRefusal.NotItsCancel)
+        } else {
+            null
+        }
         refuseBitcoinWithoutKeys(id, stored, psbt, scripts, inputPolicy, sourcePolicy)
         val seed = seedOf(id)
         try {
@@ -1043,7 +1052,7 @@ class WalletStore(
             }
             val account = chosen.getOrThrow()
             val keys = bitcoinReviewKeys(seed)
-            val review = BtcSigner(
+            val btcSigner = BtcSigner(
                 account.network,
                 account.scriptType,
                 account.accountIndex,
@@ -1052,7 +1061,16 @@ class WalletStore(
                 inputPolicy,
                 sourcePolicy,
                 feeThresholds,
-            ).review(psbt, scripts)
+            )
+            val review = btcSigner.review(psbt, scripts)
+            val cancel = cancelRead?.let { read ->
+                val reviewed = try {
+                    btcSigner.review(read.psbt, read.scripts)
+                } catch (e: BtcRefusedException) {
+                    null
+                }
+                reviewed?.let { BtcCancelShape.of(review, it) } ?: throw BtcRefusedException(BtcRefusal.NotItsCancel)
+            }
             val acceptance = acceptanceOf(verdict)
             val record = stored.first { it.key == Triple(account.scriptType, account.network, account.accountIndex) }
             val internal = internalAccountsOf(this, id) + ownBitcoinAccounts(id, stored, accounts)
@@ -1063,7 +1081,7 @@ class WalletStore(
                 address = account.receiveAddress(0),
             )
             val notes = addressNotesOf(listOf(signer.address) + review.inputAddresses() + review.outputs.mapNotNull { it.address }, BITCOIN_FAMILY, internal, book)
-            return BitcoinReviewed(record, review, signer, acceptance, notes)
+            return BitcoinReviewed(record, review, signer, acceptance, notes, cancel)
         } finally {
             seed.fill(0)
         }

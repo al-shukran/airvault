@@ -24,7 +24,7 @@ class ApprovalsPageTest {
     @Test
     fun noOpenApprovalsShowsOnlyWhenEveryNetworkWasReadInFull() {
         // Every mix of states over three networks with no row found: only "all done" may read as no open approvals.
-        val states = listOf(ApprovalCheck.Waiting, ApprovalCheck.Checking, ApprovalCheck.Done(emptyList()), ApprovalCheck.Incomplete)
+        val states = listOf(ApprovalCheck.Waiting, ApprovalCheck.Checking(), ApprovalCheck.Done(emptyList()), ApprovalCheck.Incomplete)
         val three = NETWORKS.take(3)
         for (a in states) for (b in states) for (c in states) {
             val checks = mapOf(three[0].chainId to a, three[1].chainId to b, three[2].chainId to c)
@@ -60,6 +60,17 @@ class ApprovalsPageTest {
         assertEquals(listOf("9 open", "3 open", "Checking", "Waiting", "Waiting"), shown.networks.map { it.status })
         assertEquals("Found So Far · 12", shown.foundEyebrow)
         assertEquals(12, shown.found.sumOf { it.lines.size })
+    }
+
+    @Test
+    fun rowsAnIndexerFoundShowUnderFoundSoFarWhileTheirNetworkIsRead() {
+        // #2762 D1: Arbitrum One is still read, and an allowance read showed one of the pairs its indexer proposed open.
+        val open = LIST.first { it.chainId == ARBITRUM.chainId }
+        val shown = page(SCANNING + (ARBITRUM.chainId to ApprovalCheck.Checking(listOf(open)))) as ApprovalsPage.Checking
+        assertEquals("Found So Far · 13", shown.foundEyebrow)
+        assertTrue(shown.found.flatMap { it.lines }.any { it.key == open.key() })
+        assertEquals(listOf("9 open", "3 open", "Checking", "Waiting", "Waiting"), shown.networks.map { it.status })
+        assertEquals("2 of 5", shown.progress)
     }
 
     @Test

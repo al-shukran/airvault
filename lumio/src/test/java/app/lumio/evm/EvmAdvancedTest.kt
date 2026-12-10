@@ -4,6 +4,7 @@ import app.airvault.chains.evm.signer.EthSignRequest
 import app.lensly.app.export.partsOf
 import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.core.ur.UrScanner
+import app.lumio.send.cancel.EvmFee
 import java.math.BigDecimal
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
@@ -53,6 +54,16 @@ class EvmAdvancedTest {
 
     private fun errorsOf(fields: EvmAdvancedFields): Map<EvmField, String> =
         assertIs<EvmAdvancedCheck.Invalid>(EvmAdvanced.check(suggested, fields)).errors
+
+    /** #2805 T5 (Decision 2026-12-10): with a replacement minimum, a fee cap or a priority fee below its field is refused; the minimum itself passes. */
+    @Test
+    fun aFeeBelowTheReplacementMinimumIsRefusedAndTheMinimumPasses() {
+        val least = EvmFee(gwei("26.4"), gwei("1.65"))
+        val errors = assertIs<EvmAdvancedCheck.Invalid>(EvmAdvanced.check(suggested, edit(maxFee = "26.399999999", priority = "1.6"), least)).errors
+        assertEquals("Must be at least 26.4 gwei to replace your pending send.", errors[EvmField.MAX_FEE])
+        assertEquals("Must be at least 1.65 gwei to replace your pending send.", errors[EvmField.MAX_PRIORITY])
+        assertIs<EvmAdvancedCheck.Valid>(EvmAdvanced.check(suggested, edit(maxFee = "26.4", priority = "1.65"), least))
+    }
 
     @Test
     fun theSheetIsPrefilledFromTheSendAndTheSuggestedSendIsValidWithNoWarnings() {

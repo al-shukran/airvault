@@ -1,6 +1,7 @@
 package app.airvault.chains.bitcoin.signer
 
 import app.airvault.core.islands.Islands
+import app.lensly.core.parse.READER_FALLBACK
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
@@ -262,6 +263,14 @@ sealed class BtcRefusal {
     /** The request's body is not a PSBT that the signer can read. */
     data object NotAPsbt : BtcRefusal() {
         override val reason: String = NOT_A_PSBT
+    }
+
+    /**
+     * The request carries a cancel ([BtcCancelShape]) that is not the cancel of its send, or that does not read. The whole request is refused with
+     * the reader's fallback sentence, as an EVM request with such a cancel is (#2806).
+     */
+    data object NotItsCancel : BtcRefusal() {
+        override val reason: String = READER_FALLBACK
     }
 }
 

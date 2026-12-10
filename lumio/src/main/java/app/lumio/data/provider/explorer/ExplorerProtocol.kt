@@ -1,5 +1,7 @@
 package app.lumio.data.provider.explorer
 
+import app.lumio.data.provider.ApprovalLog
+import app.lumio.data.provider.IndexedApprovalLogs
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.amount
 import app.lumio.data.provider.answerObject
@@ -7,9 +9,12 @@ import app.lumio.data.provider.asArray
 import app.lumio.data.provider.asObject
 import app.lumio.data.provider.text
 import app.lumio.data.provider.whole
+import app.lumio.tokens.Erc20
 import java.math.BigInteger
+import okhttp3.HttpUrl
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -171,4 +176,53 @@ private fun addressOf(raw: String): String {
 private fun JsonElement?.inputHex(): String {
     val raw = (this as? JsonPrimitive)?.contentOrNull.orEmpty()
     return if (HEX_BYTES.matches(raw)) raw.lowercase() else "0x"
+}
+
+/** An indexed address topic: 12 zero bytes, then the 20 address bytes. */
+private const val ADDRESS_WORD = "0x000000000000000000000000"
+
+/** A 32-byte topic in hex. */
+private val TOPIC = Regex("0x[0-9a-f]{64}")
+
+/** A block number as the logs API writes it: hex, at most 15 digits, so it fits a Long. */
+private val HEX_BLOCK = Regex("0x[0-9a-fA-F]{1,15}")
+
+/**
+ * The query of [req] on the Etherscan-compatible logs API: `module=logs&action=getLogs`, blocks 0 to [IndexedApprovalLogs.toBlock], topic 0 the
+ * Approval event and topic 1 the owner's address word, joined with `and`, first page of [IndexedApprovalLogs.PAGE] events. The parameters are those of
+ * https://docs.etherscan.io/api-reference/endpoint/getlogs-topics and https://docs.blockscout.com/devs/apis/rpc/logs, read on 2026-12-10. No contract
+ * address is sent, so one call covers every token of the owner.
+ */
+internal fun HttpUrl.Builder.approvalLogsQuery(req: IndexedApprovalLogs): HttpUrl.Builder = this
+    .addQueryParameter("module", "logs")
+    .addQueryParameter("action", "getLogs")
+    .addQueryParameter("fromBlock", "0")
+    .addQueryParameter("toBlock", req.toBlock.toString())
+    .addQueryParameter("topic0", Erc20.APPROVAL_TOPIC)
+    .addQueryParameter("topic1", ADDRESS_WORD + req.owner.lowercase().removePrefix("0x"))
+    .addQueryParameter("topic0_1_opr", "and")
+    .addQueryParameter("page", "1")
+    .addQueryParameter("offset", IndexedApprovalLogs.PAGE.toString())
+
+/**
+ * The ERC-20 Approval events of a logs answer to [req], in its order. A status of "0" with an empty list is an owner with no event; any other status
+ * of "0" is a refusal, read as [explorerBalance] reads one. Blockscout pads the topics with JSON nulls, which are left out. An Approval with a fourth
+ * topic is the ERC-721 event of the same signature (the token id is indexed), so it names no allowance and is left out. Anything else that is not an
+ * Approval of the asked owner in the asked blocks (another topic 0, another owner, a spender that is not an address word, a contract or a block that
+ * does not read) makes the whole answer malformed.
+ */
+internal fun explorerApprovalLogs(text: String, req: IndexedApprovalLogs): List<ApprovalLog> {
+    val owner = req.owner.lowercase()
+    return explorerRows(text).mapNotNull { element ->
+        val row = element.asObject()
+        val topics = row["topics"].asArray().filter { it != JsonNull }.map { (it as? JsonPrimitive)?.contentOrNull?.lowercase()?.takeIf { t -> TOPIC.matches(t) } ?: throw ProviderError.Fatal(SHAPE) }
+        if (topics.size !in 3..4 || topics[0] != Erc20.APPROVAL_TOPIC) throw ProviderError.Fatal(SHAPE)
+        if (topics[1] != ADDRESS_WORD + owner.removePrefix("0x")) throw ProviderError.Fatal(SHAPE)
+        if (!topics[2].startsWith(ADDRESS_WORD)) throw ProviderError.Fatal(SHAPE)
+        val token = row["address"].address()
+        val raw = row["blockNumber"].text()
+        val block = if (HEX_BLOCK.matches(raw)) raw.removePrefix("0x").toLong(16) else throw ProviderError.Fatal(SHAPE)
+        if (block > req.toBlock) throw ProviderError.Fatal(SHAPE)
+        if (topics.size == 4) null else ApprovalLog(token = token, owner = owner, spender = "0x" + topics[2].removePrefix(ADDRESS_WORD), blockNumber = block)
+    }
 }

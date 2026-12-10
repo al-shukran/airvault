@@ -107,7 +107,7 @@ internal object ApprovalsFixture {
 
     /** Frame t-scanning: Ethereum and Base read, Arbitrum One being read, Optimism and Polygon PoS waiting. */
     val SCANNING: Map<Long, ApprovalCheck> = done(LIST, listOf(ETHEREUM, BASE)) +
-        mapOf(ARBITRUM.chainId to ApprovalCheck.Checking, OPTIMISM.chainId to ApprovalCheck.Waiting, POLYGON.chainId to ApprovalCheck.Waiting)
+        mapOf(ARBITRUM.chainId to ApprovalCheck.Checking(), OPTIMISM.chainId to ApprovalCheck.Waiting, POLYGON.chainId to ApprovalCheck.Waiting)
 
     /** Frame t-failed: every network read but Arbitrum One. */
     val FAILED: Map<Long, ApprovalCheck> = done(LIST) + (ARBITRUM.chainId to ApprovalCheck.Incomplete)

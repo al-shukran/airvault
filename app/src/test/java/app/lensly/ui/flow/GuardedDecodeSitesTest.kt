@@ -99,6 +99,23 @@ class GuardedDecodeSitesTest {
         assertEquals(emptyList<String>(), callsWithin(shape, signDecoders, elsewhere), "$shapePath decodes outside its decode, as line: decoder")
     }
 
+    /**
+     * BitcoinSigner reads no request bytes on its sign path: sign and the cancel check it calls call no decoder, and BtcCancelShape reads bytes only
+     * in its read, which BitcoinSigner.decode and the app's review call before the keys open (#1910, #2806).
+     */
+    @Test
+    fun bitcoinSignPathDecodesNothing() {
+        val signerPath = "../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt"
+        val signer = codeOf(File(signerPath).readText())
+        val signPath = listOf("fun sign(", "private fun cancelOf(").map { bodyOf(signer, it) }
+        assertEquals(emptyList<String>(), callsWithin(signer, btcCancelDecoders, signPath), "$signerPath decodes on its sign path, as line: decoder")
+        val shapePath = "../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BtcCancelShape.kt"
+        val shape = codeOf(File(shapePath).readText())
+        val read = shape.indexOf("fun read(")..bodyOf(shape, "fun read(").last
+        val elsewhere = listOf(0 until read.first, read.last + 1 until shape.length)
+        assertEquals(emptyList<String>(), callsWithin(shape, btcCancelDecoders, elsewhere), "$shapePath decodes outside its read, as line: decoder")
+    }
+
     /** BtcSigner reads no script on its sign path: sign takes the scripts that BtcParsedScripts read before the keys opened (#1910). */
     @Test
     fun btcSignerDecodesNothingOnItsSignPath() {
@@ -200,7 +217,8 @@ class GuardedDecodeSitesTest {
         "shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt - Ed25519Signer",
         "shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt - Ed25519Signer",
         "shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt - Crypto",
-        // BitcoinSigner.sign hands the PSBT to its BtcSigner.
+        // BitcoinSigner.sign hands the PSBT to its BtcSigner, and the PSBT of the cancel the send carries (#2806).
+        "chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt - signer",
         "chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt - signer",
     )
 
@@ -322,8 +340,11 @@ class GuardedDecodeSitesTest {
     /** The decoders the sign path of BtcSigner must not call. The byte form of addressFromPublicKeyScript parses a script. */
     private val btcSignDecoders = signDecoders + listOf("addressFromPublicKeyScript(", "BtcParsedScripts.of(")
 
-    /** The decoders the key scope of bitcoinReview must not call: the output scripts are parsed before the keys open (#1930). */
-    private val bitcoinKeyScopeDecoders = listOf("Script.parse(", "addressFromPublicKeyScript(", "BtcParsedScripts.of(")
+    /** The decoders of a Bitcoin cancel's bytes (#2806), which no sign path calls: the transaction reader, and the read that calls it. */
+    private val btcCancelDecoders = btcSignDecoders + listOf("Transaction.read(", "BtcCancelShape.read(")
+
+    /** The decoders the key scope of bitcoinReview must not call: the output scripts and the cancel are read before the keys open (#1930, #2806). */
+    private val bitcoinKeyScopeDecoders = listOf("Script.parse(", "addressFromPublicKeyScript(", "BtcParsedScripts.of(", "BtcCancelShape.read(")
 
     /** The decoders the sign path of the Solana request check must not call. */
     private val solanaSignDecoders = signDecoders + listOf("decodeInstructions(", "instructionsOf(", "readSignData(")

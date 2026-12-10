@@ -34,6 +34,7 @@ import app.lumio.data.tx.TxAttemptStore
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmFormat
+import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSignedSend
 import app.lumio.evm.PreparedSend
@@ -48,6 +49,7 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.ui.send.clockOf
 import app.lumio.network.NetworkMode
 import app.lumio.send.SubmitFailure
+import app.lumio.send.cancel.EvmFee
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.causes
@@ -94,10 +96,9 @@ internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFail
 }
 
 /** Drops the refused cancel Lensly signed with the send [sendId] from its attempt (#3174). A failure to write is not raised: the refusal still shows. */
-private suspend fun TxAttemptStore?.dropStoredCancel(sendId: String) {
-    val store = this ?: return
+private suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
     try {
-        store.dropPresignedCancel(sendId)
+        dropPresignedCancel(sendId)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -129,10 +130,12 @@ private const val REQUEST_ID_BYTES = 16
 private sealed interface CancelLoad {
     class Ready(
         val cancel: PreparedSend,
+        val least: EvmFee,
         val fingerprint: Long,
         val copyOf: (PreparedSend) -> EvmCancelCopy,
         val stored: StoredCancel?,
         val storedCopy: EvmCancelCopy?,
+        val attempts: TxAttemptStore,
     ) : CancelLoad
 
     class Failed(val notice: String) : CancelLoad
@@ -155,6 +158,8 @@ internal fun CancelRoute(
     chainId: Long,
     sendId: String,
     onLock: () -> Unit,
+    evmReads: EvmReads? = null,
+    newRequestId: () -> ByteArray = { ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) } },
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val context = LocalContext.current
@@ -166,14 +171,15 @@ internal fun CancelRoute(
     // A lock closes the session while this route is still composed for its exit transition; nothing below may read it.
     if (session == null) return
     val backLabel = navController.backLabel()
+    val reads by lazy { evmReads ?: app.evmReadsFor(session) }
     val load by produceState<CancelLoad?>(initialValue = null, session, walletId, account, chainId, sendId) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val ready = (loadSend(app, session, walletId, account, mode) as? SendLoad.Ready)?.context ?: error("No such account.")
                 val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
-                val vault = checkNotNull(app.lumioVault()?.takeIf { it.session === session })
+                val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId)
-                val loaded = EvmCancel.load(app.evmReadsFor(session), chain, ready.from, ready.index, sendId, attempts)
+                val loaded = EvmCancel.load(reads, chain, ready.from, ready.index, sendId, attempts)
                 val cancel = loaded.fresh
                 val fromName = fromNameOf(ready)
                 val ownLine = ready.accounts[addressKeyOf(ready.from)]?.placeMark()?.let { "$fromName $it" } ?: fromName
@@ -184,7 +190,7 @@ internal fun CancelRoute(
                 copyOf(cancel)
                 val stored = loaded.stored
                 val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake) }
-                CancelLoad.Ready(cancel, ready.wallet.fingerprint, copyOf, stored, storedCopy)
+                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
     }
@@ -208,14 +214,14 @@ internal fun CancelRoute(
         }
         is CancelLoad.Ready -> EvmCancelFlow(
             start = now.cancel,
+            least = now.least,
             copyOf = now.copyOf,
             fingerprint = now.fingerprint,
-            broadcast = { signed -> withContext(Dispatchers.IO) { EvmSend.broadcast(app.evmReadsFor(session), signed) } },
+            broadcast = { signed -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, signed) } },
             stored = now.stored,
             storedCopy = now.storedCopy,
             broadcastStored = { kept ->
                 withContext(Dispatchers.IO) {
-                    val reads = app.evmReadsFor(session)
                     val chain = kept.cancel.chain
                     EvmCancel.sendStored(
                         kept,
@@ -225,9 +231,10 @@ internal fun CancelRoute(
                 }
             },
             confirmedNonce = {
-                withContext(Dispatchers.IO) { app.evmReadsFor(session).nonce(now.cancel.chain, now.cancel.from, pending = false, Priority.FOREGROUND) }
+                withContext(Dispatchers.IO) { reads.nonce(now.cancel.chain, now.cancel.from, pending = false, Priority.FOREGROUND) }
             },
-            attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts,
+            attempts = now.attempts,
+            newRequestId = newRequestId,
             explorerUrl = { hash -> EvmSend.explorerLink(now.cancel.chain, hash) },
             onExplorer = { hash -> EvmSend.explorerLink(now.cancel.chain, hash)?.let(::openExplorer) },
             onLeave = { navController.popBackStack() },
@@ -307,7 +314,8 @@ private sealed interface CancelStep {
 }
 
 /**
- * The pages of an EVM cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet changes only its fees. [copyOf]
+ * The pages of an EVM cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet changes only its fees, never below
+ * [least], the replacement minimum over the send's pending attempts (Decision 2026-12-10, #2805 OPEN-2). [copyOf]
  * gives the words of a cancel, [fingerprint] is the wallet's for the sign request, and [newRequestId] makes the request's ID. When the whole reply is
  * read and it is a signature of the cancel from the account that sends, [broadcast] runs at once, once: there is no Last Chance and nothing to tap.
  * Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. [onLeave] leaves the flow. After a failure, a
@@ -320,11 +328,12 @@ private sealed interface CancelStep {
 @Composable
 internal fun EvmCancelFlow(
     start: PreparedSend,
+    least: EvmFee,
     copyOf: (PreparedSend) -> EvmCancelCopy,
     fingerprint: Long,
     broadcast: suspend (PairedSignature<EvmSignedSend>) -> String,
     confirmedNonce: suspend () -> Long,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
     explorerUrl: (String) -> String?,
     onExplorer: (String) -> Unit,
     onLeave: () -> Unit,
@@ -504,6 +513,7 @@ internal fun EvmCancelFlow(
                 suggested = start,
                 current = cancel,
                 timing = EVM_FEE_TIMING,
+                least = least,
                 onApply = { edited -> cancel = EvmCancel.withFees(cancel, edited) },
                 onClose = { sheetOpen = false },
             )

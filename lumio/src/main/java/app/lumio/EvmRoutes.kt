@@ -34,6 +34,8 @@ import app.lumio.ui.settings.EvmSettingsSection
 import app.lumio.ui.settings.NetworkPage
 import app.lumio.ui.settings.ProviderRow
 import app.lumio.ui.settings.ProviderStatus
+import app.lumio.ui.settings.ReadFailedContent
+import app.lumio.ui.settings.SettingsFrame
 import app.lumio.ui.settings.providerStatus
 import app.lumio.ui.settings.rpcInUseLine
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +44,7 @@ import kotlinx.coroutines.withContext
 
 
 /** The settings and the chains they list, read from the open vault. */
-private class SettingsState(val settings: EvmSettings, val chains: List<EvmChain>)
+internal class SettingsState(val settings: EvmSettings, val chains: List<EvmChain>)
 
 /** The chains Lumio reads: every registry network and custom chain, in the order the catalog gives. */
 private fun catalogOf(app: LumioApp, settings: EvmSettings): List<EvmChain> = EvmCatalog.chains(app.registry, settings)
@@ -53,7 +55,11 @@ private fun catalogOf(app: LumioApp, settings: EvmSettings): List<EvmChain> = Ev
  * it, and the section says why it failed.
  */
 @Composable
-internal fun EvmSettingsRoute(navController: NavHostController, gate: VaultGate) {
+internal fun EvmSettingsRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    readSettings: (suspend () -> SettingsState)? = null,
+) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
     LaunchedEffect(session == null) {
@@ -63,19 +69,27 @@ internal fun EvmSettingsRoute(navController: NavHostController, gate: VaultGate)
     var version by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
-    val state by produceState<SettingsState?>(initialValue = null, session, version) {
+    val state by produceState<Result<SettingsState>?>(initialValue = null, session, version) {
         value = if (session == null) {
             null
         } else {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val settings = EvmSettingsStore.read(session)
-                    SettingsState(settings, catalogOf(app, settings))
-                }.getOrNull()
+                    readSettings?.invoke() ?: run {
+                        val settings = EvmSettingsStore.read(session)
+                        SettingsState(settings, catalogOf(app, settings))
+                    }
+                }
             }
         }
     }
-    val current = state ?: return
+    val loaded = state ?: return
+    val current = loaded.getOrNull()
+    if (current == null) {
+        // A read that fails keeps the page: its message and Retry sit inside the frame, under the title and the back label.
+        ReadFailedContent(text = "The network settings could not be read. Try again.", onRetry = { version++ })
+        return
+    }
 
     // Runs [transform] on the stored settings off the main thread, writes the result, and reports the owner's words, or null on success.
     fun change(transform: (EvmSettings, EvmRpc) -> EvmSettings, onDone: (String?) -> Unit = { notice = it }) {
@@ -137,7 +151,13 @@ internal suspend fun customRpcStatus(reads: EvmReads, saved: Map<String, Provide
  * stored addresses kept as they were.
  */
 @Composable
-internal fun EvmNetworkRoute(navController: NavHostController, gate: VaultGate, chainId: Long, onLock: () -> Unit) {
+internal fun EvmNetworkRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    chainId: Long,
+    onLock: () -> Unit,
+    readSettings: (suspend () -> EvmSettings)? = null,
+) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
     LaunchedEffect(session == null) {
@@ -149,13 +169,13 @@ internal fun EvmNetworkRoute(navController: NavHostController, gate: VaultGate, 
     var version by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
-    val state by produceState<NetworkState?>(initialValue = null, session, vault, version) {
+    val state by produceState<Result<NetworkState?>?>(initialValue = null, session, vault, version) {
         value = if (session == null || vault == null) {
             null
         } else {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val settings = EvmSettingsStore.read(session)
+                    val settings = readSettings?.invoke() ?: EvmSettingsStore.read(session)
                     val chain = catalogOf(app, settings).firstOrNull { it.chainId == chainId }
                     chain?.let {
                         NetworkState(
@@ -165,7 +185,7 @@ internal fun EvmNetworkRoute(navController: NavHostController, gate: VaultGate, 
                             builtInUrl = RpcPlugins.builtInEndpoint(NetworkId(Networks.evm(chainId), it.testnet)),
                         )
                     }
-                }.getOrNull()
+                }
             }
         }
     }
@@ -179,7 +199,21 @@ internal fun EvmNetworkRoute(navController: NavHostController, gate: VaultGate, 
         }
             .collect { value = it }
     }
-    val current = state ?: return
+    val loaded = state ?: return
+    if (loaded.isFailure) {
+        // A read that fails keeps the page: its title and back label stay, and the message and Retry sit inside the frame.
+        SettingsFrame(
+            title = "Network",
+            offline = rememberSettingsOffline(),
+            onBack = { navController.popBackStack() },
+            onLock = onLock,
+            backLabel = "Networks",
+        ) {
+            ReadFailedContent(text = "This network's settings could not be read. Try again.", onRetry = { version++ })
+        }
+        return
+    }
+    val current = loaded.getOrNull() ?: return
     val status = rpcStatus ?: return
     val writable = vault ?: return
 

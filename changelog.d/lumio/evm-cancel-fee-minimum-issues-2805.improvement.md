@@ -1,0 +1,1 @@
+The Change Fee sheet of an Ethereum cancel no longer takes a fee below the least one that can replace your pending send: a lower typed fee shows an error under its field, and the slider offers no stop below it.

@@ -1,5 +1,6 @@
 package app.lumio.evm
 
+import app.lumio.send.cancel.EvmFee
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -39,14 +40,15 @@ object EvmAdvanced {
 
     /**
      * Applies [fields] to [suggested]. Each refused field carries the words the sheet shows under it. A send whose most cost is more than the
-     * balance is refused on the fee cap. A valid send comes with its warnings.
+     * balance is refused on the fee cap. A valid send comes with its warnings. With [least], the least fee a replacement of a pending send pays (a
+     * cancel's, #2805), a fee cap or a priority fee below its field of [least] is refused (Decision 2026-12-10).
      */
-    fun check(suggested: PreparedSend, fields: EvmAdvancedFields): EvmAdvancedCheck {
+    fun check(suggested: PreparedSend, fields: EvmAdvancedFields, least: EvmFee? = null): EvmAdvancedCheck {
         val errors = LinkedHashMap<EvmField, String>()
         val nonce = field(errors, EvmField.NONCE) { nonceOf(fields.nonce, suggested.confirmedNonce) }
         val gasLimit = field(errors, EvmField.GAS_LIMIT) { gasLimitOf(fields.gasLimit) }
-        val maxFee = field(errors, EvmField.MAX_FEE) { feeCapOf(fields.maxFeeGwei) }
-        val priority = field(errors, EvmField.MAX_PRIORITY) { gweiOf(fields.maxPriorityGwei) }
+        val maxFee = field(errors, EvmField.MAX_FEE) { atLeast(feeCapOf(fields.maxFeeGwei), least?.maxFeePerGas) }
+        val priority = field(errors, EvmField.MAX_PRIORITY) { atLeast(gweiOf(fields.maxPriorityGwei), least?.maxPriorityFeePerGas) }
         if (maxFee != null && priority != null && priority > maxFee) {
             errors[EvmField.MAX_PRIORITY] = "The priority fee cannot be more than the fee cap."
         }
@@ -111,6 +113,12 @@ object EvmAdvanced {
         val cap = gweiOf(text)
         require(cap.signum() > 0) { "The fee cap must be more than zero." }
         return cap
+    }
+
+    /** [fee], refused when it is below [least], the least a replacement of a pending send pays in that field. */
+    private fun atLeast(fee: BigInteger, least: BigInteger?): BigInteger {
+        if (least != null) require(fee >= least) { "Must be at least ${gwei(least)} gwei to replace your pending send." }
+        return fee
     }
 
     /** A fee in gwei as wei. It has at most 9 decimal places, which is one wei. */
