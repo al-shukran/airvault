@@ -1,0 +1,111 @@
+package app.lumio.ui.approvals
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.approvals.ApprovalKey
+import app.lumio.approvals.ApprovalsFixture
+import app.lumio.approvals.ApprovalsPage
+import app.lumio.approvals.key
+import app.lumio.ui.home.AssetIconSpec
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** What the Token Approvals screen shows and does in each state (#2762 T5). */
+@RunWith(RobolectricTestRunner::class)
+class TokenApprovalsScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private var revoked: ApprovalKey? = null
+    private var retried: Long? = null
+    private var checkedAgain = 0
+
+    private fun show(page: ApprovalsPage) {
+        compose.setContent { Screen(page) }
+    }
+
+    @Composable
+    private fun Screen(page: ApprovalsPage) = LumenTheme {
+        ClearAirTheme {
+            TokenApprovalsScreen(
+                page = page,
+                iconOf = { AssetIconSpec.Letter(it.symbol.take(1)) },
+                networkIconOf = { AssetIconSpec.Letter("N") },
+                backLabel = "Settings",
+                offline = null,
+                onRevoke = { revoked = it.key },
+                onCheckAgain = { checkedAgain++ },
+                onRetry = { retried = it },
+                onBack = {},
+                onLock = {},
+            )
+        }
+    }
+
+    @Test
+    fun checkingShowsEachNetworkAndNoClearPage() {
+        show(ApprovalsFixture.page(ApprovalsFixture.SCANNING))
+        compose.onNodeWithText("Checking 5 Networks").assertExists()
+        compose.onNodeWithText("2 of 5").assertExists()
+        compose.onAllNodesWithTag(APPROVALS_SEGMENT_TAG).assertCountEquals(5)
+        compose.onAllNodesWithText("Waiting").assertCountEquals(2)
+        compose.onAllNodesWithText("No Open Approvals").assertCountEquals(0)
+    }
+
+    @Test
+    fun incompleteShowsTheNotFullyCheckedNoteAndItsRetry() {
+        show(ApprovalsFixture.page(ApprovalsFixture.FAILED))
+        compose.onNodeWithText("Arbitrum One Was Not Checked").assertExists()
+        compose.onAllNodesWithText("No Open Approvals").assertCountEquals(0)
+        compose.onNodeWithText("Try Arbitrum One Again").performClick()
+        assertEquals(ApprovalsFixture.ARBITRUM.chainId, retried)
+    }
+
+    @Test
+    fun incompleteWithNoRowStillShowsTheNote() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(emptyList()) + (ApprovalsFixture.ARBITRUM.chainId to app.lumio.approvals.ApprovalCheck.Incomplete)))
+        compose.onNodeWithText("Arbitrum One Was Not Checked").assertExists()
+        compose.onAllNodesWithText("No Open Approvals").assertCountEquals(0)
+    }
+
+    @Test
+    fun aCheckThatDidNotStartSaysSoUnderTheTitleAndChecksAgain() {
+        // Lane b of the #3182 review: a failed setup read left a blank screen with no title and no way to retry.
+        show(ApprovalsPage.NotStarted)
+        compose.onNodeWithText("Token Approvals").assertExists()
+        compose.onNodeWithText("Approvals Were Not Checked").assertExists()
+        compose.onNodeWithText("Lumio could not start the check, so no approval is shown.").assertExists()
+        compose.onAllNodesWithText("No Open Approvals").assertCountEquals(0)
+        compose.onNodeWithText("Check Again").performClick()
+        assertEquals(1, checkedAgain)
+    }
+
+    @Test
+    fun clearShowsNoOpenApprovalsAndChecksAgain() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(emptyList())))
+        compose.onNodeWithText("No Open Approvals").assertExists()
+        compose.onNodeWithText("Checked 12:41").assertExists()
+        compose.onNodeWithText("Check Again").performClick()
+        assertEquals(1, checkedAgain)
+    }
+
+    @Test
+    fun listShowsTheRevokingRowAndARowTapStartsItsRevoke() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), ApprovalsFixture.REVOKING))
+        compose.onNodeWithText("Revoking").assertExists()
+        compose.onNodeWithText("Confirming").assertExists()
+        compose.onNodeWithText("Base · Aave v3 Pool").performScrollTo().performClick()
+        assertEquals(ApprovalsFixture.LIST[2].key(), revoked)
+    }
+}

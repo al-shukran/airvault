@@ -217,6 +217,9 @@ internal fun NavGraphBuilder.settingsPageRoutes(
             AddressBookSettingsRoute(navController = navController, gate = gate, listVersion = listVersion, onLock = onLock)
         }
     }
+    lumioComposable(LumioRoute.SETTINGS_APPROVALS) {
+        LumioBackdrop(selection) { TokenApprovalsRoute(navController = navController, gate = gate, selection = selection, onLock = onLock) }
+    }
     lumioComposable(LumioRoute.SETTINGS_SECURITY) {
         LumioBackdrop(selection) { SecuritySettingsRoute(navController = navController, gate = gate, lockChoices = lockChoices, onLock = onLock) }
     }
