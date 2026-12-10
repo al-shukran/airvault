@@ -165,4 +165,13 @@ class FeeRateSheetCoinsTest {
         assertEquals(emptyList<String>(), applied)
         assertEquals(listOf(true), replaced)
     }
+
+    /** A rate typed with decimals is shown and applied as typed when the sheet opens again and closes with no edit, so the review's "You chose" names it (#1925). */
+    @Test
+    fun aDecimalRateIsAppliedUnchangedWhenTheSheetClosesWithNoEdit() {
+        show(pending = null, rate = 12.35)
+        compose.onNode(hasSetTextAction() and hasText("12.35")).assertExists()
+        close()
+        assertEquals(listOf("12.35"), applied)
+    }
 }

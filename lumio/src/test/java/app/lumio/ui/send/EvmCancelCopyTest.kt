@@ -10,6 +10,8 @@ import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.evmCancelCopyOf
 import java.math.BigInteger
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlin.test.assertEquals
 import org.junit.Test
 
@@ -69,6 +71,46 @@ class EvmCancelCopyTest {
         assertEquals("Ethereum", copy.network)
         assertEquals("Your 4.85 ETH stays in PulsarNova. You pay only the cancel's fee, at most 0.000294 ETH.", plain(copy.cancelWins))
         assertEquals("The cancel is refused and costs nothing. The 4.85 ETH reaches 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2.", copy.sendWins)
+    }
+
+    /** 14:02 today on this machine's clock, as the frames presign-cancel and presign-low write the time Lensly signed the cancel. */
+    private val signedAt = ZonedDateTime.of(2026, 12, 7, 14, 2, 0, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun presignedCopy(blocksTake: Long) =
+        evmCancelCopyOf(cancel(), send(eth, BigInteger("4850000000000000000")), "PulsarNova", "PulsarNova #5", null, signedAt, BigInteger.valueOf(blocksTake))
+
+    @Test
+    fun theStoredCancelsReviewSaysWhatFramePresignCancelSays() {
+        val copy = presignedCopy(blocksTake = 14_000_000_000L)
+        assertEquals("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the two can confirm.", copy.intro)
+        assertEquals("0.000294 ETH", copy.cancelFee)
+        assertEquals("Set at 14:02, when Lensly signed it", copy.feeDetail)
+        assertEquals("Lensly signed this cancel with your send at 14:02. Lumio sends it the moment you tap.", copy.next)
+        assertEquals("Cancel This Send", copy.primary)
+        assertEquals(false, copy.low)
+    }
+
+    @Test
+    fun aStoredCancelWhoseFeeIsLowSaysWhatFramePresignLowSays() {
+        val copy = presignedCopy(blocksTake = 16_000_000_000L)
+        assertEquals(true, copy.low)
+        assertEquals("This Cancel's Fee Is Low Now", EvmCancelCopy.LOW_TITLE)
+        assertEquals(
+            "Fees rose since 14:02. Blocks take about 16 gwei now, above this cancel's 14 gwei, so it can wait too. A new cancel signed on Lensly can pay more.",
+            copy.lowBody,
+        )
+        assertEquals("Set at 14:02, when Lensly signed it", copy.feeDetail)
+        assertEquals("Lensly signs a new cancel at today's fee.", copy.next)
+        assertEquals("Sign a New Cancel on Lensly", copy.primary)
+        assertEquals("Send the Signed Cancel Now", EvmCancelCopy.SEND_SIGNED)
+    }
+
+    @Test
+    fun aCancelLenslySignsNowKeepsItsWords() {
+        val copy = copyOf()
+        assertEquals("Lensly signs the cancel next. Lumio sends it the moment it reads Lensly's reply.", copy.next)
+        assertEquals("Cancel This Send", copy.primary)
+        assertEquals(false, copy.low)
     }
 
     @Test

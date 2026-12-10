@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,7 +56,8 @@ internal const val CANCEL_SCAN_BODY = "Lumio sends the cancel the moment it read
  * amount with its symbol, and [token] the symbol of the token it moves, null for the native coin [native]. [attempt] is the number of the send's attempt
  * shown, with its [sendMaxFee] and its fee cap per gas [sendGwei]. [recipient] is the send's recipient and [recipientName] its name, null when nothing
  * names it. [ownName] names the sending account and [ownLine] adds its place. [cancelFee] and [cancelGwei] are the cancel's, and [above] says its fee
- * cap per gas is above the send's.
+ * cap per gas is above the send's. [signedAt] is the clock time at which Lensly signed the cancel with the send (#2806, frames presign-cancel and
+ * presign-low), null for a cancel Lensly signs now; [blocksGwei] is what blocks take per gas now, set only when that is above the stored cancel's fee cap.
  */
 internal class EvmCancelCopy(
     val amount: String,
@@ -73,7 +75,15 @@ internal class EvmCancelCopy(
     val cancelGwei: String,
     val above: Boolean,
     val network: String,
+    val signedAt: String? = null,
+    val blocksGwei: String? = null,
 ) {
+    /** The cancel Lensly signed with the send, which Lumio sends the moment the owner taps (#2806). */
+    val presigned: Boolean get() = signedAt != null
+
+    /** The stored cancel's fee is low now: the review offers a new cancel signed on Lensly first (frame presign-low). */
+    val low: Boolean get() = presigned && blocksGwei != null
+
     val heading: String get() = "Cancel Your ${amount} Send?"
     /** The review's first line. It says the fee is higher only while the cancel's fee cap is above the send's, as [feeDetail] does. */
     val intro: String
@@ -87,7 +97,20 @@ internal class EvmCancelCopy(
     val nonceValue: String get() = "Nonce ${nonce}"
 
     /** The fee's line. It names the send's fee as lower only while the cancel's fee cap is above it, so the line is true for every fee the sheet applies. */
-    val feeDetail: String get() = "At most · ${cancelGwei} gwei" + if (above) ", above your send's ${sendGwei} gwei" else ""
+    val feeDetail: String
+        get() = if (presigned) "Set at ${signedAt}, when Lensly signed it" else "At most · ${cancelGwei} gwei" + if (above) ", above your send's ${sendGwei} gwei" else ""
+
+    /** The line above the review's primary action: what happens when it is tapped. */
+    val next: String
+        get() = when {
+            low -> LOW_NEXT
+            presigned -> "Lensly signed this cancel with your send at ${signedAt}. Lumio sends it the moment you tap."
+            else -> NEXT
+        }
+    val primary: String get() = if (low) SIGN_NEW else PRIMARY
+    val lowBody: String
+        get() = "Fees rose since ${signedAt}. Blocks take about ${blocksGwei} gwei now, above this cancel's ${cancelGwei} gwei, so it can wait too. " +
+            "A new cancel signed on Lensly can pay more."
     val cancelWins: String get() = "Your ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, at most ${cancelFee}."
     val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
     val lenslyShows: String get() = "Lensly shows: send 0 ${native} to ${isolated(ownName)}, nonce ${nonce}, max fee ${cancelFee}."
@@ -107,6 +130,14 @@ internal class EvmCancelCopy(
         const val FACT = "The higher fee most likely wins, but your send can still confirm first."
         const val NEXT = "Lensly signs the cancel next. Lumio sends it the moment it reads Lensly's reply."
         const val PRIMARY = "Cancel This Send"
+        const val LOW_TITLE = "This Cancel's Fee Is Low Now"
+        const val LOW_NEXT = "Lensly signs a new cancel at today's fee."
+        const val SIGN_NEW = "Sign a New Cancel on Lensly"
+        const val SEND_SIGNED = "Send the Signed Cancel Now"
+        const val USED_HEADING = "Your Send Is No Longer Pending"
+        const val USED_BODY = "The cancel was not sent. Your send, or another transaction in its place, already confirmed, so nothing is left to cancel."
+        const val USED_NEXT = "Check the account's activity to see which one confirmed before you send again."
+        const val START_NEW = "Try Again opens a new cancel for Lensly to sign."
         const val QR_HEADING = "Show This Cancel to Lensly"
         const val SENT_HEADING = "Your Cancel Is on Its Way"
         const val CONFIRMING = "Only one can confirm: your send or this cancel."
@@ -114,8 +145,12 @@ internal class EvmCancelCopy(
         const val CLOSE_LINE = "You can close this screen. Lumio keeps watching and will tell you which one confirmed."
         const val PENDING_DETAIL = "Your send and the cancel, and which one confirms"
 
-        /** The failure page's line when the network did not take the cancel (decision 2026-12-09, #2805): the send's "still in" line would name 0. */
-        const val NOT_SENT = "The cancel was not sent. Your pending send is unchanged."
+        /**
+         * The failure page's heading and line when the network did not take the cancel (#2805, #3175): the send's "still in" line would name 0, and
+         * the send itself may have confirmed meanwhile, so neither says that nothing left the account or that the send is still pending.
+         */
+        const val NOT_SENT_HEADING = "Your Cancel Was Not Sent"
+        const val NOT_SENT = "The cancel changed nothing about your send."
     }
 }
 
@@ -123,6 +158,10 @@ internal class EvmCancelCopy(
  * The cancel review of a pending EVM send (frames cancel-eth, cancel-usdc): what the cancel sends, in which nonce, at what fee, and what happens if either
  * one confirms first. Every field is filled; only the fee changes, through [onChangeFee]. [onCancel] goes on to Lensly, and Go Back leaves. A [refusal]
  * shows under Change Fee and keeps Cancel This Send off (#3049).
+ *
+ * For the cancel Lensly signed with the send (frames presign-cancel and presign-low, #2806) the fee is fixed, so there is no Change Fee, and [onCancel]
+ * sends it. When its fee is low now, a note says so, [onCancel] signs a new cancel on Lensly, and [onSendSigned] sends the stored one. [busy] keeps
+ * every action off while it is being sent.
  */
 @Composable
 internal fun CancelReviewPage(
@@ -134,6 +173,8 @@ internal fun CancelReviewPage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     refusal: String? = null,
+    onSendSigned: () -> Unit = {},
+    busy: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -144,14 +185,22 @@ internal fun CancelReviewPage(
         onLock = onLock,
         bottomAction = {
             Text(
-                text = EvmCancelCopy.NEXT,
+                text = copy.next,
                 style = ClearAirType.small,
                 color = palette.ink2,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
             )
-            ClearAirPrimaryButton(text = EvmCancelCopy.PRIMARY, onClick = onCancel, enabled = offline == null && refusal == null)
-            ClearAirTextAction(text = GO_BACK, onClick = onBack)
+            ClearAirPrimaryButton(text = copy.primary, onClick = onCancel, enabled = offline == null && refusal == null && !busy)
+            if (copy.low) {
+                // The frame sets 18 dp between the two actions, each padded 14 dp on either side of its label.
+                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(46.dp, Alignment.CenterHorizontally)) {
+                    ClearAirTextAction(text = EvmCancelCopy.SEND_SIGNED, onClick = onSendSigned, enabled = offline == null && !busy)
+                    ClearAirTextAction(text = GO_BACK, onClick = onBack, enabled = !busy)
+                }
+            } else {
+                ClearAirTextAction(text = GO_BACK, onClick = onBack, enabled = !busy)
+            }
         },
     ) {
         Text(text = copy.heading, style = ClearAirType.titleL, color = palette.ink)
@@ -175,9 +224,11 @@ internal fun CancelReviewPage(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
+        if (copy.low) LowFeeNote(body = copy.lowBody)
         CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo)
         CancelFact(label = EvmCancelCopy.SAME_NONCE, value = copy.nonceValue, detail = EvmCancelCopy.NONCE_DETAIL)
         CancelFact(label = EvmCancelCopy.FEE, value = copy.cancelFee, detail = copy.feeDetail) {
+            if (copy.presigned) return@CancelFact
             Text(
                 text = EvmCancelCopy.CHANGE_FEE,
                 style = ClearAirType.button.copy(textDecoration = TextDecoration.Underline),
@@ -189,6 +240,48 @@ internal fun CancelReviewPage(
         CancelFact(label = EvmCancelCopy.NETWORK, value = copy.network, detail = null, last = true, mono = false)
         CancelOutcomes(cancelWins = copy.cancelWins, sendWins = sentenceWithAddress(copy.sendWins, copy.recipient))
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+/**
+ * The page of a cancel when a confirmed transaction already uses the send's nonce: nothing was sent, the send is no longer
+ * pending, and nothing is left to cancel, so it offers no new cancel. [words] say what happened, and [fromName] names the sending account.
+ */
+@Composable
+internal fun CancelNonceUsedPage(words: String, fromName: String, onDone: () -> Unit, backLabel: String, onLock: () -> Unit) {
+    SendOutcomePage(
+        heading = EvmCancelCopy.USED_HEADING,
+        body = EvmCancelCopy.USED_BODY,
+        notes = listOf("What Happened" to words, "What You Can Do" to EvmCancelCopy.USED_NEXT),
+        detail = null,
+        primary = "Back to ${isolated(fromName)}",
+        onPrimary = onDone,
+        secondary = null,
+        onSecondary = null,
+        backLabel = backLabel,
+        onBack = onDone,
+        onLock = onLock,
+    )
+}
+
+/** The note of a stored cancel whose fee is low now (frame presign-low): a clock in the spark colour, its title, and [body]. */
+@Composable
+private fun LowFeeNote(body: String) {
+    val palette = LocalClearAirPalette.current
+    Row(
+        modifier = Modifier
+            .padding(top = 14.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.raised)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ClearAirIcon(glyph = ClearAirGlyph.CLOCK, color = palette.spark, size = 18.dp, modifier = Modifier.padding(top = 1.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = EvmCancelCopy.LOW_TITLE, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.padding(bottom = 3.dp))
+            Text(text = body, style = ClearAirType.body, color = palette.ink)
+        }
     }
 }
 

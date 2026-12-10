@@ -55,6 +55,12 @@ import kotlinx.coroutines.launch
 /** The test tag of the hold-to-sign control. */
 const val HOLD_TO_SIGN_TAG = "hold-to-sign"
 
+/** The label of the control that signs one request. */
+const val HOLD_TO_SIGN = "Hold to Sign"
+
+/** The label of the control when it signs a send and its cancel together (#2806). */
+const val HOLD_TO_SIGN_BOTH = "Hold to Sign Both"
+
 /** The test tag of the bar that fills while the control is held. */
 internal const val HOLD_TO_SIGN_FILL_TAG = "hold-to-sign-fill"
 
@@ -72,7 +78,7 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * A press that lets go before the bar is full signs nothing, and the bar runs back. When the bar is full, [onSign] runs once
  * while the finger is still down, with a Confirm haptic. A tick plays when a press starts. A press that reaches the window
  * through a covering window starts no hold, and a covering window that appears mid-press cancels the hold. While [enabled] is
- * false the control takes no press at all, and it reads as disabled.
+ * false the control takes no press at all, and it reads as disabled. [label] names what one hold signs.
  *
  * On both routes below, a hold starts only while Lensly's window has focus, and the window losing focus (to a dialog, the
  * notification shade, or another app's window that takes focus, such as an opened bubble or a floating window) ends the hold at
@@ -93,6 +99,7 @@ internal fun HoldToSignButton(
     enabled: Boolean,
     onSign: () -> Unit,
     modifier: Modifier = Modifier,
+    label: String = HOLD_TO_SIGN,
 ) {
     val colors = MaterialTheme.colorScheme
     val tick = rememberKeyHaptics()
@@ -201,7 +208,7 @@ internal fun HoldToSignButton(
                 .background(MaterialTheme.colorScheme.primary),
         )
         Text(
-            text = "Hold to Sign",
+            text = label,
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
             color = if (enabled) MaterialTheme.colorScheme.background else colors.onSurfaceVariant,
         )

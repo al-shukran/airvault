@@ -631,8 +631,11 @@ object BtcSend {
         return FeeSuggestion(ceil(within.getValue(target).coerceIn(MIN_FEE_RATE, MAX_FEE_RATE)), fromEstimate = true)
     }
 
-    /** The text the fee field shows: a whole number of sat/vB. */
-    fun formatFeeRate(satPerVb: Double): String = satPerVb.toLong().toString()
+    /**
+     * The text the fee field shows: a whole rate as a whole number of sat/vB, and a rate typed with decimals as typed, so a sheet that opens again and
+     * closes with no edit applies the same rate (#1925).
+     */
+    fun formatFeeRate(satPerVb: Double): String = BigDecimal.valueOf(satPerVb).stripTrailingZeros().toPlainString()
 
     /** The text the amount field shows for [sats]: BTC with no trailing zeros, which [BtcSendInput.amountSats] reads back. */
     fun formatAmount(sats: Long): String = BigDecimal.valueOf(sats, SAT_DECIMALS).stripTrailingZeros().toPlainString()

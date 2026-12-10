@@ -106,6 +106,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.math.BigDecimal
 import java.math.BigInteger
 import java.time.Instant
 import java.time.ZoneId
@@ -797,7 +798,7 @@ internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): Lis
     add(SummaryRow("Fee", btcText(plan.feeSats)))
     if (plan.feeAboveRate) {
         // The note names only a remainder that went to the fee; a replacement's raise to its minimum has no note of its own (no new text, #3127).
-        val note = plan.droppedChangeSats.takeIf { it > 0 }?.let(::effectiveRateNote)
+        val note = plan.droppedChangeSats.takeIf { it > 0 }?.let { effectiveRateNote(plan.feeRateSatPerVb, it) }
         add(SummaryRow("Effective Rate", effectiveRateText(plan.effectiveRateTenths), note = note))
     }
     add(SummaryRow("Spends", "${plan.coins.size} ${if (plan.coins.size == 1) "Input" else "Inputs"}"))
@@ -810,9 +811,18 @@ internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): Lis
 /** The value of the review's Effective Rate row: the rate in tenths of a sat/vB, with one decimal, as "12.1 sat/vB". */
 internal fun effectiveRateText(tenths: Long): String = "${tenths / 10}.${tenths % 10} sat/vB"
 
-/** The note of the review's Effective Rate row: why the fee is above the chosen rate (issue #1925). */
-internal fun effectiveRateNote(droppedChangeSats: Long): String =
-    "Change of $droppedChangeSats sats was too small to send back, so it was added to the fee."
+/** The note of the review's Effective Rate row: the [chosenRate] it is above, and why the fee is above it (issue #1925). */
+internal fun effectiveRateNote(chosenRate: Double, droppedChangeSats: Long): String =
+    "You chose ${chosenRateText(chosenRate)}. Change of $droppedChangeSats sats was too small to send back, so it was added to the fee."
+
+/**
+ * The chosen fee rate in the Effective Rate row's format, as "12.0 sat/vB": one decimal for a rate in whole tenths, which every rate of the fee
+ * sheet's stops is. A rate typed with more decimals keeps them all, so the note never names a rate the owner did not choose.
+ */
+internal fun chosenRateText(satPerVb: Double): String {
+    val exact = BigDecimal.valueOf(satPerVb)
+    return "${exact.setScale(maxOf(exact.scale(), 1)).toPlainString()} sat/vB"
+}
 
 /** The value of the review's Coins row: "2 Marked", "1 Unchecked" or "2 Marked, 1 Unchecked". Null when the send spends no held coin, and no row shows. */
 internal fun coinsRowText(held: HeldCoins): String? =

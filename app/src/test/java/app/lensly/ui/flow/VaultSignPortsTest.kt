@@ -370,6 +370,35 @@ class VaultSignPortsTest {
     }
 
     /**
+     * A request that carries its cancel (#2806) is reviewed as one hold that signs both, and its one approval signs the send and the cancel with the
+     * account's key, in one answer. The same send without a cancel is reviewed as one request.
+     */
+    @Test
+    fun anEvmRequestWithItsCancelIsSignedWithItByOneApproval() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val send = transfer(MONAD)
+            val alone = reviewed(ports, id, evmRequest(send, MONAD, fingerprint = fingerprintOf(ports)))
+            val cancel = TransactionEncoder.encode(
+                RawTransaction.createTransaction(BigInteger.valueOf(3), BigInteger.valueOf(22_000_000_000L), BigInteger.valueOf(21_000), alone.signer.address, BigInteger.ZERO, "0x"),
+                MONAD,
+            )
+            val ready = reviewed(ports, id, evmRequest(send, MONAD, fingerprint = fingerprintOf(ports), cancel = cancel))
+
+            val frames = runBlocking { ports.appSign(ready, approvalOf(ready)) }
+
+            assertFalse(alone.signsCancel)
+            assertTrue(ready.signsCancel)
+            val account = EvmFixtures.normalize(HdWallet(seed()).address(0))
+            assertEquals(account, recoveredSignerOf(frames, send))
+            assertEquals(account, recoveredSignerOf(frames, cancel, key = 4L))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * An approval names the wallet and the account that sign the request, as well as the request (#656). The same request of another wallet, or of
      * another account, is refused before any key is opened.
      */
@@ -2038,14 +2067,17 @@ class VaultSignPortsTest {
         return partsOf(EthSignatureEncoder.encode(EVM_REQUEST_ID, signature))
     }
 
-    /** The address the 65-byte signature in [frames] recovers to, over the digest of the transaction [signData] that was signed. */
-    private fun recoveredSignerOf(frames: List<String>, signData: ByteArray): String {
+    /**
+     * The address the signature in [frames] under answer key [key] recovers to, over the digest of the transaction [signData] that was signed. Key 2
+     * is the request's signature, and key 4 the signature of its cancel (#2806).
+     */
+    private fun recoveredSignerOf(frames: List<String>, signData: ByteArray, key: Long = 2L): String {
         assertEquals(1, frames.size)
         val scanner = UrScanner()
         assertTrue(scanner.receive(frames.single()))
         val ur = assertNotNull(scanner.result())
         val fields = (Cbor.decode(ur.cborBytes) as Cbor.Dict).entries.associate { (field, value) -> (field as Cbor.Uint).value to value }
-        val signature = (fields.getValue(2L) as Cbor.Bytes).value
+        val signature = (fields.getValue(key) as Cbor.Bytes).value
         // A legacy transaction's v is its EIP-155 value, 2 * chain id + 35 + recovery id, which takes two bytes.
         val v = BigInteger(1, signature.copyOfRange(64, signature.size)).toInt()
         val recoveryId = if (signature.size == 66) v - (2 * MONAD + 35).toInt() else v
@@ -2087,6 +2119,7 @@ class VaultSignPortsTest {
         address: ByteArray? = null,
         dataType: DataType = DataType.TRANSACTION,
         bip44Index: Long? = null,
+        cancel: ByteArray? = null,
     ): AppRequest {
         // The Ledger Live key of [account], or the BIP44 address key of [bip44Index], which Rabby derives from the account 0 key.
         val steps = bip44Index?.let { listOf(44L to true, 60L to true, 0L to true, 0L to false, it to false) }
@@ -2102,6 +2135,7 @@ class VaultSignPortsTest {
             add(Cbor.Uint(4) to Cbor.Uint(chainId))
             add(Cbor.Uint(5) to Cbor.Tagged(304, Cbor.Dict(keypath)))
             address?.let { add(Cbor.Uint(6) to Cbor.Bytes(it)) }
+            cancel?.let { add(Cbor.Uint(8) to Cbor.Bytes(it)) }
         }
         return assertIs<ParseOutcome.Parsed>(EvmRequestParser.parse(EthSignRequest.UR_TYPE, Cbor.encode(Cbor.Dict(fields)), ParserLimits())).request
     }

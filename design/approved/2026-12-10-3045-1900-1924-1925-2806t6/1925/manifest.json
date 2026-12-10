@@ -1,0 +1,82 @@
+{
+ "review-effective-rate-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 128,
+   "tocard#1": 184.3,
+   "kvrow#1": 46.8,
+   "kvrow#2": 46.8,
+   "kvrow#3": 86.8,
+   "rownote#1": 36,
+   "kvrow#4": 46.8,
+   "kvrow#5": 46.8,
+   "kvrow#6": 46.8,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 32,
+  "hOverflow": false
+ },
+ "review-effective-rate-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 128,
+   "tocard#1": 184.3,
+   "kvrow#1": 46.8,
+   "kvrow#2": 46.8,
+   "kvrow#3": 86.8,
+   "rownote#1": 36,
+   "kvrow#4": 46.8,
+   "kvrow#5": 46.8,
+   "kvrow#6": 46.8,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 32,
+  "hOverflow": false
+ },
+ "review-effective-rate-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 167.2,
+   "tocard#1": 280.6,
+   "kvrow#1": 53.6,
+   "kvrow#2": 53.6,
+   "kvrow#3": 129,
+   "rownote#1": 71.4,
+   "kvrow#4": 53.6,
+   "kvrow#5": 53.6,
+   "kvrow#6": 53.6,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 387,
+  "hOverflow": false
+ },
+ "review-effective-rate-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "steps#1": 30,
+   "heading#1": 167.2,
+   "tocard#1": 280.6,
+   "kvrow#1": 53.6,
+   "kvrow#2": 53.6,
+   "kvrow#3": 129,
+   "rownote#1": 71.4,
+   "kvrow#4": 53.6,
+   "kvrow#5": 53.6,
+   "kvrow#6": 53.6,
+   "button#1": 52
+  },
+  "newText": {},
+  "scroll": 387,
+  "hOverflow": false
+ }
+}
