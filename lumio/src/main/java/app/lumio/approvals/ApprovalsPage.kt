@@ -96,6 +96,13 @@ internal const val NOT_LISTED = "Networks turned off in Networks are not checked
 /** "Checked 12:41", from the time the check ended. */
 internal fun checkedLine(time: String): String = "Checked $time"
 
+/**
+ * The clock time the page shows once a check that ended at [now] is over. A check of every network shows [now]. A check of some networks again
+ * (a note's "Try X Again") keeps [before], the time of the check before it: the other networks were last read then, so every row and every
+ * network not fully checked is at least that old, and a later time would show older results as newer than they are.
+ */
+internal fun checkedAtAfter(before: String?, everyNetwork: Boolean, now: String): String = if (everyNetwork || before == null) now else before
+
 /** The pages of the Token Approvals screen, from the check's state. No screen state is decided anywhere else, so the tests cover every page here. */
 object ApprovalsPages {
     /**
@@ -123,7 +130,8 @@ object ApprovalsPages {
         if (running.isNotEmpty()) return checking(networks, accounts, states, lines, order, wallets)
         val failed = networks.filter { states[it.chainId] == ApprovalCheck.Incomplete }
         val checked = networks - failed.toSet()
-        val footnote = listOf(checkedNote(checked, wallets)) + failed.map { "${it.name}: not checked. Its RPC did not answer at ${checkedAt ?: "this check"}." } + NOT_LISTED
+        // With no network read in full, the line naming what was checked is left out: it would name 0 tokens on no network.
+        val footnote = listOfNotNull(checked.takeIf { it.isNotEmpty() }?.let { checkedNote(it, wallets) }) + failed.map { "${it.name}: not checked. Its RPC did not answer at ${checkedAt ?: "this check"}." } + NOT_LISTED
         if (failed.isEmpty() && lines.isEmpty()) {
             val body = "None of your ${count(wallets, "wallet", "wallets")} has an open approval for the ${checked.sumOf { it.knownTokens }} tokens Lumio knows on your ${count(checked.size, "network", "networks")}."
             return ApprovalsPage.Clear(body, checkedAt, footnote)

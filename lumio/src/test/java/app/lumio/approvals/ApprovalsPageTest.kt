@@ -159,6 +159,23 @@ class ApprovalsPageTest {
     }
 
     @Test
+    fun everyNetworkNotFullyCheckedNamesNoTokenCountAndNoNetworkList() {
+        // Nothing was read in full: the "ERC-20 approvals of the N tokens Lumio knows on ..." line would read "the 0 tokens Lumio knows on , ...".
+        val shown = page(NETWORKS.associate { it.chainId to ApprovalCheck.Incomplete }) as ApprovalsPage.Listed
+        assertEquals(NETWORKS.map { "${it.name}: not checked. Its RPC did not answer at 12:41." } + NOT_LISTED, shown.footnote)
+        assertEquals(NETWORKS.map { "${it.name} Was Not Checked" }, shown.notes.map { it.title })
+        assertEquals("0", shown.count)
+    }
+
+    @Test
+    fun aCheckOfSomeNetworksAgainKeepsTheTimeOfTheCheckBeforeIt() {
+        // "Try Arbitrum One Again" at 12:50 re-reads only Arbitrum One: the other rows, and any other network's failure, are from 12:41.
+        assertEquals("12:41", checkedAtAfter(before = "12:41", everyNetwork = false, now = "12:50"))
+        assertEquals("12:50", checkedAtAfter(before = "12:41", everyNetwork = true, now = "12:50"))
+        assertEquals("12:50", checkedAtAfter(before = null, everyNetwork = false, now = "12:50"))
+    }
+
+    @Test
     fun nothingToCheckSaysOnlyWhatIsNotChecked() {
         assertTrue(ApprovalsPages.pageOf(emptyList(), ACCOUNTS, emptyMap(), ApprovalsFixture::tokenOf, { null }) is ApprovalsPage.Unchecked)
         assertTrue(ApprovalsPages.pageOf(listOf(BASE), emptyList(), emptyMap(), ApprovalsFixture::tokenOf, { null }) is ApprovalsPage.Unchecked)

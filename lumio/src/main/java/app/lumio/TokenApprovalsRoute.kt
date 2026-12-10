@@ -25,6 +25,7 @@ import app.lumio.approvals.ApprovalScan
 import app.lumio.approvals.ApprovalTarget
 import app.lumio.approvals.ApprovalTokens
 import app.lumio.approvals.ApprovalsPages
+import app.lumio.approvals.checkedAtAfter
 import app.lumio.approvals.EvmApprovalReads
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettingsStore
@@ -107,14 +108,17 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
     if (session == null || vault == null) return
     val scan = remember(session, vault) { ApprovalScan(EvmApprovalReads(app.evmReadsFor(session)), ApprovalCache(vault.cache)) }
     val owners = current.accounts.map { it.address }
-    // Checks [targets], one network or all of them: their states start again as waiting, and the clock time is set when the last one ends.
+    // Checks [targets], one network or all of them: their states start again as waiting, and the clock time is set when the last one ends
+    // (checkedAtAfter: a check of one network again keeps the time of the check before it).
     fun start(targets: List<ApprovalTarget>) {
         job?.cancel()
+        val before = checkedAt
+        val everyNetwork = targets.size == current.targets.size
         checkedAt = null
         checks = checks + targets.associate { it.chain.chainId to ApprovalCheck.Waiting }
         job = scope.launch {
             scan.check(targets, owners).collect { states -> checks = checks + states }
-            checkedAt = DateFormat.format("HH:mm", Date()).toString()
+            checkedAt = checkedAtAfter(before, everyNetwork, DateFormat.format("HH:mm", Date()).toString())
         }
     }
     LaunchedEffect(current) { start(current.targets) }
