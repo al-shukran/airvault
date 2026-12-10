@@ -128,4 +128,27 @@ class FeeRateSheetCoinsTest {
         close()
         assertEquals(listOf(false), replaced)
     }
+
+    @Test
+    fun aTypedRateBelowThePendingSendsMinimumIsRefusedAndNotAppliedWhileItsCoinsArePicked() {
+        show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0))
+        pick("Coins of Your Pending Send")
+        compose.onNode(hasSetTextAction() and hasText("18")).performTextReplacement("5")
+        compose.waitForIdle()
+        compose.onNodeWithText("Any whole number from 18 to 1,000").assertExists()
+        compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
+        close()
+        assertEquals(emptyList<String>(), applied)
+        assertEquals(listOf(true), replaced)
+    }
+
+    @Test
+    fun aPendingSendWithNoReplacementRateKeepsTheRangeFromOne() {
+        show(PendingCoinsRow(AnnotatedString(line), minRate = null))
+        pick("Coins of Your Pending Send")
+        compose.onNodeWithText("Any whole number from 1 to 1,000").assertExists()
+        compose.onNode(hasSetTextAction() and hasText("3")).assertExists()
+        close()
+        assertEquals(listOf("3"), applied)
+    }
 }

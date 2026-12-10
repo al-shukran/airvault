@@ -33,8 +33,9 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.btc.BtcAdvanced
 import app.lumio.btc.BtcSend
 import app.lumio.btc.BtcSendInput
-import app.lumio.btc.FEE_RATE_RANGE_WORDS
 import app.lumio.btc.MAX_FEE_RATE
+import app.lumio.btc.MIN_FEE_RATE
+import app.lumio.btc.feeRateRangeWords
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirRadio
@@ -59,7 +60,8 @@ data class PendingCoinsRow(val line: AnnotatedString, val minRate: Double?)
  * text the field holds validly is passed to [onApply], and the send is planned again at that rate.
  *
  * While the account has a [pending] send whose coins this send may spend, a Coins section under the slider offers New Coins or the Coins of Your Pending
- * Send, with [replace] the current choice. Picking the pending send's coins raises the field to its [PendingCoinsRow.minRate] when it holds less. The
+ * Send, with [replace] the current choice. Picking the pending send's coins raises the field to its [PendingCoinsRow.minRate] when it holds less, and while
+ * they are picked, a rate below that minimum is refused. The
  * choice is passed to [onReplace] when the sheet closes, as the rate is.
  */
 @Composable
@@ -78,7 +80,9 @@ fun SendFeeRateSheet(
     val palette = LocalClearAirPalette.current
     var text by remember(visible, rate) { mutableStateOf(BtcSend.formatFeeRate(rate)) }
     var useCoins by remember(visible, replace, pending != null) { mutableStateOf(replace && pending != null) }
-    val parsed = runCatching { BtcSendInput.feeRate(text) }
+    // Decision (2026-12-10): while the pending send's coins are picked, the range starts at the replacement minimum; with none, at 1.
+    val minRate = if (useCoins) (pending?.minRate ?: MIN_FEE_RATE) else MIN_FEE_RATE
+    val parsed = runCatching { BtcSendInput.feeRate(text, minRate) }
     val value = parsed.getOrNull()
     val error = parsed.exceptionOrNull()?.message?.takeIf { text.isNotBlank() }
     val selected = FeeStop.entries.indexOf(feeRateStop(suggestedRate, value ?: rate))
@@ -131,7 +135,7 @@ fun SendFeeRateSheet(
                 trailing = { Text(text = "sat/vB", style = ClearAirType.rowValue, color = palette.ink2) },
             )
             Text(
-                text = "Any whole number from $FEE_RATE_RANGE_WORDS",
+                text = "Any whole number from ${feeRateRangeWords(minRate)}",
                 style = ClearAirType.body,
                 color = palette.ink2,
                 modifier = Modifier.padding(top = ClearAirSpacing.xxs),

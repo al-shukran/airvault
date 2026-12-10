@@ -314,7 +314,7 @@ class BtcSendRouteTest {
 
     @Test
     fun useMaxWhileReplacingAtARateUnderTheMinimumPaysTheMinimumAtReview() {
-        // #3127: the pending send paid 10,000 sat over 100 vB. After its coins are picked, the rate is lowered back to 2 sat/vB, under the least
+        // #3127: the pending send paid 10,000 sat over 100 vB. After its coins are picked, the sheet refuses 2 sat/vB, under the least
         // replacement rate; Use Max and Review still pay the replacement minimum, with no change, and Review shows the effective rate.
         val held = pendingCoin(40_000L)
         coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
@@ -328,6 +328,8 @@ class BtcSendRouteTest {
         compose.onNodeWithText("Coins of Your Pending Send").performSemanticsAction(SemanticsActions.OnClick)
         rateField().performTextClearance()
         rateField().performTextInput("2")
+        compose.waitForIdle()
+        assertTrue(shownPart("The fee rate must be from "), "The sheet accepts 2 sat/vB under the replacement minimum.")
         closeFeeSheet()
         compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(40_700L)} available") }
 
