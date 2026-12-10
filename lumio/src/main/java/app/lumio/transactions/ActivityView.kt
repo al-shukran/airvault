@@ -136,7 +136,8 @@ object ActivityText {
             detail = parts.joinToString(" · "),
             amount = when {
                 feeOnly -> "${PortfolioFormat.coins(BigDecimal(fee).movePointLeft(tx.asset.decimals))} ${tx.asset.symbol}"
-                amount.signum() == 0 -> "Fee only"
+                // A send that was never confirmed paid no fee, so it is never "Fee only".
+                amount.signum() == 0 && !notSent -> "Fee only"
                 else -> "$sign${PortfolioFormat.coins(amount)} ${tx.asset.symbol}"
             },
             address = address,
