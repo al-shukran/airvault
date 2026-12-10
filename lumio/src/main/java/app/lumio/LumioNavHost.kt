@@ -131,17 +131,21 @@ internal object LumioRoute {
     /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
     const val SETTINGS_APPROVALS = "settings/approvals"
 
-    /** The arguments of the revoke route: the approval it revokes, by network, token, owner and spender (lower case). */
+    /**
+     * The arguments of the revoke route: the approval it revokes, by network, token, owner and spender (lower case), and whether it is held inside
+     * Permit2 (#3341).
+     */
     const val REVOKE_CHAIN_ARG = "revokeChain"
     const val REVOKE_TOKEN_ARG = "revokeToken"
     const val REVOKE_OWNER_ARG = "revokeOwner"
     const val REVOKE_SPENDER_ARG = "revokeSpender"
+    const val REVOKE_PERMIT2_ARG = "revokePermit2"
 
     /** The revoke of one token approval (#2762 T6). */
-    const val SETTINGS_REVOKE = "settings/approvals/revoke/{$REVOKE_CHAIN_ARG}/{$REVOKE_TOKEN_ARG}/{$REVOKE_OWNER_ARG}/{$REVOKE_SPENDER_ARG}"
+    const val SETTINGS_REVOKE = "settings/approvals/revoke/{$REVOKE_CHAIN_ARG}/{$REVOKE_TOKEN_ARG}/{$REVOKE_OWNER_ARG}/{$REVOKE_SPENDER_ARG}/{$REVOKE_PERMIT2_ARG}"
 
     /** The route of the revoke of [key]. */
-    fun revoke(key: ApprovalKey): String = "settings/approvals/revoke/${key.chainId}/${key.token}/${key.owner}/${key.spender}"
+    fun revoke(key: ApprovalKey): String = "settings/approvals/revoke/${key.chainId}/${key.token}/${key.owner}/${key.spender}/${key.permit2}"
     const val SETTINGS_SECURITY = "settings/security"
     const val SETTINGS_ABOUT = "settings/about"
 

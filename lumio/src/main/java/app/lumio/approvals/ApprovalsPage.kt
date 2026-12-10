@@ -12,11 +12,14 @@ data class ApprovalNetwork(val chainId: Long, val name: String, val tokens: Int,
 /** One EVM account whose approvals are checked, as its header shows it: its wallet, its [name], its account number [index] (null for none) and its [address]. */
 data class ApprovalAccount(val walletId: String, val walletName: String, val name: String, val index: Int?, val address: String)
 
-/** What names a row: an approval by its network, token, owner and spender, in lower case, whatever its allowance. A revoke being watched is kept by it. */
-data class ApprovalKey(val chainId: Long, val token: String, val owner: String, val spender: String)
+/**
+ * What names a row: an approval by its network, token, owner and spender, in lower case, and whether it is held inside Permit2 ([permit2], #3341),
+ * whatever its allowance. A revoke being watched is kept by it.
+ */
+data class ApprovalKey(val chainId: Long, val token: String, val owner: String, val spender: String, val permit2: Boolean = false)
 
 /** The key of this row. */
-fun ApprovalRow.key(): ApprovalKey = ApprovalKey(chainId, token.lowercase(), owner.lowercase(), spender.lowercase())
+fun ApprovalRow.key(): ApprovalKey = ApprovalKey(chainId, token.lowercase(), owner.lowercase(), spender.lowercase(), permit2)
 
 /**
  * One approval as a row draws it: the token's [symbol], "[network] · [spender]" as its [description], the spender's [spenderAddress], and its [value],
@@ -112,7 +115,10 @@ internal const val CHECKING = "Checking"
 internal const val NOT_CHECKED = "Not checked"
 internal const val NOT_STARTED_TITLE = "Approvals Were Not Checked"
 internal const val NOT_STARTED_BODY = "Lumio could not start the check, so no approval is shown."
-internal const val NOT_LISTED = "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2."
+internal const val NOT_LISTED = "Networks turned off in Networks are not checked. Lumio does not list a Permit2 allowance that has expired: Permit2 lets no one spend it."
+
+/** What follows the spender's name on a row of an allowance held inside Permit2 (#3341). */
+internal const val VIA_PERMIT2 = "via Permit2"
 
 /**
  * An allowance as the screen writes it: "Unlimited" at or above 2^160 - 1, the rule of Lensly's review, so both apps call the same allowance
@@ -234,9 +240,9 @@ object ApprovalsPages {
         )
     }
 
-    /** "ERC-20 approvals of the 172 tokens Lumio knows on Ethereum, Base and Optimism, ...": the networks read in full and their known tokens. */
+    /** "ERC-20 and Permit2 approvals of the 172 tokens Lumio knows on Ethereum, Base and Optimism, ...": the networks read in full and their known tokens. */
     private fun checkedNote(checked: List<ApprovalNetwork>, wallets: Int): String =
-        "ERC-20 approvals of the ${checked.sumOf { it.knownTokens }} tokens Lumio knows on ${listed(checked.map { it.name })}, and of the tokens you added, " +
+        "ERC-20 and Permit2 approvals of the ${checked.sumOf { it.knownTokens }} tokens Lumio knows on ${listed(checked.map { it.name })}, and of the tokens you added, " +
             "for every address of your ${count(wallets, "wallet", "wallets")}. Lumio reads each one from the network's RPC."
 
     /**
@@ -247,7 +253,7 @@ object ApprovalsPages {
         val byOwner = lines.groupBy { it.key.owner }
         val known = accounts.distinctBy { it.address.lowercase() }
         val strays = byOwner.keys.filter { owner -> known.none { it.address.lowercase() == owner } }.map { ApprovalAccount("", "", AddressGroups.compact(it), null, it) }
-        val sorted = compareBy<ApprovalLine>({ if (it.unlimited) 0 else 1 }, { order[it.chainId] ?: Int.MAX_VALUE }, { it.symbol.lowercase() }, { it.key.spender })
+        val sorted = compareBy<ApprovalLine>({ if (it.unlimited) 0 else 1 }, { order[it.chainId] ?: Int.MAX_VALUE }, { it.symbol.lowercase() }, { it.key.spender }, { it.key.permit2 })
         return (known + strays).mapNotNull { account -> byOwner[account.address.lowercase()]?.let { ApprovalAccountGroup(account, it.sortedWith(sorted)) } }
     }
 
@@ -261,7 +267,7 @@ object ApprovalsPages {
             chainId = row.chainId,
             token = key.token,
             symbol = symbol,
-            description = "$network · ${spenderName(row.chainId, key.spender) ?: UNKNOWN_SPENDER}",
+            description = "$network · ${spenderName(row.chainId, key.spender) ?: UNKNOWN_SPENDER}${if (row.permit2) " $VIA_PERMIT2" else ""}",
             spenderAddress = key.spender,
             value = allowanceText(row.allowance, symbol, token?.decimals ?: 0),
             unlimited = unlimited,

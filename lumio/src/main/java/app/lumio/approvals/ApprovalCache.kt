@@ -9,9 +9,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** A token and a spender that an Approval event of an owner named: an allowance worth reading again. Addresses in lower case. */
+/**
+ * A token and a spender that an Approval event of an owner named: an allowance worth reading again. Addresses in lower case. A [permit2] candidate
+ * is an allowance held inside Permit2 (#3341), named by a Permit2 event.
+ */
 @Serializable
-data class ApprovalCandidate(val token: String, val spender: String)
+data class ApprovalCandidate(val token: String, val spender: String, val permit2: Boolean = false)
 
 /**
  * What the approvals scan has read for one owner on one chain: every block up to [scannedTo] (-1 for none) for the token set whose hash is
@@ -47,7 +50,7 @@ class ApprovalCache(private val cache: Cache) {
 
     companion object {
         /** Marks an [ApprovalEntry] among the other last-known values of the cache. */
-        const val KIND = "lumio-approvals-v1"
+        const val KIND = "lumio-approvals-v2"
 
         private val json = Json
 

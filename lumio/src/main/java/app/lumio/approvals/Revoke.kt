@@ -11,6 +11,7 @@ import app.lumio.evm.SendKind
 import app.lumio.send.Landing
 import app.lumio.send.SendArrivals
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import java.math.BigInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,23 @@ interface RevokeReads {
 
     /** What [spender] may still take of [owner]'s [token], from an endpoint that holds block [minBlock]: one behind it answers from older state (#3179). */
     suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger
+
+    /** What [spender] may still move of [owner]'s [token] through Permit2 (#3341), and until when, from an endpoint that holds block [minBlock]. */
+    suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance
+
+    /** The time of block [height], in seconds, from an endpoint that holds it. */
+    suspend fun blockTime(chain: EvmChain, height: Long): Long
+}
+
+/**
+ * What [spender] can move of [owner]'s [token] by the approval a revoke sets to 0, read from an endpoint that holds block [at]: the token's own
+ * allowance, or for a [permit2] revoke the allowance Permit2 holds (#3341). Permit2 lets no one move an allowance once the block time is past its
+ * expiration, so one that expired before block [at]'s time reads 0, as the approvals scan leaves it off the list. The review and the watch both read it.
+ */
+suspend fun RevokeReads.openAllowance(chain: EvmChain, token: String, owner: String, spender: String, permit2: Boolean, at: Long): BigInteger {
+    if (!permit2) return allowance(chain, token, owner, spender, at)
+    val held = permit2Allowance(chain, token, owner, spender, at)
+    return if (held.amount.signum() == 0 || held.expiration < blockTime(chain, at)) BigInteger.ZERO else held.amount
 }
 
 /** [RevokeReads] through the app's EVM reads, in the background, as a send's watch reads. */
@@ -72,6 +90,11 @@ class EvmRevokeReads(private val reads: EvmReads) : RevokeReads {
 
     override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
         Erc20.allowanceOf(reads.heldCall(chain, token, Erc20.allowance(owner, spender), minBlock))
+
+    override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance =
+        Permit2.allowanceOf(reads.heldCall(chain, Permit2.ADDRESS, Permit2.allowance(owner, token, spender), minBlock))
+
+    override suspend fun blockTime(chain: EvmChain, height: Long): Long = reads.blockTime(chain, height)
 }
 
 /**
@@ -92,7 +115,7 @@ class RevokeLanding(
     private var block: Long? = null
 
     init {
-        require(send.kind == SendKind.REVOKE) { "Only a revoke is watched as one." }
+        require(send.kind == SendKind.REVOKE || send.kind == SendKind.PERMIT2_REVOKE) { "Only a revoke is watched as one." }
     }
 
     suspend fun landing(hash: String): Landing {
@@ -133,7 +156,8 @@ class RevokeLanding(
 
     private suspend fun allowanceAfter(at: Long): Landing {
         val allowance = try {
-            reads.allowance(send.chain, token.contract, send.from, send.to, at)
+            // A Permit2 revoke sets the amount Permit2 holds to 0; the token's own allowance is another approval.
+            reads.openAllowance(send.chain, token.contract, send.from, send.to, permit2 = send.kind == SendKind.PERMIT2_REVOKE, at)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
