@@ -16,7 +16,7 @@ A claim that is not done is marked `[OPEN]` or `[accepted DATE]`, and each accep
 
 ## Method
 
-The apps stay Kotlin. Each property's decision lives in a small Rust island in `islands/`, proved with Kani, and Kotlin calls it through hand-written JNI that decides nothing. Verified Rust already ships in Android apps (Signal's hax-verified ratchet), and Kani is bit-precise and complete for loop-free code over every input.
+The apps stay Kotlin. Where a decision could be moved out of Kotlin, it lives in a small Rust island in `islands/` that Kani checks, and Kotlin calls it through hand-written JNI exports. Each FS claims list says which parts a tool checks and which are tested, guarded, argued or assumed. Verified Rust already ships in Android apps (Signal's hax-verified ratchet), and Kani is bit-precise and complete for loop-free code over every input.
 
 ## Shared Outside Facts
 
