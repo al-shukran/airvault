@@ -170,7 +170,8 @@ class TxHistory(
      *
      * The indexer lists only confirmed transactions. A pending row (Lumio's own send) that the history now lists is replaced by it. One that it does not
      * list ends as failed (Not Sent), with no fee, once the indexer had read past the last round the send was valid in ([algorandLastValid]), since no
-     * later round can include it: the first page's round is used, read before any later page. Until then it stays pending.
+     * later round can include it: the first page's round is used, read before any later page. Until then it stays pending. A pending row whose send no
+     * attempt names is removed, since nothing can end it.
      */
     private suspend fun refreshAlgorand(net: NetworkId, address: String, priority: Priority): Int {
         val first = scheduler.run(AlgorandAccountTxs(net, address), priority)
@@ -189,7 +190,13 @@ class TxHistory(
         val listed = fetched.mapTo(HashSet()) { it.id }
         for (tx in store.pendingOf(address, net)) {
             if (tx.id in listed) continue
-            val lastValid = algorandLastValid(tx.hash) ?: continue
+            // A row no attempt names (its attempt was not stored, or no longer opens) has no last round to end it by: it is removed rather than left
+            // Confirming for ever. The history lists the transaction if it confirmed.
+            val lastValid = algorandLastValid(tx.hash)
+            if (lastValid == null) {
+                store.removePending(address, tx.id)
+                continue
+            }
             if (first.currentRound > lastValid) {
                 store.put(listOf(tx.copy(status = TxStatus.FAILED, fee = null, confirmations = TxStore.finalityOf(net), blockNumber = null)))
             }

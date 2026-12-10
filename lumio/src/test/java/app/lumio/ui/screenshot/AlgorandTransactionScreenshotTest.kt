@@ -15,6 +15,7 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
+import app.lumio.transactions.PendingAttempt
 import app.lumio.transactions.TxDetail
 import app.lumio.ui.transactions.TransactionDetailScreen
 import java.math.BigInteger
@@ -27,7 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The transaction page of Algorand transactions (#2802), as the approved frames t-sent, t-received, t-failed and t-optin (design/approved/2026-12-10-2802-algo)
+ * The transaction page of Algorand transactions (#2802), as the approved frames t-sent, t-pending, t-received, t-failed and t-optin (design/approved/2026-12-10-2802-algo)
  * draw it: at 411 dp at 100 % and 360 dp at 130 %, dark and light, with the end of each scrolling page at 360 dp. The close-out card has no frame of its own
  * (approved as a card with the design, not drawn). Recorded with `record-goldens.yml`.
  */
@@ -72,13 +73,16 @@ class AlgorandTransactionScreenshotTest {
     private val received = detail(tx(TxDirection.IN, "5000000000", unnamed, at(14, 30), fee = null, party = "IJBEEQSC" + "A".repeat(44) + "K4WCG4", block = 47_811_901L))
     private val notSent = detail(tx(TxDirection.OUT, "250000000", ALGO_ASSET, at(9, 12), status = TxStatus.FAILED, fee = null, block = null))
     private val optIn = detail(tx(TxDirection.SELF, "0", usdc, at(12, 2), party = null, block = 47_810_115L))
+    private val pending = detail(tx(TxDirection.OUT, "1234567654321", ALGO_ASSET, at(14, 2), status = TxStatus.PENDING, fee = null, block = null), usd = 228_395.02)
+        .copy(attempt = PendingAttempt(number = 1, attempts = 1, maxFee = "0.001 ALGO", gwei = null, sendId = "the-send"))
     private val closed = detail(tx(TxDirection.OUT, "250000000", ALGO_ASSET, at(14, 2), closeTo = "IJBEEQSC" + "C".repeat(44) + "K4WCG4"), usd = 46.25)
 
     @Composable
     private fun page(detail: TxDetail) = TransactionDetailScreen(
         detail = detail,
         accountNames = mapOf(addressKeyOf(me) to "PulsarNova #5"),
-        book = listOf(AddressBookEntry(id = "lena", address = lena, name = "Lena Park", label = null)),
+        // The pending frame's recipient is not in the address book.
+        book = if (detail.attempt != null) emptyList() else listOf(AddressBookEntry(id = "lena", address = lena, name = "Lena Park", label = null)),
         backLabel = "Activity",
         showBalance = true,
         onAddress = {},
@@ -125,6 +129,13 @@ class AlgorandTransactionScreenshotTest {
     @Test @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS) fun optInLight() = shot("algorand_transaction_opt_in_light", optIn)
     @Test fun optInNarrow() = shot("algorand_transaction_opt_in_360_font_1_3", optIn, narrow = true)
     @Test @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS) fun optInNarrowLight() = shot("algorand_transaction_opt_in_360_font_1_3_light", optIn, narrow = true)
+
+    @Test fun pending() = shot("algorand_transaction_pending", pending)
+    @Test @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS) fun pendingLight() = shot("algorand_transaction_pending_light", pending)
+    @Test fun pendingNarrow() = shot("algorand_transaction_pending_360_font_1_3", pending, narrow = true)
+    @Test @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS) fun pendingNarrowLight() = shot("algorand_transaction_pending_360_font_1_3_light", pending, narrow = true)
+    @Test fun pendingNarrowEnd() = shot("algorand_transaction_pending_360_font_1_3_end", pending, narrow = true, end = true)
+    @Test @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS) fun pendingNarrowEndLight() = shot("algorand_transaction_pending_360_font_1_3_end_light", pending, narrow = true, end = true)
 
     @Test fun closed() = shot("algorand_transaction_closed", closed)
     @Test @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS) fun closedLight() = shot("algorand_transaction_closed_light", closed)

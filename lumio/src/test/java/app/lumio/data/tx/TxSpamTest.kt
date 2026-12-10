@@ -48,6 +48,17 @@ class TxSpamTest {
     )
 
     @Test
+    fun theAccountsOwnPendingOrNotSentAlgorandOptInIsNeverSpam() {
+        // Lumio writes its own Algorand send pending, with no fee yet, and a Not Sent one has none (#3355 review).
+        val optIn = token(amount = BigInteger.ZERO, contract = "31566704", direction = TxDirection.SELF, network = app.lumio.data.provider.algorand.ALGORAND_MAINNET)
+            .copy(counterparty = null, status = TxStatus.PENDING, confirmations = 0L)
+        assertTrue(spam.reasons(optIn, emptySet()).isEmpty())
+        assertTrue(spam.reasons(optIn.copy(status = TxStatus.FAILED), emptySet()).isEmpty())
+        // A confirmed Algorand row with no fee is not the account's own: it is still judged.
+        assertFalse(spam.reasons(optIn.copy(status = TxStatus.CONFIRMED, direction = TxDirection.IN), emptySet()).isEmpty())
+    }
+
+    @Test
     fun aListedTokenIsNeverSpam() {
         assertTrue(spam.reasons(token(amount = BigInteger.ZERO, contract = listedToken), emptySet()).isEmpty())
     }
