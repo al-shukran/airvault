@@ -59,6 +59,9 @@ abstract class TxAttemptDao {
     @Query("DELETE FROM tx_attempt WHERE sendKey = :sendKey AND attemptIndex = :attemptIndex")
     abstract suspend fun delete(sendKey: ByteArray, attemptIndex: Int): Int
 
+    @Query("UPDATE tx_attempt SET payload = :payload WHERE sendKey = :sendKey AND attemptIndex = :attemptIndex")
+    abstract suspend fun replacePayload(sendKey: ByteArray, attemptIndex: Int, payload: ByteArray): Int
+
     /** Runs the checkpoint of [query], which truncates the log (see [TxDao.truncateLog]). */
     @RawQuery
     abstract suspend fun truncateLog(query: SupportSQLiteQuery): Int

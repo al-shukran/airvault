@@ -45,6 +45,13 @@ sealed class ProviderError(message: String, cause: Throwable? = null) : Exceptio
      * transaction's hash answers with it. Any other request treats it as any [Fatal].
      */
     class AlreadyKnown : Fatal("The endpoint already holds this transaction.")
+
+    /**
+     * A JSON-RPC error object in the node's own answer that names nothing more specific (no rate limit, no unserved method, no held transaction, no
+     * balance or blockhash refusal). For a broadcast it is the node's refusal of the transaction it was sent, such as a gas limit below what it charges.
+     * Any other request treats it as any [Fatal].
+     */
+    class JsonRpcError(message: String) : Fatal(message)
 }
 
 /**

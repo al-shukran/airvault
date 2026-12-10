@@ -122,7 +122,7 @@ data class AttemptOfTx(val attempt: SendAttempt, val attempts: Int)
  * defaults, so a payload stored before they were kept still opens.
  */
 @Serializable
-private class AttemptPayload(
+private data class AttemptPayload(
     val kind: AttemptKind,
     val txid: String,
     val plannedFee: String,
@@ -239,9 +239,31 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
         if (removed > 0) truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
     }
 
-    private fun open(row: TxAttemptRow): SendAttempt? = try {
+    /**
+     * Removes the cancel Lensly signed with the send [sendId] from its attempts (#3174). An endpoint refused those bytes, so Cancel never offers them
+     * again and runs a new cancel signed on Lensly. Everything else in each attempt stays as it was.
+     */
+    suspend fun dropPresignedCancel(sendId: String) {
+        for (row in dao.rowsOf(sendKeyOf(sendId))) {
+            val payload = payloadOf(row)?.takeIf { it.presignedCancel != null } ?: continue
+            val plain = json.encodeToString(AttemptPayload.serializer(), payload.copy(presignedCancel = null)).encodeToByteArray()
+            dao.replacePayload(row.sendKey, row.attemptIndex, Aead.seal(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), plain))
+        }
+    }
+
+    private fun payloadOf(row: TxAttemptRow): AttemptPayload? = try {
         val plain = Aead.open(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), row.payload)
-        val payload = json.decodeFromString(AttemptPayload.serializer(), plain.decodeToString())
+        json.decodeFromString(AttemptPayload.serializer(), plain.decodeToString())
+    } catch (e: GeneralSecurityException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    } catch (e: SerializationException) {
+        null
+    }
+
+    private fun open(row: TxAttemptRow): SendAttempt? = try {
+        val payload = payloadOf(row) ?: return null
         SendAttempt(
             index = row.attemptIndex,
             kind = payload.kind,

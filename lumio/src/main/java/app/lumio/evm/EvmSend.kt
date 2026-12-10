@@ -334,12 +334,15 @@ object EvmSend {
         val send = signed.value.send
         val raw = signed.value.raw
         check(send.tx.encodeSigned(signed.value.signature)?.contentEquals(raw) == true) { "A broadcast sends only the transaction of its own send." }
-        val expected = txidOf(signed)
-        val reported = reads.broadcast(send.chain, raw)
-        if (reported != expected) {
-            // The endpoint accepted the broadcast, so the transaction may be on the network: the cause marks the outcome unknown.
-            throw RpcFailure(RpcFailure.Reason.MALFORMED, MISMATCH, ProviderError.Unreadable(MISMATCH))
-        }
+        return reportedHashOf(raw, reads.broadcast(send.chain, raw))
+    }
+
+    /**
+     * [reported], the hash an endpoint reported for the broadcast of [raw], once it is the hash of [raw]. Otherwise it throws: the endpoint accepted the
+     * broadcast, so the transaction may be on the network, and the cause marks the outcome unknown.
+     */
+    internal fun reportedHashOf(raw: ByteArray, reported: String): String {
+        if (reported != "0x" + Hash.sha3(raw).toHex()) throw RpcFailure(RpcFailure.Reason.MALFORMED, MISMATCH, ProviderError.Unreadable(MISMATCH))
         return reported
     }
 
