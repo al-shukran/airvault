@@ -232,6 +232,8 @@ val cargoHostBuild by tasks.registering(Exec::class) {
 
 subprojects {
     tasks.withType<Test>().configureEach {
+        // A failed test prints its full stack trace in the CI log, not only the first frames.
+        testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         dependsOn(cargoHostBuild)
         // The library is an input, so a change to the Rust code reruns the tests that call it, even when their Kotlin is unchanged.
         inputs.file(islandsHostLibrary)
