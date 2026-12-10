@@ -13,6 +13,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.app.batchBaseMaxLength
@@ -87,6 +88,9 @@ private fun RenameAccountsRoute(navController: NavHostController, gate: VaultGat
                             try {
                                 withContext(Dispatchers.IO) { WalletStore(session).renameAccounts(walletId, indices, typed) }
                                 navController.popBackStack()
+                            } catch (e: UnreadableWallet) {
+                                // A record that cannot be read leads to the notice that the wallet could not be read (#3187).
+                                throw e
                             } catch (e: IllegalArgumentException) {
                                 refusal = e.message
                                 saving = false
