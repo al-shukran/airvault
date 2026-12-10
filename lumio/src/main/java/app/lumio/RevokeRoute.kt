@@ -172,6 +172,8 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
         walletName = account.walletName,
         owner = account.address,
         permit2 = key.permit2,
+        accountAddressLike = account.addressLikeName,
+        spenderAddressLike = key.spender in setup.addressLike,
     )
     val reads = app.evmReadsFor(session)
     val load = suspend {
