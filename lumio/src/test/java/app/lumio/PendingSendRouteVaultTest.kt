@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.material3.Text
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -135,12 +136,7 @@ class PendingSendRouteVaultTest {
     @Test
     fun withItsCancelOutTheSendIsCancellingAndOffersNoSecondCancel() {
         val opened = openVaultWithPendingSend()
-        val cancel = PreparedSend(
-            chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
-            maxFeePerGas = BigInteger.valueOf(14_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
-            sendId = send.sendId,
-        )
-        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancel, cancelTxid, AttemptKind.CANCEL) }
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelOfSend(), cancelTxid, AttemptKind.CANCEL) }
         showRoute(opened)
 
         awaitText("Cancelling Your Send")
@@ -190,6 +186,8 @@ class PendingSendRouteVaultTest {
         assertEquals("Bob" to "Address book", recipientOf(AddressNotes(internal = null, entry = entry)))
         assertEquals("Art 1" to "Your account", recipientOf(AddressNotes(internal = InternalAccount(displayName = "Art 1", autoName = "Ethereum 1", label = null), entry = null)))
         assertEquals(null to null, recipientOf(null))
+        // An own account also saved in the Address Book is named as the own account, as the transaction page names it.
+        assertEquals("Art 1" to "Your account", recipientOf(AddressNotes(internal = InternalAccount(displayName = "Art 1", autoName = "Ethereum 1", label = null), entry = entry)))
     }
 
     /** PR #3363 review (lane A): once the history holds an attempt of the send in a block, the route opens that transaction's page in its place. */
@@ -218,6 +216,31 @@ class PendingSendRouteVaultTest {
         awaitText("Your account")
         assertEquals(0, compose.onAllNodesWithText("Not in address book").fetchSemanticsNodes().size)
     }
+
+    /**
+     * PR #3363 review (second run, lane A): the screen reads the attempts again each time it comes back into view. A cancel stored while it is out of
+     * view shows once the activity is resumed again, with no second cancel offered.
+     */
+    @Test
+    fun itReadsTheAttemptsAgainWhenItComesBackIntoView() {
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+        awaitText("Cancel This Send")
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancelOfSend(), cancelTxid, AttemptKind.CANCEL) }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+
+        awaitText("Cancelling Your Send")
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+    }
+
+    /** A cancel of the send at 14 gwei, as Lumio stores one it broadcast. */
+    private fun cancelOfSend() = PreparedSend(
+        chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
+        maxFeePerGas = BigInteger.valueOf(14_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+        sendId = send.sendId,
+    )
 
     private fun openedRowOf(hash: String): LumioTx = row(hash, TxStatus.CONFIRMED)
 

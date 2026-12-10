@@ -57,15 +57,16 @@ internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this 
 internal const val PENDING_FAILED = "Lumio could not open this send."
 
 /**
- * The name of a send's recipient on Pending Send and the line under it, from its [notes]: an Address Book entry's name over "Address book", an own
- * account's name over "Your account", or neither when nothing names it (frames pend-eth and us-pend-eth).
+ * The name of a send's recipient on Pending Send and the line under it, from its [notes]: an own account's name over "Your account", else an Address
+ * Book entry's name over "Address book", or neither when nothing names it (frames pend-eth and us-pend-eth). An own account comes first, as on the
+ * transaction page.
  */
 internal fun recipientOf(notes: AddressNotes?): Pair<String?, String?> {
     val entry = notes?.entry
     val own = notes?.internal
     return when {
-        entry != null -> entry.plainName() to EvmPendingSend.ADDRESS_BOOK
         own != null -> own.plainName() to YOUR_ACCOUNT
+        entry != null -> entry.plainName() to EvmPendingSend.ADDRESS_BOOK
         else -> null to null
     }
 }
