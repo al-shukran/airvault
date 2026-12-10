@@ -29,7 +29,9 @@ import app.airvault.abi.WhitelistParam
 import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.AlgorandNetwork
 import app.airvault.chains.algorand.Payment
+import app.airvault.chains.algorand.signer.AlgorandCancelShape
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
+import app.airvault.chains.algorand.signer.AlgorandRequestReview
 import app.airvault.chains.algorand.signer.toReview as algorandReview
 import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcOutputScript
@@ -822,10 +824,13 @@ private val CANCEL_ALGO_SIGNER = SigningAccount(name = "Algo 0", walletName = "A
  * The cancel that the approved frame lensly-algo draws (#2798), as the real [AlgorandRequestCheck] reviews it: 0 ALGO from the account to itself
  * on mainnet, at a fee of 0.01 ALGO, in the frame's rounds, with a lease whose base64 starts as the frame's (K7f2 Qm9x).
  */
-private fun cancelAlgoSample(): Review {
+private fun cancelAlgoSample(): Review = algoReviewOf(cancelAlgoTxn()).algorandReview()
+
+/** The cancel of the frames lensly-algo and presign-algo: 0 ALGO from [CANCEL_ALGO_SIGNER] to itself, at 0.01 ALGO, in the frames' lease and rounds. */
+private fun cancelAlgoTxn(): Payment {
     val signer = AlgoAddress.decode(CANCEL_ALGO_SIGNER.address)
     val network = AlgorandNetwork.MAINNET
-    val txn = Payment(
+    return Payment(
         sender = signer,
         fee = 10_000UL,
         firstValid = 47_811_340UL,
@@ -840,17 +845,35 @@ private fun cancelAlgoSample(): Review {
         amount = 0UL,
         closeTo = null,
     )
-    val checked = AlgorandRequestCheck.checkSigner(AlgoTxnEncoder.encodePayment(txn), 0, signer)
-    return assertIs<AlgorandRequestCheck.Result.Ok>(checked).review.algorandReview()
+}
+
+/** [txn] as the real [AlgorandRequestCheck] reviews it for account 0, [CANCEL_ALGO_SIGNER]. */
+private fun algoReviewOf(txn: Payment): AlgorandRequestReview {
+    val checked = AlgorandRequestCheck.checkSigner(AlgoTxnEncoder.encodePayment(txn), 0, AlgoAddress.decode(CANCEL_ALGO_SIGNER.address))
+    return assertIs<AlgorandRequestCheck.Result.Ok>(checked).review
+}
+
+/** The receiver of the send the approved frame presign-algo draws: the Algorand SDK vectors' receiver (the frame's address is drawn, not derived). */
+private const val PRESIGN_ALGO_RECIPIENT = "c11dff7e9149041e8555aa0fccb8226f48731d74ec4507c43213e1b705f5615d"
+
+/**
+ * The send that the approved frame presign-algo draws (#2806): 18,000 ALGO from [CANCEL_ALGO_SIGNER] at the minimum fee, in the lease and rounds of
+ * its cancel ([cancelAlgoTxn]), as the real [AlgorandRequestCheck] reviews both, shown as the sign ports show them.
+ */
+private fun presignAlgoSample(): Review {
+    val cancelTxn = cancelAlgoTxn()
+    val send = algoReviewOf(cancelTxn.copy(receiver = hexOf(PRESIGN_ALGO_RECIPIENT), amount = 18_000_000_000UL, fee = 1_000UL))
+    val cancel = checkNotNull(AlgorandCancelShape.of(send, algoReviewOf(cancelTxn)))
+    return AlgorandCancelShape.shownIn(send.algorandReview(), cancel, CANCEL_ALGO_SIGNER.name)
 }
 
 private fun hexOf(hex: String): ByteArray = ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
 /** The Algorand cancel review as the approved frame lensly-algo draws it: the app names the account Algo 0. */
 @Composable
-private fun CancelAlgoReviewScreen() {
+private fun CancelAlgoReviewScreen(review: Review = cancelAlgoSample(), signsBoth: Boolean = false) {
     ReviewScreen(
-        review = cancelAlgoSample(),
+        review = review,
         signer = CANCEL_ALGO_SIGNER,
         addressNotes = mapOf(
             addressKeyOf(CANCEL_ALGO_SIGNER.address) to AddressNotes(InternalAccount(displayName = null, autoName = "Algo 0", label = null), entry = null),
@@ -858,6 +881,7 @@ private fun CancelAlgoReviewScreen() {
         addressChain = ALGORAND_FAMILY,
         onApprove = {},
         onReject = {},
+        signsBoth = signsBoth,
     )
 }
 
@@ -1345,6 +1369,23 @@ class SignScreenshotTest {
     @Test
     fun presignSolStress() = compose.snapshotStressWith("presign_sol_stress", { withClock { scrollToEnd() } }) {
         CancelSolReviewScreen(review = presignSolSample(), signsBoth = true)
+    }
+
+    // The approved frame presign-algo (#2806): an Algorand send with the cancel Lensly signs with it, scrolled to the cancel's section, at the phone
+    // size and at 360 dp, font 1.3.
+    @Test
+    fun presignAlgo() = compose.snapshotFramed("presign_algo", REVIEW_FRAME, 1f, {}) {
+        CancelAlgoReviewScreen(review = presignAlgoSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignAlgoEnd() = compose.snapshotFramed("presign_algo_end", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing(AlgorandCancelShape.HEADING) } }) {
+        CancelAlgoReviewScreen(review = presignAlgoSample(), signsBoth = true)
+    }
+
+    @Test
+    fun presignAlgoStress() = compose.snapshotStressWith("presign_algo_stress", { withClock { scrollToEnd() } }) {
+        CancelAlgoReviewScreen(review = presignAlgoSample(), signsBoth = true)
     }
 
     @Test

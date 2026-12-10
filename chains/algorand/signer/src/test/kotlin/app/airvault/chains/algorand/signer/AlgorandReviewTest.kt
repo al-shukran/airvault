@@ -69,9 +69,9 @@ class AlgorandReviewTest {
         assetSender = null,
     )
 
-    private fun reviewOf(txn: AlgoTxn, origin: String? = null): Review = AlgorandRequestReview(
+    private fun reviewOf(txn: AlgoTxn, origin: String? = null, signer: ByteArray = sender): Review = AlgorandRequestReview(
         accountIndex = 0,
-        signer = sender,
+        signer = signer,
         txn = txn,
         network = network,
         signData = ByteArray(0),
@@ -301,6 +301,27 @@ class AlgorandReviewTest {
         val review = reviewOf(payment(receiver = sender, amount = 0UL))
 
         assertEquals(emptyList(), review.codes())
+        assertEquals(emptyList(), review.facts)
+    }
+
+    /**
+     * The cancel shape needs the signing account as the sender and no rekey (#3289). The check refuses both shapes before a review is built, so these
+     * reviews are built directly: neither shows the cancel caution or its facts, should a refusal before it ever be weakened.
+     */
+    @Test
+    fun aCancelShapeFromAnotherSenderIsNotACancel() {
+        val other = ByteArray(32) { 3 }
+        val review = reviewOf(cancel().copy(receiver = other), signer = other)
+
+        assertTrue("algorand.cancel" !in review.codes())
+        assertEquals(emptyList(), review.facts)
+    }
+
+    @Test
+    fun aCancelShapeThatRekeysIsNotACancel() {
+        val review = reviewOf(cancel().copy(rekeyTo = ByteArray(32) { 6 }))
+
+        assertTrue("algorand.cancel" !in review.codes())
         assertEquals(emptyList(), review.facts)
     }
 
