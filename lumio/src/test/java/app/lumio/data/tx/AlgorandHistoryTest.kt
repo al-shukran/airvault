@@ -148,11 +148,12 @@ class AlgorandHistoryTest {
     }
 
     @Test
-    fun aPendingRowNoAttemptNamesStaysPending() = runBlocking {
+    fun aPendingRowNoAttemptNamesIsRemovedSinceNothingCanEndIt() = runBlocking {
+        // Without its attempt the row has no last valid round, so no read could end it: it would stay Confirming for ever (#3355 review).
         store.put(listOf(pending(1)))
         val provider = indexer()
         provider.outcomes.add(AlgorandTxPage(10_000L, null, emptyList()))
         history(this, provider).refresh(net, me)
-        assertEquals(TxStatus.PENDING, store.tx(me, pending(1).id)?.status)
+        assertEquals(null, store.tx(me, pending(1).id))
     }
 }

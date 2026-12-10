@@ -81,7 +81,19 @@ class AlgorandPendingRowTest {
     }
 
     @Test
-    fun aRowThatIsNoLongerPendingIsLeftAsItIs() = runBlocking {
+    fun aSecondBroadcastAnswerAfterTheWatchEndedTheRowLeavesItConfirmedWithItsFee() = runBlocking {
+        // The landed row is confirmed but not final, so the store would take a new pending row over it: only the guard keeps it (#3355 review).
+        store.recordAlgorandPending(plan, AlgorandAssets.native, txid)
+        store.recordAlgorandLanded(plan, txid)
+        store.recordAlgorandPending(plan, AlgorandAssets.native, txid)
+
+        val row = assertNotNull(store.tx(plan.fromAddress, txIdOf(ALGORAND_TESTNET, txid)))
+        assertEquals(TxStatus.CONFIRMED, row.status)
+        assertEquals(plan.fee, row.fee)
+    }
+
+    @Test
+    fun aSettledRowIsLeftAsItIs() = runBlocking {
         store.recordAlgorandPending(plan, AlgorandAssets.native, txid)
         val id = txIdOf(ALGORAND_TESTNET, txid)
         val confirmed = assertNotNull(store.tx(plan.fromAddress, id)).copy(status = TxStatus.CONFIRMED, confirmations = 1L, blockNumber = 9L)

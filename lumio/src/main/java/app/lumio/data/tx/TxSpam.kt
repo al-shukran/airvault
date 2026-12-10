@@ -16,7 +16,8 @@ enum class SpamReason { ZERO_VALUE, DUST, LOOKALIKE, NAME }
  *   address from the history;
  * - has a name or a symbol with a link or a call to action, "claim" or "visit" ([SpamReason.NAME]).
  *
- * An Algorand row with a fee is one the account sent and signed (an opt-in is a transfer of 0 to itself), so it is the account's own and never flagged.
+ * An Algorand row with a fee is one the account sent and signed (an opt-in is a transfer of 0 to itself), so it is the account's own and never flagged;
+ * so is a pending or Not Sent Algorand row, which only Lumio's own send writes.
  *
  * [knownCounterparties] are the addresses that the account has dealt with, and the caller reads them from the store, never from the transaction itself.
  */
@@ -28,8 +29,9 @@ class TxSpam(
     fun reasons(tx: LumioTx, knownCounterparties: Set<String>): Set<SpamReason> {
         val contract = tx.asset.contract ?: return emptySet()
         if (tx.network.testnet || isKnownToken(tx.network, contract) || isCustomToken(tx.network, contract)) return emptySet()
-        // Only the sender pays an Algorand fee, and only its signature moves its coin: a row with a fee is the account's own.
-        if (tx.network.isAlgo && tx.fee != null) return emptySet()
+        // Only the sender pays an Algorand fee, and only its signature moves its coin: a row with a fee is the account's own. The indexer lists only
+        // confirmed transactions, so a pending or Not Sent row is Lumio's own send, which has no fee yet or paid none.
+        if (tx.network.isAlgo && (tx.fee != null || tx.status != TxStatus.CONFIRMED)) return emptySet()
         return buildSet {
             if (tx.amount.signum() == 0) {
                 add(SpamReason.ZERO_VALUE)
