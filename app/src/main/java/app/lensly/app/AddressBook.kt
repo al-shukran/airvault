@@ -44,7 +44,7 @@ fun addressBookEntryOf(
     require(isValidDisplayName(shownName)) {
         "Enter a name of 1 to $DISPLAY_NAME_MAX_LENGTH characters, with no control, hidden or question mark character."
     }
-    require(!looksLikeAddressName(shownName)) { "Enter a name that does not look like an address." }
+    require(!looksLikeAddressName(shownName)) { ADDRESS_LIKE_NAME_REASON }
     val shownLabel = label.trim()
     require(shownLabel.isEmpty() || isValidProfileText(shownLabel)) { "Enter a label of up to $PROFILE_TEXT_MAX_LENGTH characters." }
     val shownNotes = notes.trim()

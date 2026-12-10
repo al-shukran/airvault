@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainName
 import app.lensly.app.plainNameOf
 import app.lensly.app.export.PairingPayload
@@ -228,7 +230,8 @@ private fun BookSections(book: BookDiff) {
 
 /**
  * A list of Address Book entries under [title], its eyebrow in [eyebrowColor]: each entry 12 dp above and below, with a hairline above every entry but the
- * first, its name, its network, and its full address 10 dp under them, the address all in ink2 when the entry is [removed]; then the [notes] of its place in the list.
+ * first, its name, its network, and its full address 10 dp under them, the address all in ink2 when the entry is [removed]; then, when its name reads as an
+ * address and its address shows in its place, a note that says so ([ADDRESS_LIKE_NAME_REASON], #3264); then the [notes] of its place in the list.
  */
 @Composable
 private fun BookSection(
@@ -252,6 +255,7 @@ private fun BookSection(
             addressChainLabel(entry.address)?.let { Text(text = it, style = ClearAirType.caption, color = palette.ink2) }
             Spacer(Modifier.height(BOOK_NOTE_GAP))
             ClearAirAddressGrid(address = entry.address, style = ADDRESS_LINE_STYLE, modifier = Modifier.fillMaxWidth(), dimmed = removed)
+            if (isAddressLikeName(entry.name)) BookNote(caption = ADDRESS_LIKE_NAME_REASON)
             notes(index)
         }
     }

@@ -177,6 +177,12 @@ fun looksLikeAddressName(name: String): Boolean {
 fun plainNameOrNull(name: String?, max: Int = PLAIN_NAME_MAX): String? =
     name?.let { plainNameOf(it, max) }?.takeIf { it.isNotEmpty() && !looksLikeAddressName(it) }
 
+/** Why a name that [looksLikeAddressName] is not used, shown where the name is typed or imported (#3264). */
+const val ADDRESS_LIKE_NAME_REASON = "This name looks like part of an address, so it is not used."
+
+/** Whether [plainNameOrNull] drops [name] because it [looksLikeAddressName], not because it is null or has nothing visible left. */
+fun isAddressLikeName(name: String?): Boolean = name?.let { plainNameOf(it) }?.let { it.isNotEmpty() && looksLikeAddressName(it) } == true
+
 /**
  * [name] set apart from the text around it, for a sentence such as "Send 1 ETH to <name> (0x1234 5678 …)". First-strong isolate and pop
  * directional isolate make an Arabic or Hebrew name read in its own direction without reordering the address or the words beside it. [name]
