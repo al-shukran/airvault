@@ -9,6 +9,7 @@ import app.lumio.evm.EvmReads
 import app.lumio.tokens.Erc20
 import java.math.BigInteger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -25,6 +26,9 @@ interface ApprovalReads {
 
     /** What [spender] may still take of [owner]'s [token] now, from an endpoint that holds block [minBlock]: one behind it answers from older state (#3179). */
     suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger
+
+    /** The Approval events of [owner] up to [toBlock] as an outside indexer holds them (#2762 D1): proposals only, never a result. */
+    suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog>
 }
 
 /** [ApprovalReads] through the app's EVM reads, at the priority of a screen the owner is looking at. */
@@ -36,6 +40,8 @@ class EvmApprovalReads(private val reads: EvmReads) : ApprovalReads {
 
     override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
         Erc20.allowanceOf(reads.heldCall(chain, token, Erc20.allowance(owner, spender), minBlock))
+
+    override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog> = reads.indexedApprovalLogs(chain, owner, toBlock)
 }
 
 /** One open approval: [spender] may take up to [allowance] of [owner]'s [token] on [chainId], as an allowance read answered it. Addresses in lower case. */
@@ -46,8 +52,11 @@ sealed interface ApprovalCheck {
     /** Not started yet. */
     data object Waiting : ApprovalCheck
 
-    /** Reading. */
-    data object Checking : ApprovalCheck
+    /**
+     * Reading. [found] are open approvals already shown open by an allowance read, from the pairs an indexer proposed (#2762 D1). The network can hold
+     * more, so they never stand for all of its approvals.
+     */
+    data class Checking(val found: List<ApprovalRow> = emptyList()) : ApprovalCheck
 
     /** Every block and every allowance was read: [rows] are all the open approvals of the checked tokens, and none when it is empty. */
     data class Done(val rows: List<ApprovalRow>) : ApprovalCheck
@@ -64,6 +73,10 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
  * windows: the first window is the whole range, a failed window is read again at half its size, a read window doubles the next one, and a failed
  * one-block window ends the network as [ApprovalCheck.Incomplete]. Each token and spender an event named, and each one the cache named, gets an
  * allowance read from an endpoint that holds the head; an allowance above 0 is a row. Any failure leaves the network incomplete, never with fewer rows.
+ *
+ * Meanwhile an outside indexer is asked for each owner's Approval events (#2762 D1). It only proposes: a pair it names on a checked token is shown as
+ * found while the network is still read, and only once an allowance read over RPC shows it above 0. Its pairs never enter the cache, the result or the
+ * decision that a network is complete. A failed indexer read, or one still running when the event read ends, leaves the check as it is without it.
  */
 class ApprovalScan(private val reads: ApprovalReads, private val cache: ApprovalCache) {
     /** The state of every network of [targets], sent again each time one changes. Networks are checked at the same time. */
@@ -78,25 +91,60 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         send(states.toMap())
         for (target in targets) {
             launch {
-                set(target.chain.chainId, ApprovalCheck.Checking)
-                set(target.chain.chainId, network(target.chain, target.tokens, owners))
+                set(target.chain.chainId, ApprovalCheck.Checking())
+                set(target.chain.chainId, network(target.chain, target.tokens, owners) { found -> set(target.chain.chainId, ApprovalCheck.Checking(found)) })
             }
         }
     }
 
-    /** The check of one network: [ApprovalCheck.Done] or [ApprovalCheck.Incomplete]. */
-    suspend fun network(chain: EvmChain, tokens: List<String>, owners: List<String>): ApprovalCheck = try {
-        checked(chain, tokens.map { it.lowercase() }.distinct().sorted(), owners.map { it.lowercase() }.distinct())
+    /** The check of one network: [ApprovalCheck.Done] or [ApprovalCheck.Incomplete]. [found] gets the rows the indexer's pairs showed open, if any. */
+    suspend fun network(chain: EvmChain, tokens: List<String>, owners: List<String>, found: suspend (List<ApprovalRow>) -> Unit = {}): ApprovalCheck = try {
+        val sortedTokens = tokens.map { it.lowercase() }.distinct().sorted()
+        val distinctOwners = owners.map { it.lowercase() }.distinct()
+        if (sortedTokens.isEmpty() || distinctOwners.isEmpty()) {
+            ApprovalCheck.Done(emptyList())
+        } else {
+            coroutineScope {
+                val head = reads.head(chain)
+                val proposals = launch { propose(chain, sortedTokens, distinctOwners, head, found) }
+                checked(chain, sortedTokens, distinctOwners, head).also { proposals.cancel() }
+            }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         ApprovalCheck.Incomplete
     }
 
-    private suspend fun checked(chain: EvmChain, tokens: List<String>, owners: List<String>): ApprovalCheck {
-        if (tokens.isEmpty() || owners.isEmpty()) return ApprovalCheck.Done(emptyList())
+    /**
+     * The indexer's pairs of [owners] on [tokens] that an allowance read at [head] shows open, given to [found]. A pair on another token is left out, as
+     * the event read covers only [tokens]. Any failure gives no row for that owner or pair; it never fails the network.
+     */
+    private suspend fun propose(chain: EvmChain, tokens: List<String>, owners: List<String>, head: Long, found: suspend (List<ApprovalRow>) -> Unit) {
+        val checked = tokens.toSet()
+        val pairs = LinkedHashSet<Pair<String, ApprovalCandidate>>()
+        for (owner in owners) {
+            val logs = failSoft { reads.indexed(chain, owner, head) } ?: continue
+            logs.filter { it.owner == owner && it.token in checked }.forEach { pairs += owner to ApprovalCandidate(it.token, it.spender) }
+        }
+        val rows = pairs.mapNotNull { (owner, candidate) ->
+            val allowance = failSoft { reads.allowance(chain, candidate.token, owner, candidate.spender, minBlock = head) }
+            if (allowance != null && allowance.signum() > 0) ApprovalRow(chain.chainId, candidate.token, owner, candidate.spender, allowance) else null
+        }
+        if (rows.isNotEmpty()) found(rows)
+    }
+
+    /** [read]'s value, or null when it fails. Cancellation still ends the caller. */
+    private inline fun <T> failSoft(read: () -> T): T? = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private suspend fun checked(chain: EvmChain, tokens: List<String>, owners: List<String>, head: Long): ApprovalCheck {
         val hash = ApprovalCache.tokensHash(tokens)
-        val head = reads.head(chain)
         // The last blocks are read again next time, as a reorganisation can still replace them.
         val settled = head - TxStore.finalityOf(NetworkId(Networks.evm(chain.chainId), chain.testnet))
         // A cache entry of another token set restarts its owner at block 0.

@@ -101,7 +101,10 @@ class JsonRpcTest {
 
     @Test
     fun aJsonRpcErrorIsFatal() {
-        assertTrue(refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nope"}}""").build()) is ProviderError.Fatal)
+        val failure = refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nope"}}""").build())
+        assertTrue(failure is ProviderError.Fatal)
+        // #2806 T5: only this kind, the node's own refusal, is final for a stored cancel's bytes.
+        assertTrue(failure is ProviderError.JsonRpcError)
     }
 
     @Test
@@ -109,6 +112,7 @@ class JsonRpcTest {
         for (message in listOf("insufficient funds for gas * price + value: balance 0", "Signer had insufficient balance")) {
             val failure = refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"$message"}}""").build())
             assertTrue(failure is ProviderError.Fatal)
+            assertTrue(failure !is ProviderError.JsonRpcError)
             assertEquals(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE, failure.message)
         }
     }

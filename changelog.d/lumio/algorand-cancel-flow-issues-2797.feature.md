@@ -1,0 +1,1 @@
+Cancel This Send on the sent screen of a pending ALGO or asset send opens the cancel: a review of a 0 ALGO payment to the same account in the send's lease and rounds, at ten times the network's minimum fee, Show This Cancel to Lensly, and a scan of Lensly's reply that sends the cancel the moment it is read.

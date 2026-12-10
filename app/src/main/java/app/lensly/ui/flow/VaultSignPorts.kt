@@ -217,8 +217,12 @@ internal class VaultSignPorts(
 
     override suspend fun scan(parts: List<String>): ScanReply = withContext(Dispatchers.IO) { parser.scan(parts) }
 
+    /** An App whose record cannot be read is refused as the wallet that cannot be read always was, and is never offered as an install (#3045). */
     override suspend fun isInstalled(walletId: String, app: WalletApp): Boolean = withContext(Dispatchers.IO) {
-        readWallet { session -> app in WalletStore(session).installedApps(walletId) }
+        readWallet { session ->
+            val store = WalletStore(session)
+            if (app in store.meta(walletId)?.unreadableApps.orEmpty()) null else app in store.installedApps(walletId)
+        }
     }
 
     override suspend fun canInstall(walletId: String, app: WalletApp): Boolean = withContext(Dispatchers.IO) {

@@ -2,9 +2,8 @@ package app.lumio.ui.screenshot
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -99,22 +98,24 @@ class PairScreensScreenshotTest {
     }
 
     /**
-     * The camera's picture in the frame: Lensly's code on a white card, turned four degrees and set 22.5 dp right of and 5 dp below the camera's
-     * centre. Off the device the camera has no picture, so the Onboarding goldens draw this sample in its place.
+     * The camera's picture in the frame: Lensly's code on a white card of 192 x 168 dp, turned three degrees and set 20.3 dp right of and 2.9 dp below
+     * the camera's centre. Its code is 167 dp wide, so the dark modules sit where frame p1-22 draws them. Off the device the camera has no picture,
+     * so the Onboarding goldens draw this sample in its place.
      */
     @Composable
     private fun SampleCode(modifier: Modifier) {
         Box(modifier = modifier) {
-            Column(
+            Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset(x = 22.5.dp, y = 5.dp)
-                    .graphicsLayer { rotationZ = -4f }
+                    .offset(x = 20.3.dp, y = 2.9.dp)
+                    .graphicsLayer { rotationZ = -3f }
+                    .size(width = 192.dp, height = 168.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
-                    .padding(horizontal = 18.dp, vertical = 7.dp),
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
             ) {
-                AnimatedQr(parts = listOf("LUMIO PAIR SAMPLE"), modifier = Modifier.width(152.dp))
+                AnimatedQr(parts = listOf("LUMIO PAIR SAMPLE"), modifier = Modifier.width(167.dp))
             }
         }
     }

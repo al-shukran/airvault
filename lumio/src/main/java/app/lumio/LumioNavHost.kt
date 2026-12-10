@@ -57,6 +57,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.send.algorand.AlgorandAddAssetRoute
 import app.lumio.send.algorand.AlgorandAssets
+import app.lumio.send.algorand.AlgorandCancelRoute
 import app.lumio.send.algorand.AlgorandSendRoute
 import app.lumio.send.solana.SolanaAssets
 import app.lumio.send.solana.SolanaSendRoute
@@ -124,6 +125,9 @@ internal object LumioRoute {
     const val SETTINGS_ADD_NETWORK = "settings/networks/add"
     const val SETTINGS_WALLETS = "settings/wallets"
     const val SETTINGS_ADDRESSES = "settings/addresses"
+
+    /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
+    const val SETTINGS_APPROVALS = "settings/approvals"
     const val SETTINGS_SECURITY = "settings/security"
     const val SETTINGS_ABOUT = "settings/about"
 
@@ -318,6 +322,12 @@ internal object LumioRoute {
     /** The route of the cancel of the send [sendId] from [account] of [walletId], on the network [chainId]. */
     fun cancel(walletId: String, account: AccountId, chainId: Long, sendId: String): String =
         "cancel/$walletId/${account.caip10}/$sendId?$SEND_CHAIN_ARG=$chainId"
+
+    /** The cancel of the pending Algorand send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG], through its lease (#2797). */
+    const val ALGORAND_CANCEL = "algorand-cancel/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
+
+    /** The route of the cancel of the Algorand send [sendId] from [account] of [walletId]. */
+    fun algorandCancel(walletId: String, account: AccountId, sendId: String): String = "algorand-cancel/$walletId/${account.caip10}/$sendId"
 
     /** The arguments of a transaction's page: the account that the row is for, and the transaction's id. */
     const val TX_ACCOUNT_ARG = "account"
@@ -945,6 +955,26 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         account = entry.accountId(),
                         mode = selection.mode,
                         chainId = entry.arguments?.getLong(LumioRoute.SEND_CHAIN_ARG) ?: NO_CHAIN,
+                        sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
+                        onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.ALGORAND_CANCEL,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    AlgorandCancelRoute(
+                        navController = navController,
+                        gate = gate,
+                        mode = selection.mode,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        account = entry.accountId(),
                         sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                         onLock = { lock() },
                     )

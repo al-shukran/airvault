@@ -96,3 +96,4 @@ lumio	licences	Third-party licences	licences licences_loading
 lumio	pair_scan	Pair scan	pair_scan_idle pair_scan_reading
 lumio	pair_review	Pair review	pair_review pair_review_already_paired pair_review_update_accounts pair_review_book_new pair_review_book_changes pair_review_save_failed pair_review_bitcoin pair_review_bitcoin_light
 lumio	add_token	Add token	add_token
+lumio	token_approvals	Token Approvals	token_approvals_scanning token_approvals_list token_approvals_one token_approvals_none token_approvals_failed

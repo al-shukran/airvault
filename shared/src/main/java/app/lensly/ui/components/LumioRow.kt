@@ -26,8 +26,8 @@ private val ROW_HEIGHT = 64.dp
 private const val PRESSED_ROW_SCALE = 0.98f
 
 /**
- * A row of an island: an optional [leading] mark, a [title] with a [description] under it when given, the [trailing] content (an amount or a tag), and a
- * chevron when the row opens something ([onClick]). A long press calls [onLongClick] when it is set. The row scales to 0.98 while it is pressed,
+ * A row of an island: an optional [leading] mark, a [title] with a [description] under it when given and the [supporting] content under
+ * that, the [trailing] content (an amount or a tag), and a chevron when the row opens something ([onClick]). A long press calls [onLongClick] when it is set. The row scales to 0.98 while it is pressed,
  * and it has the default ripple. It is a button for accessibility when it is tappable. [titleModifier] is laid on the title, so a screen can move the
  * title to the next screen.
  */
@@ -41,6 +41,7 @@ fun LumioRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    supporting: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -78,6 +79,7 @@ fun LumioRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            supporting?.invoke()
         }
         if (trailing != null) {
             Spacer(Modifier.width(LenslySpacing.sm))

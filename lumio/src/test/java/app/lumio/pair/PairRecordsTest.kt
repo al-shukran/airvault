@@ -56,6 +56,24 @@ class PairRecordsTest {
     }
 
     @Test
+    fun aRecordWithoutNamesIsVersion8OfTheSameSizeAndHoldsNoName() {
+        val bytes = PairRecords.encodeMeta(PairRecords.Meta(0x12345678L, 1L, "Demo", "Demo", 2, listOf(null), emptyList(), emptyList(), noNames = true))
+        assertArrayEquals(hex("08" + META_6.drop(2)), bytes)
+        val read = PairRecords.decodeMeta(bytes)
+        assertTrue(read.noNames)
+        assertFalse(read.written1_1)
+        assertEquals(listOf<String?>(null), read.bitcoinNames)
+
+        val named = PairRecords.Meta(0x12345678L, 1L, "Demo", "Demo", 2, listOf("Cold"), emptyList(), emptyList())
+        assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(0x12345678L, 1L, "Demo", "Demo", 2, listOf("Cold"), emptyList(), emptyList(), noNames = true)) }.isFailure)
+        val refused = runCatching { PairRecords.decodeMeta(PairRecords.encodeMeta(named).also { it[0] = 8 }) }.exceptionOrNull()
+        assertTrue("a record without names that holds a name is refused", refused is IllegalArgumentException)
+        assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), signsCancel = true, noNames = true)) }.isFailure)
+        // A record that Lumio 1.1.0 wrote is read, never written back, even one with no Ethereum address.
+        assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), written1_1 = true)) }.isFailure)
+    }
+
+    @Test
     fun aRecordThatLumio1_1WroteReadsAsFalse() {
         val read = PairRecords.decodeMeta(hex(META_1_1))
         assertFalse(read.signsCancel)
@@ -64,7 +82,7 @@ class PairRecordsTest {
 
     @Test
     fun aRecordOfAnotherVersionIsRefused() {
-        for (version in listOf("05", "08")) {
+        for (version in listOf("05", "09")) {
             val refused = runCatching { PairRecords.decodeMeta(hex(version + META_6.drop(2))) }.exceptionOrNull()
             assertTrue("version $version is refused", refused is IllegalArgumentException)
         }

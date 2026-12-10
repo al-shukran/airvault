@@ -17,9 +17,11 @@ import app.lumio.evm.EvmSend
 import app.lumio.evm.PreparedSend
 import app.lumio.evmCancelCopyOf
 import app.lumio.ui.scan.ReplyReading
+import app.lumio.ui.send.AlgorandCancelCopy
 import app.lumio.ui.send.CANCEL_SCAN_BODY
 import app.lumio.ui.send.CANCEL_STEPS
 import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelCopy
 import app.lumio.ui.send.CancelReviewPage
 import app.lumio.ui.send.CancelSentPage
 import app.lumio.ui.send.EvmCancelCopy
@@ -37,7 +39,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The goldens of the EVM cancel flow (#2805), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme
  * and the light one: the cancel review of an ETH send and of a USDC send (cancel-eth, cancel-usdc), Show This Cancel to Lensly (cancel-qr), the scan
- * of Lensly's reply (cancel-scan) and Your Cancel Is on Its Way (csent-eth). Recorded with `record-goldens.yml`.
+ * of Lensly's reply (cancel-scan) and Your Cancel Is on Its Way (csent-eth); the review of the cancel Lensly signed with the send, as it is and
+ * with its fee low now (presign-cancel, presign-low, #2806); and the Algorand cancel review and sent page (cancel-algo, csent-algo, #2797), which
+ * have no Change Fee. Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -86,11 +90,28 @@ class CancelScreenshotTest {
         null,
     )
 
+    /** The frames' Algorand cancel: 18,000 ALGO from Algo 0, its lease, last valid round 47,812,340, and a fee of 0.01 ALGO. */
+    private fun algo(): AlgorandCancelCopy = AlgorandCancelCopy(
+        amount = "18,000 ALGO",
+        token = null,
+        attempt = 1,
+        sendFeeText = "0.001 ALGO",
+        recipient = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ",
+        recipientName = null,
+        ownName = "Algo 0",
+        lenslyName = null,
+        leaseStart = "K7f2 Qm9x",
+        lastValid = 47_812_340L,
+        cancelFee = "0.01 ALGO",
+        above = true,
+        network = "Algorand Mainnet",
+    )
+
     @Composable
-    private fun CancelReview(copy: EvmCancelCopy) = CancelReviewPage(
+    private fun CancelReview(copy: CancelCopy) = CancelReviewPage(
         copy = copy,
         onCancel = {},
-        onChangeFee = {},
+        onChangeFee = if (copy is EvmCancelCopy) ({}) else null,
         backLabel = "",
         offline = null,
         onBack = {},
@@ -129,8 +150,8 @@ class CancelScreenshotTest {
     )
 
     @Composable
-    private fun CancelSent() = CancelSentPage(
-        copy = eth(),
+    private fun CancelSent(copy: CancelCopy = eth()) = CancelSentPage(
+        copy = copy,
         signedAtMs = GOLDEN_CLOCK_MS + NINE_MINUTES_MS,
         sentAtMs = GOLDEN_CLOCK_MS + NINE_MINUTES_MS,
         explorerLabel = "View on Explorer",
@@ -209,6 +230,73 @@ class CancelScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun csentEthLargeFontLight() = compose.lumioSnapshot("csent_eth_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelSent() }
+
+    @Test
+    fun cancelAlgo() = compose.lumioSnapshot("cancel_algo") { CancelReview(algo()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelAlgoLight() = compose.lumioSnapshot("cancel_algo_light") { CancelReview(algo()) }
+
+    @Test
+    fun cancelAlgoLargeFont() = compose.lumioSnapshot("cancel_algo_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelReview(algo()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelAlgoLargeFontLight() = compose.lumioSnapshot("cancel_algo_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelReview(algo()) }
+
+    @Test
+    fun csentAlgo() = compose.lumioSnapshot("csent_algo") { CancelSent(algo()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun csentAlgoLight() = compose.lumioSnapshot("csent_algo_light") { CancelSent(algo()) }
+
+    @Test
+    fun csentAlgoLargeFont() = compose.lumioSnapshot("csent_algo_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelSent(algo()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun csentAlgoLargeFontLight() = compose.lumioSnapshot("csent_algo_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelSent(algo()) }
+
+    /** The cancel Lensly signed with the send at 14:02 (#2806, frame presign-cancel), or with blocks at 16 gwei, above its 14 gwei (frame presign-low). */
+    private fun presigned(blocksGwei: Long): EvmCancelCopy = evmCancelCopyOf(
+        cancel,
+        send(TxAsset(null, "ETH", "Ether", 18), BigInteger("4850000000000000000")),
+        "PulsarNova",
+        "PulsarNova #5",
+        null,
+        signedAtMs = GOLDEN_CLOCK_MS,
+        blocksTake = BigInteger.valueOf(blocksGwei * 1_000_000_000L),
+    )
+
+    @Test
+    fun presignCancel() = compose.lumioSnapshot("presign_cancel") { CancelReview(presigned(10)) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun presignCancelLight() = compose.lumioSnapshot("presign_cancel_light") { CancelReview(presigned(10)) }
+
+    @Test
+    fun presignCancelLargeFont() = compose.lumioSnapshot("presign_cancel_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelReview(presigned(10)) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun presignCancelLargeFontLight() = compose.lumioSnapshot("presign_cancel_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelReview(presigned(10)) }
+
+    @Test
+    fun presignLow() = compose.lumioSnapshot("presign_low") { CancelReview(presigned(16)) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun presignLowLight() = compose.lumioSnapshot("presign_low_light") { CancelReview(presigned(16)) }
+
+    @Test
+    fun presignLowLargeFont() = compose.lumioSnapshot("presign_low_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelReview(presigned(16)) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun presignLowLargeFontLight() = compose.lumioSnapshot("presign_low_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelReview(presigned(16)) }
 
     private companion object {
         /** The frames' cancel is signed and sent at 14:11, nine minutes after the golden clock's 14:02. */

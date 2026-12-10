@@ -306,7 +306,7 @@ class LumioCoverageScreenshotTest {
         val amount = BtcSend.maxAmountSats(btcAccount.watchOnly(), spendable, btcPlan.recipient, 12.0)!! - 330
         val plan = BtcSend.plan(btcAccount.watchOnly(), spendable, btcPlan.recipient, amount, 12.0)
         val rows = btcRows(plan, "Native SegWit", "m/84'/0'/0'")
-        assertEquals("Change of 330 sats was too small to send back, so it was added to the fee.", rows.single { it.label == "Effective Rate" }.note)
+        assertEquals("You chose 12.0 sat/vB. Change of 330 sats was too small to send back, so it was added to the fee.", rows.single { it.label == "Effective Rate" }.note)
         compose.lumioSnapshot("bitcoin_send_review_effective_rate") {
             SendReviewPage(
                 heading = AnnotatedString("Send ${btcText(plan.amountSats)} from Native SegWit to ${groupAddress(plan.recipient)}?"),

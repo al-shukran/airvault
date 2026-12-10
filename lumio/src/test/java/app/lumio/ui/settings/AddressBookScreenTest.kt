@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.airvault.core.model.AddressGroups
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,6 +50,20 @@ class AddressBookScreenTest {
         val inOrder = listOf("EXCHANGES · 1", "Testnet faucet", "FRIENDS · 2", "Alice", "Bob", "Cold storage")
         val tops = inOrder.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertTrue("Expected $inOrder top to bottom, found $tops", tops.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun aNameWithADirectionCharacterShowsPlainAndABlankNameShowsItsAddressInGroups() {
+        val spaced = ADDRESS_BOOK_COLD.copy(id = "5f0c2a1e-0006", name = "Bob\u202E")
+        val blank = ADDRESS_BOOK_ALICE.copy(id = "5f0c2a1e-0007", name = " \u202E ", group = "")
+        compose.setContent {
+            ClearAirTheme {
+                AddressBookScreen(entries = listOf(spaced, blank), offline = null, onEdit = {}, onBack = {}, onLock = {})
+            }
+        }
+
+        compose.onNodeWithText("Bob").assertIsDisplayed()
+        compose.onNodeWithText(AddressGroups.group(blank.address)).assertIsDisplayed()
     }
 
     @Test

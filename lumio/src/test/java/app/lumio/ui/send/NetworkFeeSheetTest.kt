@@ -25,6 +25,7 @@ import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
+import app.lumio.send.cancel.EvmFee
 import java.math.BigInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,6 +93,21 @@ class NetworkFeeSheetTest {
         FeeStop.entries.forEach { stop ->
             assertEquals(stop, stopOf(suggested, fieldsFor(suggested, stop)))
         }
+    }
+
+    /**
+     * #2805 T5 (Decision 2026-12-10): a stop is offered only when its fee cap and its priority fee each meet the replacement minimum. Slow is 99 gwei
+     * (priority fee 1 gwei), Normal 100 (2) and Fast 102 (4); each minimum below leaves out Slow by one field alone, then both stops below Fast.
+     */
+    @Test
+    fun onlyStopsWhoseFeeCapAndPriorityFeeEachMeetTheMinimumAreOffered() {
+        fun wei(gwei: String) = java.math.BigDecimal(gwei).movePointRight(9).toBigIntegerExact()
+
+        assertEquals(FeeStop.entries, offeredStops(suggested, null))
+        assertEquals(listOf(FeeStop.Normal, FeeStop.Fast), offeredStops(suggested, EvmFee(wei("99.5"), wei("0.5"))))
+        assertEquals(listOf(FeeStop.Normal, FeeStop.Fast), offeredStops(suggested, EvmFee(wei("1"), wei("1.5"))))
+        assertEquals(listOf(FeeStop.Slow, FeeStop.Normal, FeeStop.Fast), offeredStops(suggested, EvmFee(wei("99"), wei("1"))))
+        assertEquals(listOf(FeeStop.Fast), offeredStops(suggested, EvmFee(wei("100.000000001"), wei("2"))))
     }
 
     @Test

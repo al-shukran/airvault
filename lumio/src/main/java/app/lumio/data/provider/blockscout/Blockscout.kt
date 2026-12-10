@@ -5,6 +5,7 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.IndexedApprovalLogs
 import app.lumio.data.provider.Kind
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.OpKey
@@ -14,6 +15,8 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.Trait
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.provider.explorer.approvalLogsQuery
+import app.lumio.data.provider.explorer.explorerApprovalLogs
 import app.lumio.data.provider.explorer.explorerBalance
 import app.lumio.data.provider.explorer.explorerNormalTxs
 import app.lumio.data.provider.explorer.explorerTokenTxs
@@ -26,7 +29,8 @@ import okhttp3.HttpUrl
 import okhttp3.Request as HttpRequest
 
 /**
- * Blockscout as a DATA provider. It serves the native balance and the transaction history of each chain in [BASES] from that chain's hosted instance.
+ * Blockscout as a DATA provider. It serves the native balance, the transaction history and the indexed Approval events (#2762 D1) of each chain in
+ * [BASES] from that chain's hosted instance.
  * An optional API key goes in the `apikey` query parameter, as the Blockscout docs show.
  *
  * Sources for the history, read on 2026-11-16: https://docs.blockscout.com/devs/apis/rpc/account. It gives
@@ -53,7 +57,7 @@ class BlockscoutProvider(private val bases: Map<String, String> = BASES) : Provi
     override val traits: Set<Trait> = setOf(Trait.KEYLESS, Trait.KEY_OPTIONAL)
 
     override fun supports(net: NetworkId, op: OpKey, cfg: ProviderConfig): Boolean =
-        (op == Ops.EVM_NATIVE_BALANCE || op == Ops.EVM_TX_HISTORY) && instanceOf(net) != null
+        (op == Ops.EVM_NATIVE_BALANCE || op == Ops.EVM_TX_HISTORY || op == Ops.EVM_INDEXED_LOGS) && instanceOf(net) != null
 
     override fun defaultLimits(cfg: ProviderConfig): Limits = LIMITS
 
@@ -63,6 +67,7 @@ class BlockscoutProvider(private val bases: Map<String, String> = BASES) : Provi
         return when (req) {
             is NativeBalance -> balance(req, cfg, http) as T
             is AddressTxHistory -> txHistory(req, cfg, http) as T
+            is IndexedApprovalLogs -> explorerApprovalLogs(fetchText(http.noRedirects(), approvalLogs(req, cfg), banMs = null), req) as T
             else -> throw ProviderError.Unsupported()
         }
     }
@@ -101,6 +106,16 @@ class BlockscoutProvider(private val bases: Map<String, String> = BASES) : Provi
             .addQueryParameter("page", req.page.toString())
             .addQueryParameter("offset", req.offset.toString())
             .addQueryParameter("sort", "desc")
+            .apply { cfg.apiKey?.trim()?.takeIf { it.isNotEmpty() }?.let { addQueryParameter("apikey", it) } }
+            .build()
+        return HttpRequest.Builder().url(url).get().build()
+    }
+
+    /** `{instance}/api?module=logs&action=getLogs&...`: the Approval events of the owner as the instance indexes them (#2762 D1), with the key when one is set. */
+    private fun approvalLogs(req: IndexedApprovalLogs, cfg: ProviderConfig): HttpRequest {
+        val url = checkNotNull(instanceOf(req.net)).newBuilder()
+            .addPathSegment("api")
+            .approvalLogsQuery(req)
             .apply { cfg.apiKey?.trim()?.takeIf { it.isNotEmpty() }?.let { addQueryParameter("apikey", it) } }
             .build()
         return HttpRequest.Builder().url(url).get().build()
