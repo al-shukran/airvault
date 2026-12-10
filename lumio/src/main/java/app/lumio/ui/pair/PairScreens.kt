@@ -18,9 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
@@ -195,63 +198,88 @@ private fun AccountSection(title: String, accounts: List<DiffAccount>) {
 }
 
 /**
- * What saving changes in the Address Book, in the order Changed, New, Removed: one row per entry, with its name as the title and its network as the
- * caption, and its full address under it in the address style. A Changed row adds the old value that differs. The rest are counted on one line.
+ * What saving changes in the Address Book, in the order Changed, New, Removed, as the approved #1900 frame draws it: one entry per row, with its name,
+ * its network under it and its full address in the address style. The Changed eyebrow is in the caution colour; a Changed entry adds the old value
+ * that differs; a Removed entry's address is all in ink2, as it leaves the book. The rest are counted on one line.
  */
 @Composable
 private fun BookSections(book: BookDiff) {
     val palette = LocalClearAirPalette.current
     if (book.changed.isNotEmpty()) {
-        BookSection(title = "CHANGED · ${book.changed.size}", entries = book.changed.map { it.entry }) { index ->
+        BookSection(title = "CHANGED · ${book.changed.size}", entries = book.changed.map { it.entry }, eyebrowColor = palette.sparkText) { index ->
             val change = book.changed[index]
-            change.wasAddress?.let { address ->
-                BookNote(
-                    buildAnnotatedString {
-                        append("Was ")
-                        withStyle(ADDRESS_LINE_STYLE.toSpanStyle()) { append(AddressGroups.group(address)) }
-                    },
-                )
-            }
-            change.wasName?.let { name -> BookNote(buildAnnotatedString { append("Was named $name") }) }
+            change.wasAddress?.let { address -> BookNote(caption = "Was", address = AddressGroups.group(address)) }
+            change.wasName?.let { name -> BookNote(caption = "Was named $name") }
         }
     }
     if (book.new.isNotEmpty()) BookSection(title = "NEW · ${book.new.size}", entries = book.new)
-    if (book.removed.isNotEmpty()) BookSection(title = "REMOVED · ${book.removed.size}", entries = book.removed)
+    if (book.removed.isNotEmpty()) BookSection(title = "REMOVED · ${book.removed.size}", entries = book.removed, removed = true)
     if (book.unchanged > 0) {
         Text(
             text = "${book.unchanged} unchanged",
             style = ClearAirType.body,
             color = palette.ink2,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
+            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = BOOK_NOTE_GAP),
         )
     }
 }
 
-/** A list of Address Book entries under [title]: each with its name, network and full address, then the [notes] of its place in the list. */
+/**
+ * A list of Address Book entries under [title], its eyebrow in [eyebrowColor]: each entry 12 dp above and below, with a hairline above every entry but the
+ * first, its name, its network, and its full address 10 dp under them, all in ink2 when the entry is [removed]; then the [notes] of its place in the list.
+ */
 @Composable
-private fun BookSection(title: String, entries: List<AddressBookEntry>, notes: @Composable (Int) -> Unit = {}) {
-    ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+private fun BookSection(
+    title: String,
+    entries: List<AddressBookEntry>,
+    eyebrowColor: Color = LocalClearAirPalette.current.ink2,
+    removed: Boolean = false,
+    notes: @Composable (Int) -> Unit = {},
+) {
+    val palette = LocalClearAirPalette.current
+    ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = 22.dp, bottom = 2.dp, color = eyebrowColor)
     entries.forEachIndexed { index, entry ->
-        ClearAirRow(title = entry.name, description = addressChainLabel(entry.address), divider = index > 0)
-        ClearAirAddressGrid(
-            address = entry.address,
-            style = ADDRESS_LINE_STYLE,
-            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
-        )
-        notes(index)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ClearAirSpacing.gutter)
+                .drawBehind { if (index > 0) drawRect(color = palette.hairline, size = Size(size.width, 1.dp.toPx())) }
+                .padding(vertical = ClearAirSpacing.sm),
+        ) {
+            Text(text = entry.name, style = ClearAirType.rowTitle, color = palette.ink)
+            addressChainLabel(entry.address)?.let { Text(text = it, style = ClearAirType.caption, color = palette.ink2) }
+            Spacer(Modifier.height(BOOK_NOTE_GAP))
+            ClearAirAddressGrid(address = entry.address, style = ADDRESS_LINE_STYLE, modifier = Modifier.fillMaxWidth(), dimmed = removed)
+            notes(index)
+        }
     }
 }
 
-/** The old value of a Changed entry, under its address. */
+/**
+ * The old value of a Changed entry, 10 dp under its address: [caption] on its own line, then the old [address] when there is one, in ink2, 12 dp behind a
+ * 2 dp hairline rule on the start side.
+ */
 @Composable
-private fun BookNote(text: AnnotatedString) {
-    Text(
-        text = text,
-        style = ClearAirType.body,
-        color = LocalClearAirPalette.current.ink2,
-        modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
-    )
+private fun BookNote(caption: String, address: String? = null) {
+    val palette = LocalClearAirPalette.current
+    Column(
+        modifier = Modifier
+            .padding(top = BOOK_NOTE_GAP)
+            .fillMaxWidth()
+            .drawBehind {
+                val rule = 2.dp.toPx()
+                val x = if (layoutDirection == LayoutDirection.Rtl) size.width - rule else 0f
+                drawRect(color = palette.hairline, topLeft = Offset(x, 0f), size = Size(rule, size.height))
+            }
+            .padding(start = 14.dp),
+    ) {
+        Text(text = caption, style = ClearAirType.caption, color = palette.ink2)
+        address?.let { Text(text = it, style = ADDRESS_LINE_STYLE, color = palette.ink2) }
+    }
 }
+
+/** The space above a Changed entry's old value, above an entry's address, and above the unchanged count, as the approved #1900 frame sets them. */
+private val BOOK_NOTE_GAP = 10.dp
 
 /** The name of the Lensly app that holds the accounts of [chain], as the rows above name it. */
 private fun appOf(chain: PairChain): String = when (chain) {

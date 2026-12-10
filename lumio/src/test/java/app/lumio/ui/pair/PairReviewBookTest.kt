@@ -63,7 +63,8 @@ class PairReviewBookTest {
         // The changed entry: its kept name, its network, its new address in full, and the address it had.
         compose.onNodeWithText("Exchange deposit").assertExists()
         compose.onNodeWithText(AddressGroups.group(ATTACKER)).assertExists()
-        compose.onNodeWithText("Was ${AddressGroups.group(storedDeposit.address)}").assertExists()
+        compose.onNodeWithText("Was").assertExists()
+        compose.onNodeWithText(AddressGroups.group(storedDeposit.address)).assertExists()
         compose.onNodeWithText("Landlord").assertExists()
         compose.onNodeWithText(AddressGroups.group(added.address)).assertExists()
         compose.onNodeWithText("Cold storage").assertExists()
