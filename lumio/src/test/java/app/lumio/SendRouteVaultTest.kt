@@ -1,6 +1,7 @@
 package app.lumio
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
@@ -13,11 +14,19 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.printToString
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.core.model.AccountId
+import app.lensly.DebugBtcFixture
 import app.lensly.app.VaultGate
+import app.lensly.app.export.partsOf
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
@@ -27,6 +36,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
@@ -132,6 +142,46 @@ class SendRouteVaultTest {
         assertFalse(shown(SAME_SENTENCE), "The page says Lensly shows this same sentence, which names the account by its paired name.")
     }
 
+    /**
+     * Decision 2026-12-10 (#3346): Cancel Send on "This Signature Is for a Different Send" leaves the send, back to where it started. Lensly's reply
+     * was read there, so the page "Lensly Didn't Sign", which says no signature reached Lumio, never shows.
+     */
+    @Test
+    fun cancelSendAfterASignatureForAnotherSendLeavesTheSend() {
+        DebugBtcFixture.take()
+        lateinit var nav: NavHostController
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    nav = rememberNavController()
+                    NavHost(nav, startDestination = START) {
+                        composable(START) { Text(START) }
+                        composable(SEND) { sendRouteOf(wallet, nav) }
+                    }
+                    LaunchedEffect(Unit) { nav.navigate(SEND) }
+                }
+            }
+        }
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Next: Scan Lensly's Reply") }
+        // A signature that answers another request: the send's own request ID is random, so this one is never it.
+        val reply = partsOf(EthSignatureEncoder.encode(ByteArray(16) { 7 }, ByteArray(65) { 1 })).joinToString(" ")
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("This Signature Is for a Different Send") }
+
+        compose.onNodeWithText("Cancel Send").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { nav.currentDestination?.route == START }
+        compose.waitForIdle()
+        assertFalse(shown("Lensly Didn't Sign"), "A cancel after Lensly's reply was read says Lensly did not sign.")
+        DebugBtcFixture.take()
+    }
+
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
@@ -153,19 +203,24 @@ class SendRouteVaultTest {
     private fun showSend(wallet: OpenWallet) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
-                SendRoute(
-                    navController = rememberNavController(),
-                    gate = wallet.gate,
-                    walletId = wallet.walletId,
-                    account = wallet.accountId,
-                    mode = NetworkMode.TESTNET,
-                    chainId = SEPOLIA_ID,
-                    initialContract = null,
-                    scanFirst = false,
-                    onLock = {},
-                )
+                sendRouteOf(wallet, rememberNavController())
             }
         }
+    }
+
+    @Composable
+    private fun sendRouteOf(wallet: OpenWallet, navController: NavHostController) {
+        SendRoute(
+            navController = navController,
+            gate = wallet.gate,
+            walletId = wallet.walletId,
+            account = wallet.accountId,
+            mode = NetworkMode.TESTNET,
+            chainId = SEPOLIA_ID,
+            initialContract = null,
+            scanFirst = false,
+            onLock = {},
+        )
     }
 
     /** Types the recipient, goes on to the Amount page and types an amount the account holds. */
@@ -220,6 +275,8 @@ class SendRouteVaultTest {
         const val WAIT_MS = 10_000L
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        const val START = "start"
+        const val SEND = "send"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
