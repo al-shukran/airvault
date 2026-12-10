@@ -35,7 +35,8 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
      * refused here, since Lensly signs only transactions. A transaction that a rule of the check refuses from the transaction alone
      * ([AlgorandRequestCheck.requestOnlyRefusal]) is [AlgorandDecoded.Rejected] with that rule's reason, so no key is opened for it (#2887). So is
      * a request whose header does not name exactly one signer on the request's own path, which [sign] refuses from the request and its header
-     * alone (#3060). A path that is not m/44'/283'/N'/0/0 is already refused by [AlgoSignRequest.decode].
+     * alone (#3060). A path that is not m/44'/283'/N'/0/0 is already refused by [AlgoSignRequest.decode]. The cancel the request carries (#2806)
+     * is read here too, and one that does not read, or that those rules refuse, refuses the whole request with the reader's fallback sentence.
      */
     override fun decode(request: AppRequest): AlgorandDecoded {
         val algo = when (val decoded = AlgoSignRequest.decode(request.body)) {
@@ -51,7 +52,13 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
             return AlgorandDecoded.Rejected(AlgorandRefusals.shown(e.message))
         }
         AlgorandRequestCheck.requestOnlyRefusal(txn)?.let { return AlgorandDecoded.Rejected(it) }
-        return AlgorandDecoded.Ok(request, algo, txn)
+        val cancel = try {
+            AlgorandCancelShape.read(algo)
+        } catch (e: AlgoTxnException) {
+            return AlgorandDecoded.Rejected(READER_FALLBACK)
+        }
+        if (cancel != null && AlgorandRequestCheck.requestOnlyRefusal(cancel) != null) return AlgorandDecoded.Rejected(READER_FALLBACK)
+        return AlgorandDecoded.Ok(request, algo, txn, cancel)
     }
 
     /**
@@ -59,6 +66,10 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
      * The transaction is checked under the same rules as its review: the key must be the transaction's sender, and the transaction must not rekey,
      * clawback or name another network. The signature covers "TX" followed by the bytes [AlgoSigned] builds from the review's signed fields.
      * Every refusal that does not need the account's public key runs before that key is read.
+     *
+     * A request that carries a cancel (#2806) gets the cancel signed with the same key, in the same answer, only when [AlgorandCancelShape.of]
+     * finds it to be the cancel of this transaction for the same account, and the approved review shows it; otherwise the whole request is refused
+     * with the reader's fallback sentence before any signature is made.
      */
     override fun sign(decoded: AlgorandDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
@@ -84,14 +95,43 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
             throw IllegalArgumentException(READER_FALLBACK, e)
         }
         require(signed.contentEquals(algo.signData)) { READER_FALLBACK }
+        val cancel = cancelOf(ok, review, approval, index, account)
         val signature = keys.signEd25519(Curve.ED25519_BIP32, path, bytesToSign(signed))
-        return SignResponse(AlgoSignResponse.UR_TYPE, AlgoSignResponse.cbor(algo.requestId, signature, account))
+        val cancelSignature = cancel?.let { keys.signEd25519(Curve.ED25519_BIP32, path, bytesToSign(it)) }
+        return SignResponse(AlgoSignResponse.UR_TYPE, AlgoSignResponse.cbor(algo.requestId, signature, account, cancelSignature))
     }
+}
+
+/**
+ * The bytes of the cancel that [decoded] carries (#2806), checked before any signature is made, or null when it carries none. [AlgorandSigner.decode]
+ * read it before any key was opened, so no byte is read here (#1910). It must pass the check under the account [index] whose key is [key], be the
+ * cancel of the transaction that [send] reviews ([AlgorandCancelShape.of]), be shown by [approval]'s review, and be signed as its review's fields
+ * spell it out, or the whole request is refused with the reader's fallback sentence.
+ */
+private fun cancelOf(decoded: AlgorandDecoded.Ok, send: AlgorandRequestReview, approval: Approval, index: Int, key: ByteArray): ByteArray? {
+    val bytes = decoded.algo.cancelSignData ?: return null
+    val txn = decoded.cancel ?: throw IllegalArgumentException(READER_FALLBACK)
+    val checked = AlgorandRequestCheck.checkSigner(bytes, txn, index, key)
+    val cancel = (checked as? AlgorandRequestCheck.Result.Ok)?.review?.let { AlgorandCancelShape.of(send, it) } ?: throw IllegalArgumentException(READER_FALLBACK)
+    require(AlgorandCancelShape.isShownIn(approval.review, cancel)) { READER_FALLBACK }
+    val signed = try {
+        AlgoSigned(cancel.signedFields()).bytes
+    } catch (e: AlgoTxnException) {
+        throw IllegalArgumentException(READER_FALLBACK, e)
+    }
+    require(signed.contentEquals(bytes)) { READER_FALLBACK }
+    return signed
 }
 
 /** An Algorand request read before any key is opened. A refusal of the read is kept as its reason, which [AlgorandSigner.sign] throws. */
 sealed interface AlgorandDecoded {
-    class Ok(val request: AppRequest, val algo: AlgoSignRequest, val txn: AlgoTxn) : AlgorandDecoded
+    class Ok(
+        val request: AppRequest,
+        val algo: AlgoSignRequest,
+        val txn: AlgoTxn,
+        /** The cancel the request carries (#2806), read before any key is opened, or null when it carries none. */
+        val cancel: AlgoTxn? = null,
+    ) : AlgorandDecoded
 
     class Rejected(val reason: String) : AlgorandDecoded
 }
