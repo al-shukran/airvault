@@ -124,6 +124,9 @@ internal object LumioRoute {
     const val SETTINGS_ADD_NETWORK = "settings/networks/add"
     const val SETTINGS_WALLETS = "settings/wallets"
     const val SETTINGS_ADDRESSES = "settings/addresses"
+
+    /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
+    const val SETTINGS_APPROVALS = "settings/approvals"
     const val SETTINGS_SECURITY = "settings/security"
     const val SETTINGS_ABOUT = "settings/about"
 
