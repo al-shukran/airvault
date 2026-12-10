@@ -354,7 +354,8 @@ internal fun clockOf(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Stri
  * One outcome page of a send that did not go through: Lensly Didn't Sign, the signature for another send, or a failed broadcast. [failed] draws the
  * mark as a rose outlined alert, and otherwise as a quiet info mark. [body] says where the money is, and [notes] say what happened and what to do.
  * [detail] is the network's own words, when there are any: the first note folds them under Technical Details, closed until the owner opens it.
- * [primary] and [secondary] are the page's actions. The page closes with the X, as the mock's failure page does.
+ * [primary] and [secondary] are the page's actions. The page closes with the X, as the mock's failure page does. [bodyAddress], when the body names an
+ * address in its groups of four, sets that address in the mono face.
  */
 @Composable
 fun SendOutcomePage(
@@ -374,6 +375,7 @@ fun SendOutcomePage(
     noteMinHeights: List<Dp> = emptyList(),
     glyph: ClearAirGlyph? = null,
     primaryIcon: ClearAirGlyph? = null,
+    bodyAddress: String? = null,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -413,7 +415,7 @@ fun SendOutcomePage(
             fontSize = 24.sp,
         )
         Text(
-            text = body,
+            text = bodyAddress?.let { sentenceWithAddress(body, it) } ?: AnnotatedString(body),
             style = ClearAirType.body,
             color = palette.ink,
             textAlign = TextAlign.Center,

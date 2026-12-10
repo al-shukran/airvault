@@ -15,6 +15,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
+import app.lumio.approvals.ApprovalKey
 import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.core.vault.VaultSession
@@ -219,6 +220,24 @@ internal fun NavGraphBuilder.settingsPageRoutes(
     }
     lumioComposable(LumioRoute.SETTINGS_APPROVALS) {
         LumioBackdrop(selection) { TokenApprovalsRoute(navController = navController, gate = gate, selection = selection, onLock = onLock) }
+    }
+    lumioComposable(
+        route = LumioRoute.SETTINGS_REVOKE,
+        arguments = listOf(
+            navArgument(LumioRoute.REVOKE_CHAIN_ARG) { type = NavType.LongType },
+            navArgument(LumioRoute.REVOKE_TOKEN_ARG) { type = NavType.StringType },
+            navArgument(LumioRoute.REVOKE_OWNER_ARG) { type = NavType.StringType },
+            navArgument(LumioRoute.REVOKE_SPENDER_ARG) { type = NavType.StringType },
+        ),
+    ) { entry ->
+        val args = entry.arguments
+        val key = ApprovalKey(
+            chainId = args?.getLong(LumioRoute.REVOKE_CHAIN_ARG) ?: 0L,
+            token = args?.getString(LumioRoute.REVOKE_TOKEN_ARG).orEmpty().lowercase(),
+            owner = args?.getString(LumioRoute.REVOKE_OWNER_ARG).orEmpty().lowercase(),
+            spender = args?.getString(LumioRoute.REVOKE_SPENDER_ARG).orEmpty().lowercase(),
+        )
+        LumioBackdrop(selection) { RevokeRoute(navController = navController, gate = gate, mode = selection.mode, key = key, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_SECURITY) {
         LumioBackdrop(selection) { SecuritySettingsRoute(navController = navController, gate = gate, lockChoices = lockChoices, onLock = onLock) }

@@ -26,6 +26,7 @@ import app.lumio.pair.FirstSyncImports
 import app.lumio.pair.PairedWallets
 import app.lumio.portfolio.ActivityPage
 import app.lumio.portfolio.PortfolioBoard
+import app.lumio.approvals.RevokeWatches
 import app.lumio.send.ArrivalNotice
 import app.lumio.send.NoArrivalNotice
 import app.lumio.send.SendArrivals
@@ -172,6 +173,9 @@ class LumioVault(
      */
     internal val arrivals = SendArrivals(scans, arrivalNotice, foreground)
 
+    /** The revokes of token approvals sent from this vault (#2762 T6), followed by [arrivals]' watches and dropped with them when it locks. */
+    internal val revokes = RevokeWatches(arrivals)
+
     /** The pending EVM rows that a history refresh found dropped once ([app.lumio.data.tx.TxHistory]); a second refresh that finds one so removes it. */
     internal val evmDropNoticed: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
@@ -179,6 +183,7 @@ class LumioVault(
     override fun wipe() {
         scans.cancel()
         arrivals.clear()
+        revokes.clear()
         keptCoinActivity = null
         wallets?.close()
         wallets = null

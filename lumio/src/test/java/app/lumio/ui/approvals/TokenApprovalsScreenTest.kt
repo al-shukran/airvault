@@ -30,6 +30,7 @@ class TokenApprovalsScreenTest {
     private var revoked: ApprovalKey? = null
     private var retried: Long? = null
     private var checkedAgain = 0
+    private var opened: app.lumio.approvals.UncheckedReason? = null
 
     private fun show(page: ApprovalsPage) {
         compose.setContent { Screen(page) }
@@ -49,6 +50,7 @@ class TokenApprovalsScreenTest {
                 onRetry = { retried = it },
                 onBack = {},
                 onLock = {},
+                onOpen = { opened = it },
             )
         }
     }
@@ -89,6 +91,16 @@ class TokenApprovalsScreenTest {
         compose.onAllNodesWithText("No Open Approvals").assertCountEquals(0)
         compose.onNodeWithText("Check Again").performClick()
         assertEquals(1, checkedAgain)
+    }
+
+    /** Frames no-network and no-address: the note says why nothing was checked, and its action opens the page that fixes it. */
+    @Test
+    fun nothingToCheckSaysWhyAndOpensThePageThatFixesIt() {
+        show(ApprovalsPage.Unchecked(app.lumio.approvals.UncheckedReason.NO_NETWORK))
+        compose.onNodeWithText("Approvals Were Not Checked").assertExists()
+        compose.onNodeWithText(app.lumio.approvals.UncheckedReason.NO_NETWORK.body).assertExists()
+        compose.onNodeWithText("Open Networks").performClick()
+        assertEquals(app.lumio.approvals.UncheckedReason.NO_NETWORK, opened)
     }
 
     @Test

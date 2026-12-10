@@ -47,7 +47,11 @@ class EvmRevokeTest {
                     "eth_getTransactionCount" -> if (body.contains("\"latest\"")) "\"0x5\"" else "\"0x7\""
                     "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                     "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
-                    "eth_estimateGas" -> "\"0x" + estimate.get().toString(16) + "\""
+                    "eth_estimateGas" -> if (estimate.get() < 0) {
+                        return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":3,"message":"execution reverted"}}""").build()
+                    } else {
+                        "\"0x" + estimate.get().toString(16) + "\""
+                    }
                     else -> return MockResponse.Builder().code(400).build()
                 }
                 return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
@@ -165,12 +169,23 @@ class EvmRevokeTest {
         assertEquals(BigInteger.valueOf(1_500_000L), prepare().gasLimit)
 
         estimate.set(1_000_001L)
-        val refused = assertFailsWith<RpcFailure> { prepare() }
-        assertEquals(RpcFailure.Reason.ERROR, refused.reason)
+        val refused = assertFailsWith<EvmRevoke.NoEstimate> { prepare() }
         assertEquals(
             "The endpoint estimated more than 1,000,000 gas for this revoke, far more than an approval costs. Lumio did not build the revoke.",
-            refused.message,
+            refused.words,
         )
+    }
+
+    /**
+     * Decision 2026-12-10 (#2762 D5(a)): a revoke whose gas estimate fails is refused. The endpoint's refusal of the estimate builds no revoke and is
+     * told apart from a failed read of what the revoke needs, which is an RpcFailure, so the review can say which one happened.
+     */
+    @Test
+    fun anEstimateTheEndpointRefusesBuildsNoRevoke() {
+        estimate.set(-1L)
+        val refused = assertFailsWith<EvmRevoke.NoEstimate> { prepare() }
+        assertEquals(null, refused.words)
+        assertIs<RpcFailure>(refused.cause)
     }
 
     @Test

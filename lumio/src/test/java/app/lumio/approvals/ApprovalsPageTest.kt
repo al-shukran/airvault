@@ -231,9 +231,33 @@ class ApprovalsPageTest {
         assertEquals("12:50", checkedAtAfter(before = null, everyNetwork = false, now = "12:50"))
     }
 
+    /** Frames no-network and no-address (Decision 2026-12-10): nothing was checked, the note says why, and its action opens Networks or Wallets. */
     @Test
-    fun nothingToCheckSaysOnlyWhatIsNotChecked() {
-        assertTrue(ApprovalsPages.pageOf(emptyList(), ACCOUNTS, emptyMap(), ApprovalsFixture::tokenOf, { _, _ -> null }) is ApprovalsPage.Unchecked)
-        assertTrue(ApprovalsPages.pageOf(listOf(BASE), emptyList(), emptyMap(), ApprovalsFixture::tokenOf, { _, _ -> null }) is ApprovalsPage.Unchecked)
+    fun nothingToCheckSaysWhyAndHowToFixIt() {
+        val noNetwork = ApprovalsPages.pageOf(emptyList(), ACCOUNTS, emptyMap(), ApprovalsFixture::tokenOf, { _, _ -> null })
+        assertEquals(ApprovalsPage.Unchecked(UncheckedReason.NO_NETWORK), noNetwork)
+        assertEquals(
+            "No network with token approvals is on, so Lumio checked nothing. Turn on Ethereum, Base or another one in Networks.",
+            UncheckedReason.NO_NETWORK.body,
+        )
+        assertEquals("Open Networks", UncheckedReason.NO_NETWORK.action)
+        val noAddress = ApprovalsPages.pageOf(listOf(BASE), emptyList(), emptyMap(), ApprovalsFixture::tokenOf, { _, _ -> null })
+        assertEquals(ApprovalsPage.Unchecked(UncheckedReason.NO_ADDRESS), noAddress)
+        assertEquals(
+            "None of your wallets has an Ethereum address, so Lumio checked nothing. Add an Ethereum account in Lensly, then pair again.",
+            UncheckedReason.NO_ADDRESS.body,
+        )
+        assertEquals("Open Wallets", UncheckedReason.NO_ADDRESS.action)
+    }
+
+    /** Frame list-failed: a row whose revoke did not end at 0 keeps its value, with what happened under it. */
+    @Test
+    fun aRowWhoseRevokeDidNotEndAtZeroSaysWhatHappened() {
+        val rows = ApprovalsFixture.LIST.take(3).map { it.key() }
+        val marks = mapOf(rows[0] to RevokeMark.FAILED, rows[1] to RevokeMark.NOT_CHECKED, rows[2] to RevokeMark.STILL_OPEN)
+        val page = ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), marks = marks) as ApprovalsPage.Listed
+        val lines = page.wallets.flatMap { it.accounts }.flatMap { it.lines }.associateBy { it.key }
+        assertEquals(listOf("Revoke failed", "Not checked", "Still open"), rows.map { lines.getValue(it).revoke?.words })
+        assertTrue(rows.none { lines.getValue(it).revoking })
     }
 }

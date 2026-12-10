@@ -3,6 +3,7 @@ package app.lumio
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,9 @@ import app.lumio.approvals.ApprovalsPage
 import app.lumio.approvals.ApprovalsPages
 import app.lumio.approvals.checkedAtAfter
 import app.lumio.approvals.EvmApprovalReads
+import app.lumio.approvals.UncheckedReason
+import app.lumio.approvals.mark
+import app.lumio.approvals.withoutRevoked
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.network.NetworkMode
@@ -110,9 +114,10 @@ internal fun approvalNamesOf(wallets: List<PairedWallet>): Map<String, String> =
         ownAccountsOf(wallets).plainNames().mapKeys { it.key.lowercase() }
 
 /**
- * The Token Approvals screen (#2762 T5). Opening it checks every network that is on; [ApprovalsPages] decides what it shows from each network's
- * state, so "No Open Approvals" shows only once every network was read in full. Check Again checks them all again, and a network's note checks that
- * network again. Not linked from Settings yet: the revoke flow and its Settings row come with T6, so [onRevoke] does nothing here.
+ * The Token Approvals screen (#2762 T5, T6), opened from its Settings row. Opening it checks every network that is on; [ApprovalsPages] decides what it
+ * shows from each network's state, so "No Open Approvals" shows only once every network was read in full. Check Again checks them all again, and a
+ * network's note checks that network again. Tapping a row opens its revoke. A row whose revoke the vault follows shows where it stands, and leaves the
+ * list once an allowance read after its receipt is 0 ([withoutRevoked]).
  */
 @Composable
 internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, onLock: () -> Unit) {
@@ -130,6 +135,7 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
     }
     val scope = rememberCoroutineScope()
     var checks by remember { mutableStateOf<Map<Long, ApprovalCheck>>(emptyMap()) }
+    var startedAt by remember { mutableStateOf<Map<Long, Long>>(emptyMap()) }
     var checkedAt by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     val read = setup ?: return
@@ -160,29 +166,36 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
         val everyNetwork = targets.size == current.targets.size
         checkedAt = null
         checks = checks + targets.associate { it.chain.chainId to ApprovalCheck.Waiting }
+        val now = System.currentTimeMillis()
+        startedAt = startedAt + targets.associate { it.chain.chainId to now }
         job = scope.launch {
             scan.check(targets, owners).collect { states -> checks = checks + states }
             checkedAt = checkedAtAfter(before, everyNetwork, DateFormat.format("HH:mm", Date()).toString())
         }
     }
     LaunchedEffect(current) { start(current.targets) }
+    val revokes by vault.revokes.states.collectAsState()
     TokenApprovalsScreen(
         page = ApprovalsPages.pageOf(
             networks = current.networks,
             accounts = current.accounts,
-            checks = checks,
+            checks = withoutRevoked(checks, revokes, startedAt),
             tokenOf = { chainId, contract -> current.tokens[chainId to contract] },
             spenderName = current::spenderName,
+            revokes = revokes.mapNotNull { (key, state) -> state.mark()?.let { key to it } }.toMap(),
             checkedAt = checkedAt,
         ),
         iconOf = { line -> current.icons[line.chainId to line.token] ?: AssetIconSpec.Letter(line.symbol.take(1).uppercase()) },
         networkIconOf = { chainId -> current.networkIcons[chainId] ?: AssetIconSpec.Letter("?") },
         backLabel = navController.backLabel(),
         offline = rememberSettingsOffline(),
-        onRevoke = {},
+        onRevoke = { line -> navController.navigate(LumioRoute.revoke(line.key)) },
         onCheckAgain = { start(current.targets) },
         onRetry = { chainId -> start(current.targets.filter { it.chain.chainId == chainId }) },
         onBack = { navController.popBackStack() },
         onLock = onLock,
+        onOpen = { reason ->
+            navController.navigate(if (reason == UncheckedReason.NO_NETWORK) LumioRoute.SETTINGS_NETWORKS else LumioRoute.SETTINGS_WALLETS)
+        },
     )
 }

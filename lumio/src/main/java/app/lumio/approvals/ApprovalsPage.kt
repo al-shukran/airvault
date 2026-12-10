@@ -4,6 +4,7 @@ import app.airvault.chains.evm.signer.ContractCall
 import app.airvault.core.model.AddressGroups
 import app.lumio.groupedAmount
 import app.lumio.tokens.Token
+import java.math.BigInteger
 
 /** A network the approvals check covers: the number of token contracts read on it ([tokens]), and how many of them are tokens Lumio knows rather than added ones ([knownTokens]). */
 data class ApprovalNetwork(val chainId: Long, val name: String, val tokens: Int, val knownTokens: Int)
@@ -19,7 +20,7 @@ fun ApprovalRow.key(): ApprovalKey = ApprovalKey(chainId, token.lowercase(), own
 
 /**
  * One approval as a row draws it: the token's [symbol], "[network] · [spender]" as its [description], the spender's [spenderAddress], and its [value],
- * "Unlimited" for an [unlimited] allowance and the amount with its symbol otherwise. A row whose revoke is being watched is [revoking].
+ * "Unlimited" for an [unlimited] allowance and the amount with its symbol otherwise. A row whose revoke is followed has its [revoke] mark.
  */
 data class ApprovalLine(
     val key: ApprovalKey,
@@ -30,8 +31,11 @@ data class ApprovalLine(
     val spenderAddress: String,
     val value: String,
     val unlimited: Boolean,
-    val revoking: Boolean,
-)
+    val revoke: RevokeMark? = null,
+) {
+    /** The revoke of this row is sent and not confirmed yet: "Revoking · Confirming" in place of its value. */
+    val revoking: Boolean get() = revoke == RevokeMark.CONFIRMING
+}
 
 /** The rows of one account, under its header. */
 data class ApprovalAccountGroup(val account: ApprovalAccount, val lines: List<ApprovalLine>)
@@ -76,8 +80,20 @@ sealed interface ApprovalsPage {
     /** Lumio could not read what the check needs (the wallets, the networks or the tokens), so nothing was checked: a note says so, and Check Again reads them again. */
     data object NotStarted : ApprovalsPage
 
-    /** There is nothing to check: no EVM network is on, or no paired wallet has an EVM address. It says only what Lumio does not check. */
-    data class Unchecked(val footnote: List<String>) : ApprovalsPage
+    /** There is nothing to check: no EVM network is on, or no paired wallet has an EVM address ([reason]). A note says so, with the way to fix it. */
+    data class Unchecked(val reason: UncheckedReason) : ApprovalsPage
+}
+
+/** Why nothing was checked, with the note's words and the page its action opens (frames no-network and no-address, #2762 D4). */
+enum class UncheckedReason(val body: String, val action: String) {
+    NO_NETWORK(
+        "No network with token approvals is on, so Lumio checked nothing. Turn on Ethereum, Base or another one in Networks.",
+        "Open Networks",
+    ),
+    NO_ADDRESS(
+        "None of your wallets has an Ethereum address, so Lumio checked nothing. Add an Ethereum account in Lensly, then pair again.",
+        "Open Wallets",
+    ),
 }
 
 /** The screen's words that do not change. */
@@ -98,6 +114,13 @@ internal const val NOT_STARTED_TITLE = "Approvals Were Not Checked"
 internal const val NOT_STARTED_BODY = "Lumio could not start the check, so no approval is shown."
 internal const val NOT_LISTED = "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2."
 
+/**
+ * An allowance as the screen writes it: "Unlimited" at or above 2^160 - 1, the rule of Lensly's review, so both apps call the same allowance
+ * unlimited, and otherwise the exact amount with [symbol], in units of [decimals].
+ */
+internal fun allowanceText(allowance: BigInteger, symbol: String, decimals: Int): String =
+    if (ContractCall.isUnlimited(allowance)) UNLIMITED else "${groupedAmount(allowance, decimals)} $symbol"
+
 /** "Checked 12:41", from the time the check ended. */
 internal fun checkedLine(time: String): String = "Checked $time"
 
@@ -113,7 +136,7 @@ object ApprovalsPages {
     /**
      * The page for the check of [networks] over [accounts]. [checks] holds each network's state by chain ID; a network missing from it is waiting.
      * [tokenOf] names a token by chain ID and lower-case contract, [spenderName] names a spender by chain ID and lower-case address (null for an unknown one),
-     * [revoking] holds the rows whose revoke is being watched, and [checkedAt] is the clock time the check ended.
+     * [revokes] holds the mark of each row whose revoke is followed, and [checkedAt] is the clock time the check ended.
      */
     fun pageOf(
         networks: List<ApprovalNetwork>,
@@ -121,16 +144,17 @@ object ApprovalsPages {
         checks: Map<Long, ApprovalCheck>,
         tokenOf: (Long, String) -> Token?,
         spenderName: (Long, String) -> String?,
-        revoking: Set<ApprovalKey> = emptySet(),
+        revokes: Map<ApprovalKey, RevokeMark> = emptyMap(),
         checkedAt: String? = null,
     ): ApprovalsPage {
-        if (networks.isEmpty() || accounts.isEmpty()) return ApprovalsPage.Unchecked(listOf(NOT_LISTED))
+        if (networks.isEmpty()) return ApprovalsPage.Unchecked(UncheckedReason.NO_NETWORK)
+        if (accounts.isEmpty()) return ApprovalsPage.Unchecked(UncheckedReason.NO_ADDRESS)
         val states = networks.associate { it.chainId to (checks[it.chainId] ?: ApprovalCheck.Waiting) }
         val order = networks.mapIndexed { index, network -> network.chainId to index }.toMap()
         val names = networks.associate { it.chainId to it.name }
         // A network still read shows the rows an indexer proposed and an allowance read showed open (#2762 D1), under Found So Far only.
         val rows = states.values.flatMap { (it as? ApprovalCheck.Done)?.rows ?: (it as? ApprovalCheck.Checking)?.found.orEmpty() }
-        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revoking) }
+        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revokes) }
         val wallets = accounts.map { it.walletId }.distinct().size
         val running = networks.filter { states[it.chainId] == ApprovalCheck.Waiting || states[it.chainId] is ApprovalCheck.Checking }
         if (running.isNotEmpty()) return checking(networks, accounts, states, lines, order, wallets)
@@ -227,11 +251,10 @@ object ApprovalsPages {
         return (known + strays).mapNotNull { account -> byOwner[account.address.lowercase()]?.let { ApprovalAccountGroup(account, it.sortedWith(sorted)) } }
     }
 
-    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revoking: Set<ApprovalKey>): ApprovalLine {
+    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revokes: Map<ApprovalKey, RevokeMark>): ApprovalLine {
         val key = row.key()
         val token = tokenOf(row.chainId, key.token)
         val symbol = token?.symbol ?: AddressGroups.compact(key.token)
-        // The rule of Lensly's review, so both apps call the same allowance unlimited.
         val unlimited = ContractCall.isUnlimited(row.allowance)
         return ApprovalLine(
             key = key,
@@ -240,9 +263,9 @@ object ApprovalsPages {
             symbol = symbol,
             description = "$network · ${spenderName(row.chainId, key.spender) ?: UNKNOWN_SPENDER}",
             spenderAddress = key.spender,
-            value = if (unlimited) UNLIMITED else "${groupedAmount(row.allowance, token?.decimals ?: 0)} $symbol",
+            value = allowanceText(row.allowance, symbol, token?.decimals ?: 0),
             unlimited = unlimited,
-            revoking = key in revoking,
+            revoke = revokes[key],
         )
     }
 

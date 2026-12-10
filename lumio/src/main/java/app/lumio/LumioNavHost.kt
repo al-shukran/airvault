@@ -45,6 +45,7 @@ import app.lensly.ui.navigation.hiddenArea
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.approvals.ApprovalKey
 import app.lumio.data.WallClock
 import app.lumio.data.config.Fiat
 import app.lumio.data.config.FiatCurrency
@@ -129,6 +130,18 @@ internal object LumioRoute {
 
     /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
     const val SETTINGS_APPROVALS = "settings/approvals"
+
+    /** The arguments of the revoke route: the approval it revokes, by network, token, owner and spender (lower case). */
+    const val REVOKE_CHAIN_ARG = "revokeChain"
+    const val REVOKE_TOKEN_ARG = "revokeToken"
+    const val REVOKE_OWNER_ARG = "revokeOwner"
+    const val REVOKE_SPENDER_ARG = "revokeSpender"
+
+    /** The revoke of one token approval (#2762 T6). */
+    const val SETTINGS_REVOKE = "settings/approvals/revoke/{$REVOKE_CHAIN_ARG}/{$REVOKE_TOKEN_ARG}/{$REVOKE_OWNER_ARG}/{$REVOKE_SPENDER_ARG}"
+
+    /** The route of the revoke of [key]. */
+    fun revoke(key: ApprovalKey): String = "settings/approvals/revoke/${key.chainId}/${key.token}/${key.owner}/${key.spender}"
     const val SETTINGS_SECURITY = "settings/security"
     const val SETTINGS_ABOUT = "settings/about"
 
@@ -149,6 +162,7 @@ internal object LumioRoute {
         SettingsPage.PROVIDERS -> DATA_PROVIDERS
         SettingsPage.WALLETS -> SETTINGS_WALLETS
         SettingsPage.ADDRESS_BOOK -> SETTINGS_ADDRESSES
+        SettingsPage.APPROVALS -> SETTINGS_APPROVALS
         SettingsPage.SECURITY -> SETTINGS_SECURITY
         SettingsPage.ABOUT -> SETTINGS_ABOUT
     }
