@@ -55,6 +55,11 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.LumioTx
+import app.lumio.data.tx.TxDirection
+import app.lumio.data.tx.TxStatus
+import app.lumio.data.tx.TxStore
+import app.lumio.data.tx.txIdOf
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
@@ -533,6 +538,7 @@ internal fun AlgorandSendRoute(
                     val kind = if (current.plan.sendId == leaseSendId) AttemptKind.REPLACE else AttemptKind.SEND
                     val machine = algorandSubmit(scheduler, paired) { txid ->
                         attempts.recordAlgorandBroadcast(current.plan, selected, txid, kind, presigned = cancel)
+                        store.txs.recordAlgorandPending(current.plan, selected, txid)
                     }
                     notice = null
                     step = AlgorandSendStep.Submit(current.plan, current.requestId, current.parts, machine)
@@ -792,7 +798,10 @@ internal fun AlgorandSendRoute(
                     arrivals = arrivals,
                     network = current.plan.network,
                     arrivedHeadline = if (current.plan is AsaSendPlan && current.plan.isOptIn) null else "Your ${selected.symbol} Has Arrived",
-                    read = { txid -> AlgorandSend.landing(scheduler, current.plan.network, txid, current.plan.lastValid) },
+                    read = { txid ->
+                        AlgorandSend.landing(scheduler, current.plan.network, txid, current.plan.lastValid)
+                            .also { if (it == Landing.LANDED) vault?.txs.recordAlgorandLanded(current.plan, txid) }
+                    },
                 )
             },
             explorerUrl = { txid -> AlgorandSend.explorerUrl(current.plan.network, txid) },
@@ -1079,16 +1088,65 @@ internal suspend fun TxAttemptStore.recordAlgorandBroadcast(
 ) {
     afterBroadcast {
         val slot = AlgorandSend.attemptSlot(plan)
-        val asset = when (plan) {
-            is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
-                ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
-            else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
-        }
+        val asset = algorandTxAssetOf(plan, shown)
         recordBroadcast(
             plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot, kind,
             amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
             presignedCancel = presigned?.let(AlgorandCancel::presignedCancelOf),
         )
+    }
+}
+
+/** What [plan] moves, as a row names it: the asset [shown] names when it is the plan's, or ALGO; null when [shown] is another coin than the plan's. */
+private fun algorandTxAssetOf(plan: AlgorandSendPlan, shown: AlgorandAsset): TxAsset? = when (plan) {
+    is AsaSendPlan -> shown.takeIf { it.assetId == plan.assetId }
+        ?.let { TxAsset(contract = plan.assetId.toString(), symbol = it.symbol, name = it.symbol, decimals = it.decimals) }
+    else -> TxAsset(contract = null, symbol = AlgorandAssets.native.symbol, name = "Algorand", decimals = AlgorandAssets.native.decimals)
+}
+
+/**
+ * Writes the pending row of the Algorand send [txid] of [plan] once the network takes it, as [recordEvmPending] does on EVM, so the Activity tab and the
+ * transaction page show it, with its Pending Send card, before the indexer lists it. The row's id is the one the history gives the confirmed transaction,
+ * so the history's row replaces it; the history also ends it Not Sent once the indexer has read past its last valid round. A row that is no longer
+ * pending is left as it is. History only: a failure to store it is dropped.
+ */
+internal suspend fun TxStore?.recordAlgorandPending(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String, nowMs: Long = System.currentTimeMillis()) {
+    val store = this ?: return
+    afterBroadcast {
+        val asset = algorandTxAssetOf(plan, shown) ?: return@afterBroadcast
+        val id = txIdOf(plan.network, txid)
+        if (store.tx(plan.fromAddress, id)?.let { it.status != TxStatus.PENDING } == true) return@afterBroadcast
+        val self = plan.toAddress == plan.fromAddress
+        val row = LumioTx(
+            id = id,
+            network = plan.network,
+            account = plan.fromAddress,
+            hash = txid,
+            timestampMs = nowMs,
+            asset = asset,
+            amount = plan.amount,
+            direction = if (self) TxDirection.SELF else TxDirection.OUT,
+            fee = null,
+            counterparty = if (self) null else plan.toAddress,
+            status = TxStatus.PENDING,
+            confirmations = 0L,
+            inputData = null,
+            memo = null,
+        )
+        store.put(listOf(row))
+    }
+}
+
+/**
+ * Ends the pending row of the Algorand send [txid] of [plan] once the send's watch sees it confirmed: confirmed, with the fee the plan pays, and not
+ * final yet (no confirmations), so the history's row, which names its round, replaces it. A row that is not pending is left as it is.
+ */
+internal suspend fun TxStore?.recordAlgorandLanded(plan: AlgorandSendPlan, txid: String) {
+    val store = this ?: return
+    afterBroadcast {
+        val id = txIdOf(plan.network, txid)
+        val row = store.tx(plan.fromAddress, id)?.takeIf { it.status == TxStatus.PENDING } ?: return@afterBroadcast
+        store.put(listOf(row.copy(status = TxStatus.CONFIRMED, fee = plan.fee, confirmations = 0L)))
     }
 }
 

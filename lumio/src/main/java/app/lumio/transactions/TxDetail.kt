@@ -86,12 +86,18 @@ internal fun feeText(tx: LumioTx, chain: EvmChain?): String? {
 
 /**
  * The attempt that the page of [tx] shows with its Pending Send card, from the stored attempt [found] of the same txid, on [chain] when [tx] is on an EVM
- * chain. Null when the page shows none: [tx] is not pending; it is on a chain other than EVM and Bitcoin; it is received, so the send is another
- * account's, which may be of another wallet; or it is a cancel, which leaves nothing to cancel.
+ * chain. Null when the page shows none: [tx] is not pending; it is on a chain other than EVM, Bitcoin and Algorand; it is received, so the send is another
+ * account's, which may be of another wallet; it is a cancel, which leaves nothing to cancel; or it is an Algorand opt-in.
  */
 internal fun pageAttemptOf(tx: LumioTx, chain: EvmChain?, found: AttemptOfTx): PendingAttempt? {
     if (tx.status != TxStatus.PENDING || tx.direction == TxDirection.IN || found.attempt.kind == AttemptKind.CANCEL) return null
-    val symbol = (if (tx.network.isBtc) "BTC" else chain?.symbol) ?: return null
+    // An opt-in moves nothing to anyone, so its page has no Pending Send card to cancel from.
+    if (ActivityText.isOptIn(tx)) return null
+    val symbol = when {
+        tx.network.isBtc -> "BTC"
+        tx.network.isAlgo -> ALGO_ASSET.symbol
+        else -> chain?.symbol
+    } ?: return null
     return pendingAttemptOf(found, tx.network, symbol)
 }
 

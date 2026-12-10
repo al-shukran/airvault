@@ -82,4 +82,12 @@ class CancelRouteOfTest {
 
         assertNull(algorandCancelRouteOf("w1", algoAccount, optIn))
     }
+
+    @Test
+    fun anAlgorandTransactionPageOpensTheAlgorandCancelOfItsSendFromItsAccount() {
+        val me = "VCMJKWOY" + "Q".repeat(44) + "UYBIJA"
+        val route = cancelRouteOf("w1", tx(ALGORAND_TESTNET, me), attempt, "the-send")
+
+        assertEquals(LumioRoute.algorandCancel("w1", AccountId.of(Networks.ALGO_TESTNET, me), "the-send"), route)
+    }
 }
