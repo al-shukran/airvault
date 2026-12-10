@@ -73,6 +73,9 @@ sealed interface ApprovalsPage {
         val footnote: List<String>,
     ) : ApprovalsPage
 
+    /** Lumio could not read what the check needs (the wallets, the networks or the tokens), so nothing was checked: a note says so, and Check Again reads them again. */
+    data object NotStarted : ApprovalsPage
+
     /** There is nothing to check: no EVM network is on, or no paired wallet has an EVM address. It says only what Lumio does not check. */
     data class Unchecked(val footnote: List<String>) : ApprovalsPage
 }
@@ -91,6 +94,8 @@ internal const val CONFIRMING = "Confirming"
 internal const val WAITING = "Waiting"
 internal const val CHECKING = "Checking"
 internal const val NOT_CHECKED = "Not checked"
+internal const val NOT_STARTED_TITLE = "Approvals Were Not Checked"
+internal const val NOT_STARTED_BODY = "Lumio could not start the check, so no approval is shown."
 internal const val NOT_LISTED = "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2."
 
 /** "Checked 12:41", from the time the check ended. */
@@ -133,7 +138,7 @@ object ApprovalsPages {
         // With no network read in full, the line naming what was checked is left out: it would name 0 tokens on no network.
         val footnote = listOfNotNull(checked.takeIf { it.isNotEmpty() }?.let { checkedNote(it, wallets) }) + failed.map { "${it.name}: not checked${checkedAt?.let { " at $it" } ?: ""}." } + NOT_LISTED
         if (failed.isEmpty() && lines.isEmpty()) {
-            val body = "None of your ${count(wallets, "wallet", "wallets")} has an open approval for the ${checked.sumOf { it.knownTokens }} tokens Lumio knows on your ${count(checked.size, "network", "networks")}."
+            val body = "None of your ${count(wallets, "wallet", "wallets")} has an open approval for the ${count(checked.sumOf { it.knownTokens }, "token", "tokens")} Lumio knows on your ${count(checked.size, "network", "networks")}."
             return ApprovalsPage.Clear(body, checkedAt, footnote)
         }
         val groups = groupsOf(lines, accounts, order)

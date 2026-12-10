@@ -38,13 +38,14 @@ import app.lumio.approvals.APPROVALS_LEAD
 import app.lumio.approvals.APPROVALS_TITLE
 import app.lumio.approvals.ApprovalAccountGroup
 import app.lumio.approvals.ApprovalCheck
-import app.lumio.approvals.ApprovalFailedNote
 import app.lumio.approvals.ApprovalLine
 import app.lumio.approvals.ApprovalNetworkLine
 import app.lumio.approvals.ApprovalsPage
 import app.lumio.approvals.CHECK_AGAIN
 import app.lumio.approvals.CONFIRMING
 import app.lumio.approvals.NETWORKS_EYEBROW
+import app.lumio.approvals.NOT_STARTED_BODY
+import app.lumio.approvals.NOT_STARTED_TITLE
 import app.lumio.approvals.NO_OPEN_APPROVALS
 import app.lumio.approvals.REVOKING
 import app.lumio.approvals.WHAT_LUMIO_CHECKED
@@ -90,6 +91,7 @@ fun TokenApprovalsScreen(
                 is ApprovalsPage.Clear -> ClearPage(page, onCheckAgain)
                 is ApprovalsPage.Listed -> ListedPage(page, iconOf, networkIconOf, onRevoke, onCheckAgain, onRetry)
                 is ApprovalsPage.Unchecked -> Footnote(page.footnote)
+                ApprovalsPage.NotStarted -> Note(NOT_STARTED_TITLE, NOT_STARTED_BODY, CHECK_AGAIN, onCheckAgain)
             }
             Spacer(Modifier.height(ClearAirSpacing.gutter))
         }
@@ -205,7 +207,7 @@ private fun ListedPage(
     onRetry: (Long) -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
-    page.notes.forEach { FailedNote(it, onRetry) }
+    page.notes.forEach { note -> Note(note.title, note.body, note.action) { onRetry(note.chainId) } }
     Eyebrow(page.eyebrow, top = 6.dp)
     Text(text = page.count, style = ClearAirType.total, color = palette.ink, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
     Text(text = page.summary, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = 2.dp))
@@ -223,9 +225,9 @@ private fun ListedPage(
     Footnote(page.footnote)
 }
 
-/** The note of a network not fully checked: what was not shown, and the action that checks that network again. */
+/** The note of a check not done in full (a network not fully checked, or a check that did not start): what was not shown, and the action that checks again. */
 @Composable
-private fun FailedNote(note: ApprovalFailedNote, onRetry: (Long) -> Unit) {
+private fun Note(title: String, body: String, action: String, onClick: () -> Unit) {
     val palette = LocalClearAirPalette.current
     Row(
         modifier = Modifier
@@ -239,9 +241,9 @@ private fun FailedNote(note: ApprovalFailedNote, onRetry: (Long) -> Unit) {
         ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.sparkText, size = 18.dp, modifier = Modifier.padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = note.title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.padding(bottom = 3.dp))
-            Text(text = note.body, style = ClearAirType.body, color = palette.ink)
-            ClearAirTextAction(text = note.action, onClick = { onRetry(note.chainId) }, style = ClearAirType.button, modifier = Modifier.padding(top = 8.dp).labelBox())
+            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.padding(bottom = 3.dp))
+            Text(text = body, style = ClearAirType.body, color = palette.ink)
+            ClearAirTextAction(text = action, onClick = onClick, style = ClearAirType.button, modifier = Modifier.padding(top = 8.dp).labelBox())
         }
     }
 }

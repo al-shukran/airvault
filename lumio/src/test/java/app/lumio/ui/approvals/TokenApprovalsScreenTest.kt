@@ -80,6 +80,18 @@ class TokenApprovalsScreenTest {
     }
 
     @Test
+    fun aCheckThatDidNotStartSaysSoUnderTheTitleAndChecksAgain() {
+        // Lane b of the #3182 review: a failed setup read left a blank screen with no title and no way to retry.
+        show(ApprovalsPage.NotStarted)
+        compose.onNodeWithText("Token Approvals").assertExists()
+        compose.onNodeWithText("Approvals Were Not Checked").assertExists()
+        compose.onNodeWithText("Lumio could not start the check, so no approval is shown.").assertExists()
+        compose.onAllNodesWithText("No Open Approvals").assertCountEquals(0)
+        compose.onNodeWithText("Check Again").performClick()
+        assertEquals(1, checkedAgain)
+    }
+
+    @Test
     fun clearShowsNoOpenApprovalsAndChecksAgain() {
         show(ApprovalsFixture.page(ApprovalsFixture.done(emptyList())))
         compose.onNodeWithText("No Open Approvals").assertExists()

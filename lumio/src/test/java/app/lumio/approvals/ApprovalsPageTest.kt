@@ -139,6 +139,23 @@ class ApprovalsPageTest {
     }
 
     @Test
+    fun aClearPageCountsOneTokenInTheSingularAndNamesTheAddedTokensInItsFootnote() {
+        // Lane b of the #3182 review: "the 1 tokens Lumio knows" (decision 5: "1 token"). A network with only added tokens counts 0 known
+        // tokens (decision 9), and the footnote names "the tokens you added" apart.
+        fun clear(known: Int) = ApprovalsPages.pageOf(
+            listOf(ApprovalNetwork(999L, "Custom", 2, known)),
+            listOf(PULSAR),
+            mapOf(999L to ApprovalCheck.Done(emptyList())),
+            ApprovalsFixture::tokenOf,
+            { null },
+            checkedAt = "12:41",
+        ) as ApprovalsPage.Clear
+        assertEquals("None of your 1 wallet has an open approval for the 1 token Lumio knows on your 1 network.", clear(1).body)
+        assertEquals("None of your 1 wallet has an open approval for the 0 tokens Lumio knows on your 1 network.", clear(0).body)
+        assertTrue(clear(0).footnote.first().startsWith("ERC-20 approvals of the 0 tokens Lumio knows on Custom, and of the tokens you added, "))
+    }
+
+    @Test
     fun failedPageAsFrameTFailed() {
         val shown = page(FAILED) as ApprovalsPage.Listed
         assertEquals(1, shown.notes.size)
