@@ -136,6 +136,7 @@ class CancelRouteVaultTest {
         assertEquals(1, posts.get())
         val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+        assertEquals(listOf(stored[0].slot, BigInteger.ZERO), listOf(stored[1].slot, stored[1].amount))
     }
 
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)

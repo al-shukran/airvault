@@ -171,7 +171,7 @@ internal fun CancelRoute(
     // A lock closes the session while this route is still composed for its exit transition; nothing below may read it.
     if (session == null) return
     val backLabel = navController.backLabel()
-    val reads = evmReads ?: app.evmReadsFor(session)
+    val reads by lazy { evmReads ?: app.evmReadsFor(session) }
     val load by produceState<CancelLoad?>(initialValue = null, session, walletId, account, chainId, sendId) {
         value = withContext(Dispatchers.IO) {
             runCatching {
