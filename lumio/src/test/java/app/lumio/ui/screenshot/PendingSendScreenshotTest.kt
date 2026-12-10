@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.lumio.transactions.BtcPendingFrames
 import app.lumio.transactions.PendingSendFrames
 import app.lumio.transactions.PendingSendView
 import app.lumio.ui.send.PendingSendPage
@@ -17,7 +18,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The goldens of Pending Send (#2764 T1), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
  * the light one: an ETH send (pend-eth), a USDC send (pend-usdc), and an ETH send with its cancel out (cancelling-eth, #2805 T6), and the outcomes (#2764 T2): the cancel confirmed
- * (cancelled-eth) and the send confirmed before it (late-eth). Recorded with `record-goldens.yml`.
+ * (cancelled-eth) and the send confirmed before it (late-eth); and a Bitcoin send (#2764 T4): pending (pend-btc), its cancel confirmed after a replacement
+ * (history-btc), and the send confirmed before its cancel (late-btc). Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -111,4 +113,46 @@ class PendingSendScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun lateEthLargeFontLight() = compose.lumioSnapshot("late_eth_font_1_3_light", frame = small, fontScale = 1.3f) { Page(PendingSendFrames.lateEth()) }
+
+    @Test
+    fun pendBtc() = compose.lumioSnapshot("pend_btc") { Page(BtcPendingFrames.pendBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendBtcLight() = compose.lumioSnapshot("pend_btc_light") { Page(BtcPendingFrames.pendBtc()) }
+
+    @Test
+    fun pendBtcLargeFont() = compose.lumioSnapshot("pend_btc_font_1_3", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.pendBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendBtcLargeFontLight() = compose.lumioSnapshot("pend_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.pendBtc()) }
+
+    @Test
+    fun historyBtc() = compose.lumioSnapshot("history_btc") { Page(BtcPendingFrames.historyBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun historyBtcLight() = compose.lumioSnapshot("history_btc_light") { Page(BtcPendingFrames.historyBtc()) }
+
+    @Test
+    fun historyBtcLargeFont() = compose.lumioSnapshot("history_btc_font_1_3", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.historyBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun historyBtcLargeFontLight() = compose.lumioSnapshot("history_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.historyBtc()) }
+
+    @Test
+    fun lateBtc() = compose.lumioSnapshot("late_btc") { Page(BtcPendingFrames.lateBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateBtcLight() = compose.lumioSnapshot("late_btc_light") { Page(BtcPendingFrames.lateBtc()) }
+
+    @Test
+    fun lateBtcLargeFont() = compose.lumioSnapshot("late_btc_font_1_3", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.lateBtc()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateBtcLargeFontLight() = compose.lumioSnapshot("late_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.lateBtc()) }
 }

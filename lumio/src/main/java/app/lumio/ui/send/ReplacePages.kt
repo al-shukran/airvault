@@ -79,7 +79,7 @@ internal fun ReplaceEditPage(
             ChangeLink(EvmReplace.CHANGE, onChangeFee)
             notice?.let { ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
         }
-        CancelFact(label = EvmReplace.SAME_NONCE, value = view.nonce, detail = view.nonceDetail, last = true)
+        CancelFact(label = view.slotLabel, value = view.nonce, detail = view.nonceDetail, last = true)
         AlreadySent(view, onExplorer)
     }
 }
@@ -139,7 +139,7 @@ internal fun ReplaceReviewPage(
         }
         CancelFact(label = EvmReplace.AMOUNT, value = view.amount, detail = view.amountDetail)
         CancelFact(label = EvmReplace.FEE, value = view.fee, detail = view.feeDetail)
-        CancelFact(label = EvmReplace.SAME_NONCE, value = view.nonce, detail = view.nonceDetail)
+        CancelFact(label = view.slotLabel, value = view.nonce, detail = view.nonceDetail)
         CancelFact(label = EvmReplace.NETWORK, value = view.network.orEmpty(), detail = null, last = true, mono = false)
         view.note?.let { OutcomeNote(note = PendingNote(PendingNoteMark.INFO, it), recipient = view.noteAddress.orEmpty()) }
         warnings.forEach { warning ->
