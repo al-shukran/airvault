@@ -93,6 +93,28 @@ class WalletsScreenTest {
         compose.onNodeWithText("Pair with Lensly").assertLeftPositionInRootIsEqualTo(ClearAirSpacing.gutter)
     }
 
+    @Test
+    fun hiddenBalancesShowNoChangeUnderTheWalletTotal() {
+        compose.setContent {
+            ClearAirTheme {
+                WalletsScreen(
+                    rows = listOf(WalletRow("a", "Air 1", "30 accounts · 4 apps", usd = 149_769.10, changePct = -1.15, active = true)),
+                    totalUsd = 149_769.10,
+                    showTotal = false,
+                    refreshing = false,
+                    updatedAtMs = null,
+                    notice = null,
+                    onWallet = {},
+                    onPair = {},
+                    onRefresh = {},
+                )
+            }
+        }
+
+        compose.onAllNodesWithText("ACTIVE").assertCountEquals(1)
+        compose.onAllNodesWithText("▼ 1.15%").assertCountEquals(0)
+    }
+
     private companion object {
         const val NOW_MS = 1_700_000_000_000L
         const val MINUTE_MS = 60_000L

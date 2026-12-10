@@ -1,0 +1,1 @@
+The pairing review shows Address Book and account names without their direction characters, shows the old name of a changed entry as plain text, and shows the Auto-Name of an account whose name has nothing visible left.

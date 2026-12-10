@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -108,6 +109,27 @@ class ProviderPageTest {
         compose.onNodeWithText("blockscout.com", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Balances, history").assertExists()
         compose.onNodeWithText("✓ Working · explorer").assertExists()
+    }
+
+    @Test
+    fun aProviderThatNeedsAKeyWithNoneSavedSaysSo() {
+        show(keyRequired = true)
+
+        compose.onNodeWithText("Needs an API key").assertExists()
+    }
+
+    @Test
+    fun aKeyOptionalProviderWithNoKeySavedSharesThePublicLimit() {
+        show()
+
+        compose.onNodeWithText("Shared public limit").assertExists()
+    }
+
+    @Test
+    fun aSavedKeyLeavesTheLimitRowOut() {
+        show(savedTail = "7f3a", keyRequired = true)
+
+        assertEquals(0, compose.onAllNodesWithText("Limits").fetchSemanticsNodes().size)
     }
 
     @Test

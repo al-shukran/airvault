@@ -183,7 +183,7 @@ class SendAmountGasTest {
                 onBack = {},
                 onLock = {},
             )
-            EvmFeeSheet(fee = fee, timing = "Arrives in about 1 second on Monad Testnet")
+            EvmFeeSheet(fee = fee, timing = "Arrives in about 1 second on Monad Testnet", attempts = emptyList())
         }
     }
 }
