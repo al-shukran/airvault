@@ -25,14 +25,15 @@ object SolanaPriorityFee {
     /** SetComputeUnitPrice is instruction tag 3. */
     private const val SET_COMPUTE_UNIT_PRICE = 3
 
-    /** The data of SetComputeUnitPrice at [MICRO_LAMPORTS_PER_UNIT]: its tag, then the price as a u64 little-endian. */
-    fun instructionData(): ByteArray = ByteBuffer.allocate(1 + 8).order(ByteOrder.LITTLE_ENDIAN)
+    /** The data of SetComputeUnitPrice at [microLamportsPerUnit]: its tag, then the price as a u64 little-endian. */
+    fun instructionData(microLamportsPerUnit: Long = MICRO_LAMPORTS_PER_UNIT): ByteArray = ByteBuffer.allocate(1 + 8).order(ByteOrder.LITTLE_ENDIAN)
         .put(SET_COMPUTE_UNIT_PRICE.toByte())
-        .putLong(MICRO_LAMPORTS_PER_UNIT)
+        .putLong(microLamportsPerUnit)
         .array()
 
-    /** The priority fee of [units] compute units at [MICRO_LAMPORTS_PER_UNIT], in lamports, rounded up. */
-    fun lamports(units: Long): Long = (MICRO_LAMPORTS_PER_UNIT * units + MICRO_LAMPORTS_PER_LAMPORT - 1) / MICRO_LAMPORTS_PER_LAMPORT
+    /** The priority fee of [units] compute units at [microLamportsPerUnit], in lamports, rounded up. */
+    fun lamports(units: Long, microLamportsPerUnit: Long = MICRO_LAMPORTS_PER_UNIT): Long =
+        (microLamportsPerUnit * units + MICRO_LAMPORTS_PER_LAMPORT - 1) / MICRO_LAMPORTS_PER_LAMPORT
 
     /** The ComputeBudget program's key. */
     fun programKey(): ByteArray = Base58.decode(PROGRAM)

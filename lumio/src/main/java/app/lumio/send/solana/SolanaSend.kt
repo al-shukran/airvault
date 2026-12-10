@@ -290,9 +290,10 @@ object SolanaSend {
 
     /**
      * The sign request of [plan] as the frames of an animated code. It names the account's path m/44'/501'/N' and its key, so Lensly refuses a
-     * request for another account. It also states the cluster of the plan's network, which Lensly shows as stated by Lumio.
+     * request for another account. It also states the cluster of the plan's network, which Lensly shows as stated by Lumio. [cancel], the cancel Lensly
+     * signs with the send (#2806), goes in as its message alone (key 8); with none the request is byte for byte the one Lensly 1.3.0 reads.
      */
-    fun requestParts(plan: SolanaSendPlan): List<String> {
+    fun requestParts(plan: SolanaSendPlan, cancel: SolanaSendPlan? = null): List<String> {
         val request = SolSignRequest(
             requestId = plan.requestId,
             signData = plan.message,
@@ -304,6 +305,7 @@ object SolanaSend {
             cluster = requireNotNull(SolCluster.fromWire(plan.network.name)) {
                 "Lumio has no Solana cluster named ${plan.network.name}."
             },
+            cancelSignData = cancel?.message,
         )
         return partsOf(SolSignRequestEncoder.encode(request))
     }
@@ -350,12 +352,17 @@ object SolanaSend {
      * make; otherwise nothing is sent. The network must report the signature of [signed], so the owner is never sent to a transaction that Lumio did
      * not sign. The call is routed by the scheduler, as every Solana call is.
      */
-    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<SolanaSignedSend>): String {
-        val send = signed.value
+    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<SolanaSignedSend>): String = broadcastSigned(scheduler, signed.value)
+
+    /**
+     * Sends [send], a transaction whose signature Lumio checked against the account's key, as [broadcast] does. Only [broadcast] and the cancel Lensly
+     * signed with a send, checked again when it is read back from the send's attempt ([SolanaCancel.stored], #2806), call it.
+     */
+    internal suspend fun broadcastSigned(scheduler: Scheduler, send: SolanaSignedSend): String {
         val assembled = runCatching { SolanaTransaction.signed(listOf(Base58.decode(send.signature)), send.plan.message) }.getOrNull()
         check(assembled != null && assembled.contentEquals(send.raw)) { "A broadcast sends only the transaction of its own plan, with its signature." }
         val reported = scheduler.run(Broadcast(send.plan.network, send.raw), Priority.FOREGROUND)
-        if (reported != signed.value.signature) {
+        if (reported != send.signature) {
             // The network accepted the broadcast, so the transaction may be on it: the cause marks the outcome unknown.
             val words = "The server reported a different signature. Check the explorer before you send again."
             throw IllegalArgumentException(words, ProviderError.Unreadable(words))

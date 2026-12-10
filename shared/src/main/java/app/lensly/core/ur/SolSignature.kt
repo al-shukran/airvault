@@ -11,6 +11,11 @@ class SolSignature(
     val requestId: ByteArray,
     /** The 64-byte Ed25519 signature of the message that the request carried. The caller checks it against the account's key. */
     val signature: ByteArray,
+    /**
+     * Key 3: the 64-byte Ed25519 signature of the cancel the request carried (#2806), or null when the answer holds none, or holds anything but 64 bytes
+     * there. The caller checks it against the cancel's message; a null keeps no cancel and leaves the send's own signature as it is.
+     */
+    val cancelSignature: ByteArray? = null,
 ) {
     /** Outcome of [decode]. Decoding never throws, so every failure comes back as [Rejected]. */
     sealed interface Result {
@@ -48,7 +53,8 @@ class SolSignature(
             val requestId = requestIdOf(fields[1L] ?: malformed("requestId is missing"))
             val signature = (fields[2L] as? Cbor.Bytes ?: malformed("signature must be a byte string")).value
             if (signature.size != SolSignatureEncoder.SIGNATURE_BYTES) malformed("signature must be 64 bytes")
-            return SolSignature(requestId, signature)
+            val cancelSignature = (fields[3L] as? Cbor.Bytes)?.value?.takeIf { it.size == SolSignatureEncoder.SIGNATURE_BYTES }
+            return SolSignature(requestId, signature, cancelSignature)
         }
 
         /** The request ID, with or without its tag 37, which must hold 16 bytes. */

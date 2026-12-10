@@ -102,8 +102,8 @@ data class SendAttempt(
 
 /**
  * The cancel Lensly signed together with a send (#2806), kept in the send attempt's sealed payload and never broadcast with the send. [raw] is the signed
- * transaction as lowercase hex without 0x, [maxFeePerGas] its fee cap in wei, null for a Bitcoin cancel, whose fee its coins give, [feeDetail] its other
- * fee terms, and [signedAtMs] the time Lumio read Lensly's reply.
+ * transaction as lowercase hex without 0x, [maxFeePerGas] its fee cap in wei, null for a Bitcoin cancel, whose fee its coins give, and for a Solana
+ * cancel, whose fee its bytes give, [feeDetail] its other fee terms, and [signedAtMs] the time Lumio read Lensly's reply.
  */
 @Serializable
 data class PresignedCancel(
