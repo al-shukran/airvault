@@ -103,12 +103,14 @@ internal fun SignedSendSteps(
             ArrivalHaptic(arrived = landing == Landing.LANDED, id = now.id, haptics = haptics)
             if (landing.failed) {
                 LaunchedEffect(now.id) { haptics.failure() }
-                val dropped = landing == Landing.DROPPED
+                val taken = landing == Landing.TAKEN
+                val dropped = taken || landing == Landing.DROPPED
                 SendOutcomePage(
-                    heading = if (dropped) droppedWords.heading else "It Did Not Go Through",
+                    heading = if (taken) DroppedSend.TAKEN_HEADING else if (dropped) droppedWords.heading else "It Did Not Go Through",
                     body = if (dropped) droppedWords.body else "The network did not complete this transaction, so the amount did not arrive.",
                     notes = if (dropped) {
-                        listOf("What Happened" to droppedWords.happened(arrival?.network), "What You Can Do" to droppedWords.next)
+                        val happened = if (taken) droppedWords.taken else droppedWords.happened(arrival?.network)
+                        listOf("What Happened" to happened, "What You Can Do" to droppedWords.next)
                     } else {
                         listOf(
                             "What Happened" to "The network took the transaction, then did not complete it.",
@@ -181,11 +183,22 @@ internal enum class DroppedSend(val heading: String, private val noun: String, v
 
     val body: String get() = "The network did not complete this $noun."
 
+    /**
+     * What happened once the chain shows that another transaction, one Lumio did not store, used the nonce (#3359). It makes no claim about the fee
+     * (Decision 2026-12-10).
+     */
+    val taken: String get() = "Another transaction used this $noun's nonce, so this $noun can no longer confirm."
+
     /** What happened to the transaction on [network]: EVM drops one once another transaction used its nonce, Solana once its blockhash or nonce passed. */
     fun happened(network: NetworkId?): String = when {
         network?.isEvm == true -> "A confirmed transaction from this account used its nonce, so this $noun can no longer confirm. You paid no fee for it."
         network?.isSol == true -> "The network can no longer include this $noun, so it will not confirm. You paid no fee for it."
         else -> "No block included this $noun, so you paid no fee for it."
+    }
+
+    companion object {
+        /** The heading once another transaction took the nonce (Decision 2026-12-10). */
+        const val TAKEN_HEADING = "Your Send Is No Longer Pending"
     }
 }
 

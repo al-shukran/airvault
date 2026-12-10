@@ -292,6 +292,19 @@ class SignedSendStepsTest {
         assertDroppedPage("The network can no longer include this send, so it will not confirm. You paid no fee for it.")
     }
 
+    /** #3359: a Solana send whose nonce another transaction took is no longer pending, and the page makes no claim about the fee (Decision 2026-12-10). */
+    @Test
+    fun aSolanaSendWhoseNonceAnotherTransactionTookIsNoLongerPending() {
+        sentAndRead(NetworkId(Networks.SOL_DEVNET, testnet = true), Landing.TAKEN)
+        shows("Your Send Is No Longer Pending")
+        shows("The network did not complete this send.")
+        shows("Another transaction used this send's nonce, so this send can no longer confirm.")
+        shows("Check the account's activity before you send again. A new send shows every detail again before Lensly signs it.")
+        compose.onAllNodesWithText("fee", substring = true).assertCountEquals(0)
+        shows("Your Send Did Not Confirm", 0)
+        shows("It Did Not Go Through", 0)
+    }
+
     /** The Solana one-time setup is not a send: its dropped page names the setup (Decision 2026-12-10). */
     @Test
     fun aDroppedSetupSaysTheSetupNotASend() {

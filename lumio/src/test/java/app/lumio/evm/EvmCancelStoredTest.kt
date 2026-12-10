@@ -77,7 +77,7 @@ class EvmCancelStoredTest {
         )
 
     private fun storedOf(vararg attempts: SendAttempt, gas: BigInteger = transfer, funds: BigInteger = balance): StoredCancel? =
-        EvmCancel.stored(sepolia, 0, from, attempts.toList(), gas, funds)
+        EvmCancel.stored(sepolia, 0, from, attempts.toList(), emptyList(), gas, funds)
 
     @Test
     fun aStuckSendsStoredCancelIsUsedAsLenslySignedIt() {
@@ -88,6 +88,25 @@ class EvmCancelStoredTest {
         assertEquals(BigInteger.ZERO, stored.cancel.valueWei)
         assertEquals(SEND, stored.cancel.sendId)
         assertEquals(SIGNED_AT, stored.signedAtMs)
+    }
+
+    /**
+     * #3398: another send of the account pending at the send's nonce at 20 gwei (3 gwei tip) is more than the stored 14 gwei cancel can replace, so
+     * Cancel signs a new one. Such a send at another nonce or on another network changes nothing.
+     */
+    @Test
+    fun anotherSendAtTheNonceThatPaysMoreStopsTheStoredCancel() {
+        val otherSend = attempt(kept = null).copy(
+            txid = "0x" + "7".repeat(64),
+            sendId = "another-send",
+            maxFeePerGas = BigInteger.valueOf(20_000_000_000L),
+            feeDetail = AttemptFeeDetail.Evm(BigInteger.valueOf(3_000_000_000L), transfer, legacy = false),
+        )
+        fun storedWith(account: SendAttempt) = EvmCancel.stored(sepolia, 0, from, listOf(attempt()), listOf(account), transfer, balance)
+
+        assertNull(storedWith(otherSend))
+        assertNotNull(storedWith(otherSend.copy(slot = AttemptSlot.Evm(42))))
+        assertNotNull(storedWith(otherSend.copy(chain = TxStore.networkKey(NetworkId(Networks.evm(1L), testnet = false)))))
     }
 
     /** Decision 2026-12-07: after a Replace the stored cancel no longer replaces the highest attempt, so Cancel signs a new one. */

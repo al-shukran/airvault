@@ -89,9 +89,10 @@ class SolanaProviderTest {
     private fun jsonStrings(values: List<String>): String = values.joinToString(prefix = "[", postfix = "]") { "\"$it\"" }
 
     /** One getTransaction answer whose balances are listed in [keys] order, with [loaded] as its loadedAddresses (or null). */
-    private fun transaction(keys: List<String>, before: List<Long>, after: List<Long>, loaded: String = "null"): String =
+    private fun transaction(keys: List<String>, before: List<Long>, after: List<Long>, loaded: String = "null", blockhash: String? = null): String =
         """{"slot":10,"blockTime":1700000000,"meta":{"err":null,"fee":5000,"preBalances":$before,"postBalances":$after,""" +
-            """"loadedAddresses":$loaded},"transaction":{"message":{"accountKeys":${jsonStrings(keys)}},"signatures":[]}}"""
+            """"loadedAddresses":$loaded},"transaction":{"message":{"accountKeys":${jsonStrings(keys)}""" +
+            (blockhash?.let { ""","recentBlockhash":"$it"""" } ?: "") + """},"signatures":[]}}"""
 
     @Test
     fun theBalanceIsTheLamportsOfGetBalance() {
@@ -207,8 +208,8 @@ class SolanaProviderTest {
 
         assertEquals(
             listOf(
-                SolanaTx(firstSignature, slot = 10, blockTimeS = 1_700_000_000, failed = false, lamportDelta = 1_000_000_000),
-                SolanaTx(secondSignature, slot = 9, blockTimeS = null, failed = true, lamportDelta = -5_000),
+                SolanaTx(firstSignature, slot = 10, blockTimeS = 1_700_000_000, failed = false, lamportDelta = 1_000_000_000, recentBlockhash = null),
+                SolanaTx(secondSignature, slot = 9, blockTimeS = null, failed = true, lamportDelta = -5_000, recentBlockhash = null),
             ),
             call(SolanaAddressHistory(devnet, address, limit = 2)),
         )
@@ -225,6 +226,16 @@ class SolanaProviderTest {
         server.enqueue(answer(transaction(listOf(other), listOf(900L, 2_000L), listOf(800L, 2_100L), loaded)))
 
         assertEquals(100L, call(SolanaAddressHistory(devnet, address, limit = 1)).single().lamportDelta)
+    }
+
+    /** #3359: the recent blockhash a transaction names, which for a durable-nonce transaction is the nonce value it used. */
+    @Test
+    fun aHistoryRowCarriesTheRecentBlockhashItsMessageNames() {
+        val blockhash = "3K2oo9odsrvknS7gMzJ4eLBnjd3UG14yPuJc8DiviJqY"
+        server.enqueue(answer("""[{"signature":"$firstSignature","slot":3,"err":null,"blockTime":null}]"""))
+        server.enqueue(answer(transaction(listOf(address), listOf(1L), listOf(1L), blockhash = blockhash)))
+
+        assertEquals(blockhash, call(SolanaAddressHistory(devnet, address, limit = 1)).single().recentBlockhash)
     }
 
     @Test

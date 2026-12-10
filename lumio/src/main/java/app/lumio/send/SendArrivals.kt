@@ -17,17 +17,19 @@ import kotlinx.coroutines.launch
 
 /**
  * Where a sent transaction stands: on its way, in the recipient's account, refused for good in a block that holds it (a reverted EVM receipt or a
- * failed Solana status, which paid its fee), or dropped: no block holds it and the network will not complete it (#3321).
+ * failed Solana status, which paid its fee), dropped: no block holds it and the network will not complete it (#3321), or taken: the chain shows
+ * that another transaction, one Lumio did not store, used its Solana nonce, so it can no longer land (#3359).
  */
 enum class Landing {
     PENDING,
     LANDED,
     REFUSED,
     DROPPED,
+    TAKEN,
     ;
 
-    /** True once the transaction will not land: refused or dropped. */
-    val failed: Boolean get() = this == REFUSED || this == DROPPED
+    /** True once the transaction will not land: refused, dropped or taken. */
+    val failed: Boolean get() = this == REFUSED || this == DROPPED || this == TAKEN
 }
 
 /**
@@ -111,7 +113,7 @@ class SendArrivals(
                     if (notify && !foreground() && notice.canPost()) notice.post(id)
                     return
                 }
-                Landing.REFUSED, Landing.DROPPED -> return
+                Landing.REFUSED, Landing.DROPPED, Landing.TAKEN -> return
                 Landing.PENDING -> Unit
             }
             delay(wait)
