@@ -91,8 +91,8 @@ class ApprovalsPageTest {
         assertEquals(listOf("Air 1 · 14 Open", "Family Savings and Travel Wallet · 5 Open", "Air 2 · 4 Open"), shown.wallets.map { it.eyebrow })
         assertEquals(
             listOf(
-                "ERC-20 approvals of the 172 tokens Lumio knows on Ethereum, Base, Arbitrum One, Optimism and Polygon PoS, and of the tokens you added, for every address of your 3 wallets. Lumio reads each one from the network's RPC.",
-                "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2.",
+                "ERC-20 and Permit2 approvals of the 172 tokens Lumio knows on Ethereum, Base, Arbitrum One, Optimism and Polygon PoS, and of the tokens you added, for every address of your 3 wallets. Lumio reads each one from the network's RPC.",
+                "Networks turned off in Networks are not checked. Lumio does not list a Permit2 allowance that has expired: Permit2 lets no one spend it.",
             ),
             shown.footnote,
         )
@@ -104,6 +104,18 @@ class ApprovalsPageTest {
         assertEquals("Ethereum · Unknown Spender", pulsar.lines[1].description)
         assertEquals("Base · Aave v3 Pool", pulsar.lines[2].description)
         assertEquals(listOf(false, true), pulsar.lines.take(2).map { it.revoking })
+    }
+
+    /** #3341: an allowance held inside Permit2 is its own row, named "via Permit2", beside the token's own approval of the same spender. */
+    @Test
+    fun aPermit2AllowanceIsItsOwnRowViaPermit2() {
+        val own = LIST.first()
+        val held = own.copy(permit2 = true)
+        val shown = page(done(listOf(own, held))) as ApprovalsPage.Listed
+        val lines = shown.wallets.single().accounts.single().lines
+        assertEquals(listOf("Ethereum · Unknown Spender", "Ethereum · Unknown Spender via Permit2"), lines.map { it.description })
+        assertEquals(listOf(own.key(), held.key()), lines.map { it.key })
+        assertTrue(lines[1].key.permit2)
     }
 
     @Test
@@ -163,7 +175,7 @@ class ApprovalsPageTest {
         ) as ApprovalsPage.Clear
         assertEquals("None of your 1 wallet has an open approval for the 1 token Lumio knows on your 1 network.", clear(1).body)
         assertEquals("None of your 1 wallet has an open approval for the 0 tokens Lumio knows on your 1 network.", clear(0).body)
-        assertTrue(clear(0).footnote.first().startsWith("ERC-20 approvals of the 0 tokens Lumio knows on Custom, and of the tokens you added, "))
+        assertTrue(clear(0).footnote.first().startsWith("ERC-20 and Permit2 approvals of the 0 tokens Lumio knows on Custom, and of the tokens you added, "))
     }
 
     @Test
@@ -180,9 +192,9 @@ class ApprovalsPageTest {
         assertEquals(listOf("Air 1 · 10 Open", "Family Savings and Travel Wallet · 5 Open", "Air 2 · 2 Open"), shown.wallets.map { it.eyebrow })
         assertEquals(
             listOf(
-                "ERC-20 approvals of the 145 tokens Lumio knows on Ethereum, Base, Optimism and Polygon PoS, and of the tokens you added, for every address of your 3 wallets. Lumio reads each one from the network's RPC.",
+                "ERC-20 and Permit2 approvals of the 145 tokens Lumio knows on Ethereum, Base, Optimism and Polygon PoS, and of the tokens you added, for every address of your 3 wallets. Lumio reads each one from the network's RPC.",
                 "Arbitrum One: not checked at 12:41.",
-                "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2.",
+                "Networks turned off in Networks are not checked. Lumio does not list a Permit2 allowance that has expired: Permit2 lets no one spend it.",
             ),
             shown.footnote,
         )
@@ -199,7 +211,7 @@ class ApprovalsPageTest {
 
     @Test
     fun everyNetworkNotFullyCheckedNamesNoTokenCountAndNoNetworkList() {
-        // Nothing was read in full: the "ERC-20 approvals of the N tokens Lumio knows on ..." line would read "the 0 tokens Lumio knows on , ...".
+        // Nothing was read in full: the "ERC-20 and Permit2 approvals of the N tokens Lumio knows on ..." line would read "the 0 tokens Lumio knows on , ...".
         val shown = page(NETWORKS.associate { it.chainId to ApprovalCheck.Incomplete }) as ApprovalsPage.Listed
         assertEquals(NETWORKS.map { "${it.name}: not checked at 12:41." } + NOT_LISTED, shown.footnote)
         assertEquals(NETWORKS.map { "${it.name} Was Not Checked" }, shown.notes.map { it.title })

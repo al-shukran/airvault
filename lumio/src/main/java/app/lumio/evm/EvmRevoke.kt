@@ -9,7 +9,8 @@ import java.util.Locale
 /**
  * The revoke of an ERC-20 approval (#2762): a [PreparedSend] of [SendKind.REVOKE] from the owner's account to the token contract, of 0 in the native
  * coin, with approve(spender, 0) as its only data. It moves no coin and no token; it sets what the spender may still take from the account to 0.
- * Lensly reads it as "Approves <spender> to spend 0 <symbol>." with no warning.
+ * Lensly reads it as "Approves <spender> to spend 0 <symbol>." with no warning. The revoke of an allowance held inside Permit2 (#3341) is a
+ * [SendKind.PERMIT2_REVOKE] instead: it calls Permit2 with approve(token, spender, 0, 0).
  */
 object EvmRevoke {
     private val ADDRESS = Regex("0x[0-9a-fA-F]{40}")
@@ -33,7 +34,8 @@ object EvmRevoke {
     }
 
     /**
-     * Reads what the revoke of [spender]'s allowance on [token] from [from], the account [index] of its wallet, needs on [chain] and builds it: the
+     * Reads what the revoke of [spender]'s allowance on [token] from [from], the account [index] of its wallet, needs on [chain] and builds it, of the
+     * allowance held inside Permit2 when [permit2] is true: the
      * balance, the pending nonce, the fees as a send takes them (twice the next base fee plus the priority fee) and the gas of the approve call
      * itself, times 1.5 ([EvmSend.gasLimitOf]). Throws IllegalArgumentException before any read for a [token] of another chain or an address
      * [requireRevocable] refuses. An estimate the endpoint refuses (an error or an answer that does not read, as [EvmSend] takes it), or one above
@@ -41,7 +43,7 @@ object EvmRevoke {
      * is refused). Any other failed estimate, such as a rate limit or no answer, and a failed read of the balance, the nonce or the fees throw
      * [RpcFailure] (Decision 2026-12-10). It reads through the RPC scheduler, so the caller runs it off the main thread.
      */
-    suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, token: Token, spender: String): PreparedSend {
+    suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, token: Token, spender: String, permit2: Boolean = false): PreparedSend {
         require(token.chainId == chain.chainId) { "This token is on another network." }
         requireRevocable(token, spender)
         // Debug builds only: a funded balance, as the send has. Release builds read the network.
@@ -50,7 +52,8 @@ object EvmRevoke {
         val fees = reads.fees(chain, Priority.FOREGROUND)
         val draft = PreparedSend(
             chain, index, from, spender, BigInteger.ZERO, counts.pending, BigInteger.valueOf(EvmSend.TRANSFER_GAS),
-            fees.baseFee * TWO + fees.priorityFee, fees.priorityFee, balance, token, confirmedNonce = counts.confirmed, kind = SendKind.REVOKE,
+            fees.baseFee * TWO + fees.priorityFee, fees.priorityFee, balance, token, confirmedNonce = counts.confirmed,
+            kind = if (permit2) SendKind.PERMIT2_REVOKE else SendKind.REVOKE,
         )
         // The estimate is of the very call the revoke signs.
         val tx = draft.tx

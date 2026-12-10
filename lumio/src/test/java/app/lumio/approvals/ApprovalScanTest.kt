@@ -7,6 +7,7 @@ import app.lumio.data.cache.CacheKeys
 import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmChain
+import app.lumio.tokens.Permit2
 import java.math.BigInteger
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.awaitCancellation
@@ -51,6 +52,16 @@ class ApprovalScanTest {
         var indexerHangs = false
         val indexerReads = ArrayList<String>()
 
+        /** Permit2's events and allowances (#3341), the windows its events were read in, and the time of every block. */
+        val permit2Events = ArrayList<ApprovalLog>()
+        val permit2Allowances = HashMap<Triple<String, String, String>, Permit2.Allowance>()
+        val permit2Windows = ArrayList<LongRange>()
+        var time = 1_700_000_000L
+        var timeFails = false
+        val timeReads = ArrayList<Long>()
+        val permit2MinBlocks = ArrayList<Long>()
+        var permit2FailWindow: (LongRange) -> Boolean = { false }
+
         override suspend fun head(chain: EvmChain): Long = head
 
         override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> {
@@ -83,6 +94,30 @@ class ApprovalScanTest {
             if (indexerHangs) awaitCancellation()
             return indexerEvents.filter { it.owner == owner && it.blockNumber <= toBlock }
         }
+
+        override suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> {
+            yield()
+            val range = fromBlock..toBlock
+            permit2Windows += range
+            if (toBlock > (nodeHead ?: head)) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+            if (failWindow(range) || permit2FailWindow(range)) throw ProviderError.Transient()
+            return permit2Events.filter { it.blockNumber in range && it.owner in owners }
+        }
+
+        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance {
+            allowanceReads += Triple(token, owner, spender)
+            permit2MinBlocks += minBlock
+            if (allowanceFails) throw ProviderError.Transient()
+            // As EvmCalls refuses a call on an endpoint behind the asked block (#3179).
+            if ((allowanceNodeHead ?: head) < minBlock) throw ProviderError.Fatal("The endpoint is behind the asked blocks.")
+            return permit2Allowances[Triple(token, owner, spender)] ?: Permit2.Allowance(BigInteger.ZERO, 0L)
+        }
+
+        override suspend fun blockTime(chain: EvmChain, height: Long): Long {
+            timeReads += height
+            if (timeFails) throw ProviderError.Transient()
+            return time
+        }
     }
 
     private val store = Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L))
@@ -93,6 +128,14 @@ class ApprovalScanTest {
         allowances[Triple(token, by, spender)] = allowance
         approvedAt[Triple(token, by, spender)] = block
     }
+
+    /** [by] gave [spender] [amount] of [token] through Permit2 until [expiration], in [block] (#3341). */
+    private fun FakeChain.permit(block: Long, token: String, spender: String, amount: BigInteger, expiration: Long, by: String = owner) {
+        permit2Events += ApprovalLog(token, by, spender, block, permit2 = true)
+        permit2Allowances[Triple(token, by, spender)] = Permit2.Allowance(amount, expiration)
+    }
+
+    private val most = BigInteger.TWO.pow(160) - BigInteger.ONE
 
     private fun scan(chain: FakeChain, tokens: List<String> = listOf(usdc, dai), owners: List<String> = listOf(owner)) =
         runBlocking { ApprovalScan(chain, cache).network(ethereum, tokens, owners) }
@@ -278,6 +321,11 @@ class ApprovalScanTest {
             override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long) =
                 of(chain).allowance(chain, token, owner, spender, minBlock)
             override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long) = of(chain).indexed(chain, owner, toBlock)
+            override suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long) =
+                of(chain).permit2Logs(chain, owners, fromBlock, toBlock)
+            override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long) =
+                of(chain).permit2Allowance(chain, token, owner, spender, minBlock)
+            override suspend fun blockTime(chain: EvmChain, height: Long) = of(chain).blockTime(chain, height)
         }
         val states = runBlocking {
             ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, listOf(usdc)), ApprovalTarget(base, listOf(usdc))), listOf(owner)).toList()
@@ -360,5 +408,90 @@ class ApprovalScanTest {
         val states = runBlocking { withTimeout(5_000L) { ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, listOf(usdc, dai))), listOf(owner)).toList() } }
         assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), states.last().getValue(1L))
         assertEquals(listOf(owner), chain.indexerReads)
+    }
+    /** #3341: an allowance held inside Permit2 is a row of its own, beside the token's own approval of Permit2, read over the same blocks. */
+    @Test
+    fun aPermit2AllowanceIsListedBesideTheTokensOwnApproval() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.permit(20L, usdc, router, most, expiration = chain.time + 3_600)
+
+        assertEquals(
+            ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited), ApprovalRow(1L, usdc, owner, router, most, permit2 = true))),
+            scan(chain),
+        )
+        assertEquals(listOf(0L..1_000L), chain.permit2Windows)
+        // The time is read once, at the head the allowances were read at.
+        assertEquals(listOf(1_000L), chain.timeReads)
+        // Each Permit2 allowance is asked of an endpoint that holds the head: one behind it could read a revoked allowance as open (#3179).
+        assertEquals(listOf(1_000L), chain.permit2MinBlocks)
+    }
+
+    /** #3341: Permit2 lets no one move an allowance past its expiration, so an expired one is not listed; one that expires at the head's time still is. */
+    @Test
+    fun anExpiredOrSpentPermit2AllowanceIsNotListed() {
+        val chain = FakeChain(head = 1_000L)
+        chain.permit(20L, usdc, router, most, expiration = chain.time - 1)
+        chain.permit(30L, dai, router, BigInteger.ZERO, expiration = chain.time + 3_600)
+        chain.permit(40L, dai, other, BigInteger.ONE, expiration = chain.time)
+
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, dai, owner, other, BigInteger.ONE, permit2 = true))), scan(chain))
+    }
+
+    /** #3341: as for ERC-20 approvals, only the checked tokens are listed; Permit2's events of other tokens are not read further. */
+    @Test
+    fun aPermit2AllowanceOfATokenThatIsNotCheckedIsLeftOut() {
+        val chain = FakeChain(head = 1_000L)
+        chain.permit(20L, "0x" + "51".repeat(20), router, most, expiration = chain.time + 3_600)
+
+        assertEquals(ApprovalCheck.Done(emptyList()), scan(chain))
+        assertTrue(chain.allowanceReads.isEmpty())
+        assertTrue(chain.timeReads.isEmpty())
+    }
+
+    /** #3341: a Permit2 event read, a Permit2 allowance read or the time read that fails leaves the network incomplete, never with fewer rows. */
+    @Test
+    fun aFailedPermit2ReadLeavesTheNetworkIncomplete() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, dai, router, unlimited)
+        chain.permit(20L, usdc, router, most, expiration = chain.time + 3_600)
+
+        chain.permit2FailWindow = { 500L in it }
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        // The ERC-20 events were read to the head, but the blocks count as read only as far as both reads went.
+        assertEquals(499L, runBlocking { cache.read(1L, owner) }!!.scannedTo)
+        chain.permit2FailWindow = { false }
+
+        chain.timeFails = true
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        chain.timeFails = false
+
+        chain.allowanceFails = true
+        assertEquals(ApprovalCheck.Incomplete, scan(chain))
+        chain.allowanceFails = false
+
+        assertEquals(
+            ApprovalCheck.Done(listOf(ApprovalRow(1L, dai, owner, router, unlimited), ApprovalRow(1L, usdc, owner, router, most, permit2 = true))),
+            scan(chain),
+        )
+    }
+
+    /** #3341: a Permit2 candidate is kept in the cache apart from the token's own approval of the same spender, and read again without its event. */
+    @Test
+    fun aCachedPermit2CandidateIsReadAgainWithoutItsEvent() {
+        val chain = FakeChain(head = 10_000L)
+        chain.approve(100L, usdc, router, unlimited)
+        chain.permit(200L, usdc, router, most, expiration = chain.time + 3_600)
+        scan(chain)
+        assertEquals(listOf(ApprovalCandidate(usdc, router), ApprovalCandidate(usdc, router, permit2 = true)), runBlocking { cache.read(1L, owner) }!!.candidates)
+        chain.events.clear()
+        chain.permit2Events.clear()
+        chain.head = 20_000L
+
+        assertEquals(
+            ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, router, unlimited), ApprovalRow(1L, usdc, owner, router, most, permit2 = true))),
+            scan(chain),
+        )
+        assertEquals(9_937L..20_000L, chain.permit2Windows.last())
     }
 }

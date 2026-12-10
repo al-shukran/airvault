@@ -97,7 +97,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 onBack = { navController.popBackStack() },
                 onLock = onLock,
                 onCancelSend = { sendId -> cancelRouteOf(walletId, page.detail.tx, page.detail.attempt, sendId)?.let { navController.navigate(it) } },
-                onOpenPending = pendingRouteOf(walletId, page.detail.tx)?.let { routeOf -> { sendId -> navController.navigate(routeOf(sendId)) } },
+                onOpenPending = pendingRouteOf(walletId, page.detail.tx, page.detail.attempt)?.let { routeOf -> { sendId -> navController.navigate(routeOf(sendId)) } },
             )
             sheet?.let { address ->
                 val wallet = page.wallet
@@ -141,12 +141,21 @@ internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttemp
     }
 }
 
-/** The route of Pending Send of a send of [tx], of the wallet [walletId], by its send's ID: on an EVM chain only, whose Pending Send is built (#2764 T1). */
-internal fun pendingRouteOf(walletId: String, tx: LumioTx): ((String) -> String)? {
+/**
+ * The route of Pending Send of a send of [tx], of the wallet [walletId], by its send's ID: on an EVM chain (#2764 T1), or on Bitcoin for the account that
+ * sent [attempt], the pending attempt the page shows (#2764 T4). Null on a chain whose Pending Send is not built.
+ */
+internal fun pendingRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttempt? = null): ((String) -> String)? {
     val network = tx.network
-    if (!network.isEvm) return null
-    val account = AccountId.of(network.chain, Keys.toChecksumAddress(tx.account))
-    return { sendId -> LumioRoute.pendingSend(walletId, account, Networks.evmIdOf(network.chain), sendId) }
+    return when {
+        network.isEvm -> {
+            val account = AccountId.of(network.chain, Keys.toChecksumAddress(tx.account))
+            return { sendId -> LumioRoute.pendingSend(walletId, account, Networks.evmIdOf(network.chain), sendId) }
+        }
+        // A Bitcoin page's row is one of many addresses of the account: the attempt holds the account's own key, its first receive address.
+        network.isBtc -> attempt?.account?.let { sender -> { sendId -> LumioRoute.btcPendingSend(walletId, AccountId.of(network.chain, sender), sendId) } }
+        else -> null
+    }
 }
 
 /** The state of [TransactionDetailRoute]: the transaction page, or missing when the store does not hold the transaction. */

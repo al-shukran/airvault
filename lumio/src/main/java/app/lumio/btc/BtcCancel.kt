@@ -421,7 +421,7 @@ object BtcCancel {
     internal fun refusedByNode(error: Throwable, unknown: Boolean): Boolean = failure(error, unknown).retryable && !unknown && nodeRefused(error)
 
     /** The fee rate of [feeSats] over [vsize] vbytes, rounded up to tenths of a sat/vB and written without ".0", as "3" or "12.1". */
-    private fun rateText(feeSats: Long, vsize: Long): String {
+    internal fun rateText(feeSats: Long, vsize: Long): String {
         val tenths = effectiveRateTenths(feeSats, vsize)
         return "${tenths / 10}" + if (tenths % 10 == 0L) "" else ".${tenths % 10}"
     }

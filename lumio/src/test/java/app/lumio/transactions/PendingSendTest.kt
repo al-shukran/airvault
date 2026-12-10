@@ -115,6 +115,16 @@ class PendingSendTest {
     }
 
     @Test
+    fun theFeeNoteNeverNamesTwoFeesThatReadTheSame() {
+        // The send's max fee is 2.4 gwei; 2.44 gwei reads "about 2.4 gwei", so a note would say 2.4 gwei is below about 2.4 gwei.
+        assertNull(EvmPendingSend.feeNote(listOf(send()), BigInteger.valueOf(2_440_000_000L)), "A note says 2.4 gwei is below about 2.4 gwei.")
+        assertEquals(
+            "Its max fee, 2.4 gwei, is below what blocks take now, about 2.5 gwei, so it can wait for a long time.",
+            EvmPendingSend.feeNote(listOf(send()), BigInteger.valueOf(2_450_000_000L))?.text,
+        )
+    }
+
+    @Test
     fun ageAndAboutGweiRead() {
         assertEquals("less than 1 min ago", EvmPendingSend.ageOf(59_000L))
         assertEquals("9 min ago", EvmPendingSend.ageOf(9 * 60_000L))

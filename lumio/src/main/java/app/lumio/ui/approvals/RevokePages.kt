@@ -96,7 +96,7 @@ internal fun RevokeReviewPage(
         bottomAction = {
             if (ready != null) {
                 Text(
-                    text = RevokeCopy.NEXT,
+                    text = copy.next,
                     style = ClearAirType.small,
                     color = palette.ink2,
                     textAlign = TextAlign.Center,
@@ -122,7 +122,7 @@ internal fun RevokeReviewPage(
         allowance?.let {
             val before = copy.allowanceValue(it)
             RevokeFact(
-                RevokeCopy.ALLOWANCE,
+                copy.allowanceLabel,
                 "$before → ${copy.allowanceAfter}",
                 null,
                 mono = true,

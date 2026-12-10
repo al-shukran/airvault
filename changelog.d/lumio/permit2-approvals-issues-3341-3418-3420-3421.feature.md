@@ -1,0 +1,1 @@
+Token Approvals lists the allowances that apps hold inside Uniswap Permit2 and revokes them. A Permit2 allowance past its expiration is not listed, and its revoke reads Nothing to Revoke, as Permit2 lets no one move it.

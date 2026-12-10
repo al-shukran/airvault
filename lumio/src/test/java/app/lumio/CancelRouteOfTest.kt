@@ -63,6 +63,18 @@ class CancelRouteOfTest {
         assertNull(cancelRouteOf("w1", tx(btc, "bc1qchange7"), attempt, "the-send"))
     }
 
+    @Test
+    fun aBitcoinTransactionPageOpensPendingSendOfTheAccountThatSentTheAttempt() {
+        // #2764 T4: the Pending Send row of a Bitcoin page opens Bitcoin Pending Send, under the account the attempt names, not the page's row address.
+        val btc = NetworkId(Networks.BTC_MAINNET, testnet = false)
+        val sent = attempt.copy(account = "bc1qreceive0")
+        val routeOf = pendingRouteOf("w1", tx(btc, "bc1qchange7"), sent)
+
+        assertEquals(LumioRoute.btcPendingSend("w1", AccountId.of(Networks.BTC_MAINNET, "bc1qreceive0"), "the-send"), routeOf?.invoke("the-send"))
+        assertNull(pendingRouteOf("w1", tx(btc, "bc1qchange7"), attempt), "A page whose attempt names no account opens a Pending Send of another account.")
+        assertNull(pendingRouteOf("w1", tx(NetworkId(Networks.SOL_MAINNET, testnet = false), "So1ana"), sent))
+    }
+
     private val funds = AlgorandFunds(
         balance = BigInteger.valueOf(10_000_000L),
         params = AlgorandSuggestedParams(genesisId = "testnet-v1.0", genesisHash = ByteArray(32) { 1 }, lastRound = 50_000_000L, feePerByte = 0L, minFee = 1_000L),
