@@ -255,6 +255,11 @@ class AlgorandSlotTest {
             mapOf(0 to AttemptLanding.DROPPED, 1 to AttemptLanding.DROPPED),
             landing(attempts, send.lastValid.toLong() - 1, mapOf("TX0" to Landing.REFUSED, "TX1" to Landing.REFUSED)),
         )
+        // A dropped read (#3321) is a failed attempt too, before the last valid round as after it.
+        assertEquals(
+            mapOf(0 to AttemptLanding.PENDING, 1 to AttemptLanding.DROPPED),
+            landing(attempts, send.lastValid.toLong() - 1, mapOf("TX0" to Landing.PENDING, "TX1" to Landing.DROPPED)),
+        )
     }
 
     @Test
@@ -263,7 +268,7 @@ class AlgorandSlotTest {
         val last = send.lastValid.toLong()
         assertEquals(
             mapOf(0 to AttemptLanding.EXPIRED, 1 to AttemptLanding.EXPIRED),
-            landing(attempts, last, mapOf("TX0" to Landing.REFUSED, "TX1" to Landing.REFUSED)),
+            landing(attempts, last, mapOf("TX0" to Landing.DROPPED, "TX1" to Landing.DROPPED)),
         )
         // One still unread past the last round (the indexer lags): nothing is called expired yet.
         assertEquals(

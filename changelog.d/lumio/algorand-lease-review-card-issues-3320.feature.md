@@ -1,0 +1,1 @@
+The review of an Algorand send placed in a pending send's lease shows the "Replaces Your Pending Send" card, the Lease and Valid Rounds rows (each the same as the pending send's, the Lease row with Change) and the attempts already sent with the lease.

@@ -2,6 +2,8 @@ package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
+import app.airvault.chains.bitcoin.signer.BtcWarning
+import app.airvault.chains.bitcoin.signer.warnings
 import app.lensly.core.wallet.WalletKeyAccess
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.Satoshi
@@ -52,6 +54,23 @@ class BtcSignerTest {
             // Negative control: an output changed after signing must fail, so the check above means something.
             val tampered = tx.copy(txOut = tx.txOut.mapIndexed { i, out -> if (i == 0) out.copy(amount = Satoshi(30_001L)) else out })
             assertFalse(BtcFixtures.verifies(tampered, prevouts), "${type.name}: a changed output still verifies")
+        }
+    }
+
+    /**
+     * The review's version is the PSBT's own (BtcSigner sets it from the transaction): a version-1 PSBT reads 1 and its relative lock is no lock,
+     * a version-3 PSBT reads 3 and keeps it (#3333). A review that read 2 for every PSBT fails both.
+     */
+    @Test
+    fun theReviewReadsTheVersionOfAVersionOneAndAVersionThreePsbt() {
+        val account = BtcAccount.fromSeed(seed, testnet4, ScriptType.NATIVE_SEGWIT)
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+        val signer = BtcFixtures.signerOf(account, seed)
+        for ((version, locked) in listOf(1L to false, 3L to true)) {
+            val psbt = BtcFixtures.psbt(listOf(spend), paying(account, paid = 30_000L, change = 60_000L), sequence = 0x00000005L, version = version)
+            val review = signer.review(psbt)
+            assertEquals(version, review.version)
+            assertEquals(locked, review.warnings().any { it is BtcWarning.RelativeLock }, "version $version")
         }
     }
 

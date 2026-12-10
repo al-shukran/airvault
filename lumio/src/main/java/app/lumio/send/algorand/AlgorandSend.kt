@@ -321,7 +321,8 @@ object AlgorandSend {
 
     /**
      * Where [txid] stands on [network]: the pool while it holds the transaction, then the indexer, which tells a confirmed transaction from a dropped one.
-     * [lastValid] is the last round the transaction was valid in. The indexer is read only once the pool lets the transaction go.
+     * [lastValid] is the last round the transaction was valid in. The indexer is read only once the pool lets the transaction go, or answers with a pool
+     * error and no confirmed round, which does not end the transaction before [lastValid] (Decision 2026-12-10).
      */
     suspend fun landing(scheduler: Scheduler, network: NetworkId, txid: String, lastValid: ULong): Landing {
         val pool = try {
@@ -329,7 +330,8 @@ object AlgorandSend {
         } catch (e: ProviderError.NotFound) {
             null
         }
-        val indexed = if (pool == null) scheduler.run(AlgorandIndexedTx(network, txid), Priority.BACKGROUND) else null
+        val unheld = pool == null || (pool.confirmedRound == 0L && pool.poolError.isNotEmpty())
+        val indexed = if (unheld) scheduler.run(AlgorandIndexedTx(network, txid), Priority.BACKGROUND) else null
         return algorandLanding(pool, indexed, lastValid)
     }
 

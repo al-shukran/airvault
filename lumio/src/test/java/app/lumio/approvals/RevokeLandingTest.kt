@@ -144,7 +144,7 @@ class RevokeLandingTest {
 
         assertEquals(Landing.PENDING, landing.landing(hash))
         assertTrue(states.isEmpty())
-        assertEquals(Landing.REFUSED, landing.landing(hash))
+        assertEquals(Landing.DROPPED, landing.landing(hash))
         assertEquals(listOf<RevokeState>(RevokeState.Dropped), states)
     }
 
