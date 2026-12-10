@@ -243,8 +243,12 @@ object AlgorandSend {
         )
     }
 
-    /** The animated frames of the sign request for [plan], under the 16-byte [requestId]: the transaction, for Lensly to review and sign. */
-    fun requestParts(plan: AlgorandSendPlan, requestId: ByteArray): List<String> = partsOf(
+    /**
+     * The animated frames of the sign request for [plan], under the 16-byte [requestId]: the transaction, for Lensly to review and sign. [cancel], the
+     * cancel Lensly signs with the send (#2806), goes in as its transaction bytes alone (key 7); with none the request is byte for byte the one Lensly
+     * 1.3.0 reads.
+     */
+    fun requestParts(plan: AlgorandSendPlan, requestId: ByteArray, cancel: AlgorandSendPlan? = null): List<String> = partsOf(
         AlgoSignRequestEncoder.encode(
             AlgoSignRequest(
                 requestId = requestId,
@@ -254,6 +258,7 @@ object AlgorandSend {
                 address = plan.fromAddress,
                 origin = ORIGIN,
                 signType = AlgoSignType.TRANSACTION,
+                cancelSignData = cancel?.txnBytes,
             ),
         ),
     )
@@ -294,9 +299,15 @@ object AlgorandSend {
      * the bytes must be the ID of the plan's transaction and the signature must be the account's over it; otherwise nothing is sent. The network must
      * then report the ID of the plan's transaction, so the owner is never sent to a transaction that Lumio did not sign.
      */
-    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<AlgorandSignedSend>): String {
-        val plan = signed.value.plan
-        val signature = signed.value.signature
+    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<AlgorandSignedSend>): String = broadcastSigned(scheduler, signed.value)
+
+    /**
+     * Sends [send], a transaction whose signature Lumio checked against the account's key, as [broadcast] does. Only [broadcast] and the cancel Lensly
+     * signed with a send, checked again when it is read back from the send's attempt ([AlgorandCancel.stored], #2806), call it.
+     */
+    internal suspend fun broadcastSigned(scheduler: Scheduler, send: AlgorandSignedSend): String {
+        val plan = send.plan
+        val signature = send.signature
         val raw = AlgoSignedTxn.assemble(plan.txnBytes, signature)
         val expected = AlgoSignedTxn.txid(plan.txnBytes)
         check(AlgoSignedTxn.signedTxid(raw) == expected && AlgoSignedTxn.verify(plan.signer, plan.txnBytes, signature)) {

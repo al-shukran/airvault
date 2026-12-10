@@ -1,0 +1,1262 @@
+{
+ "rs-done-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    78
+   ],
+   "step": [
+    67,
+    67,
+    67,
+    67
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-done-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    78
+   ],
+   "step": [
+    67,
+    67,
+    67,
+    67
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-done-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    82
+   ],
+   "step": [
+    78,
+    104,
+    78,
+    101
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 91,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-done-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    82
+   ],
+   "step": [
+    78,
+    104,
+    78,
+    101
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 91,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-unread-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    78
+   ],
+   "step": [
+    67,
+    67,
+    67,
+    67
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-unread-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    78
+   ],
+   "step": [
+    67,
+    67,
+    67,
+    67
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-unread-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    82
+   ],
+   "step": [
+    78,
+    78,
+    78,
+    127
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 152,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-unread-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    82
+   ],
+   "step": [
+    78,
+    78,
+    78,
+    127
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 152,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-notzero-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    48
+   ],
+   "step": [
+    67,
+    67,
+    67,
+    84
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-notzero-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    48
+   ],
+   "step": [
+    67,
+    67,
+    67,
+    84
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-notzero-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    82
+   ],
+   "step": [
+    78,
+    104,
+    78,
+    101
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 153,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-notzero-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    82
+   ],
+   "step": [
+    78,
+    104,
+    78,
+    101
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 153,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke-sent (approved, not built)"
+ },
+ "rs-reverted-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    45
+   ],
+   "outcome-note": [
+    76,
+    76
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-reverted-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    45
+   ],
+   "outcome-note": [
+    76,
+    76
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-reverted-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    48
+   ],
+   "outcome-note": [
+    92,
+    116
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-reverted-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    48
+   ],
+   "outcome-note": [
+    92,
+    116
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-dropped-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    45
+   ],
+   "outcome-note": [
+    94,
+    76
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-dropped-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    45
+   ],
+   "outcome-note": [
+    94,
+    76
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-dropped-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    77
+   ],
+   "outcome-note": [
+    139,
+    116
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 63,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-dropped-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    77
+   ],
+   "outcome-note": [
+    139,
+    116
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 63,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-nottaken-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    45
+   ],
+   "outcome-note": [
+    76,
+    76
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-nottaken-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    45
+   ],
+   "outcome-note": [
+    76,
+    76
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-nottaken-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    48
+   ],
+   "outcome-note": [
+    92,
+    116
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-nottaken-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    48
+   ],
+   "outcome-note": [
+    92,
+    116
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-unknown-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    72
+   ],
+   "outcome-note": [
+    76,
+    94
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-unknown-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    72
+   ],
+   "outcome-note": [
+    76,
+    94
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rs-unknown-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    77
+   ],
+   "outcome-note": [
+    92,
+    139
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 11,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png (no day golden exists; night shown)"
+ },
+ "rs-unknown-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "mark": [
+    76
+   ],
+   "heading": [
+    77
+   ],
+   "outcome-note": [
+    92,
+    139
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 11,
+  "wide": 0,
+  "split": 0,
+  "before": "golden ethereum_send_failed.png"
+ },
+ "rv-readfail-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    115
+   ],
+   "card": [
+    143
+   ],
+   "kv": [
+    63,
+    47,
+    81,
+    46
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-readfail-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    115
+   ],
+   "card": [
+    143
+   ],
+   "kv": [
+    63,
+    47,
+    81,
+    46
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-readfail-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    195
+   ],
+   "card": [
+    225
+   ],
+   "kv": [
+    75,
+    77,
+    124,
+    53
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 194,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-readfail-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    195
+   ],
+   "card": [
+    225
+   ],
+   "kv": [
+    75,
+    77,
+    124,
+    53
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 194,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-estimate-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    115
+   ],
+   "card": [
+    143
+   ],
+   "kv": [
+    63,
+    47,
+    81,
+    64
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-estimate-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    115
+   ],
+   "card": [
+    143
+   ],
+   "kv": [
+    63,
+    47,
+    81,
+    64
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-estimate-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    195
+   ],
+   "card": [
+    221
+   ],
+   "kv": [
+    102,
+    77,
+    124,
+    105
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 269,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-estimate-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    195
+   ],
+   "card": [
+    221
+   ],
+   "kv": [
+    102,
+    77,
+    124,
+    105
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 269,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-nofunds-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    115
+   ],
+   "card": [
+    143
+   ],
+   "kv": [
+    63,
+    47,
+    81,
+    47,
+    62
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-nofunds-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    115
+   ],
+   "card": [
+    143
+   ],
+   "kv": [
+    63,
+    47,
+    81,
+    47,
+    62
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-nofunds-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    195
+   ],
+   "card": [
+    225
+   ],
+   "kv": [
+    75,
+    77,
+    124,
+    54,
+    74
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 269,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-nofunds-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    195
+   ],
+   "card": [
+    225
+   ],
+   "kv": [
+    75,
+    77,
+    124,
+    54,
+    74
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 269,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-zero-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "heading": [
+    25
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-zero-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "heading": [
+    25
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-zero-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "heading": [
+    30
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "rv-zero-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "heading": [
+    30
+   ],
+   "button": [
+    52
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "approved frame t-revoke (approved, not built)"
+ },
+ "list-failed-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "row-72": [
+    78,
+    78,
+    135,
+    78
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden token_approvals_list_light.png"
+ },
+ "list-failed-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "row-72": [
+    78,
+    78,
+    135,
+    78
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "golden token_approvals_list.png"
+ },
+ "list-failed-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "row-72": [
+    118,
+    141,
+    215,
+    141
+   ]
+  },
+  "scroll": 284,
+  "wide": 0,
+  "split": 0,
+  "before": "golden token_approvals_list_font_1_3_light.png"
+ },
+ "list-failed-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "row-72": [
+    118,
+    141,
+    215,
+    141
+   ]
+  },
+  "scroll": 284,
+  "wide": 0,
+  "split": 0,
+  "before": "golden token_approvals_list_font_1_3.png"
+ },
+ "no-network-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    143
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-network-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    143
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-network-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    229
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-network-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    229
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-address-411-1.0-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    143
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-address-411-1.0-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    143
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-address-360-1.3-light": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    258
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ },
+ "no-address-360-1.3-dark": {
+  "heights": {
+   "topbar": [
+    52
+   ],
+   "note": [
+    258
+   ]
+  },
+  "scroll": 0,
+  "wide": 0,
+  "split": 0,
+  "before": "drawn from code (no screenshot of this state exists)"
+ }
+}

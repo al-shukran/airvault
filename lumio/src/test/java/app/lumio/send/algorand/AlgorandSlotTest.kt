@@ -20,6 +20,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -364,6 +365,15 @@ class AlgorandSlotTest {
         val assetFee = AlgorandSlot.replaceFeeOf(attempts, account, congested, other, amount, asset, start)
         assertEquals(assetFee, AlgorandSlot.replaceOf(attempts, account, congested, other, amount, asset, assetFee).fee)
         assertFailsWith<IllegalArgumentException> { AlgorandSlot.replaceOf(attempts, account, congested, other, amount, asset, assetFee - BigInteger.ONE) }
+    }
+
+    /** A send in a pending send's lease asks Lensly for no cancel (#2806): Cancel never uses the stored cancel of a send with more than one attempt. */
+    @Test
+    fun aSendInAPendingSendsLeaseAsksLenslyForNoCancel() {
+        val replacement = AlgorandSlot.replaceOf(listOf(attempt()), account, funds, other, BigInteger.valueOf(1_500_000L), null, fee)
+        assertNull(algorandRequestCancel(replacement, funds, signsCancel = true, replaces = true))
+        assertNotNull(algorandRequestCancel(send, funds, signsCancel = true, replaces = false))
+        assertNull(algorandRequestCancel(send, funds, signsCancel = false, replaces = false))
     }
 
     private fun AlgorandFunds.at(lastRound: Long) = AlgorandFunds(balance, params.copy(lastRound = lastRound), holdings)

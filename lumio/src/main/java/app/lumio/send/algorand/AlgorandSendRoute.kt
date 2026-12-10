@@ -139,9 +139,10 @@ internal sealed interface AlgorandSendStep {
 
     class Review(val plan: AlgorandSendPlan) : AlgorandSendStep
 
-    class Request(val plan: AlgorandSendPlan, val requestId: ByteArray, val parts: List<String>) : AlgorandSendStep
+    /** [cancel] is the cancel Lensly signs with the send, which [parts] carries (#2806), or null when the request carries none. */
+    class Request(val plan: AlgorandSendPlan, val requestId: ByteArray, val parts: List<String>, val cancel: AlgorandPaymentPlan? = null) : AlgorandSendStep
 
-    class Scanning(val plan: AlgorandSendPlan, val requestId: ByteArray, val parts: List<String>) : AlgorandSendStep
+    class Scanning(val plan: AlgorandSendPlan, val requestId: ByteArray, val parts: List<String>, val cancel: AlgorandPaymentPlan? = null) : AlgorandSendStep
 
     /** The owner ended the send before Lensly's signature was scanned, so nothing reached Lumio. */
     class Declined(val plan: AlgorandSendPlan) : AlgorandSendStep
@@ -191,14 +192,20 @@ internal fun algorandSubmit(
  * One broadcast of the signed Algorand transaction [sent], which first reads the round of the network: a transaction past its last valid round is not
  * sent and throws [AlgorandSendExpired], and so does a refusal that [refusedAsExpired] reads as that expiry. Returns the transaction ID.
  */
-internal suspend fun algorandBroadcast(scheduler: Scheduler, sent: PairedSignature<AlgorandSignedSend>): String {
+internal suspend fun algorandBroadcast(scheduler: Scheduler, sent: PairedSignature<AlgorandSignedSend>): String = algorandBroadcastSigned(scheduler, sent.value)
+
+/**
+ * [algorandBroadcast] of [send], a transaction whose signature Lumio checked against the account's key. Only [algorandBroadcast] and the cancel Lensly
+ * signed with a send, checked again when it is read back from the send's attempt ([AlgorandCancel.stored], #2806), call it.
+ */
+internal suspend fun algorandBroadcastSigned(scheduler: Scheduler, send: AlgorandSignedSend): String {
     // A transaction past its last valid round is not sent: the owner is told so, and the send is started again.
-    AlgorandSend.requireUnexpired(scheduler, sent.value.plan)
+    AlgorandSend.requireUnexpired(scheduler, send.plan)
     return try {
-        AlgorandSend.broadcast(scheduler, sent)
+        AlgorandSend.broadcastSigned(scheduler, send)
     } catch (e: ProviderError.Fatal) {
         // An answer that cannot be read is no refusal: the network may hold the transaction.
-        if (e !is ProviderError.Unreadable && refusedAsExpired(scheduler, sent.value.plan, e)) throw AlgorandSendExpired(e)
+        if (e !is ProviderError.Unreadable && refusedAsExpired(scheduler, send.plan, e)) throw AlgorandSendExpired(e)
         throw e
     }
 }
@@ -456,10 +463,13 @@ internal fun AlgorandSendRoute(
 
     fun confirm(plan: AlgorandSendPlan) {
         val requestId = newRequestId()
-        runCatching { AlgorandSend.requestParts(plan, requestId) }
+        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. It is
+        // planned from the read the send's plan used.
+        val cancel = algorandRequestCancel(plan, loaded, wallet.signsCancel, replaces = plan.sendId == leaseSendId)
+        runCatching { AlgorandSend.requestParts(plan, requestId, cancel) }
             .onSuccess { parts ->
                 notice = null
-                step = AlgorandSendStep.Request(plan, requestId, parts)
+                step = AlgorandSendStep.Request(plan, requestId, parts, cancel)
             }
             .onFailure { notice = REQUEST_FAILED }
     }
@@ -481,7 +491,7 @@ internal fun AlgorandSendRoute(
         scanReading = null
         scanNotice = null
         notice = null
-        step = AlgorandSendStep.Scanning(current.plan, current.requestId, current.parts)
+        step = AlgorandSendStep.Scanning(current.plan, current.requestId, current.parts, current.cancel)
     }
 
     /** The signature is checked before anything is held. A refused signature keeps the scan open, with the words why. */
@@ -494,7 +504,10 @@ internal fun AlgorandSendRoute(
         scanNotice = SCAN_READ
         scope.launch {
             val signed = withContext(Dispatchers.Default) {
-                runCatching { AlgorandSend.signed(current.plan, current.requestId, ur) }
+                runCatching {
+                    AlgorandSend.signed(current.plan, current.requestId, ur) to
+                        AlgorandCancel.signedCancel(current.cancel, current.requestId, ur, System.currentTimeMillis())
+                }
             }
             scanBusy = false
             signed.fold(
@@ -503,11 +516,13 @@ internal fun AlgorandSendRoute(
                     scanReading = null
                     scanNotice = AlgorandSend.ownerWords(error, SIGNATURE_FAILED)
                 },
-                onSuccess = { paired ->
+                onSuccess = { (paired, cancel) ->
                     val attempts = store.attempts
                     // A plan in a pending send's lease is planned under that send's ID, which a new send's random ID never is.
                     val kind = if (current.plan.sendId == leaseSendId) AttemptKind.REPLACE else AttemptKind.SEND
-                    val machine = algorandSubmit(scheduler, paired) { txid -> attempts.recordAlgorandBroadcast(current.plan, selected, txid, kind) }
+                    val machine = algorandSubmit(scheduler, paired) { txid ->
+                        attempts.recordAlgorandBroadcast(current.plan, selected, txid, kind, presigned = cancel)
+                    }
                     notice = null
                     step = AlgorandSendStep.Submit(current.plan, current.requestId, current.parts, machine)
                 },
@@ -555,7 +570,7 @@ internal fun AlgorandSendRoute(
                 notice = null
                 step = AlgorandSendStep.Review(current.plan)
             }
-            is AlgorandSendStep.Scanning -> step = AlgorandSendStep.Request(current.plan, current.requestId, current.parts)
+            is AlgorandSendStep.Scanning -> step = AlgorandSendStep.Request(current.plan, current.requestId, current.parts, current.cancel)
             is AlgorandSendStep.Declined -> navController.popBackStack()
             is AlgorandSendStep.Submit -> when (current.machine.state.value) {
                 SubmitState.Submitting -> Unit
@@ -740,7 +755,7 @@ internal fun AlgorandSendRoute(
             reading = scanReading,
             notice = scanNotice,
             onText = { text -> onSignatureText(current, text) },
-            onBack = { step = AlgorandSendStep.Request(current.plan, current.requestId, current.parts) },
+            onBack = { step = AlgorandSendStep.Request(current.plan, current.requestId, current.parts, current.cancel) },
             onCancel = { step = AlgorandSendStep.Declined(current.plan) },
             backLabel = backLabel,
             onLock = onLock,
@@ -885,6 +900,14 @@ private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
 /** The time of an Algorand round, in seconds, as the approved designs of #2764 estimate times (2.82 s, dev.algorand.co; spec-round2.md, decision 6). */
 internal const val ROUND_SECONDS = 2.82
 private const val SECONDS_PER_MINUTE = 60.0
+
+/**
+ * The cancel Lensly signs together with [plan] (#2806, [AlgorandCancel.presigned]), planned from [funds], the read the plan used, or null for none. A
+ * send placed in a pending send's lease ([replaces]) asks for none: the send it joins has more than its first attempt, and Cancel never uses the stored
+ * cancel of such a send ([AlgorandCancel.stored]); it builds the cancel then.
+ */
+internal fun algorandRequestCancel(plan: AlgorandSendPlan, funds: AlgorandFunds?, signsCancel: Boolean, replaces: Boolean): AlgorandPaymentPlan? =
+    if (replaces) null else funds?.let { AlgorandCancel.presigned(plan, it, signsCancel) }
 
 /** A new ID for a sign request: random, so a reply to another request is refused. */
 private fun newSendRequestId(): ByteArray = ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) }
@@ -1033,9 +1056,16 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
 /**
  * Stores the broadcast of an Algorand send: its lease and valid rounds as the slot, and what it moves and to whom. An asset transfer's asset is the asset,
  * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves. [kind] is the attempt's kind: a send,
- * or a cancel or a replacement placed in the send's slot.
+ * or a cancel or a replacement placed in the send's slot. [presigned], the cancel Lensly signed with the send, is kept in the attempt and not broadcast
+ * (#2806).
  */
-internal suspend fun TxAttemptStore.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String, kind: AttemptKind = AttemptKind.SEND) {
+internal suspend fun TxAttemptStore.recordAlgorandBroadcast(
+    plan: AlgorandSendPlan,
+    shown: AlgorandAsset,
+    txid: String,
+    kind: AttemptKind = AttemptKind.SEND,
+    presigned: AlgorandSignedCancel? = null,
+) {
     afterBroadcast {
         val slot = AlgorandSend.attemptSlot(plan)
         val asset = when (plan) {
@@ -1046,6 +1076,7 @@ internal suspend fun TxAttemptStore.recordAlgorandBroadcast(plan: AlgorandSendPl
         recordBroadcast(
             plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot, kind,
             amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+            presignedCancel = presigned?.let(AlgorandCancel::presignedCancelOf),
         )
     }
 }

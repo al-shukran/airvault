@@ -29,6 +29,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.data.tx.TxAsset
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
@@ -139,6 +140,30 @@ class SolanaCancelPresignedTest {
         assertContentEquals(SolanaNonce.cancelMessage(key, nonceValue, priority = true, microLamportsPerUnit = price + 1), next.message)
         assertEquals(901L, next.priorityFeeLamports, "the review shows the fee of the bytes: 9,000 units at 100,001 micro-lamports, rounded up")
         assertNull(SolanaCancel.retryAfter(planAt(false, price), price, planAt), "a refused cancel with no priority fee gets no Try Again")
+    }
+
+    /**
+     * #3294: the node's refusal drops the stored cancel, and opening Cancel again plans flow A, whose message at the usual price is the refused one; Lensly's
+     * deterministic Ed25519 signature would make it the refused transaction again. The refused bytes stay with the send's attempt, and the cancel starts
+     * 1 micro-lamport per unit above.
+     */
+    @Test
+    fun aCancelOpenedAgainAfterTheNodesRefusalNeverHasTheRefusedMessage() {
+        val (send, cancel, answer) = signedPair()
+        val kept = SolanaCancel.presignedCancelOf(assertNotNull(SolanaCancel.signedCancel(cancel, answer, 0L)))
+        val attempts = listOf(attemptOf(send, null).copy(refusedCancels = listOf(kept.raw)))
+        val usual = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT
+        val planAt = { on: Boolean, at: Long -> SolanaCancel.plan(SOLANA_DEVNET, account, attempts, balance, nonceValue, on, SolanaSend.newRequestId(), at) }
+        val refused = refusedCancelsOf(attempts).mapNotNull(SolanaCancel::messageOf).single()
+        assertContentEquals(refused, planAt(true, usual).message, "at the usual price the cancel is the refused message byte for byte")
+
+        val price = SolanaCancel.startPrice(listOf(refused), planAt)
+        assertEquals(usual + 1, price)
+        assertFalse(planAt(true, price).message.contentEquals(refused), "Lensly is never asked for the refused message again")
+        assertFalse(planAt(false, price).message.contentEquals(refused), "nor with the switch off")
+        assertEquals(usual, SolanaCancel.startPrice(emptyList(), planAt), "with no refused cancel the price is the usual one")
+        // PR #3301 review (lanes A and B, finding 1): the node refused the cancel 1 micro-lamport above too; neither message is planned again.
+        assertEquals(usual + 2, SolanaCancel.startPrice(listOf(refused, planAt(true, usual + 1).message), planAt))
     }
 
     @Test

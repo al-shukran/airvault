@@ -74,9 +74,26 @@ class AlgoSignatureTest {
         }
     }
 
+    /**
+     * Key 4 is the signature of the cancel Lensly signs with a send (#2806), as Lensly's AlgoSignResponse writes it. Anything but 64 bytes there is no
+     * cancel, and the send's own signature still reads.
+     */
     @Test
-    fun aKeyOutsideOneToThreeIsRefusedNotIgnored() {
-        assertEquals("unknown map key", rejectedReason(payload(4L to Cbor.Uint(0))))
+    fun key4IsTheCancelsSignatureAndAnythingButSixtyFourBytesIsNone() {
+        val cancel = ByteArray(64) { (it + 99).toByte() }
+        val lensly = app.airvault.chains.algorand.AlgoSignResponse.cbor(requestId, signature, publicKey, cancel)
+        assertContentEquals(cancel, okOf(AlgoSignature.decode(UR("algo-signature", lensly))).cancelSignature)
+        assertNull(okOf(AlgoSignature.decode(UR("algo-signature", payload()))).cancelSignature)
+        for (value in listOf(Cbor.Bytes(ByteArray(63)), Cbor.Bytes(ByteArray(65)), Cbor.Uint(0))) {
+            val parsed = okOf(AlgoSignature.decode(UR("algo-signature", payload(4L to value))))
+            assertNull(parsed.cancelSignature, "$value")
+            assertContentEquals(signature, parsed.signature)
+        }
+    }
+
+    @Test
+    fun aKeyOutsideOneToFourIsRefusedNotIgnored() {
+        assertEquals("unknown map key", rejectedReason(payload(5L to Cbor.Uint(0))))
         // The refusal names the rule only: the scanned key never reaches the text the owner reads (#2021).
         val fields = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
         val key = Cbor.Uint(987_654_321L)

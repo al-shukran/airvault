@@ -14,6 +14,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.pair.PairFixtures
 import app.lumio.send.SendAccountName
 import com.sparrowwallet.hummingbird.UR
@@ -25,7 +26,9 @@ import java.math.BigInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -193,6 +196,29 @@ class BtcCancelPresignedTest {
         val broken = raw.substring(0, raw.length - 20) + (if (raw[raw.length - 20] == '0') "1" else "0") + raw.substring(raw.length - 19)
         val tampered = attemptOf(signed).copy(presignedCancel = BtcCancel.presignedCancelOf(signed).copy(raw = broken))
         assertNull(BtcCancel.stored(watch, pool, listOf(tampered)))
+    }
+
+    /**
+     * #3294: Lensly's signatures are deterministic, so after the node refused the stored cancel, a cancel planned again at the same rate to the same change
+     * address would be the refused bytes. The refused bytes stay with the send's attempt, and the cancel planned again pays 1 sat more.
+     */
+    @Test
+    fun aCancelPlannedAfterTheNodeRefusedTheStoredOneIsNeverTheRefusedBytes() {
+        val signed = signedCancel()
+        val attempts = listOf(attemptOf(null).copy(refusedCancels = listOf(BtcCancel.presignedCancelOf(signed).raw)))
+        val sameChange = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = pool.pendingCoins)
+        val again = BtcCancel.plan(watch, sameChange, attempts, signed.plan.feeRateSatPerVb)
+        assertEquals(signed.tx.txid, again.tx.txid, "at the same rate and change address the plan is the refused transaction")
+
+        val refused = refusedCancelsOf(attempts)
+        val next = BtcCancel.unlike(again, refused)
+        assertNotEquals(signed.tx.txid, next.tx.txid, "Lensly is never asked for the refused transaction again")
+        assertEquals(again.feeSats + 1, next.feeSats)
+        assertEquals(again.amountSats - 1, next.tx.txOut.single().amount.sat)
+        assertEquals(again.tx.txIn, next.tx.txIn)
+        assertEquals(again.tx.txOut.single().publicKeyScript, next.tx.txOut.single().publicKeyScript)
+        assertSame(again, BtcCancel.unlike(again, emptyList()))
+        assertSame(next, BtcCancel.unlike(next, refused))
     }
 
     @Test

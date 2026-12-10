@@ -27,13 +27,15 @@ object AlgoSignRequestEncoder {
     }
 
     private fun payloadOf(request: AlgoSignRequest): Cbor.Dict = Cbor.Dict(
-        listOf(
+        listOfNotNull(
             Cbor.Uint(1L) to Cbor.Tagged(UUID_TAG, Cbor.Bytes(request.requestId)),
             Cbor.Uint(2L) to Cbor.Bytes(request.signData),
             Cbor.Uint(3L) to keyPathOf(request),
             Cbor.Uint(4L) to Cbor.Text(request.address),
             Cbor.Uint(5L) to Cbor.Text(request.origin),
             Cbor.Uint(6L) to Cbor.Uint(request.signType.wire.toLong()),
+            // The cancel Lensly signs with the transaction (#2806). Without one the payload is byte for byte the one released Lensly versions read.
+            request.cancelSignData?.let { Cbor.Uint(7L) to Cbor.Bytes(it) },
         ),
     )
 

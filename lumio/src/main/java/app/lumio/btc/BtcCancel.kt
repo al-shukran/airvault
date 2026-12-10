@@ -111,6 +111,43 @@ object BtcCancel {
     }
 
     /**
+     * [cancel], or, while it is the transaction of one of [refused], the signed bytes of the cancels the node refused (#3294), [cancel] with its fee 1 sat
+     * higher, the smallest fee step, taken from its one output, each time. Lensly's signatures are deterministic, so the same transaction signed again
+     * would be the refused bytes, which the node refuses again. [cancel] is the transaction of refused bytes when its version, lock time, inputs with
+     * their sequences, and outputs are theirs. Throws IllegalArgumentException with [BELOW_DUST_WORDS] when the output less 1 sat is below the dust limit.
+     */
+    fun unlike(cancel: BtcSendPlan, refused: List<ByteArray>): BtcSendPlan {
+        val txs = refused.mapNotNull { runCatching { Transaction.read(it) }.getOrNull() }
+        var now = cancel
+        while (txs.any { tx -> sameTransaction(tx, now.tx) }) {
+            val output = now.tx.txOut.single()
+            val amount = now.amountSats - 1
+            require(amount >= DUST_SATS) { BELOW_DUST_WORDS }
+            now = BtcSendPlan(
+                network = now.network,
+                account = now.account,
+                recipient = now.recipient,
+                amountSats = amount,
+                feeRateSatPerVb = now.feeRateSatPerVb,
+                coins = now.coins,
+                changeIndex = null,
+                changeSats = 0L,
+                feeSats = now.feeSats + 1,
+                vsize = now.vsize,
+                psbt = BtcUnsignedPsbt.build(now.account, now.coins, listOf(TxOut(Satoshi(amount), output.publicKeyScript))),
+                sendId = now.sendId,
+                heldSpent = now.heldSpent,
+                replacing = now.replacing,
+            )
+        }
+        return now
+    }
+
+    /** True when [a] and [b] are one transaction once signed: the same version, lock time, inputs with their sequences, and outputs. */
+    private fun sameTransaction(a: Transaction, b: Transaction): Boolean =
+        a.version == b.version && a.lockTime == b.lockTime && a.txOut == b.txOut && a.txIn.map { it.outPoint to it.sequence } == b.txIn.map { it.outPoint to it.sequence }
+
+    /**
      * The words of a cancel whose send has no attempt pending ([pendingAttempt] null): [CONFIRMED] when [confirmed] reads that an attempt of the send
      * confirmed, else [notPending], since the send may only have left the pool. A read of [confirmed] that fails says [notPending].
      */
@@ -371,8 +408,14 @@ object BtcCancel {
      */
     internal fun storedFailure(error: Throwable, unknown: Boolean): SubmitFailure {
         val words = failure(error, unknown)
-        return if (words.retryable && !unknown && nodeRefused(error)) SubmitFailure(words.message, retryable = false) else words
+        return if (refusedByNode(error, unknown)) SubmitFailure(words.message, retryable = false) else words
     }
+
+    /**
+     * True when [error], a failed cancel broadcast, is the node's own refusal of the bytes ([nodeRefused]) with no [unknown] outcome before it, and no
+     * attempt of the send confirmed meanwhile ([SendConfirmed]).
+     */
+    internal fun refusedByNode(error: Throwable, unknown: Boolean): Boolean = failure(error, unknown).retryable && !unknown && nodeRefused(error)
 
     /** The fee rate of [feeSats] over [vsize] vbytes, rounded up to tenths of a sat/vB and written without ".0", as "3" or "12.1". */
     private fun rateText(feeSats: Long, vsize: Long): String {

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import app.airvault.core.model.AddressGroups
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -175,6 +176,77 @@ class PairReviewBookTest {
 
         compose.onNodeWithText("Was named Alice").assertExists()
         compose.onNodeWithText("Had no name before.").assertExists()
+    }
+
+    /** An entry whose name reads as an address shows its address in place of the name, and a note says why; a plain or blank name has no note (#3264). */
+    @Test
+    fun anAddressLikeNameSaysWhyItIsNotUsed() {
+        val addressLike = AddressBookEntry("5f0c2a1e-0008", ATTACKER, "0x71C7 656E \u2026 976F", null)
+        val plain = AddressBookEntry("5f0c2a1e-0009", "0x8617E340B3D01FA5F11F306F4090FD50E238070D", "Landlord", null)
+        val blank = AddressBookEntry("5f0c2a1e-0010", "0x52908400098527886E0F7030069857D2E4169EE7", " \u202E ", null)
+        val scanned = listOf(addressLike, plain, blank)
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(emptyList(), scanned),
+                    )
+                }
+            }
+        }
+
+        compose.onAllNodesWithText("0x71C7", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText(AddressGroups.group(ATTACKER)).assertCountEquals(2)
+        compose.onAllNodesWithText(ADDRESS_LIKE_NAME_REASON).assertCountEquals(1)
+        val order = listOf(AddressGroups.group(ATTACKER), ADDRESS_LIKE_NAME_REASON, "Landlord").map { text ->
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().maxOf { it.boundsInRoot.top }
+        }
+        assertTrue("the note sits under the address-like entry, above the next one: $order", order.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    /**
+     * A Changed entry whose old name reads as an address does not print that name as "Was named ...": a note says it is not shown. A Removed entry
+     * whose name reads as an address gets the same note as a New one (#3264).
+     */
+    @Test
+    fun anAddressLikeOldOrRemovedNameIsNotShown() {
+        val renamed = ADDRESS_BOOK_ALICE.copy(name = "Landlord")
+        val removed = AddressBookEntry("5f0c2a1e-0011", "0x52908400098527886E0F7030069857D2E4169EE7", "0x9A3F 12BC \u2026 44E1", null)
+        val stored = listOf(ADDRESS_BOOK_ALICE.copy(name = "0x71C7 656E \u2026 976F"), removed)
+        val scanned = listOf(renamed)
+        val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    PairReviewScreen(
+                        pairing = pairing,
+                        alreadyPaired = true,
+                        error = null,
+                        onSave = {},
+                        onCancel = {},
+                        onLock = {},
+                        book = PairBookDiff.diff(stored, scanned),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("CHANGED · 1").assertExists()
+        compose.onNodeWithText("REMOVED · 1").assertExists()
+        compose.onAllNodesWithText("0x71C7", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("0x9A3F", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Was named", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Its old name looks like part of an address, so it is not shown.").assertCountEquals(1)
+        compose.onAllNodesWithText(ADDRESS_LIKE_NAME_REASON).assertCountEquals(1)
     }
 
     private companion object {
