@@ -29,6 +29,7 @@ import app.lensly.ui.navigation.PickerStop
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.tx.CommentImportException
 import app.lumio.data.tx.TxCommentTransfer
+import app.lumio.data.net.Networks
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.TxQuery
@@ -129,9 +130,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
 internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttempt?, sendId: String): String? {
     val network = tx.network
     return when {
-        network.isEvm -> network.chain.caip2.substringAfter(':').toLongOrNull()?.let { chainId ->
-            LumioRoute.cancel(walletId, AccountId.of(network.chain, Keys.toChecksumAddress(tx.account)), chainId, sendId)
-        }
+        network.isEvm -> LumioRoute.cancel(walletId, AccountId.of(network.chain, Keys.toChecksumAddress(tx.account)), Networks.evmIdOf(network.chain), sendId)
         else -> null
     }
 }

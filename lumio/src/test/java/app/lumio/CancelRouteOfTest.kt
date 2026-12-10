@@ -51,6 +51,7 @@ class CancelRouteOfTest {
     @Test
     fun aTransactionPageOfAChainWithNoCancelOpensNothing() {
         assertNull(cancelRouteOf("w1", tx(NetworkId(Networks.SOL_MAINNET, testnet = false), "So1ana"), attempt, "the-send"))
+        assertNull(cancelRouteOf("w1", tx(NetworkId(Networks.BTC_MAINNET, testnet = false), "bc1qaccount"), attempt, "the-send"))
     }
 
     private val funds = AlgorandFunds(
