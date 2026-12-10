@@ -71,6 +71,7 @@ import app.lensly.app.VaultGate
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressBookStore
 import app.lensly.app.WalletRecords
+import app.lensly.app.WalletApp
 import app.lensly.app.WalletStore
 import app.lensly.app.secretReadSeam
 import app.airvault.core.model.DisplayValue
@@ -1969,6 +1970,32 @@ class VaultSignPortsTest {
             runBlocking { bitcoin.onScanned("crypto-psbt") }
 
             assertEquals(SignStep.Refused("The wallet could not be read. Nothing was signed."), evm.state.value)
+            assertEquals(SignStep.Refused("The wallet could not be read. Nothing was signed."), bitcoin.state.value)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Bitcoin record that does not open refuses a Bitcoin request as an unreadable wallet, through the real ports and the one sign flow, and
+     * never as an App to install; the wallet's other Apps stay installed (#3045, #3208 review).
+     */
+    @Test
+    fun anUnreadableAppRecordIsRefusedAndNeverOfferedAsAnInstall() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val file = VaultLayout(tmp.root).walletRecordFile(id, WalletRecords.BITCOIN)
+            val bytes = file.readBytes()
+            bytes[bytes.size / 2] = (bytes[bytes.size / 2].toInt() xor 1).toByte()
+            file.writeBytes(bytes)
+            val ports = VaultSignPorts(context, holderOf(session))
+
+            assertFailsWith<WalletUnavailable> { runBlocking { ports.isInstalled(id, WalletApp.BITCOIN) } }
+            assertTrue(runBlocking { ports.isInstalled(id, WalletApp.SOLANA) })
+            val bitcoin = SignFlow(scanningAs(ports, bitcoinRequest(paidPsbt(account), account.masterFingerprint.toInt())), id)
+            runBlocking { bitcoin.onScanned("crypto-psbt") }
             assertEquals(SignStep.Refused("The wallet could not be read. Nothing was signed."), bitcoin.state.value)
         } finally {
             session.close()

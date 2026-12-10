@@ -54,6 +54,7 @@ object Ops {
     val EVM_HEAD_BLOCK = OpKey("evm.headBlock")
     val EVM_TX = OpKey("evm.tx")
     val EVM_LOGS = OpKey("evm.logs")
+    val EVM_INDEXED_LOGS = OpKey("evm.indexedLogs")
 
     val SOL_NATIVE_BALANCE = OpKey("sol.nativeBalance")
     val SOL_BLOCKHASH = OpKey("sol.blockhash")

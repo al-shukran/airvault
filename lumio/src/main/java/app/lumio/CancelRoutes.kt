@@ -49,6 +49,7 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.ui.send.clockOf
 import app.lumio.network.NetworkMode
 import app.lumio.send.SubmitFailure
+import app.lumio.send.cancel.EvmFee
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.causes
@@ -129,6 +130,7 @@ private const val REQUEST_ID_BYTES = 16
 private sealed interface CancelLoad {
     class Ready(
         val cancel: PreparedSend,
+        val least: EvmFee,
         val fingerprint: Long,
         val copyOf: (PreparedSend) -> EvmCancelCopy,
         val stored: StoredCancel?,
@@ -188,7 +190,7 @@ internal fun CancelRoute(
                 copyOf(cancel)
                 val stored = loaded.stored
                 val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake) }
-                CancelLoad.Ready(cancel, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts)
+                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
     }
@@ -212,6 +214,7 @@ internal fun CancelRoute(
         }
         is CancelLoad.Ready -> EvmCancelFlow(
             start = now.cancel,
+            least = now.least,
             copyOf = now.copyOf,
             fingerprint = now.fingerprint,
             broadcast = { signed -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, signed) } },
@@ -311,7 +314,8 @@ private sealed interface CancelStep {
 }
 
 /**
- * The pages of an EVM cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet changes only its fees. [copyOf]
+ * The pages of an EVM cancel, from its review to its sent page. [start] is the cancel as prepared, and the fee sheet changes only its fees, never below
+ * [least], the replacement minimum over the send's pending attempts (Decision 2026-12-10, #2805 OPEN-2). [copyOf]
  * gives the words of a cancel, [fingerprint] is the wallet's for the sign request, and [newRequestId] makes the request's ID. When the whole reply is
  * read and it is a signature of the cancel from the account that sends, [broadcast] runs at once, once: there is no Last Chance and nothing to tap.
  * Once the network takes it, it is stored in [attempts] as the send's next attempt, of kind CANCEL. [onLeave] leaves the flow. After a failure, a
@@ -324,6 +328,7 @@ private sealed interface CancelStep {
 @Composable
 internal fun EvmCancelFlow(
     start: PreparedSend,
+    least: EvmFee,
     copyOf: (PreparedSend) -> EvmCancelCopy,
     fingerprint: Long,
     broadcast: suspend (PairedSignature<EvmSignedSend>) -> String,
@@ -508,6 +513,7 @@ internal fun EvmCancelFlow(
                 suggested = start,
                 current = cancel,
                 timing = EVM_FEE_TIMING,
+                least = least,
                 onApply = { edited -> cancel = EvmCancel.withFees(cancel, edited) },
                 onClose = { sheetOpen = false },
             )

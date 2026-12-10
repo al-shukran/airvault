@@ -31,6 +31,7 @@ import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.update.RegistryUpdateException
 import app.lensly.core.wallet.BulkCap
 import app.lensly.ui.home.AlgorandAccountsScreen
+import app.lensly.ui.home.AppUnreadableScreen
 import app.lensly.ui.home.BitcoinAccountsScreen
 import app.lensly.ui.home.BulkGenerateScreen
 import app.lensly.ui.home.BulkTarget
@@ -223,6 +224,32 @@ class HomeScreensScreenshotTest {
             onBack = {},
         )
     }
+
+    /** The Wallets list with the Bitcoin record of the first wallet unreadable: its row names the App under its count line (#3045). */
+    @Test
+    fun walletsListWithAnUnreadableApp() = compose.snapshot("wallets_unreadable_app", settleMs = SETTLE_MS) { walletsWithAnUnreadableApp() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletsListWithAnUnreadableAppNight() = compose.snapshot("wallets_unreadable_app_night", settleMs = SETTLE_MS) {
+        walletsWithAnUnreadableApp()
+    }
+
+    /** The wallet page with its Bitcoin record unreadable: the Bitcoin row keeps its place, with "Could not be read" (#3045). */
+    @Test
+    fun walletDetailWithAnUnreadableApp() = compose.snapshot("wallet_detail_unreadable_app") { detailWithAnUnreadableApp() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletDetailWithAnUnreadableAppNight() = compose.snapshot("wallet_detail_unreadable_app_night") { detailWithAnUnreadableApp() }
+
+    /** The page of the Bitcoin App whose record cannot be read: what happened, Set Up Bitcoin Again and Delete Wallet (#3045). */
+    @Test
+    fun appUnreadable() = compose.snapshot("app_unreadable") { appUnreadablePage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun appUnreadableNight() = compose.snapshot("app_unreadable_night") { appUnreadablePage() }
 
     @Test
     fun walletDetailWithApps() = compose.snapshot("wallet_detail_apps") {
@@ -485,6 +512,37 @@ class HomeScreensScreenshotTest {
         origin = null,
         refusal = refusal,
         dataHash = "00",
+    )
+
+    @Composable
+    private fun walletsWithAnUnreadableApp() {
+        val wallets = sampleWallets().mapIndexed { index, wallet -> if (index == 0) wallet.copy(unreadableApps = setOf(WalletApp.BITCOIN)) else wallet }
+        WalletsScreen(
+            wallets = wallets,
+            profiles = sampleHomeProfiles,
+            accounts = wallets.associate { it.id to it.accountCount },
+            onOpen = {},
+            onEdit = {},
+            onPair = {},
+            onAdd = {},
+            onBack = {},
+        )
+    }
+
+    @Composable
+    private fun detailWithAnUnreadableApp() = detailWallet(
+        wallet = sampleWallets()[0].copy(unreadableApps = setOf(WalletApp.BITCOIN)),
+        bitcoinAccounts = 0,
+        walletProfile = WalletProfile(colour = ProfileColour.ORANGE, icon = ProfileIcon.HOME, label = "Everyday", groups = listOf("Work")),
+    )
+
+    @Composable
+    private fun appUnreadablePage() = AppUnreadableScreen(
+        app = WalletApp.BITCOIN,
+        walletName = "Seed wallet",
+        onBack = {},
+        onSetUpAgain = {},
+        onDeleteWallet = {},
     )
 
     @Composable

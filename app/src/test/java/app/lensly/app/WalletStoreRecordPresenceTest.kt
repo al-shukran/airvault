@@ -109,7 +109,7 @@ class WalletStoreRecordPresenceTest {
         // reads as unreadable, and the Algorand record keeps reading its accounts.
         store.uninstallApp(id, WalletApp.SOLANA)
         val bitcoin = flipOneByte(id, WalletRecords.BITCOIN)
-        assertNull(store.meta(id))
+        assertEquals(setOf(WalletApp.BITCOIN), store.meta(id)?.unreadableApps)
         assertFailsWith<UnreadableWallet> { store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap) }
         assertEquals(3, store.algorandKeys(id).size)
         layout.walletRecordFile(id, WalletRecords.BITCOIN).writeBytes(bitcoin)
@@ -117,19 +117,20 @@ class WalletStoreRecordPresenceTest {
         // Installing Solana again names its record and keeps Algorand's named, so an Algorand file that does not open is unreadable too.
         store.installApp(id, WalletApp.SOLANA)
         flipOneByte(id, WalletRecordNames.ALGORAND)
-        assertNull(store.meta(id))
+        assertEquals(setOf(WalletApp.ALGORAND), store.meta(id)?.unreadableApps)
         assertFailsWith<UnreadableWallet> { store.addAlgorandAccounts(id, 1, cap) }
         assertEquals(3, store.bitcoinAccounts(id).size)
         assertEquals(1, store.solanaKeys(id).size)
 
-        // Another wallet of the vault is listed and takes writes as before.
-        assertEquals(listOf(other), store.list().map { it.id })
+        // Both wallets stay listed (#3045), and the other wallet takes writes as before.
+        assertEquals(listOf(other, id), store.list().map { it.id })
         assertEquals(1, store.addSolanaAccounts(other, 1, cap)?.size)
     }
 
     /**
      * A wallet with three accounts of each of Bitcoin, Solana and Algorand, and one Ethereum account. With [app]'s record changed so that it
-     * does not open, the wallet is unreadable, every write of it is refused, and the file stays as it is: put back, it holds the three accounts.
+     * does not open, only that App is refused (#3045): every write of its record is refused, and the file stays as it is: put back, it holds
+     * the three accounts.
      */
     private fun assertUnreadableAndKept(app: WalletApp) {
         val id = walletWithThreeOfEach()
@@ -139,13 +140,15 @@ class WalletStoreRecordPresenceTest {
         val flipped = layout.walletRecordFile(id, name).readBytes()
 
         assertNull(session.getRecord(id, name))
-        assertNull(store.meta(id))
-        assertTrue(store.list().none { it.id == id })
-        val writes = listOf<Pair<String, () -> Unit>>(
-            "Bitcoin Bulk Run" to { store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap) },
-            "Solana Bulk Run" to { store.addSolanaAccounts(id, 1, cap) },
-            "Algorand Bulk Run" to { store.addAlgorandAccounts(id, 1, cap) },
-            "Bitcoin profile" to { store.saveBitcoinProfile(id, firstBitcoin, AccountProfile(name = "Savings")) },
+        assertEquals(setOf(app), store.meta(id)?.unreadableApps)
+        assertTrue(store.list().any { it.id == id })
+        val appWrites = listOf<Triple<WalletApp, String, () -> Unit>>(
+            Triple(WalletApp.BITCOIN, "Bitcoin Bulk Run", { store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap) }),
+            Triple(WalletApp.SOLANA, "Solana Bulk Run", { store.addSolanaAccounts(id, 1, cap) }),
+            Triple(WalletApp.ALGORAND, "Algorand Bulk Run", { store.addAlgorandAccounts(id, 1, cap) }),
+            Triple(WalletApp.BITCOIN, "Bitcoin profile", { store.saveBitcoinProfile(id, firstBitcoin, AccountProfile(name = "Savings")) }),
+        )
+        val writes = appWrites.filter { it.first == app }.map { it.second to it.third } + listOf<Pair<String, () -> Unit>>(
             "install" to { store.installApp(id, app) },
             "uninstall" to { store.uninstallApp(id, app) },
         )

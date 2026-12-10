@@ -75,8 +75,11 @@ const val FALLBACK_FEE_RATE_SAT_PER_VB = 2.0
 internal const val MIN_FEE_RATE = 1.0
 internal const val MAX_FEE_RATE = 1000.0
 
-/** The range that the form accepts, in the words the owner reads: "1 to 1,000". The fee sheet's copy and the form's error both show it. */
-internal val FEE_RATE_RANGE_WORDS = String.format(Locale.ROOT, "%,d to %,d", MIN_FEE_RATE.toLong(), MAX_FEE_RATE.toLong())
+/**
+ * The words of the fee rate range from [min] to [MAX_FEE_RATE], as the fee sheet and its refusal show it: "1 to 1,000". A minimum with decimals is rounded
+ * up, so the words never name a whole number the check refuses.
+ */
+internal fun feeRateRangeWords(min: Double): String = String.format(Locale.ROOT, "%,d to %,d", ceil(min).toLong(), MAX_FEE_RATE.toLong())
 
 /** The network reads of a send, each named in the words that an error shows. */
 enum class BtcReadStep(val words: String) {
@@ -857,12 +860,12 @@ object BtcSendInput {
     /** The words for [sats] more than [total] sats of coins, or null when they are not more. */
     fun overBalance(sats: Long, total: Long): String? = if (sats > total) "More than your available ${btcText(total)}" else null
 
-    /** The fee rate of [text] in sat/vB, from 1 to 1000. */
-    fun feeRate(text: String): Double {
+    /** The fee rate of [text] in sat/vB, from [min] to 1000: 1, or the replacement minimum while a pending send's coins are picked. */
+    fun feeRate(text: String, min: Double = MIN_FEE_RATE): Double {
         val rate = text.trim()
         require(rate.length <= 8 && DECIMAL.matches(rate)) { "Enter a fee rate in sat/vB, such as 2." }
         val value = rate.toDouble()
-        require(value >= MIN_FEE_RATE && value <= MAX_FEE_RATE) { "The fee rate must be from $FEE_RATE_RANGE_WORDS sat/vB." }
+        require(value >= min && value <= MAX_FEE_RATE) { "The fee rate must be from ${feeRateRangeWords(min)} sat/vB." }
         return value
     }
 }

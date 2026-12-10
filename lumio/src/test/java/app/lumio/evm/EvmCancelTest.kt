@@ -145,29 +145,13 @@ class EvmCancelTest {
      */
     @Test
     fun anEstimateAboveAMillionBuildsNoCancel() {
-        val mainnet = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
         val estimate = AtomicLong()
-        val server = MockWebServer()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val result = when (Regex("\"method\":\"([^\"]+)\"").find(request.body?.utf8().orEmpty())?.groupValues?.get(1)) {
-                    "eth_chainId" -> "\"0x1\""
-                    "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
-                    "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
-                    "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
-                    "eth_estimateGas" -> "\"0x" + estimate.get().toString(16) + "\""
-                    else -> return MockResponse.Builder().code(400).build()
-                }
-                return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
-            }
-        }
-        server.start()
+        val server = mainnetServer { estimate.get() }
         try {
-            val attempts = listOf(attempt(chain = TxStore.networkKey(NetworkId(Networks.evm(1L), testnet = false))))
+            val attempts = listOf(attempt(chain = MAINNET_KEY))
             fun prepareAt(gas: Long): PreparedSend {
                 estimate.set(gas)
-                val reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString()))))
-                return runBlocking { EvmCancel.load(reads, mainnet, from, 0, SEND, attempts).fresh }
+                return runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, attempts).fresh }
             }
 
             assertEquals(BigInteger.valueOf(1_500_000L), prepareAt(1_000_000L).gasLimit)
@@ -181,7 +165,57 @@ class EvmCancelTest {
         }
     }
 
+    /**
+     * #2805 T5 (Decision 2026-12-10): the minimum the cancel's fee sheet enforces is taken over every pending attempt of the send. After a cancel at 14
+     * gwei (priority fee 2 gwei) that did not land, the send at 2.4 gwei (1 gwei) no longer sets it: a new cancel pays at least 15.4 gwei (2.2 gwei).
+     */
+    @Test
+    fun theCancelsMinimumIsTakenOverEveryPendingAttempt() {
+        val send = attempt(chain = MAINNET_KEY)
+        val earlierCancel = send.copy(
+            index = 1,
+            kind = AttemptKind.CANCEL,
+            txid = "0x" + "8".repeat(64),
+            maxFeePerGas = BigInteger.valueOf(14_000_000_000L),
+            feeDetail = AttemptFeeDetail.Evm(BigInteger.valueOf(2_000_000_000L), BigInteger.valueOf(21_000), legacy = false),
+        )
+        val server = mainnetServer { 21_000L }
+        try {
+            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send, earlierCancel)) }
+
+            assertEquals(EvmFee(BigInteger.valueOf(15_400_000_000L), BigInteger.valueOf(2_200_000_000L)), loaded.least)
+            assertEquals(loaded.least.maxFeePerGas, loaded.fresh.maxFeePerGas)
+            assertEquals(loaded.least.maxPriorityFeePerGas, loaded.fresh.maxPriorityFeePerGas)
+        } finally {
+            server.close()
+        }
+    }
+
+    private val mainnet = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+
+    private fun readsOf(server: MockWebServer): EvmReads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString()))))
+
+    /** A started Ethereum mainnet endpoint: a balance of 1 ETH, a base fee and a priority fee of 1 gwei each, and [estimate] gas for a transfer. */
+    private fun mainnetServer(estimate: () -> Long): MockWebServer = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val result = when (Regex("\"method\":\"([^\"]+)\"").find(request.body?.utf8().orEmpty())?.groupValues?.get(1)) {
+                    "eth_chainId" -> "\"0x1\""
+                    "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
+                    "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
+                    "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
+                    "eth_estimateGas" -> "\"0x" + estimate().toString(16) + "\""
+                    else -> return MockResponse.Builder().code(400).build()
+                }
+                return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
+            }
+        }
+        start()
+    }
+
     private companion object {
+        val MAINNET_KEY = TxStore.networkKey(NetworkId(Networks.evm(1L), testnet = false))
+
         const val SEND = "6f1c2c0e-2805-4c1a-9d1e-000000000001"
     }
 }

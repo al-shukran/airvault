@@ -145,10 +145,11 @@ object EvmCancel {
     internal fun gasLimitOf(estimate: BigInteger): BigInteger = if (estimate == TRANSFER) TRANSFER else EvmSend.gasLimitOf(estimate)
 
     /**
-     * What the cancel of a send reads before its review opens: [fresh], the cancel Lensly signs now (flow A, #2805); [stored], the cancel Lensly signed
-     * with the send when Lumio uses it ([stored]), else null; and [blocksTake], the latest base fee plus the Normal priority fee, per gas.
+     * What the cancel of a send reads before its review opens: [fresh], the cancel Lensly signs now (flow A, #2805); [least], the replacement minimum
+     * over every pending attempt of the send, below which its fee sheet refuses a fee (Decision 2026-12-10); [stored], the cancel Lensly signed with the
+     * send when Lumio uses it ([stored]), else null; and [blocksTake], the latest base fee plus the Normal priority fee, per gas.
      */
-    class Loaded(val fresh: PreparedSend, val stored: StoredCancel?, val blocksTake: BigInteger)
+    class Loaded(val fresh: PreparedSend, val least: EvmFee, val stored: StoredCancel?, val blocksTake: BigInteger)
 
     /**
      * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
@@ -165,7 +166,7 @@ object EvmCancel {
         if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
         val gas = gasLimitOf(estimate)
         val fresh = build(chain, index, from, sendId, attempts, fast, gas, balance)
-        return Loaded(fresh, stored(chain, index, from, attempts, gas, balance), blocksTake(quote))
+        return Loaded(fresh, ReplacementFee.evmMinimum(attempts), stored(chain, index, from, attempts, gas, balance), blocksTake(quote))
     }
 
     /** What blocks take per gas now: the latest base fee plus the Normal priority fee (the fee sheet's Normal stop, NetworkFeeSheet.fieldsFor). */

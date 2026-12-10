@@ -247,7 +247,7 @@ class WalletStoreBitcoinTest {
     }
 
     @Test
-    fun aBitcoinRecordThatCannotBeReadMakesTheWalletUnreadableAndNoWriteReplacesIt() {
+    fun aBitcoinRecordThatCannotBeReadRefusesOnlyBitcoinAndNoWriteReplacesIt() {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap)
         val second = store.bitcoinAccounts(id)[1]
@@ -257,10 +257,10 @@ class WalletStoreBitcoinTest {
         val damaged = WalletRecords.encodeBitcoinRecord(record).also { it[11] = 4 }
         session.putRecord(id, WalletRecords.BITCOIN, damaged)
 
-        // The wallet reads as unreadable, as a wallet whose META record is refused does, and not as a wallet with no Bitcoin account. Opening
-        // the vault keeps it.
-        assertNull(store.meta(id))
-        assertTrue(store.list().none { it.id == id })
+        // Only the Bitcoin App is refused (#3045): the wallet stays listed with Bitcoin named as unreadable, and not as a wallet with no
+        // Bitcoin account. Opening the vault keeps it.
+        assertEquals(setOf(WalletApp.BITCOIN), store.meta(id)?.unreadableApps)
+        assertTrue(store.list().any { it.id == id })
         store.dropIncomplete()
         assertTrue(id in session.listWallets())
 

@@ -39,6 +39,7 @@ import app.lumio.evm.EvmAdvancedFields
 import app.lumio.evm.EvmField
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
+import app.lumio.send.cancel.EvmFee
 import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirRadio
@@ -67,7 +68,8 @@ internal const val NO_ESTIMATE_SHEET_NOTE =
  * [onApply], and an edit that is refused is dropped. With [noEstimate] the gas could not be estimated, and a note says the gas limit is a starting point.
  * While [inUse] holds a pending send of the account, Advanced lists the nonces in use under the Nonce field, as the approved frame us-sheet-eth draws it
  * (#2988): Next Nonce, then each pending send, highest nonce first. A tap on a row puts its nonce in the field, and the row whose nonce the field holds is
- * selected. The nonce's warning then sits under the list instead of with the fee warnings.
+ * selected. The nonce's warning then sits under the list instead of with the fee warnings. With [least], the replacement minimum of a cancel (#2805,
+ * Decision 2026-12-10), a fee below it is refused under its field and no stop below it is offered.
  */
 @Composable
 fun SendFeeSheet(
@@ -78,16 +80,18 @@ fun SendFeeSheet(
     initiallyAdvanced: Boolean = DebugDemoData.flag("fee:advanced"),
     noEstimate: Boolean = false,
     inUse: NoncesInUse? = null,
+    least: EvmFee? = null,
     onApply: (PreparedSend) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
     var fields by remember(visible, current) { mutableStateOf(EvmAdvanced.fieldsOf(current)) }
     var advanced by remember(visible, current) { mutableStateOf(initiallyAdvanced) }
-    val check = EvmAdvanced.check(suggested, fields)
+    val check = EvmAdvanced.check(suggested, fields, least)
     val valid = check as? EvmAdvancedCheck.Valid
     val errors = (check as? EvmAdvancedCheck.Invalid)?.errors.orEmpty()
     val stop = stopOf(suggested, fields)
+    val offered = offeredStops(suggested, least)
     val listed = inUse?.takeIf { advanced && it.pending.isNotEmpty() }
     val nonceWarning = valid?.let { EvmAdvanced.nonceWarning(suggested, it.send.nonce) }
     ClearAirSheet(
@@ -118,13 +122,15 @@ fun SendFeeSheet(
                 ClearAirAlertNote(text = NO_ESTIMATE_SHEET_NOTE, modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs))
             }
             Spacer(Modifier.height(10.dp))
-            ClearAirStopSlider(
-                labels = FeeStop.entries.map { it.label },
-                selected = stop.ordinal,
-                onSelect = { index -> fields = fieldsFor(suggested, FeeStop.entries[index], fields) },
-                modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
-                labelLift = 2.dp,
-            )
+            if (offered.isNotEmpty()) {
+                ClearAirStopSlider(
+                    labels = offered.map { it.label },
+                    selected = offered.indexOf(stop).coerceAtLeast(0),
+                    onSelect = { index -> fields = fieldsFor(suggested, offered[index], fields) },
+                    modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                    labelLift = 2.dp,
+                )
+            }
             Spacer(Modifier.height(3.dp))
             ClearAirRow(
                 title = "Advanced",
@@ -284,6 +290,12 @@ internal fun fieldsFor(suggested: PreparedSend, stop: FeeStop, current: EvmAdvan
     }
     val cap = suggested.maxFeePerGas + (priority - base)
     return current.copy(maxFeeGwei = gweiText(cap), maxPriorityGwei = gweiText(priority))
+}
+
+/** The stops whose fees are each at least [least], the replacement minimum of a cancel, or every stop when there is none (Decision 2026-12-10). */
+internal fun offeredStops(suggested: PreparedSend, least: EvmFee?): List<FeeStop> = FeeStop.entries.filter { stop ->
+    val fields = fieldsFor(suggested, stop)
+    least == null || (weiOf(fields.maxFeeGwei) >= least.maxFeePerGas && weiOf(fields.maxPriorityGwei) >= least.maxPriorityFeePerGas)
 }
 
 private fun weiOf(gwei: String): BigInteger = BigDecimal(gwei).movePointRight(GWEI_DECIMALS).toBigIntegerExact()
