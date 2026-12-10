@@ -137,6 +137,9 @@ private class NetworkState(
     val builtInUrl: String?,
 )
 
+/** The in-use line of the owner's address when its status could not be read. */
+private const val STATUS_READ_FAILED = "The network's status could not be read."
+
 /** The status of the owner's own address on [chainId], from the health of that chain's scheduler alone, as the Data providers rows read it. */
 internal suspend fun customRpcStatus(reads: EvmReads, saved: Map<String, ProviderConfig>, chainId: Long): ProviderStatus =
     providerStatus(
@@ -157,6 +160,7 @@ internal fun EvmNetworkRoute(
     chainId: Long,
     onLock: () -> Unit,
     readSettings: (suspend () -> EvmSettings)? = null,
+    readStatus: (suspend () -> ProviderStatus)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
@@ -190,11 +194,12 @@ internal fun EvmNetworkRoute(
         }
     }
     // The status of this chain's custom address is read again every few seconds, so a failure that opens its circuit shows without a new visit.
-    val rpcStatus by produceState<ProviderStatus?>(initialValue = null, session, vault) {
+    // A read that fails stays a failure, so the in-use line says that the status could not be read.
+    val rpcStatus by produceState<Result<ProviderStatus>?>(initialValue = null, session, vault) {
         if (session == null || vault == null) return@produceState
         polled(STATUS_POLL_MS) {
             withContext(Dispatchers.IO) {
-                runCatching { customRpcStatus(app.evmReadsFor(vault.session), vault.configs(), chainId) }.getOrNull()
+                runCatching { readStatus?.invoke() ?: customRpcStatus(app.evmReadsFor(vault.session), vault.configs(), chainId) }
             }
         }
             .collect { value = it }
@@ -249,7 +254,7 @@ internal fun EvmNetworkRoute(
         builtInUrl = current.builtInUrl,
         custom = rpcs.custom,
         active = rpcs.active,
-        inUseLine = rpcInUseLine(status, rpcs.activeSince),
+        inUseLine = status.fold(onSuccess = { rpcInUseLine(it, rpcs.activeSince) }, onFailure = { STATUS_READ_FAILED }),
         providers = current.providers,
         busy = busy,
         notice = notice,
