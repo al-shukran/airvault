@@ -74,8 +74,13 @@ object ReplacementFee {
      * The fee a cancel of the pending [attempts] starts with: [fast], each field raised to [evmMinimum] of the attempts when it is lower. The fee cap is
      * never below the priority fee.
      */
-    fun evmCancelFee(fast: EvmFee, attempts: List<SendAttempt>): EvmFee {
-        val least = evmMinimum(attempts)
+    fun evmCancelFee(fast: EvmFee, attempts: List<SendAttempt>): EvmFee = evmCancelFee(fast, evmMinimum(attempts))
+
+    /**
+     * The fee of a cancel that must pay at least [least] per gas: [fast], each field raised to [least] when it is lower. The fee cap is never below the
+     * priority fee.
+     */
+    fun evmCancelFee(fast: EvmFee, least: EvmFee): EvmFee {
         val tip = fast.maxPriorityFeePerGas.max(least.maxPriorityFeePerGas)
         return EvmFee(maxFeePerGas = fast.maxFeePerGas.max(least.maxFeePerGas).max(tip), maxPriorityFeePerGas = tip)
     }

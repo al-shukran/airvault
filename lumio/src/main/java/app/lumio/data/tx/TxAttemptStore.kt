@@ -96,6 +96,21 @@ data class SendAttempt(
     val sendId: String? = null,
     /** The address of the account that broadcast the attempt, so that only that account places a transaction in the attempt's slot. */
     val account: String? = null,
+    /** The cancel Lensly signed with this attempt's send, or null when it signed none. */
+    val presignedCancel: PresignedCancel? = null,
+)
+
+/**
+ * The cancel Lensly signed together with a send (#2806), kept in the send attempt's sealed payload and never broadcast with the send. [raw] is the signed
+ * transaction as lowercase hex without 0x, [maxFeePerGas] its fee cap in wei, [feeDetail] its other fee terms, and [signedAtMs] the time Lumio read
+ * Lensly's reply.
+ */
+@Serializable
+data class PresignedCancel(
+    val raw: String,
+    @Serializable(with = BigIntegerSerializer::class) val maxFeePerGas: BigInteger,
+    val feeDetail: AttemptFeeDetail,
+    val signedAtMs: Long,
 )
 
 /** The attempt that broadcast a transaction, and how many attempts its send has. */
@@ -122,6 +137,7 @@ private class AttemptPayload(
     val maxFeePerGas: String? = null,
     val sendId: String? = null,
     val account: String? = null,
+    val presignedCancel: PresignedCancel? = null,
 )
 
 /**
@@ -145,6 +161,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
         recipient: String? = null,
         feeDetail: AttemptFeeDetail? = null,
         maxFeePerGas: BigInteger? = null,
+        presignedCancel: PresignedCancel? = null,
     ) {
         val sendKey = sendKeyOf(sendId)
         val accountKey = keys.accountKey(account)
@@ -163,6 +180,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             maxFeePerGas = maxFeePerGas?.toString(),
             sendId = sendId,
             account = account,
+            presignedCancel = presignedCancel,
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
@@ -240,6 +258,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             maxFeePerGas = payload.maxFeePerGas?.let { BigInteger(it) },
             sendId = payload.sendId,
             account = payload.account,
+            presignedCancel = payload.presignedCancel,
         )
     } catch (e: GeneralSecurityException) {
         null
@@ -293,10 +312,14 @@ internal suspend fun TxAttemptStore?.recordBroadcast(
     recipient: String? = null,
     feeDetail: AttemptFeeDetail? = null,
     maxFeePerGas: BigInteger? = null,
+    presignedCancel: PresignedCancel? = null,
 ) {
     val store = this ?: return
     try {
-        store.record(sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail, maxFeePerGas)
+        store.record(
+            sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail, maxFeePerGas,
+            presignedCancel,
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
