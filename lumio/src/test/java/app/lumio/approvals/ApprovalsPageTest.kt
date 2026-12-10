@@ -120,6 +120,17 @@ class ApprovalsPageTest {
     }
 
     @Test
+    fun oneApprovalWithANetworkNotFullyCheckedKeepsTheCoverageSummary() {
+        // The one-approval summary ("Unlimited · Air 1 · Ethereum") names no coverage: with Arbitrum One not fully checked it would read as if
+        // every network had been read. The plural form keeps "4 of 5 networks" (decision 6 of #3182).
+        val shown = page(done(listOf(LIST.first())) + (ARBITRUM.chainId to ApprovalCheck.Incomplete)) as ApprovalsPage.Listed
+        assertEquals("Open Approval", shown.eyebrow)
+        assertEquals("1", shown.count)
+        assertEquals("1 unlimited · 3 wallets · 4 of 5 networks", shown.summary)
+        assertEquals(listOf("Arbitrum One Was Not Checked"), shown.notes.map { it.title })
+    }
+
+    @Test
     fun clearPageAsFrameTNone() {
         val shown = page(done(emptyList())) as ApprovalsPage.Clear
         assertEquals("None of your 3 wallets has an open approval for the 172 tokens Lumio knows on your 5 networks.", shown.body)
