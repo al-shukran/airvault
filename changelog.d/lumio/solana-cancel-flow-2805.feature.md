@@ -1,0 +1,1 @@
+Cancel This Send on the sent screen of a pending SOL send opens the cancel: a review of a transaction that sends 0 SOL back to the account with the send's durable nonce, Show This Cancel to Lensly, and a scan of Lensly's reply that sends the cancel the moment it is read. Change Fee turns the Priority Fee on or off. A send whose nonce has moved offers no cancel.
