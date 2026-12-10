@@ -17,14 +17,14 @@ internal object AccountActivity {
     fun plan(account: WalletAccount, chains: List<EvmChain>, bitcoin: BtcAccountRef?): TxSyncPlan = when (account.namespace) {
         Networks.EIP155 -> TxSyncPlan(
             networks = chains.mapTo(HashSet()) { evmNetwork(it) },
-            evm = chains.map { HistoryRead(evmNetwork(it), account.address) },
+            reads = chains.map { HistoryRead(evmNetwork(it), account.address) },
             btc = emptyList(),
         )
         Networks.BIP122 -> TxSyncPlan(
             networks = bitcoin?.let { setOf(it.account.network.networkId()) }.orEmpty(),
-            evm = emptyList(),
+            reads = emptyList(),
             btc = listOfNotNull(bitcoin),
         )
-        else -> TxSyncPlan(networks = emptySet(), evm = emptyList(), btc = emptyList())
+        else -> TxSyncPlan(networks = emptySet(), reads = emptyList(), btc = emptyList())
     }
 }
