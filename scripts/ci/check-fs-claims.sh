@@ -5,7 +5,7 @@
 # to lowest. A converted FS document holds, between "## Claims" and "## Notes", only the headings "### Scope", "### Our Code",
 # "### Copies" and "### Outside Facts" and claim lines:
 #   - P<n> <the issue's sentence> — FULL | PART: <what is not covered> | NOT: <why>      [OPEN] or [accepted YYYY-MM-DD] for PART and NOT
-#   - P<n>.<k> <sentence> [WORD: name, name]                                          [OPEN] or [accepted YYYY-MM-DD] when the word is not done
+#   - P<n>.<k> <sentence> [WORD: name, name]                                          [OPEN] or [accepted YYYY-MM-DD] when the word is not done and names no evidence
 #   - C<k> (P<n>, …) <file> is a copy of <shipped function or file>. [GUARDED: pinCheck] or [EXECUTED: <agreement file>]
 #   - <ID> (P<n>, …) <the thing and its version or address>: <sentence> [EXECUTED: <cases or test>] or [ASSUMED]
 # accepted-gaps.md holds one line per accepted item: "- <document> <ID> <YYYY-MM-DD> <the sentence>".
@@ -26,8 +26,10 @@
 #      a Rust #[test] function is TESTED or EXECUTED evidence only while scripts/ci/run-step.sh or a file of .github/workflows has
 #      `cargo test` on a line that is not a comment: no CI step runs it otherwise (PR #2644);
 #   4. a PROVED line names a theorem of a Lean file that calls pinCheck, and the document has no copy line for that file;
-#   5. a line that is not done (or a scope line with PART or NOT) has neither [OPEN] nor [accepted DATE]; an [accepted DATE] has no
-#      line with that document, ID and date in accepted-gaps.md; a done line carries either tag;
+#   5. a line that is not done and names no evidence (ARGUED, ASSUMED, or a scope line with PART or NOT) has neither [OPEN] nor
+#      [accepted DATE]; a not-done line that names its evidence needs no tag, since its word states what that evidence checks
+#      (Decision 2026-12-10); an [accepted DATE] has no line with that document, ID and date in accepted-gaps.md; a done line
+#      carries either tag;
 #   6. the README status of a converted document is not the text this script makes from its list: per property the lowest word of
 #      all its lines, accepted ones included (R1), then the counts of open lines, accepted lines and outside facts;
 #   7. the README status of a legacy document is not exactly the LEGACY_ROW text below;
@@ -425,7 +427,7 @@ for name, claims in converted.items():
         not_done = claim.status.startswith(("PART", "NOT")) if claim.section == "Scope" else claim.word not in DONE
         if claim.section != "Scope" and claim.word is None:
             continue
-        if not_done and claim.state is None:
+        if not_done and claim.state is None and (claim.section == "Scope" or not claim.names):
             err(5, claim.where, f"{claim.ident} is not done and has neither [OPEN] nor [accepted DATE]")
         if claim.section != "Scope" and not not_done and claim.state is not None:
             err(5, claim.where, f"{claim.ident} is done ({claim.word}) and carries [{'OPEN' if claim.state == 'OPEN' else 'accepted ' + claim.date}]")
