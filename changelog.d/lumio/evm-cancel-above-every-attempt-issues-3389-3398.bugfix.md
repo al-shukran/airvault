@@ -1,0 +1,1 @@
+Cancel This Send on a pending EVM send now offers a new cancel while an earlier cancel is still pending, at a fee above every transaction already sent in the send's nonce, other sends placed in that nonce included; it no longer opens Pending Send in its place.

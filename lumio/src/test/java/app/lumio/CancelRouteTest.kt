@@ -127,7 +127,7 @@ class CancelRouteTest {
         runBlocking { store.recordEvmBroadcast(send, "0x" + "11".repeat(32)) }
         val attempts = runBlocking { store.attempts(send.sendId) }
         val fast = EvmFee(BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L))
-        return EvmCancel.build(sepolia, 0, from, send.sendId, attempts, fast, BigInteger.valueOf(21_000), balance) to attempts.single()
+        return EvmCancel.build(sepolia, 0, from, send.sendId, attempts, emptyList(), fast, BigInteger.valueOf(21_000), balance) to attempts.single()
     }
 
     /** Lensly's signature of [signed] under the cancel's request ID, as the frames of its code. */
@@ -190,7 +190,7 @@ class CancelRouteTest {
         val signed = EvmSignedCancel(presigned, signature, checkNotNull(presigned.tx.encodeSigned(signature)), signedAtMs)
         runBlocking { store.recordEvmBroadcast(send, "0x" + "11".repeat(32), cancel = signed) }
         val attempts = runBlocking { store.attempts(send.sendId) }
-        return attempts.single() to checkNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+        return attempts.single() to checkNotNull(EvmCancel.stored(sepolia, 0, from, attempts, emptyList(), BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
     }
 
     /**
@@ -207,7 +207,7 @@ class CancelRouteTest {
         freshFee: EvmFee = EvmFee(BigInteger.valueOf(15_000_000_000L), BigInteger.valueOf(2_000_000_000L)),
     ): Pair<StoredCancel, MutableList<ByteArray>> {
         val (first, stored) = storedSendWithItsCancel()
-        val fresh = EvmCancel.build(sepolia, 0, from, send.sendId, listOf(first), freshFee, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18))
+        val fresh = EvmCancel.build(sepolia, 0, from, send.sendId, listOf(first), emptyList(), freshFee, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18))
         val sent = mutableListOf<ByteArray>()
         showFlow(
             fresh, first, broadcasts,
@@ -664,7 +664,7 @@ class CancelRouteTest {
         assertEquals(listOf(AttemptKind.SEND), attempts.map { it.kind })
         assertEquals("0x" + "11".repeat(32), attempts.single().txid)
         assertNull(attempts.single().presignedCancel)
-        assertNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+        assertNull(EvmCancel.stored(sepolia, 0, from, attempts, emptyList(), BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
     }
 
     /** #3174: an endpoint that could not be reached refused nothing, so Try Again keeps the same bytes and Cancel still offers them when opened again. */
@@ -679,7 +679,7 @@ class CancelRouteTest {
         assertEquals(1, broadcasts.get())
         val attempts = runBlocking { store.attempts(send.sendId) }
         assertNotNull(attempts.single().presignedCancel)
-        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, emptyList(), BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
     }
 
     /** After a failure that says nothing final about the stored cancel's bytes, Try Again keeps them, and Cancel still offers them when opened again. */
@@ -688,7 +688,7 @@ class CancelRouteTest {
         compose.onNodeWithText("Try Again").assertExists()
         val attempts = runBlocking { store.attempts(send.sendId) }
         assertNotNull(attempts.single().presignedCancel)
-        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, emptyList(), BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
     }
 
     /**
