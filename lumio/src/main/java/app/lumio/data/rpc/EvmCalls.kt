@@ -4,6 +4,7 @@ import app.lensly.core.wallet.toHex
 import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.BlockTimeAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EstimateGas
@@ -17,11 +18,13 @@ import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
 import app.lumio.data.provider.NonceCounts
 import app.lumio.data.provider.PendingNonce
+import app.lumio.data.provider.Permit2Logs
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.TxByHash
 import app.lumio.data.provider.TxReceipt
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import java.math.BigInteger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -45,6 +48,8 @@ internal object EvmCalls {
     private val HEX_DATA = Regex("0x([0-9a-fA-F]{2})*")
     private val NO_PARAMS = JsonArray(emptyList())
     private const val APPROVAL_TOPICS = 3
+    private const val PERMIT2_TOPICS = 4
+    private val PERMIT2_EVENTS = setOf(Permit2.APPROVAL_TOPIC, Permit2.PERMIT_TOPIC)
 
     /** The start of a 32-byte word that holds an address: 0x and 12 zero bytes. */
     private const val ADDRESS_WORD = "0x000000000000000000000000"
@@ -65,6 +70,8 @@ internal object EvmCalls {
             is TxByHash -> transaction(req.hash, call("eth_getTransactionByHash", strings(req.hash), nullIsAnswer = true))
             is HeadBlock -> count(call("eth_blockNumber", NO_PARAMS))
             is ApprovalLogs -> held(req.toBlock, { method, params -> call(method, params) }) { approvalLogs(req, call("eth_getLogs", JsonArray(listOf(approvalFilter(req))))) }
+            is Permit2Logs -> held(req.toBlock, { method, params -> call(method, params) }) { permit2Logs(req, call("eth_getLogs", JsonArray(listOf(permit2Filter(req))))) }
+            is BlockTimeAt -> blockTime(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is BlockHashAt -> blockHash(call("eth_getBlockByNumber", JsonArray(listOf(JsonPrimitive("0x" + req.height.toString(RADIX)), JsonPrimitive(false))), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -187,6 +194,24 @@ internal object EvmCalls {
     )
 
     /**
+     * The eth_getLogs filter of [req]: Permit2's address, topic 0 its Approval or its Permit event, topic 1 the owners as an OR-list of address words,
+     * and the block range as quantities. Every token is asked; the scan keeps the tokens it checks.
+     */
+    private fun permit2Filter(req: Permit2Logs): JsonObject = JsonObject(
+        mapOf(
+            "fromBlock" to JsonPrimitive("0x" + req.fromBlock.toString(RADIX)),
+            "toBlock" to JsonPrimitive("0x" + req.toBlock.toString(RADIX)),
+            "address" to JsonPrimitive(Permit2.ADDRESS.lowercase()),
+            "topics" to JsonArray(
+                listOf(
+                    JsonArray(PERMIT2_EVENTS.map { JsonPrimitive(it) }),
+                    JsonArray(req.owners.map { it.lowercase() }.distinct().map { JsonPrimitive(ADDRESS_WORD + it.removePrefix("0x")) }),
+                ),
+            ),
+        ),
+    )
+
+    /**
      * [read] from an endpoint that holds block [minBlock]: the Approval events up to [ApprovalLogs.toBlock] (#3168), or an allowance at the approvals
      * scan's head (#3179). The endpoint's own head is read before and after [read]. A head below [minBlock] means the endpoint answers only from older
      * blocks, so an event read can lack the events of the blocks it does not hold, and an allowance read can answer from before an approval; a head
@@ -235,6 +260,38 @@ internal object EvmCalls {
         }
     }
 
+    /**
+     * The Permit2 events of an eth_getLogs answer to [req], in its order, as [approvalLogs] reads ERC-20 ones: a log marked removed is left out, and
+     * anything else that is not an Approval or Permit event of Permit2 of an asked owner in the asked blocks, with 4 topics whose owner, token and
+     * spender are address words, makes the whole answer malformed. So a wrong answer never reads as fewer approvals.
+     */
+    private fun permit2Logs(req: Permit2Logs, element: JsonElement): List<ApprovalLog> {
+        val owners = req.owners.map { it.lowercase() }.toSet()
+        val logs = element as? JsonArray ?: throw ProviderError.Fatal("The endpoint sent no list of events.")
+        return logs.mapNotNull { log ->
+            val fields = log as? JsonObject ?: throw ProviderError.Fatal("The endpoint sent an event that does not read.")
+            when (val removed = fields["removed"]) {
+                null, JsonNull -> Unit
+                else -> {
+                    val flag = (removed as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+                        ?: throw ProviderError.Fatal("The endpoint sent an event whose removed mark does not read.")
+                    if (flag) return@mapNotNull null
+                }
+            }
+            if (!optionalText(fields["address"]).equals(Permit2.ADDRESS, ignoreCase = true)) throw ProviderError.Fatal("The endpoint sent an event of a contract that was not asked for.")
+            val topics = (fields["topics"] as? JsonArray)?.map { optionalText(it)?.lowercase()?.takeIf { topic -> HASH.matches(topic) } }
+            if (topics == null || topics.size != PERMIT2_TOPICS || topics.any { it == null } || topics[0] !in PERMIT2_EVENTS) {
+                throw ProviderError.Fatal("The endpoint sent an event that is not a Permit2 approval.")
+            }
+            val owner = addressOfWord(topics[1]!!)?.takeIf { it in owners } ?: throw ProviderError.Fatal("The endpoint sent an Approval of an owner that was not asked for.")
+            val token = addressOfWord(topics[2]!!) ?: throw ProviderError.Fatal("The endpoint sent a Permit2 approval whose token is not an address.")
+            val spender = addressOfWord(topics[3]!!) ?: throw ProviderError.Fatal("The endpoint sent an Approval whose spender is not an address.")
+            val block = optionalQuantity(fields["blockNumber"])?.takeIf { it.bitLength() <= MAX_LONG_BITS }?.toLong()?.takeIf { it in req.fromBlock..req.toBlock }
+                ?: throw ProviderError.Fatal("The endpoint sent an event outside the asked blocks.")
+            ApprovalLog(token = token, owner = owner, spender = spender, blockNumber = block, permit2 = true)
+        }
+    }
+
     /** The address an indexed address topic holds (12 zero bytes, then 20 address bytes), or null when [word] is not one. */
     private fun addressOfWord(word: String): String? = if (word.startsWith(ADDRESS_WORD)) "0x" + word.removePrefix(ADDRESS_WORD) else null
 
@@ -258,6 +315,13 @@ internal object EvmCalls {
         val hash = stringOf(field).lowercase()
         if (!HASH.matches(hash)) throw ProviderError.Fatal("The endpoint sent a value that is not a block hash.")
         return hash
+    }
+
+    /** The time of a block from eth_getBlockByNumber, in seconds. A `null` answer (no block at that number yet) is not found; a block without a time is malformed. */
+    private fun blockTime(element: JsonElement): Long {
+        if (element is JsonNull) throw ProviderError.NotFound()
+        val field = (element as? JsonObject)?.get("timestamp") ?: throw ProviderError.Fatal("The endpoint sent no block time.")
+        return count(field)
     }
 
     /** The quantity [element] holds, or null when it is missing or not a quantity. */

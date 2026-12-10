@@ -44,6 +44,7 @@ class RevokeLandingTest {
         var receipt: EvmReceipt? = null,
         var allowance: () -> BigInteger = { throw IOException("down") },
         var head: () -> Long = { 130 },
+        var permit2: () -> BigInteger = { error("Only a Permit2 revoke reads Permit2.") },
     ) : RevokeReads {
         val minBlocks = mutableListOf<Long>()
         var receiptReads = 0
@@ -61,6 +62,33 @@ class RevokeLandingTest {
             minBlocks += minBlock
             return allowance()
         }
+
+        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger {
+            minBlocks += minBlock
+            return permit2()
+        }
+    }
+
+    /** #3341: the revoke of an allowance held inside Permit2 is followed by a read of that allowance, never of the token's own one. */
+    @Test
+    fun aPermit2RevokeIsRevokedOnlyByAPermit2AllowanceReadOfZero() = runBlocking {
+        val permit2Send = PreparedSend(
+            chain = chain, index = 0, from = owner, to = spender, valueWei = BigInteger.ZERO, nonce = 7, gasLimit = BigInteger.valueOf(69_000),
+            maxFeePerGas = BigInteger.valueOf(3_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(1_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+            token = usdt, kind = SendKind.PERMIT2_REVOKE,
+        )
+        val reads = Reads(receipt = EvmReceipt(success = true, blockNumber = 120), allowance = { error("The token's own allowance is another approval.") })
+        val states = mutableListOf<RevokeState>()
+        val landing = RevokeLanding(reads, permit2Send, report = { states += it }, clock = { 1_000L })
+
+        reads.permit2 = { BigInteger.TEN }
+        assertEquals(Landing.LANDED, landing.landing(hash))
+        assertEquals(listOf<RevokeState>(RevokeState.StillOpen(BigInteger.TEN)), states)
+
+        reads.permit2 = { BigInteger.ZERO }
+        assertEquals(Landing.LANDED, landing.landing(hash))
+        assertEquals(RevokeState.Revoked(1_000L), states.last())
+        assertEquals(listOf(120L, 120L), reads.minBlocks)
     }
 
     private fun watching(reads: Reads): Pair<RevokeLanding, MutableList<RevokeState>> {

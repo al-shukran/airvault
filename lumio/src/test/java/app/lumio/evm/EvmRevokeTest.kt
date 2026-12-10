@@ -164,6 +164,23 @@ class EvmRevokeTest {
         assertEquals(REVOKE_CALLDATA, estimated["data"])
     }
 
+    /** #3341: the revoke of an allowance held inside Permit2 calls Permit2 with approve(token, spender, 0, 0), and its estimate is of that call. */
+    @Test
+    fun aPermit2RevokeCallsPermit2WithApproveOfTheTokenTheSpenderAndZero() {
+        val send = runBlocking { EvmRevoke.prepare(reads(), mainnet, from, 0, usdc, spender, permit2 = true) }
+        val tx = signed(send)
+
+        assertEquals(SendKind.PERMIT2_REVOKE, send.kind)
+        assertEquals(PERMIT2, tx.to)
+        assertEquals(BigInteger.ZERO, tx.value)
+        assertEquals(PERMIT2_REVOKE_CALLDATA, tx.data)
+        assertEquals(send.maxFeeWei, send.maxCostWei)
+        val estimated = paramsOf("eth_estimateGas")
+        assertEquals(PERMIT2, estimated["to"])
+        assertEquals("0x0", estimated["value"])
+        assertEquals(PERMIT2_REVOKE_CALLDATA, estimated["data"])
+    }
+
     /** As a cancel (#3069): the estimate is taken up to EvmSend.MAX_TRANSFER_ESTIMATE (1,000,000), and above it no revoke is built. */
     @Test
     fun anEstimateAboveAMillionBuildsNoRevoke() {
@@ -222,6 +239,13 @@ class EvmRevokeTest {
         const val RATE_LIMITED = -2L
 
         const val USDC_CHECKSUM = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+
+        const val PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+
+        /** approve(USDC, 0x1111…1111, 0, 0) of Permit2, as `cast calldata "approve(address,address,uint160,uint48)"` writes it. */
+        const val PERMIT2_REVOKE_CALLDATA = "0x87517c45" + "000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" +
+            "0000000000000000000000001111111111111111111111111111111111111111" +
+            "0000000000000000000000000000000000000000000000000000000000000000" + "0000000000000000000000000000000000000000000000000000000000000000"
 
         /** approve(0x1111…1111, 0), byte for byte: the selector 0x095ea7b3, the spender as one word, then 0 as one word. */
         const val REVOKE_CALLDATA = "0x095ea7b3" + "000000000000000000000000" + "1111111111111111111111111111111111111111" +

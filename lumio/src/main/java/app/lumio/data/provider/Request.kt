@@ -91,9 +91,22 @@ class ApprovalLogs(net: NetworkId, val tokens: List<String>, val owners: List<St
 
 /**
  * One Approval event: [owner] set what [spender] may take of the token [token], in block [blockNumber]. Addresses in lower case. The event's amount is
- * not read: only an allowance read says what a spender may take now.
+ * not read: only an allowance read says what a spender may take now. A [permit2] event set an allowance held inside Permit2 (#3341), an ERC-20 one
+ * an allowance of the token contract itself.
  */
-data class ApprovalLog(val token: String, val owner: String, val spender: String, val blockNumber: Long)
+data class ApprovalLog(val token: String, val owner: String, val spender: String, val blockNumber: Long, val permit2: Boolean = false)
+
+/**
+ * The Approval and Permit events of Permit2 (#3341) that name [owners] as owner on [net], from block [fromBlock] to [toBlock] (both included), read
+ * with `eth_getLogs` from an endpoint that holds [toBlock]. Each sets what a spender may move of a token through Permit2. At least one owner, each an
+ * EVM address. The answer is read fail-closed in `app.lumio.data.rpc.EvmCalls`, as [ApprovalLogs] is.
+ */
+class Permit2Logs(net: NetworkId, val owners: List<String>, val fromBlock: Long, val toBlock: Long) : Request<List<ApprovalLog>>(net, Ops.EVM_LOGS) {
+    init {
+        require(owners.isNotEmpty() && owners.all { EVM_ADDRESS.matches(it) }) { "Not a list of owner addresses." }
+        require(fromBlock in 0..toBlock) { "Not a block range." }
+    }
+}
 
 /**
  * The ERC-20 Approval events of [owner] on [net] from block 0 to [toBlock], as an explorer indexes them: the Etherscan-compatible
@@ -281,6 +294,13 @@ class Block(net: NetworkId, val hash: String) : Request<EsploraBlock>(net, Ops.B
  * for good. A Bitcoin network asks Esplora, an EVM network asks its RPC endpoint.
  */
 class BlockHashAt(net: NetworkId, val height: Long) : Request<String>(net, OpKey.on(net, "block")) {
+    init {
+        require(height >= 0) { "Not a block height." }
+    }
+}
+
+/** The time of the EVM block [height], in seconds, as the block states it. A Permit2 allowance past it can no longer be spent (#3341). */
+class BlockTimeAt(net: NetworkId, val height: Long) : Request<Long>(net, Ops.EVM_BLOCK) {
     init {
         require(height >= 0) { "Not a block height." }
     }

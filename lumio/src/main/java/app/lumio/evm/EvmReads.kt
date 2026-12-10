@@ -10,6 +10,7 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ApprovalLogs
+import app.lumio.data.provider.BlockTimeAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.DataPlugins
@@ -25,6 +26,7 @@ import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
 import app.lumio.data.provider.NonceCounts
 import app.lumio.data.provider.PendingNonce
+import app.lumio.data.provider.Permit2Logs
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.TxByHash
@@ -95,6 +97,13 @@ class EvmReads(
         toBlock: Long,
         priority: Priority = Priority.VISIBLE,
     ): List<ApprovalLog> = run(chain, priority, ApprovalLogs(net(chain), tokens, owners, fromBlock, toBlock))
+
+    /** The Permit2 Approval and Permit events of [owners] on [chain], from [fromBlock] to [toBlock] (both included). See [Permit2Logs]. */
+    suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long, priority: Priority = Priority.VISIBLE): List<ApprovalLog> =
+        run(chain, priority, Permit2Logs(net(chain), owners, fromBlock, toBlock))
+
+    /** The time of block [height] on [chain], in seconds. See [BlockTimeAt]. */
+    suspend fun blockTime(chain: EvmChain, height: Long, priority: Priority = Priority.VISIBLE): Long = run(chain, priority, BlockTimeAt(net(chain), height))
 
     /**
      * The Approval events of [owner] on [chain] up to [toBlock] as an explorer indexes them (#2762 D1). See [IndexedApprovalLogs]. While the owner

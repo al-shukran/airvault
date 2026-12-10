@@ -11,6 +11,7 @@ import app.lumio.evm.SendKind
 import app.lumio.send.Landing
 import app.lumio.send.SendArrivals
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import java.math.BigInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,9 @@ interface RevokeReads {
 
     /** What [spender] may still take of [owner]'s [token], from an endpoint that holds block [minBlock]: one behind it answers from older state (#3179). */
     suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger
+
+    /** What [spender] may still move of [owner]'s [token] through Permit2 (#3341), from an endpoint that holds block [minBlock]. */
+    suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger
 }
 
 /** [RevokeReads] through the app's EVM reads, in the background, as a send's watch reads. */
@@ -72,6 +76,9 @@ class EvmRevokeReads(private val reads: EvmReads) : RevokeReads {
 
     override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
         Erc20.allowanceOf(reads.heldCall(chain, token, Erc20.allowance(owner, spender), minBlock))
+
+    override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
+        Permit2.allowanceOf(reads.heldCall(chain, Permit2.ADDRESS, Permit2.allowance(owner, token, spender), minBlock)).amount
 }
 
 /**
@@ -92,7 +99,7 @@ class RevokeLanding(
     private var block: Long? = null
 
     init {
-        require(send.kind == SendKind.REVOKE) { "Only a revoke is watched as one." }
+        require(send.kind == SendKind.REVOKE || send.kind == SendKind.PERMIT2_REVOKE) { "Only a revoke is watched as one." }
     }
 
     suspend fun landing(hash: String): Landing {
@@ -133,7 +140,12 @@ class RevokeLanding(
 
     private suspend fun allowanceAfter(at: Long): Landing {
         val allowance = try {
-            reads.allowance(send.chain, token.contract, send.from, send.to, at)
+            // A Permit2 revoke sets the amount Permit2 holds to 0; the token's own allowance is another approval.
+            if (send.kind == SendKind.PERMIT2_REVOKE) {
+                reads.permit2Allowance(send.chain, token.contract, send.from, send.to, at)
+            } else {
+                reads.allowance(send.chain, token.contract, send.from, send.to, at)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

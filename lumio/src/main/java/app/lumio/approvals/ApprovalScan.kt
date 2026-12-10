@@ -7,6 +7,7 @@ import app.lumio.data.tx.TxStore
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmReads
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import java.math.BigInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +30,15 @@ interface ApprovalReads {
 
     /** The Approval events of [owner] up to [toBlock] as an outside indexer holds them (#2762 D1): proposals only, never a result. */
     suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog>
+
+    /** The Permit2 Approval and Permit events of [owners] on any token from [fromBlock] to [toBlock], both included, from an endpoint that holds every one of those blocks (#3341). */
+    suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog>
+
+    /** What [spender] may still move of [owner]'s [token] through Permit2 now, and until when, from an endpoint that holds block [minBlock] (#3341). */
+    suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance
+
+    /** The time of block [height], in seconds. */
+    suspend fun blockTime(chain: EvmChain, height: Long): Long
 }
 
 /** [ApprovalReads] through the app's EVM reads, at the priority of a screen the owner is looking at. */
@@ -42,10 +52,21 @@ class EvmApprovalReads(private val reads: EvmReads) : ApprovalReads {
         Erc20.allowanceOf(reads.heldCall(chain, token, Erc20.allowance(owner, spender), minBlock))
 
     override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog> = reads.indexedApprovalLogs(chain, owner, toBlock)
+
+    override suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> =
+        reads.permit2Logs(chain, owners, fromBlock, toBlock)
+
+    override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance =
+        Permit2.allowanceOf(reads.heldCall(chain, Permit2.ADDRESS, Permit2.allowance(owner, token, spender), minBlock))
+
+    override suspend fun blockTime(chain: EvmChain, height: Long): Long = reads.blockTime(chain, height)
 }
 
-/** One open approval: [spender] may take up to [allowance] of [owner]'s [token] on [chainId], as an allowance read answered it. Addresses in lower case. */
-data class ApprovalRow(val chainId: Long, val token: String, val owner: String, val spender: String, val allowance: BigInteger)
+/**
+ * One open approval: [spender] may take up to [allowance] of [owner]'s [token] on [chainId], as an allowance read answered it. Addresses in lower case.
+ * A [permit2] row is an allowance held inside Permit2 that has not expired (#3341), any other one the token contract's own ERC-20 allowance.
+ */
+data class ApprovalRow(val chainId: Long, val token: String, val owner: String, val spender: String, val allowance: BigInteger, val permit2: Boolean = false)
 
 /** Where the check of one network stands. */
 sealed interface ApprovalCheck {
@@ -77,6 +98,10 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
  * Meanwhile an outside indexer is asked for each owner's Approval events (#2762 D1). It only proposes: a pair it names on a checked token is shown as
  * found while the network is still read, and only once an allowance read over RPC shows it above 0. Its pairs never enter the cache, the result or the
  * decision that a network is complete. A failed indexer read, or one still running when the event read ends, leaves the check as it is without it.
+ *
+ * Permit2 allowances (#3341) are read the same way, over the same blocks: Permit2's Approval and Permit events of the owners on the checked tokens
+ * name the candidates, and a Permit2 allowance read decides. A Permit2 allowance above 0 is a row unless it expired before the head block's time, as
+ * Permit2 then lets no one move it; a failed read of that time leaves the network incomplete.
  */
 class ApprovalScan(private val reads: ApprovalReads, private val cache: ApprovalCache) {
     /** The state of every network of [targets], sent again each time one changes. Networks are checked at the same time. */
@@ -151,27 +176,42 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         val entries = owners.associateWith { owner -> cache.read(chain.chainId, owner)?.takeIf { it.tokens == hash } }
         val candidates = LinkedHashSet<Pair<String, ApprovalCandidate>>()
         for ((owner, entry) in entries) entry?.candidates?.forEach { candidates += owner to it }
+        val checkedTokens = tokens.toSet()
         for ((from, group) in owners.groupBy { (entries[it]?.scannedTo ?: -1L) + 1 }) {
-            val read = if (from > head) LogRead(emptyList(), from - 1) else logs(chain, tokens, group, from, head)
-            read.logs.forEach { candidates += it.owner to ApprovalCandidate(it.token, it.spender) }
+            val erc20 = if (from > head) LogRead(emptyList(), from - 1) else logs(from, head) { start, end -> reads.logs(chain, tokens, group, start, end) }
+            val permit2 = if (from > head) LogRead(emptyList(), from - 1) else logs(from, head) { start, end -> reads.permit2Logs(chain, group, start, end) }
+            erc20.logs.forEach { candidates += it.owner to ApprovalCandidate(it.token, it.spender) }
+            // Permit2 names every token; only the checked ones are listed, as for ERC-20 approvals.
+            permit2.logs.filter { it.token in checkedTokens }.forEach { candidates += it.owner to ApprovalCandidate(it.token, it.spender, permit2 = true) }
+            val readTo = minOf(erc20.readTo, permit2.readTo)
             for (owner in group) {
                 cache.write(
                     ApprovalEntry(
                         kind = ApprovalCache.KIND,
                         chainId = chain.chainId,
                         owner = owner,
-                        scannedTo = maxOf(from - 1, minOf(read.readTo, settled)),
+                        scannedTo = maxOf(from - 1, minOf(readTo, settled)),
                         tokens = hash,
                         candidates = candidates.filter { it.first == owner }.map { it.second },
                     ),
                 )
             }
-            if (read.readTo < head) return ApprovalCheck.Incomplete
+            if (readTo < head) return ApprovalCheck.Incomplete
         }
         // An endpoint behind the head could answer from before an approval and read it as revoked, so each allowance is asked of one that holds it (#3179).
+        // The head block's time, read once and only for a Permit2 allowance above 0.
+        var headTime: Long? = null
         val rows = candidates.mapNotNull { (owner, candidate) ->
-            val allowance = reads.allowance(chain, candidate.token, owner, candidate.spender, minBlock = head)
-            if (allowance.signum() > 0) ApprovalRow(chain.chainId, candidate.token, owner, candidate.spender, allowance) else null
+            if (candidate.permit2) {
+                val held = reads.permit2Allowance(chain, candidate.token, owner, candidate.spender, minBlock = head)
+                if (held.amount.signum() == 0) return@mapNotNull null
+                // Permit2 refuses to move an allowance once the block time is past its expiration, and later blocks never have an earlier time.
+                val time = headTime ?: reads.blockTime(chain, head).also { headTime = it }
+                if (held.expiration < time) null else ApprovalRow(chain.chainId, candidate.token, owner, candidate.spender, held.amount, permit2 = true)
+            } else {
+                val allowance = reads.allowance(chain, candidate.token, owner, candidate.spender, minBlock = head)
+                if (allowance.signum() > 0) ApprovalRow(chain.chainId, candidate.token, owner, candidate.spender, allowance) else null
+            }
         }
         return ApprovalCheck.Done(rows)
     }
@@ -179,14 +219,15 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
     /** The events read from [from] up, and the last block read: [head] when every window was read, lower when a one-block window failed. */
     private class LogRead(val logs: List<ApprovalLog>, val readTo: Long)
 
-    private suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, from: Long, head: Long): LogRead {
+    /** The events [read] gives for each window from [from] to [head], each window read as the class says. */
+    private suspend fun logs(from: Long, head: Long, read: suspend (Long, Long) -> List<ApprovalLog>): LogRead {
         val logs = ArrayList<ApprovalLog>()
         var start = from
         var size = head - from + 1
         while (start <= head) {
             val end = start + minOf(size, head - start + 1) - 1
             val window = try {
-                reads.logs(chain, tokens, owners, start, end)
+                read(start, end)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -113,6 +113,9 @@ class RevokeFlowTest {
             minBlocks += minBlock
             return allowance.get()()
         }
+
+        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger =
+            error("Only a Permit2 revoke reads Permit2.")
     }
 
     private val network = Chain()

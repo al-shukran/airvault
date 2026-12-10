@@ -51,6 +51,7 @@ import app.lumio.pair.plainNames
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.tokens.Erc20
+import app.lumio.tokens.Permit2
 import app.lumio.ui.approvals.RevokeDroppedPage
 import app.lumio.ui.approvals.RevokeFailedPage
 import app.lumio.ui.approvals.RevokeMismatchPage
@@ -171,6 +172,7 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
         index = index,
         walletName = account.walletName,
         owner = account.address,
+        permit2 = key.permit2,
     )
     val reads = app.evmReadsFor(session)
     val load = suspend {
@@ -178,9 +180,13 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
             allowance = {
                 // The allowance now, from an endpoint that holds the head: one behind it could read 0 from before the approval.
                 val head = reads.head(chain)
-                Erc20.allowanceOf(reads.heldCall(chain, token.contract, Erc20.allowance(account.address, spender), head))
+                if (key.permit2) {
+                    Permit2.allowanceOf(reads.heldCall(chain, Permit2.ADDRESS, Permit2.allowance(account.address, token.contract, spender), head)).amount
+                } else {
+                    Erc20.allowanceOf(reads.heldCall(chain, token.contract, Erc20.allowance(account.address, spender), head))
+                }
             },
-            prepare = { EvmRevoke.prepare(reads, chain, account.address, index, token, spender) },
+            prepare = { EvmRevoke.prepare(reads, chain, account.address, index, token, spender, permit2 = key.permit2) },
         )
     }
     return RevokeSetup(copy, wallet.fingerprint, load, reads, chain)
