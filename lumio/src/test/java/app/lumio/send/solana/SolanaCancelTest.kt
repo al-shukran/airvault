@@ -183,6 +183,21 @@ class SolanaCancelTest {
         assertEquals(sendAttempt, reusedNonceAttempt(attempts, nonceValue))
     }
 
+    /**
+     * PR #3436 review (lane A, finding 1): a send with one attempt and a cancel sent before has no other attempt to stop, yet the new cancel is the
+     * third transaction with the nonce value, so its review and sent page speak of the attempts, not of two (#3416).
+     */
+    @Test
+    fun aCancelAfterAnEarlierCancelSpeaksOfTheAttempts() {
+        val sent = send(first, 2_400_000_000_000L)
+        val sendAttempt = attemptOf(sent, 0, AttemptKind.SEND, sent.sendId, 1L)
+        val attempts = listOf(sendAttempt, attemptOf(cancelOf(listOf(sendAttempt)), 1, AttemptKind.CANCEL, sent.sendId, 2L))
+        val copy = SolanaCancel.copyOf(cancelOf(attempts), attempts, SendAccountName("Sol 0", "Sol 0"), null, "Solana Devnet")
+        assertNull(copy.alsoStops)
+        assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the attempts can land.", copy.intro)
+        assertEquals("Only one of the attempts can land.", copy.confirming)
+    }
+
     /** Only a refusal worded for the owner reaches the page; a stored attempt that lacks a part gives the route's own words (DeepSeek, #3279). */
     @Test
     fun onlyTheOwnersWordsReachThePage() {

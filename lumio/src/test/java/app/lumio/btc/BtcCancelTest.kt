@@ -250,6 +250,21 @@ class BtcCancelTest {
         assertEquals("This cancel also stops the other attempts of this send.", shown.alsoStops)
     }
 
+    /**
+     * PR #3436 review (lane A, finding 1): a send with one attempt and a cancel sent before has no other attempt to stop, yet the new cancel is the
+     * third transaction for its coins, so its review and sent page speak of the attempts, not of two (#3416).
+     */
+    @Test
+    fun aCancelAfterAnEarlierCancelSpeaksOfTheAttempts() {
+        val send = attempt(txid = "a".repeat(64))
+        val earlier = attempt(feeSats = 3_000, kind = AttemptKind.CANCEL, index = 1, sentAtMs = 20L, amountSats = 74_997_000, to = watch.changeAddress(2))
+        val attempts = listOf(send, earlier)
+        val copy = BtcCancel.copyOf(BtcCancel.plan(watch, spendable, attempts, 22.0), attempts, SendAccountName("Savings", "Savings"), null, "Bitcoin Testnet4")
+        assertEquals(null, copy.alsoStops)
+        assertTrue(copy.intro.endsWith(". Only one of the attempts can confirm."), copy.intro)
+        assertEquals("Only one of the attempts can confirm.", copy.confirming)
+    }
+
     private fun SendAttempt.copyWith(txid: String) = attempt(
         inputs = listOf(first, second), feeSats = plannedFee.toLong(), txid = txid, kind = kind, index = index, sentAtMs = sentAtMs,
         amountSats = amount!!.toLong(), to = recipient!!,
