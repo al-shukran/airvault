@@ -112,7 +112,7 @@ internal fun checkedAtAfter(before: String?, everyNetwork: Boolean, now: String)
 object ApprovalsPages {
     /**
      * The page for the check of [networks] over [accounts]. [checks] holds each network's state by chain ID; a network missing from it is waiting.
-     * [tokenOf] names a token by chain ID and lower-case contract, [spenderName] names a spender by lower-case address (null for an unknown one),
+     * [tokenOf] names a token by chain ID and lower-case contract, [spenderName] names a spender by chain ID and lower-case address (null for an unknown one),
      * [revoking] holds the rows whose revoke is being watched, and [checkedAt] is the clock time the check ended.
      */
     fun pageOf(
@@ -120,7 +120,7 @@ object ApprovalsPages {
         accounts: List<ApprovalAccount>,
         checks: Map<Long, ApprovalCheck>,
         tokenOf: (Long, String) -> Token?,
-        spenderName: (String) -> String?,
+        spenderName: (Long, String) -> String?,
         revoking: Set<ApprovalKey> = emptySet(),
         checkedAt: String? = null,
     ): ApprovalsPage {
@@ -227,7 +227,7 @@ object ApprovalsPages {
         return (known + strays).mapNotNull { account -> byOwner[account.address.lowercase()]?.let { ApprovalAccountGroup(account, it.sortedWith(sorted)) } }
     }
 
-    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (String) -> String?, revoking: Set<ApprovalKey>): ApprovalLine {
+    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revoking: Set<ApprovalKey>): ApprovalLine {
         val key = row.key()
         val token = tokenOf(row.chainId, key.token)
         val symbol = token?.symbol ?: AddressGroups.compact(key.token)
@@ -238,7 +238,7 @@ object ApprovalsPages {
             chainId = row.chainId,
             token = key.token,
             symbol = symbol,
-            description = "$network · ${spenderName(key.spender) ?: UNKNOWN_SPENDER}",
+            description = "$network · ${spenderName(row.chainId, key.spender) ?: UNKNOWN_SPENDER}",
             spenderAddress = key.spender,
             value = if (unlimited) UNLIMITED else "${groupedAmount(row.allowance, token?.decimals ?: 0)} $symbol",
             unlimited = unlimited,
