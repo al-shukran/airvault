@@ -95,6 +95,24 @@ class ApprovalLogs(net: NetworkId, val tokens: List<String>, val owners: List<St
  */
 data class ApprovalLog(val token: String, val owner: String, val spender: String, val blockNumber: Long)
 
+/**
+ * The ERC-20 Approval events of [owner] on [net] from block 0 to [toBlock], as an explorer indexes them: the Etherscan-compatible
+ * `module=logs&action=getLogs` of Etherscan V2, Blockscout and Routescan (#2762 D1). One page of at most [PAGE] events, so the answer can stop short of
+ * the newest ones. It only proposes: the approvals scan shows a pair it names only after an allowance read over RPC, and its own event read over RPC
+ * still decides whether a network is complete. The answer is read fail-closed in `app.lumio.data.provider.explorer`.
+ */
+class IndexedApprovalLogs(net: NetworkId, val owner: String, val toBlock: Long) : Request<List<ApprovalLog>>(net, Ops.EVM_INDEXED_LOGS) {
+    init {
+        require(EVM_ADDRESS.matches(owner)) { "Not an owner address." }
+        require(toBlock >= 0) { "Not a block number." }
+    }
+
+    companion object {
+        /** The events asked for in one call: the most that Blockscout's logs API answers (https://docs.blockscout.com/devs/apis/rpc/logs). */
+        const val PAGE = 1_000
+    }
+}
+
 /** The number of the newest block the endpoint holds (`eth_blockNumber`). An EVM history row's confirmations are counted from it (#3071). */
 class HeadBlock(net: NetworkId) : Request<Long>(net, Ops.EVM_HEAD_BLOCK)
 

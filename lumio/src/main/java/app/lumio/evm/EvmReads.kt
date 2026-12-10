@@ -20,6 +20,7 @@ import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
 import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.IndexedApprovalLogs
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
 import app.lumio.data.provider.NonceCounts
@@ -94,6 +95,13 @@ class EvmReads(
         toBlock: Long,
         priority: Priority = Priority.VISIBLE,
     ): List<ApprovalLog> = run(chain, priority, ApprovalLogs(net(chain), tokens, owners, fromBlock, toBlock))
+
+    /**
+     * The Approval events of [owner] on [chain] up to [toBlock] as an explorer indexes them (#2762 D1). See [IndexedApprovalLogs]. While the owner
+     * prefers RPC it asks no explorer, and on a chain with the owner's own RPC address it asks only that address, so either way it fails as unsupported.
+     */
+    suspend fun indexedApprovalLogs(chain: EvmChain, owner: String, toBlock: Long, priority: Priority = Priority.VISIBLE): List<ApprovalLog> =
+        run(chain, priority, IndexedApprovalLogs(net(chain), owner, toBlock), if (preferRpc()) rpcOnly else pool)
 
     suspend fun fees(chain: EvmChain, priority: Priority = Priority.VISIBLE): GasQuote = run(chain, priority, GasFees(net(chain)))
 

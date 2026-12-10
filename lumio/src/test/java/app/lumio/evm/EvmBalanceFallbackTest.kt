@@ -9,6 +9,7 @@ import app.lumio.data.sched.Scheduler
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -136,5 +137,26 @@ class EvmBalanceFallbackTest {
         assertEquals(BigInteger.valueOf(42), reads(preferRpc = true).balance(chain, address))
         assertEquals(0, data.requestCount)
         assertEquals(2, rpc.requestCount, "eth_chainId and the one eth_getBalance")
+    }
+
+    /** #2762 D1: the indexed Approval events come from the explorer, never from the RPC provider. */
+    @Test
+    fun theIndexedApprovalsComeFromTheExplorer() = runBlocking {
+        data.dispatcher = answers(MockResponse.Builder().body("""{"status":"0","message":"No records found","result":[]}""").build())
+        rpc.dispatcher = rpcAnswers()
+
+        assertEquals(emptyList(), reads().indexedApprovalLogs(chain, address, toBlock = 100L))
+        assertEquals("getLogs", data.takeRequest().url.queryParameter("action"))
+        assertEquals(0, rpc.requestCount)
+    }
+
+    /** #2762 D1: while the owner prefers RPC, no explorer is asked for the indexed Approval events, so the read fails and the scan goes on without it. */
+    @Test
+    fun preferRpcAsksNoExplorerForTheIndexedApprovals() = runBlocking {
+        data.dispatcher = answers()
+        rpc.dispatcher = rpcAnswers()
+
+        assertFailsWith<Exception> { reads(preferRpc = true).indexedApprovalLogs(chain, address, toBlock = 100L) }
+        assertEquals(0, data.requestCount)
     }
 }

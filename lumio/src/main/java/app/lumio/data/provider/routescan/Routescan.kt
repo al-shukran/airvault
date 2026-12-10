@@ -5,6 +5,7 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AddressTxHistory
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.IndexedApprovalLogs
 import app.lumio.data.provider.Kind
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.OpKey
@@ -14,6 +15,8 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.Trait
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.data.provider.explorer.approvalLogsQuery
+import app.lumio.data.provider.explorer.explorerApprovalLogs
 import app.lumio.data.provider.explorer.explorerBalance
 import app.lumio.data.provider.explorer.explorerNormalTxs
 import app.lumio.data.provider.explorer.explorerTokenTxs
@@ -26,7 +29,8 @@ import okhttp3.HttpUrl
 import okhttp3.Request as HttpRequest
 
 /**
- * Routescan as a DATA provider. It serves the native balance and the transaction history of the EVM mainnets in [CHAINS], through its
+ * Routescan as a DATA provider. It serves the native balance, the transaction history and the indexed Approval events (#2762 D1) of the EVM mainnets
+ * in [CHAINS], through its
  * Etherscan-compatible account API. It works without a key. An optional key goes in the `apikey` header, so it never sits in a URL.
  *
  * The history is the `txlist` and `tokentx` actions of https://docs.routescan.io/api/etherscan/accounts, read on 2026-11-16. The page gives the same
@@ -41,7 +45,7 @@ import okhttp3.Request as HttpRequest
  * - Chains: probed live on 2026-11-15 with no key. Chains 1, 5000 and 43114 answered with a balance. Chains 8453, 10, 42161, 137, 56, 100, 59144, 42220
  *   and 146 answered "chain not supported". Keyed coverage was not probed, so [CHAINS] holds only the chains that answered without a key.
  *
- * Not served: testnets, and every operation except the native balance. The docs name no answer for an exceeded limit, so a 429 with a Retry-After and the
+ * Not served: testnets, and every other operation. The docs name no answer for an exceeded limit, so a 429 with a Retry-After and the
  * "rate limit" answers that [explorerBalance] reads are the rate limits.
  */
 class RoutescanProvider : Provider {
@@ -50,7 +54,7 @@ class RoutescanProvider : Provider {
     override val traits: Set<Trait> = setOf(Trait.KEYLESS, Trait.KEY_OPTIONAL)
 
     override fun supports(net: NetworkId, op: OpKey, cfg: ProviderConfig): Boolean =
-        (op == Ops.EVM_NATIVE_BALANCE || op == Ops.EVM_TX_HISTORY) && net.isEvm && !net.testnet && net.name in CHAINS &&
+        (op == Ops.EVM_NATIVE_BALANCE || op == Ops.EVM_TX_HISTORY || op == Ops.EVM_INDEXED_LOGS) && net.isEvm && !net.testnet && net.name in CHAINS &&
             providerBase(cfg.baseUrl, BASE) != null
 
     override fun defaultLimits(cfg: ProviderConfig): Limits = if (keyOf(cfg) == null) KEYLESS_LIMITS else KEYED_LIMITS
@@ -61,6 +65,7 @@ class RoutescanProvider : Provider {
         return when (req) {
             is NativeBalance -> balance(req, cfg, http) as T
             is AddressTxHistory -> txHistory(req, cfg, http) as T
+            is IndexedApprovalLogs -> explorerApprovalLogs(fetchText(http.noRedirects(), approvalLogs(req, cfg), banMs = null), req) as T
             else -> throw ProviderError.Unsupported()
         }
     }
@@ -108,6 +113,17 @@ class RoutescanProvider : Provider {
             .apply { keyOf(cfg)?.let { header("apikey", it) } }
             .build()
     }
+
+    /**
+     * The Approval events of the owner as Routescan indexes them (#2762 D1), with the key in the header when one is set. A probe on 2026-12-10 over the
+     * whole history of a busy address answered `{"status":"0","message":"Timeout reached, please use a narrower block range"}`, a refusal, so the scan
+     * then has no proposal from it.
+     */
+    private fun approvalLogs(req: IndexedApprovalLogs, cfg: ProviderConfig): HttpRequest = HttpRequest.Builder()
+        .url(apiUrl(cfg, req.net.name).approvalLogsQuery(req).build())
+        .get()
+        .apply { keyOf(cfg)?.let { header("apikey", it) } }
+        .build()
 
     /** The Etherscan-compatible account API of [chain], on the configured base. The caller adds the query. */
     private fun apiUrl(cfg: ProviderConfig, chain: String): HttpUrl.Builder = checkNotNull(providerBase(cfg.baseUrl, BASE)).newBuilder()
