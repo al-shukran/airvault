@@ -115,6 +115,10 @@ class CancelRouteVaultTest {
     }
     private val reads: EvmReads by lazy { testReads(settings()) }
 
+    /** The account's confirmed transaction count the RPC answers: the send's nonce while it is pending. */
+    @Volatile
+    private var confirmedCount = 41L
+
     @Before
     fun start() {
         server.dispatcher = rpc()
@@ -180,6 +184,22 @@ class CancelRouteVaultTest {
         awaitText("Cancelling Your Send")
         assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Show This Cancel to Lensly").fetchSemanticsNodes().size)
+        assertEquals(0, posts.get())
+    }
+
+    /**
+     * PR #3363 review (third run, lane B): once a confirmed transaction uses the send's nonce, the route builds no cancel that the node would refuse after
+     * Lensly signed it: Pending Send opens in its place and says the send is no longer pending.
+     */
+    @Test
+    fun aSendWhoseNonceIsUsedOpensPendingSendAndBuildsNoCancel() {
+        confirmedCount = 42L
+        val opened = openVaultWithPendingSend()
+        showRouteInGraph(opened)
+
+        awaitText("Your Send Is No Longer Pending")
+        assertEquals(0, compose.onAllNodesWithText("Cancel Your 0.25 ETH Send?").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
         assertEquals(0, posts.get())
     }
 
@@ -294,7 +314,7 @@ class CancelRouteVaultTest {
             val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
                 "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
                 "eth_getBalance" -> "\"0x" + BigInteger.TEN.pow(18).toString(16) + "\""
-                "eth_getTransactionCount" -> "\"0x" + send.nonce.toString(16) + "\""
+                "eth_getTransactionCount" -> "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_estimateGas" -> "\"0x5208\""

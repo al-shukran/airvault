@@ -198,7 +198,7 @@ internal suspend fun endedRow(vault: LumioVault, from: String, chain: EvmChain, 
  * Whether a confirmed transaction of [from] on [chain] already uses [nonce]: its confirmed transaction count is above it. False when the count cannot be
  * read, so the page then shows the attempts as the history holds them.
  */
-private suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean = try {
+internal suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean = try {
     reads.nonce(chain, from, pending = false, Priority.FOREGROUND) > nonce
 } catch (e: CancellationException) {
     throw e

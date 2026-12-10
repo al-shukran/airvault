@@ -29,6 +29,7 @@ import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.evm.EvmAdvanced
@@ -157,8 +158,11 @@ private sealed interface CancelLoad {
 
     class Failed(val notice: String) : CancelLoad
 
-    /** A cancel of the send is out already: the route builds no second one, and Pending Send opens in its place (PR #3363 review, lane A). */
-    data object Out : CancelLoad
+    /**
+     * A cancel of the send is out already, or a confirmed transaction uses its nonce: the route builds no cancel, and Pending Send opens in its place,
+     * which says which (PR #3363 review).
+     */
+    data object PendingSendInstead : CancelLoad
 }
 
 /**
@@ -166,8 +170,8 @@ private sealed interface CancelLoad {
  * This Cancel to Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the
  * open vault and the network's fee, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends only a signature
  * that answers its own request from the account that sends. When Lensly signed a cancel with the send and Lumio can use it ([EvmCancel.stored], #2806),
- * the review sends that one the moment the owner taps, with no trip to Lensly. Once a cancel of the send is out, it builds no second one and opens
- * Pending Send in its place (frame cancelling-eth), whichever row opened it.
+ * the review sends that one the moment the owner taps, with no trip to Lensly. Once a cancel of the send is out, or a confirmed transaction uses its
+ * nonce, it builds no cancel and opens Pending Send in its place (frame cancelling-eth, or Your Send Is No Longer Pending), whichever row opened it.
  */
 @Composable
 internal fun CancelRoute(
@@ -200,7 +204,9 @@ internal fun CancelRoute(
                 val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId)
-                if (attempts.any { it.kind == AttemptKind.CANCEL }) return@runCatching CancelLoad.Out
+                val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
+                val used = nonce != null && nonceUsed(reads, chain, ready.from, nonce)
+                if (used || attempts.any { it.kind == AttemptKind.CANCEL }) return@runCatching CancelLoad.PendingSendInstead
                 val loaded = EvmCancel.load(reads, chain, ready.from, ready.index, sendId, attempts)
                 val cancel = loaded.fresh
                 val fromName = fromNameOf(ready)
@@ -230,9 +236,9 @@ internal fun CancelRoute(
             launchSingleTop = true
         }
     }
-    if (load == CancelLoad.Out) LaunchedEffect(Unit) { openPendingSend() }
+    if (load == CancelLoad.PendingSendInstead) LaunchedEffect(Unit) { openPendingSend() }
     when (val now = load) {
-        null, CancelLoad.Out, is CancelLoad.Failed -> {
+        null, CancelLoad.PendingSendInstead, is CancelLoad.Failed -> {
             BackHandler { navController.popBackStack() }
             SendReadingPage(
                 title = EvmCancelCopy.TITLE,

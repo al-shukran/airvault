@@ -333,7 +333,8 @@ class PendingSendRouteVaultTest {
             val body = request.body?.utf8().orEmpty()
             val result = when (Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)) {
                 "eth_chainId" -> "\"0x" + SEPOLIA_ID.toString(16) + "\""
-                "eth_getTransactionCount" -> "\"0x" + confirmedCount.toString(16) + "\""
+                // The pending count holds the send itself, one above the confirmed count, so a read of the wrong count shows.
+                "eth_getTransactionCount" -> "\"0x" + (if ("\"pending\"" in body) confirmedCount + 1 else confirmedCount).toString(16) + "\""
                 "eth_feeHistory" -> "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 else -> return MockResponse.Builder().code(400).build()
