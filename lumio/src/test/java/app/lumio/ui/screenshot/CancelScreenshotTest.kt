@@ -91,11 +91,14 @@ class CancelScreenshotTest {
         null,
     )
 
-    /** The frames' Algorand cancel: 18,000 ALGO from Algo 0, its lease, last valid round 47,812,340, and a fee of 0.01 ALGO. */
-    private fun algo(): AlgorandCancelCopy = AlgorandCancelCopy(
+    /**
+     * The frames' Algorand cancel: 18,000 ALGO from Algo 0, its lease, last valid round 47,812,340, and a fee of 0.01 ALGO. With [othersStopped], the
+     * send's second attempt, whose cancel also stops the first (#3382).
+     */
+    private fun algo(othersStopped: Boolean = false): AlgorandCancelCopy = AlgorandCancelCopy(
         amount = "18,000 ALGO",
         token = null,
-        attempt = 1,
+        attempt = if (othersStopped) 2 else 1,
         sendFeeText = "0.001 ALGO",
         recipient = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ",
         recipientName = null,
@@ -105,6 +108,7 @@ class CancelScreenshotTest {
         cancelFee = "0.01 ALGO",
         above = true,
         network = "Algorand Mainnet",
+        othersStopped = othersStopped,
     )
 
     /** The frames' Solana cancel: 2,400 SOL from Sol 0, its nonce account, and a fee of 0.000105 SOL with a priority fee of 0.0001 SOL. */
@@ -250,6 +254,10 @@ class CancelScreenshotTest {
 
     @Test
     fun cancelAlgo() = compose.lumioSnapshot("cancel_algo") { CancelReview(algo()) }
+
+    /** #3382: the review of a send with two attempts says the cancel also stops the other one, under its first line. */
+    @Test
+    fun cancelAlgoOtherAttempts() = compose.lumioSnapshot("cancel_algo_other_attempts") { CancelReview(algo(othersStopped = true)) }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
