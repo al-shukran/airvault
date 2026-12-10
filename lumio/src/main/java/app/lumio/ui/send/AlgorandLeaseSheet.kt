@@ -151,7 +151,7 @@ internal fun leaseNote(round: String, minutes: Long): String =
 internal const val LEASE_LINE = "A lease lets only one transaction with it confirm, until its last round."
 
 /** The line under each fact of the chosen lease. */
-private const val SAME_AS_PENDING = "Same as your pending send"
+internal const val SAME_AS_PENDING = "Same as your pending send"
 
 /** The gap between the screen's top and the sheet's, and between the handle's band and the title, in the approved frame us-sheet-algo. */
 private val SHEET_TOP = 112.dp
