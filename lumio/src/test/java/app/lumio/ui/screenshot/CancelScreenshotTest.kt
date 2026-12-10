@@ -28,6 +28,7 @@ import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.GO_BACK
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.send.SignatureScanScreen
+import app.lumio.ui.send.SolanaCancelCopy
 import java.math.BigInteger
 import org.junit.Rule
 import org.junit.Test
@@ -41,7 +42,7 @@ import org.robolectric.annotation.GraphicsMode
  * and the light one: the cancel review of an ETH send and of a USDC send (cancel-eth, cancel-usdc), Show This Cancel to Lensly (cancel-qr), the scan
  * of Lensly's reply (cancel-scan) and Your Cancel Is on Its Way (csent-eth); the review of the cancel Lensly signed with the send, as it is and
  * with its fee low now (presign-cancel, presign-low, #2806); and the Algorand cancel review and sent page (cancel-algo, csent-algo, #2797), which
- * have no Change Fee. Recorded with `record-goldens.yml`.
+ * have no Change Fee; and the Solana cancel review and sent page (cancel-sol, csent-sol, #2805 T3). Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -107,11 +108,28 @@ class CancelScreenshotTest {
         network = "Algorand Mainnet",
     )
 
+    /** The frames' Solana cancel: 2,400 SOL from Sol 0, its nonce account, and a fee of 0.000105 SOL with a priority fee of 0.0001 SOL. */
+    private fun sol(): SolanaCancelCopy = SolanaCancelCopy(
+        amount = "2,400 SOL",
+        token = null,
+        attempt = 1,
+        sendFeeText = "0.0000059 SOL",
+        recipient = "4Nd1aNSTVAdHGB5BWaTNzFS8oQ8zBiBNggZY6CEGDB4T",
+        recipientName = null,
+        ownName = "Sol 0",
+        lenslyName = null,
+        nonceAccount = "HnS18W5oKc2vRt7LpQ4dXy9ZbWm3NfJh6GsAmQwT3pZr",
+        cancelFee = "0.000105 SOL",
+        priorityFee = "0.0001 SOL",
+        lenslyMaxFee = "up to 105000 lamports",
+        network = "Solana Mainnet",
+    )
+
     @Composable
     private fun CancelReview(copy: CancelCopy) = CancelReviewPage(
         copy = copy,
         onCancel = {},
-        onChangeFee = if (copy is EvmCancelCopy) ({}) else null,
+        onChangeFee = if (copy is AlgorandCancelCopy) null else ({}),
         backLabel = "",
         offline = null,
         onBack = {},
@@ -258,6 +276,34 @@ class CancelScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun csentAlgoLargeFontLight() = compose.lumioSnapshot("csent_algo_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelSent(algo()) }
+
+    @Test
+    fun cancelSol() = compose.lumioSnapshot("cancel_sol") { CancelReview(sol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelSolLight() = compose.lumioSnapshot("cancel_sol_light") { CancelReview(sol()) }
+
+    @Test
+    fun cancelSolLargeFont() = compose.lumioSnapshot("cancel_sol_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelReview(sol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelSolLargeFontLight() = compose.lumioSnapshot("cancel_sol_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelReview(sol()) }
+
+    @Test
+    fun csentSol() = compose.lumioSnapshot("csent_sol") { CancelSent(sol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun csentSolLight() = compose.lumioSnapshot("csent_sol_light") { CancelSent(sol()) }
+
+    @Test
+    fun csentSolLargeFont() = compose.lumioSnapshot("csent_sol_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelSent(sol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun csentSolLargeFontLight() = compose.lumioSnapshot("csent_sol_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelSent(sol()) }
 
     /** The cancel Lensly signed with the send at 14:02 (#2806, frame presign-cancel), or with blocks at 16 gwei, above its 14 gwei (frame presign-low). */
     private fun presigned(blocksGwei: Long): EvmCancelCopy = evmCancelCopyOf(
