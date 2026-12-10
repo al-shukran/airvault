@@ -269,7 +269,7 @@ internal fun CancelReviewPage(
         }
         CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo)
         CancelFact(label = copy.slotLabel, value = copy.slotValue, detail = copy.slotDetail)
-        CancelFact(label = EvmCancelCopy.FEE, value = copy.cancelFee, detail = copy.feeDetail.ifEmpty { null }) {
+        CancelFact(label = EvmCancelCopy.FEE, value = copy.cancelFee, detail = copy.feeDetail) {
             onChangeFee?.let { change ->
                 Text(
                     text = EvmCancelCopy.CHANGE_FEE,

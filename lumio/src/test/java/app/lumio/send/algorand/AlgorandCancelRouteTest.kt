@@ -114,7 +114,7 @@ class AlgorandCancelRouteTest {
     private fun replySigning(signed: AlgorandSendPlan): String =
         AlgoSignatureEncoder.encode(requestId, sign(bytesToSign(signed.txnBytes)), signer).first()
 
-    private fun showFlow(cancel: AlgorandPaymentPlan, broadcasts: AtomicInteger, network: () -> String = { txid }) {
+    private fun showFlow(cancel: AlgorandPaymentPlan, broadcasts: AtomicInteger, network: () -> String = { txid }, confirmed: () -> Boolean = { false }) {
         val copy = AlgorandCancel.copyOf(cancel, runBlocking { store.attempts(send.sendId) }, SendAccountName("Algo 0", null), null, "Algorand Testnet")
         compose.setContent {
             LumenTheme {
@@ -127,6 +127,7 @@ class AlgorandCancelRouteTest {
                             network()
                         },
                         attempts = store,
+                        sendConfirmed = { confirmed() },
                         onExplorer = {},
                         onLeave = {},
                         backLabel = "Back",
@@ -227,6 +228,36 @@ class AlgorandCancelRouteTest {
         compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onNodeWithText("Try Again").assertExists()
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * The send confirmed while the cancel was signed, so the node refuses the cancel: the page says an attempt confirmed and offers no Try Again, which
+     * could only send the same refused cancel again (#3193).
+     */
+    @Test
+    fun aCancelRefusedAfterAnAttemptConfirmedIsFinal() {
+        val cancel = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        val reads = AtomicInteger()
+        showFlow(
+            cancel,
+            broadcasts,
+            network = { throw ProviderError.Fatal("TransactionPool.Remember: transaction $txid using an overlapping lease") },
+            confirmed = { reads.incrementAndGet() > 0 },
+        )
+
+        scanReply(replySigning(cancel))
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NO_LONGER_PENDING) }
+
+        compose.onNodeWithText(AlgorandCancel.CONFIRMED).assertExists()
+        compose.onNodeWithText(AlgorandCancel.NO_LONGER_SENDABLE).assertExists()
+        compose.onNodeWithText(AlgorandCancel.CHECK_ACTIVITY).assertExists()
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
+        compose.onAllNodesWithText(EvmCancelCopy.NOT_SENT_HEADING).assertCountEquals(0)
+        compose.onAllNodesWithText(AlgorandCancel.ROUND_PASSED).assertCountEquals(0)
+        assertEquals(1, broadcasts.get())
+        assertEquals(1, reads.get())
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }
 

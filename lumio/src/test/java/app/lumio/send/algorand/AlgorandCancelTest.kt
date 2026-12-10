@@ -249,4 +249,31 @@ class AlgorandCancelTest {
         assertEquals(java.util.Base64.getEncoder().encodeToString(send.txn.lease).take(8).chunked(4).joinToString(" "), copy.leaseStart)
         assertEquals("Only one can confirm, until round ${"%,d".format(java.util.Locale.US, send.lastValid.toLong())}.", copy.fact)
     }
+    /**
+     * After a refusal, the cancel reads where the send's attempts stand: one that confirmed makes the refusal final with the confirmed words (#3193). An
+     * answer that cannot be read is no refusal, so nothing is read for it, and a read that fails, or finds nothing confirmed, leaves the refusal as it is.
+     */
+    @Test
+    fun aRefusalIsFinalOnlyWhenAnAttemptReadsAsConfirmed(): Unit = runBlocking {
+        val refusal = ProviderError.Fatal("overlapping lease")
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val final = assertFailsWith<AlgorandCancel.SendConfirmed> { AlgorandCancel.broadcast({ reads.incrementAndGet() > 0 }) { throw refusal } }
+        assertEquals(AlgorandCancel.CONFIRMED, AlgorandCancel.failure(final, unknown = false).message)
+        assertFalse(AlgorandCancel.failure(final, unknown = true).retryable)
+
+        assertEquals(refusal, assertFailsWith<ProviderError.Fatal> { AlgorandCancel.broadcast({ false }) { throw refusal } })
+        assertEquals(refusal, assertFailsWith<ProviderError.Fatal> { AlgorandCancel.broadcast({ error("no read") }) { throw refusal } })
+        val unreadable = ProviderError.Unreadable("The answer does not have the documented shape.")
+        assertEquals(unreadable, assertFailsWith<ProviderError.Unreadable> { AlgorandCancel.broadcast({ reads.incrementAndGet() > 0 }) { throw unreadable } })
+        assertEquals(1, reads.get(), "an unreadable answer reads nothing")
+        assertTrue(AlgorandCancel.failure(refusal, unknown = false).retryable)
+    }
+
+    @Test
+    fun anyConfirmedReadsEveryAttempt(): Unit = runBlocking {
+        val attempts = listOf(attempt(), attempt(index = 1, plannedFee = BigInteger.valueOf(10_000L)))
+        assertFalse(AlgorandCancel.anyConfirmed(attempts) { Landing.PENDING })
+        assertTrue(AlgorandCancel.anyConfirmed(attempts) { txid -> if (txid == "TX1") Landing.LANDED else Landing.PENDING })
+        assertFalse(AlgorandCancel.anyConfirmed(attempts) { Landing.REFUSED })
+    }
 }

@@ -1,5 +1,6 @@
 package app.lumio.send.algorand
 
+import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
@@ -13,6 +14,7 @@ import app.lumio.send.algorand.AlgorandSlot.AttemptLanding
 import app.lumio.send.cancel.ReplacementFee
 import app.lumio.ui.send.AlgorandCancelCopy
 import java.util.Base64
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The cancel of a pending Algorand send (#2797): a payment of 0 ALGO from the sending account to itself in the send's lease and rounds
@@ -57,22 +59,59 @@ object AlgorandCancel {
      */
     suspend fun prepare(scheduler: Scheduler, account: AlgorandSlot.Account, attempts: List<SendAttempt>): AlgorandPaymentPlan {
         val funds = AlgorandSend.funds(scheduler, account.network, account.address)
-        return build(attempts, account, funds) { txid ->
-            val lastValid = (attempts.first { it.txid == txid }.slot as AttemptSlot.Algorand).lastValid.toULong()
-            try {
-                AlgorandSend.landing(scheduler, account.network, txid, lastValid)
-            } catch (e: ProviderError.NotFound) {
-                Landing.PENDING
-            }
-        }
+        return build(attempts, account, funds, landingReads(scheduler, account.network, attempts))
     }
 
     /**
-     * The words of a failed cancel broadcast: as a send's ([algorandFailure], with [unknown] true after an unknown outcome), except that a cancel past its
-     * last valid round always says [NO_LONGER_SENDABLE].
+     * Where one of [attempts] stands on [network], read through [scheduler]. A transaction the pool no longer holds and the indexer does not know is read
+     * as pending: nothing shows it confirmed. It reads the network, so the caller runs it off the main thread.
      */
-    internal fun failure(error: Throwable, unknown: Boolean): SubmitFailure =
-        if (error is AlgorandSendExpired) SubmitFailure(NO_LONGER_SENDABLE, retryable = false) else algorandFailure(error, unknown)
+    internal fun landingReads(scheduler: Scheduler, network: NetworkId, attempts: List<SendAttempt>): suspend (String) -> Landing = { txid ->
+        val lastValid = (attempts.first { it.txid == txid }.slot as AttemptSlot.Algorand).lastValid.toULong()
+        try {
+            AlgorandSend.landing(scheduler, network, txid, lastValid)
+        } catch (e: ProviderError.NotFound) {
+            Landing.PENDING
+        }
+    }
+
+    /** True when one of [attempts] reads as confirmed through [reads]: the send, or an earlier cancel, holds the lease, so no cancel can take its place. */
+    internal suspend fun anyConfirmed(attempts: List<SendAttempt>, reads: suspend (String) -> Landing): Boolean = attempts.any { reads(it.txid) == Landing.LANDED }
+
+    /** A cancel the node refused while an attempt of the send reads as confirmed: the cancel cannot take that attempt's place, so it is not sent again (#3193). */
+    internal class SendConfirmed(refusal: Throwable) : Exception(CONFIRMED, refusal)
+
+    /**
+     * One broadcast of the cancel through [send]. When the node refuses it, [confirmed] reads whether an attempt of the send has confirmed since the cancel
+     * was built, as it can while the cancel is signed; then the refusal is [SendConfirmed], which [failure] makes final (#3193). An answer that cannot be
+     * read is no refusal, and a read of [confirmed] that fails leaves the refusal as it is.
+     */
+    internal suspend fun broadcast(confirmed: suspend () -> Boolean, send: suspend () -> String): String =
+        try {
+            send()
+        } catch (e: ProviderError.Fatal) {
+            if (e !is ProviderError.Unreadable && readsConfirmed(confirmed)) throw SendConfirmed(e)
+            throw e
+        }
+
+    private suspend fun readsConfirmed(confirmed: suspend () -> Boolean): Boolean =
+        try {
+            confirmed()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+
+    /**
+     * The words of a failed cancel broadcast: as a send's ([algorandFailure], with [unknown] true after an unknown outcome), except that a cancel past its
+     * last valid round always says [NO_LONGER_SENDABLE], and a refusal after an attempt confirmed ([SendConfirmed]) says [CONFIRMED]. Both are final.
+     */
+    internal fun failure(error: Throwable, unknown: Boolean): SubmitFailure = when (error) {
+        is AlgorandSendExpired -> SubmitFailure(NO_LONGER_SENDABLE, retryable = false)
+        is SendConfirmed -> SubmitFailure(CONFIRMED, retryable = false)
+        else -> algorandFailure(error, unknown)
+    }
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the send's first attempt, its amount, recipient and fee, and the
