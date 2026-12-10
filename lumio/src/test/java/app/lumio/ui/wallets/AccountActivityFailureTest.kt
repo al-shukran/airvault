@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import app.airvault.core.model.AccountId
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.net.Networks
+import app.lumio.ui.home.AssetIconSpec
 import app.lumio.wallets.WalletAccount
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -57,6 +58,44 @@ class AccountActivityFailureTest {
     @Test
     fun aReadThatAnsweredWithNothingSaysThereIsNoActivityYet() {
         render(failed = false)
+        compose.onNodeWithText("No activity yet", substring = true).assertIsDisplayed()
+    }
+
+    private val usdc = AssetRowModel(
+        assetKey = "31566704", symbol = "USDC", name = "USDC", network = "Algorand", amountText = "12", usd = 12.0, icon = AssetIconSpec.Letter("U"),
+        assetId = null, isNative = false, testnet = false, zero = false,
+    )
+
+    private fun renderAsset(failure: String?, loading: Boolean = false, onRetry: () -> Unit = {}) {
+        compose.setContent {
+            ClearAirTheme {
+                AssetScreen(
+                    asset = usdc, showBalance = true, onSend = {}, onReceive = {},
+                    loadingActivity = loading, activityFailure = failure, onRetryActivity = onRetry,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun theAssetPageOfAFailedReadSaysSoWithRetryAndNeverThatThereIsNoActivity() {
+        var retries = 0
+        renderAsset(failure = activityFailureText(Networks.ALGORAND), onRetry = { retries++ })
+        compose.onNodeWithText("Algorand activity could not be read.").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithTextCount("No activity yet", substring = true))
+        compose.onNodeWithText("Retry").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun theAssetPageWhileTheReadRunsSaysNoActivityYetOnlyAfterItAnswered() {
+        renderAsset(failure = null, loading = true)
+        assertEquals(0, compose.onAllNodesWithTextCount("No activity yet", substring = true))
+    }
+
+    @Test
+    fun theAssetPageOfAReadThatAnsweredWithNothingSaysThereIsNoActivityYet() {
+        renderAsset(failure = null)
         compose.onNodeWithText("No activity yet", substring = true).assertIsDisplayed()
     }
 

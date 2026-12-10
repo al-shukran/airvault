@@ -7,11 +7,13 @@ import app.lensly.core.btc.ScriptType
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.networkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.evm.EvmChain
 import app.lumio.pair.PairFixtures
 import app.lumio.transactions.HistoryRead
 import app.lumio.transactions.evmNetwork
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +32,24 @@ class AccountActivityTest {
         coin = null,
         balance = null,
     )
+
+    @Test
+    fun anAlgorandReadThatFailedIsSaidAndAnotherChainsIsNot() {
+        assertTrue(AccountActivity.failed(setOf(ALGORAND_MAINNET)))
+        assertFalse(AccountActivity.failed(setOf(evmNetwork(ethereum))))
+        assertFalse(AccountActivity.failed(emptySet()))
+    }
+
+    @Test
+    fun anAlgorandAccountsEmptyListWaitsForItsReadAndSaysNothingYetOnlyAfterItAnswered() {
+        val algorand = account(Networks.ALGO_MAINNET)
+        assertTrue(AccountActivity.loading(algorand, rows = null, reading = false))
+        assertTrue(AccountActivity.loading(algorand, rows = emptyList<Any>(), reading = true))
+        assertFalse(AccountActivity.loading(algorand, rows = emptyList<Any>(), reading = false))
+        assertFalse(AccountActivity.loading(algorand, rows = listOf(1), reading = true))
+        // Another chain's list waits only for its first page.
+        assertFalse(AccountActivity.loading(account(Networks.evm(1L)), rows = emptyList<Any>(), reading = true))
+    }
 
     @Test
     fun anEthereumAccountReadsItsAddressOnEachNetworkGiven() {
