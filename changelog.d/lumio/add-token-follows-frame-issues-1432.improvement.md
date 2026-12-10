@@ -1,0 +1,1 @@
+The Add Token page follows its approved frame: the testnet band, the network row with its chain logo, the label and value rows of the found token, the check mark on the found line, and Add Token pinned under the page. The Cancel button is removed; Back leaves the page.

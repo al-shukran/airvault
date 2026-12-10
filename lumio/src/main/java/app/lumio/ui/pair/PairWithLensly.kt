@@ -65,6 +65,9 @@ internal val PAIR_CAMERA_DENIED_WIDTH = 220.dp
 /** The height of the frame's camera: the page's scan frame is the same size when the camera is refused. */
 private val CAMERA_FRAME_HEIGHT = 300.dp
 
+/** The caption of the Pair onboarding page is paper at this alpha, as frame p1-22 draws it (#3227). Pair manual and Re-Pair keep the full paper caption. */
+private const val ONBOARDING_CAPTION_ALPHA = 0.85f
+
 /** The refusal card of the approved Option A (design/approved/pair-scan-refusal): radius 16, padding 14, a 20 dp alert glyph 12 dp from the text. */
 private val REFUSAL_CORNER = 16.dp
 private val REFUSAL_PADDING = 14.dp
@@ -112,7 +115,13 @@ fun PairWithLensly(
                 textWidth = PAIR_CAMERA_DENIED_WIDTH,
             )
         } else {
-            SegmentedViewfinder(progress = progress, complete = complete, caption = if (alert) "" else status, viewport = viewport)
+            SegmentedViewfinder(
+                progress = progress,
+                complete = complete,
+                caption = if (alert) "" else status,
+                captionAlpha = if (chrome == PairChrome.Onboarding) ONBOARDING_CAPTION_ALPHA else 1f,
+                viewport = viewport,
+            )
             if (alert) {
                 Spacer(Modifier.height(12.dp))
                 RefusalCard(text = status)

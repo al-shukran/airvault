@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTextReplacement
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.tokens.Token
+import app.lumio.ui.home.AssetIconSpec
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.junit.Rule
@@ -47,7 +48,6 @@ class AddTokenScreenTest {
     private var looked = 0
     private var added: Token? = null
     private var removed: Token? = null
-    private var cancelled = 0
     private var changed = 0
 
     private fun show(
@@ -64,6 +64,7 @@ class AddTokenScreenTest {
                 ClearAirTheme {
                     AddTokenScreen(
                     chainName = "Ethereum",
+                    chainIcon = AssetIconSpec.Letter("E"),
                     defaults = defaults,
                     custom = custom,
                     address = address,
@@ -76,7 +77,6 @@ class AddTokenScreenTest {
                     onAddress = { address = it },
                     onLookUp = { looked++ },
                     onAdd = { added = it },
-                    onCancel = { cancelled++ },
                     onChangeNetwork = { changed++ },
                     onRemove = { removed = it },
                     onBack = {},
@@ -117,16 +117,21 @@ class AddTokenScreenTest {
     }
 
     @Test
-    fun aFoundTokenShowsItsDetailsAndAddOrCancelReportBack() {
+    fun aFoundTokenShowsItsDetailsAndAddReportsIt() {
         show(found = pepe)
 
         compose.onNodeWithTag("token-found").assertTextContains("Found on Ethereum", substring = true)
         compose.onNodeWithText("Pepe").assertExists()
         compose.onNodeWithTag("token-add").performClick()
-        compose.onNodeWithText("Cancel", ignoreCase = true).performClick()
 
         assertEquals(pepe, added)
-        assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun thereIsNoCancelButton() {
+        show(found = pepe)
+
+        compose.onAllNodesWithText("Cancel", ignoreCase = true).assertCountEquals(0)
     }
 
     @Test
@@ -167,7 +172,6 @@ class AddTokenScreenTest {
         show(found = pepe, checking = true)
 
         compose.onNodeWithTag("token-add").assertIsNotEnabled()
-        compose.onNodeWithText("Cancel", ignoreCase = true).assertIsEnabled()
     }
 
     @Test

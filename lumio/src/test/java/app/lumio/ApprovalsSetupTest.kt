@@ -1,8 +1,15 @@
 package app.lumio
 
 import app.lensly.app.AddressBookEntry
+import app.lumio.approvals.ApprovalCheck
+import app.lumio.approvals.ApprovalNetwork
+import app.lumio.approvals.ApprovalsFixture
+import app.lumio.approvals.ApprovalsPage
+import app.lumio.approvals.ApprovalsPages
+import app.lumio.approvals.SpenderNames
 import app.lumio.pair.PairedAccount
 import app.lumio.pair.PairedWallet
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -32,5 +39,54 @@ class ApprovalsSetupTest {
             listOf(wallet(emptyList(), PairedAccount(0, own, "", null, null), PairedAccount(1, second, "\u2066Savings\u2069", null, null))),
         )
         assertEquals(listOf("Vault 0", "Savings"), accounts.map { it.name })
+    }
+
+    /** The bundled spender list the app ships (#2762 D3). */
+    private val listed = SpenderNames.parse(File("src/main/assets/approvals/spenders.json").readText())
+
+    /** The row descriptions of open approvals for [spenders] (network and spender pairs), named as the route names them from [names] and the bundled list. */
+    private fun descriptions(names: Map<String, String>, vararg spenders: Pair<ApprovalNetwork, String>): List<String> {
+        val account = ApprovalsFixture.PULSAR
+        val rows = spenders.mapIndexed { i, (network, spender) -> ApprovalsFixture.row(network, "T$i", account, spender) }
+        val networks = spenders.map { it.first }.distinct()
+        val setup = ApprovalsSetup(networks, emptyList(), listOf(account), emptyMap(), names, listed, emptyMap(), emptyMap())
+        val checks = networks.associate { network -> network.chainId to ApprovalCheck.Done(rows.filter { it.chainId == network.chainId }) }
+        val page = ApprovalsPages.pageOf(networks, listOf(account), checks, ApprovalsFixture::tokenOf, setup::spenderName) as ApprovalsPage.Listed
+        return page.wallets.flatMap { it.accounts }.flatMap { it.lines }.sortedBy { it.symbol }.map { it.description }
+    }
+
+    @Test
+    fun aListedSpenderShowsItsNameFromTheBundledList() {
+        val shown = descriptions(
+            emptyMap(),
+            ApprovalsFixture.ETHEREUM to ApprovalsFixture.PERMIT2,
+            ApprovalsFixture.BASE to ApprovalsFixture.AAVE_BASE,
+            ApprovalsFixture.ARBITRUM to ApprovalsFixture.ONE_INCH,
+            ApprovalsFixture.POLYGON to ApprovalsFixture.AAVE_POLYGON,
+            ApprovalsFixture.OPTIMISM to "0x851116d9223fabed8e56c0e6b8ad0c31d98b3507",
+        )
+        assertEquals(
+            listOf(
+                "Ethereum · Uniswap Permit2",
+                "Base · Aave v3 Pool",
+                "Arbitrum One · 1inch Aggregation Router v6",
+                "Polygon PoS · Aave v3 Pool",
+                "Optimism · Uniswap Universal Router",
+            ),
+            shown,
+        )
+    }
+
+    @Test
+    fun anAddressBookNameWinsOverTheBundledList() {
+        val names = approvalNamesOf(listOf(wallet(listOf(AddressBookEntry("1", ApprovalsFixture.PERMIT2, "My Swap Allowance", null)))))
+        assertEquals(listOf("Ethereum · My Swap Allowance"), descriptions(names, ApprovalsFixture.ETHEREUM to ApprovalsFixture.PERMIT2))
+    }
+
+    @Test
+    fun anUnlistedSpenderShowsAsUnknown() {
+        // A stranger, and a listed address on a network the list does not name it on (the Aave v3 Pool of Base read on Ethereum).
+        val shown = descriptions(emptyMap(), ApprovalsFixture.ETHEREUM to ApprovalsFixture.STRANGER, ApprovalsFixture.ETHEREUM to ApprovalsFixture.AAVE_BASE)
+        assertEquals(listOf("Ethereum · Unknown Spender", "Ethereum · Unknown Spender"), shown)
     }
 }

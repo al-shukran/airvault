@@ -35,6 +35,7 @@ import app.lensly.ui.navigation.openHidden
 import app.lumio.LocalSendStartKey
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
+import app.lumio.LumioVault
 import app.lumio.backLabel
 import app.lumio.chains.ChainHoldings
 import app.lumio.data.net.NetworkId
@@ -254,6 +255,7 @@ internal fun AlgorandSendRoute(
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
     if (session == null) return
+    val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
     val scope = rememberCoroutineScope()
     val wallets by produceState<List<PairedWallet>>(initialValue = emptyList(), session) {
         value = onVault(emptyList()) { PairedWallets.list(session) }
@@ -335,6 +337,10 @@ internal fun AlgorandSendRoute(
     // An opt-in reads the balance and the asset's name and decimals, then opens its review. A failed read keeps the screen, with the words why.
     LaunchedEffect(optInAssetId) {
         val id = optInAssetId ?: return@LaunchedEffect
+        if (vault == null) {
+            notice = PREPARE_FAILED
+            return@LaunchedEffect
+        }
         runCatching {
             withContext(Dispatchers.IO) {
                 val read = AlgorandSend.funds(scheduler, network, address)
@@ -368,6 +374,10 @@ internal fun AlgorandSendRoute(
      */
     fun review() {
         if (loaded == null) return
+        if (vault == null) {
+            notice = PREPARE_FAILED
+            return
+        }
         val asset = selected
         val reviewed = amount
         busy = true
@@ -435,6 +445,10 @@ internal fun AlgorandSendRoute(
 
     /** The signature is checked before anything is held. A refused signature keeps the scan open, with the words why. */
     fun applySignature(current: AlgorandSendStep.Scanning, ur: UR) {
+        val store = vault ?: run {
+            scanNotice = PREPARE_FAILED
+            return
+        }
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
@@ -449,7 +463,7 @@ internal fun AlgorandSendRoute(
                     scanNotice = AlgorandSend.ownerWords(error, SIGNATURE_FAILED)
                 },
                 onSuccess = { paired ->
-                    val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
+                    val attempts = store.attempts
                     val machine = algorandSubmit(scheduler, paired) { txid -> attempts.recordAlgorandBroadcast(current.plan, selected, txid) }
                     notice = null
                     step = AlgorandSendStep.Submit(current.plan, current.requestId, current.parts, machine)
@@ -858,7 +872,7 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
  * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves. [kind] is the attempt's kind: a send,
  * or a cancel placed in the send's slot.
  */
-internal suspend fun TxAttemptStore?.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String, kind: AttemptKind = AttemptKind.SEND) {
+internal suspend fun TxAttemptStore.recordAlgorandBroadcast(plan: AlgorandSendPlan, shown: AlgorandAsset, txid: String, kind: AttemptKind = AttemptKind.SEND) {
     afterBroadcast {
         val slot = AlgorandSend.attemptSlot(plan)
         val asset = when (plan) {

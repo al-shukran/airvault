@@ -1,0 +1,1 @@
+Lumio names the well-known spenders on the Token Approvals screen (Uniswap Permit2 and Universal Router, 1inch Aggregation Router v6, Aave v3 Pool on Ethereum, Base, Arbitrum One, Optimism and Polygon) from a bundled list checked on chain each night. A name in the address book still wins.

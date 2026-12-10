@@ -117,7 +117,7 @@ internal object ApprovalsFixture {
 
     /** The page of [checks], with the frames' check time. */
     fun page(checks: Map<Long, ApprovalCheck>, revoking: Set<ApprovalKey> = emptySet()): ApprovalsPage =
-        ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, checks, ::tokenOf, { NAMES[it] }, revoking, checkedAt = "12:41")
+        ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, checks, ::tokenOf, { _, spender -> NAMES[spender] }, revoking, checkedAt = "12:41")
 
     /** Frame t-list's row being revoked: PulsarNova's USDT approval for the unknown spender. */
     val REVOKING: Set<ApprovalKey> = setOf(LIST.first().key())

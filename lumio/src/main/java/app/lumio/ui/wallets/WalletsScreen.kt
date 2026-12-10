@@ -193,13 +193,13 @@ private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, ref
     }
 }
 
-/** The lines a wallet's value draws, each with its style, as [WalletValue] sets them: its dollars, masked when hidden, over its change when that is known. */
+/** The lines a wallet's value draws, each with its style, as [WalletValue] sets them: its dollars, masked when hidden, over its change when that is known and the balances are shown. */
 private fun walletValueLines(usd: Double, changePct: Double?, shown: Boolean, amountOf: (Double) -> String): List<Pair<String, TextStyle>> =
-    listOfNotNull((if (shown) amountOf(usd) else HIDDEN_AMOUNT) to ClearAirType.rowValue, changePct?.let { PortfolioFormat.change(it) to ClearAirType.body })
+    listOfNotNull((if (shown) amountOf(usd) else HIDDEN_AMOUNT) to ClearAirType.rowValue, changePct?.takeIf { shown }?.let { PortfolioFormat.change(it) to ClearAirType.body })
 
 /**
  * A wallet's value at the end of its row: its dollars, and under them its change over 24 hours. Frame p2-02 sets the dollars as one plain run in ink and
- * the change in ink2 at either sign, so this screen draws them so; the shared [ClearAirAmount] and [ClearAirChangePercent] keep their look elsewhere.
+ * the change in ink2 at either sign, so this screen draws them so; the shared [ClearAirAmount] keeps its look elsewhere. A hidden balance shows no change.
  */
 @Composable
 private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean) {
@@ -213,6 +213,6 @@ private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean) {
             color = palette.ink,
             maxLines = 1,
         )
-        changePct?.let { Text(text = PortfolioFormat.change(it), style = ClearAirType.body, color = palette.ink2) }
+        changePct?.takeIf { shown }?.let { Text(text = PortfolioFormat.change(it), style = ClearAirType.body, color = palette.ink2) }
     }
 }

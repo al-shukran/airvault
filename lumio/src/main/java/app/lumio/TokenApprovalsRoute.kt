@@ -52,8 +52,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * What the approvals check reads before it starts: the EVM networks that are on in the current mode, each with its [targets] entry and its token
- * counts, every EVM account of every paired wallet, the tokens by chain and lower-case contract, and the names Lumio holds for addresses (the
- * address book and the wallets' own accounts). Spenders are named from those only (plan decision 7 of #2762).
+ * counts, every EVM account of every paired wallet, the tokens by chain and lower-case contract, the names Lumio holds for addresses (the
+ * address book and the wallets' own accounts) by lower-case address, and the bundled spender list's names (`SpenderNames`, #2762 D3) by chain
+ * ID and lower-case address.
  */
 internal class ApprovalsSetup(
     val networks: List<ApprovalNetwork>,
@@ -61,12 +62,19 @@ internal class ApprovalsSetup(
     val accounts: List<ApprovalAccount>,
     val tokens: Map<Pair<Long, String>, Token>,
     val names: Map<String, String>,
+    val listed: Map<Pair<Long, String>, String>,
     val icons: Map<Pair<Long, String>, AssetIconSpec>,
     val networkIcons: Map<Long, AssetIconSpec>,
-)
+) {
+    /**
+     * The name of [spender] (lower case) on [chainId]: the address book's or the wallets' own, which win as the user set them, else the bundled
+     * spender list's for that network, else null ("Unknown Spender").
+     */
+    fun spenderName(chainId: Long, spender: String): String? = names[spender] ?: listed[chainId to spender]
+}
 
 /** Reads [ApprovalsSetup] from the vault. It reads the vault, so the caller runs it off the main thread. */
-internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, session: VaultSession, mode: NetworkMode): ApprovalsSetup {
+internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, listed: Map<Pair<Long, String>, String>, session: VaultSession, mode: NetworkMode): ApprovalsSetup {
     val settings = EvmSettingsStore.read(session)
     val chains = EvmCatalog.chains(registry, settings).filter { it.chainId in settings.enabled && mode.holds(it) }
     val custom = CustomTokenStore.read(session)
@@ -81,7 +89,7 @@ internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, session
     registry.tokens().forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), Token(it.chainId, it.contract, it.symbol, it.name, it.decimals)) }
     (defaults + custom).forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), it) }
     val icons = tokens.mapValues { (key, token) -> tokenIcon(registry.token(key.first, key.second), null, token.symbol) }
-    return ApprovalsSetup(networks, targets, accounts, tokens, approvalNamesOf(wallets), icons, chains.associate { it.chainId to chainIconOf(registry, it.chainId, it.name) })
+    return ApprovalsSetup(networks, targets, accounts, tokens, approvalNamesOf(wallets), listed, icons, chains.associate { it.chainId to chainIconOf(registry, it.chainId, it.name) })
 }
 
 /**
@@ -94,7 +102,8 @@ internal fun approvalAccountsOf(wallets: List<PairedWallet>): List<ApprovalAccou
 
 /**
  * The names of spenders by lower-case address: the address book's and the wallets' own accounts', as plain text ([plainNameOrNull]). A name with
- * nothing visible left, or one that reads as an address, is left out, so its row reads "Unknown Spender" above the spender's address.
+ * nothing visible left, or one that reads as an address, is left out, so its row reads the bundled list's name for that network, or "Unknown Spender",
+ * above the spender's address.
  */
 internal fun approvalNamesOf(wallets: List<PairedWallet>): Map<String, String> =
     sharedAddressBook(wallets).mapNotNull { entry -> plainNameOrNull(entry.name)?.let { entry.address.lowercase() to it } }.toMap() +
@@ -117,7 +126,7 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
     // A read that fails is kept as a failure, so the page says the check did not start and Check Again reads it again (`reads`).
     var reads by remember { mutableIntStateOf(0) }
     val setup by produceState<Result<ApprovalsSetup>?>(initialValue = null, session, mode, reads) {
-        value = if (session == null) null else withContext(Dispatchers.IO) { runCatching { approvalsSetupOf(app.registry, app.defaultTokens, session, mode) } }
+        value = if (session == null) null else withContext(Dispatchers.IO) { runCatching { approvalsSetupOf(app.registry, app.defaultTokens, app.spenderNames, session, mode) } }
     }
     val scope = rememberCoroutineScope()
     var checks by remember { mutableStateOf<Map<Long, ApprovalCheck>>(emptyMap()) }
@@ -163,7 +172,7 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
             accounts = current.accounts,
             checks = checks,
             tokenOf = { chainId, contract -> current.tokens[chainId to contract] },
-            spenderName = { current.names[it] },
+            spenderName = current::spenderName,
             checkedAt = checkedAt,
         ),
         iconOf = { line -> current.icons[line.chainId to line.token] ?: AssetIconSpec.Letter(line.symbol.take(1).uppercase()) },

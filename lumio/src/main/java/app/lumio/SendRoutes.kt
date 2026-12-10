@@ -246,6 +246,7 @@ internal fun SendRoute(
     }
     // A lock closes the session while this route is still composed for its exit transition; nothing below may read it.
     if (session == null) return
+    val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
     val scope = rememberCoroutineScope()
     val load by produceState<SendLoad?>(initialValue = null, session, walletId, account, mode) {
         value = if (session == null) null else withContext(Dispatchers.IO) { loadSend(app, session, walletId, account, mode) }
@@ -285,7 +286,7 @@ internal fun SendRoute(
     // The account's broadcast attempts, read again with each prepared send, for the fee sheet's list of nonces in use (#2988).
     val attempts by produceState(emptyList<SendAttempt>(), fee.suggested) {
         value = withContext(Dispatchers.IO) {
-            runCatching { app.lumioVault()?.takeIf { it.session === session }?.attempts?.attemptsOf(ready.from) }.getOrNull().orEmpty()
+            runCatching { vault?.attempts?.attemptsOf(ready.from) }.getOrNull().orEmpty()
         }
     }
 
@@ -299,6 +300,10 @@ internal fun SendRoute(
         val problem = runCatching { SendInput.amountWei(amount, selected.decimals, selected.symbol) }.exceptionOrNull()
         if (problem != null) {
             amountError = problem.message ?: PREPARE_FAILED
+            return@LaunchedEffect
+        }
+        if (vault == null) {
+            amountError = PREPARE_FAILED
             return@LaunchedEffect
         }
         delay(PAUSE_BEFORE_PREPARE_MS)
@@ -366,6 +371,10 @@ internal fun SendRoute(
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until Last Chance is over or the owner sends it now. */
     fun applySignature(scanning: SendStep.Scanning, ur: UR) {
+        val store = vault ?: run {
+            scanNotice = PREPARE_FAILED
+            return
+        }
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
@@ -384,14 +393,13 @@ internal fun SendRoute(
                 onSuccess = { paired ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
-                    val vault = app.lumioVault()?.takeIf { it.session === session }
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
                                 // The cancel Lensly signed with the send is stored with its attempt, never broadcast with it (#2806).
-                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), vault?.attempts, sent.value.cancel) {
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel) {
                                     EvmSend.broadcast(reads, sent)
                                 }
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
@@ -708,8 +716,8 @@ internal fun SendRoute(
                     read = EvmSendLanding(
                         reads = app.evmReadsFor(session),
                         send = now.send,
-                        onReceipt = { hash, receipt -> app.lumioVault()?.takeIf { it.session === session }?.txs.recordEvmReceipt(now.send, hash, receipt) },
-                        onDropped = { hash -> app.lumioVault()?.takeIf { it.session === session }?.txs.recordEvmDropped(now.send, hash) },
+                        onReceipt = { hash, receipt -> vault?.txs.recordEvmReceipt(now.send, hash, receipt) },
+                        onDropped = { hash -> vault?.txs.recordEvmDropped(now.send, hash) },
                     )::landing,
                 )
             },
@@ -985,14 +993,14 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * fee fields. A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one. A cancel is stored as
  * [AttemptKind.CANCEL] under the ID of the send it cancels. [cancel], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806).
  */
-internal suspend fun TxAttemptStore?.recordEvmBroadcast(
+internal suspend fun TxAttemptStore.recordEvmBroadcast(
     send: PreparedSend,
     txid: String,
     kind: AttemptKind = AttemptKind.SEND,
     cancel: EvmSignedCancel? = null,
 ) {
     afterBroadcast {
-        if (this?.attempts(send.sendId)?.any { it.txid == txid } == true) return@afterBroadcast
+        if (attempts(send.sendId).any { it.txid == txid }) return@afterBroadcast
         val chain = send.chain
         val asset = evmAssetOf(send)
         val gasPrice = send.tx.gasPrice
@@ -1019,7 +1027,7 @@ internal suspend fun recordedEvmBroadcast(
     walletId: String,
     send: PreparedSend,
     txid: String,
-    attempts: TxAttemptStore?,
+    attempts: TxAttemptStore,
     cancel: EvmSignedCancel? = null,
     broadcast: suspend () -> String,
 ): String =
