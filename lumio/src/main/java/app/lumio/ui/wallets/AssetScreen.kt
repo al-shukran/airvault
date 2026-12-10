@@ -29,6 +29,7 @@ import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.LumioAssetIcon
 import app.lumio.ui.transactions.ActivityRowItem
+import app.lumio.ui.transactions.ActivityRowsColumn
 import java.time.ZoneId
 
 /** The logo of the asset at the head of its page. */
@@ -93,8 +94,10 @@ internal fun AssetScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
             )
         }
-        activity.forEach { item ->
-            ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(item) })
+        ActivityRowsColumn(activity, names, zone, showBalance) { stacked ->
+            activity.forEach { item ->
+                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(item) }, stacked = stacked)
+            }
         }
     }
 }

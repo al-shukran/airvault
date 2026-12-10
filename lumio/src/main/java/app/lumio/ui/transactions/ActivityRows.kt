@@ -2,8 +2,10 @@ package app.lumio.ui.transactions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
@@ -37,8 +40,10 @@ import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.data.config.Fiat
 import app.lumio.data.tx.TxStatus
 import app.lumio.home.Masking
+import app.lumio.transactions.ActivityLine
 import app.lumio.transactions.ActivityText
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.kit.AddressRow
@@ -79,11 +84,23 @@ private val FRAME_ROW_MIN_HEIGHT = 62.dp
  * ([dayHeaders]) and its day otherwise. A [divider] row draws the hairline above it, from where its text starts to the gutter, inside its height.
  */
 @Composable
-fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, shown: Boolean, onClick: () -> Unit, frame: Boolean = false, nowMs: Long? = null, dayHeaders: Boolean = false, divider: Boolean = false) {
+fun ActivityRowItem(
+    item: TxFeedItem,
+    names: Map<String, String>,
+    zone: ZoneId,
+    shown: Boolean,
+    onClick: () -> Unit,
+    frame: Boolean = false,
+    nowMs: Long? = null,
+    dayHeaders: Boolean = false,
+    divider: Boolean = false,
+    stacked: Boolean = false,
+) {
     val palette = LocalClearAirPalette.current
     val tx = item.tx
-    val party = tx.counterparty?.let { names[addressKeyOf(it)] }
-    val line = remember(item, party, zone, nowMs, dayHeaders) { ActivityText.line(tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts) }
+    val line = rememberActivityLine(item, names, zone, nowMs, dayHeaders)
+    val titleStyle = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
+    val detailStyle = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body
     AddressRow(
         minHeight = if (frame) FRAME_ROW_MIN_HEIGHT else ROW_MIN_HEIGHT,
         addressInset = DISC + ClearAirSpacing.sm,
@@ -99,39 +116,128 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
             contentAlignment = Alignment.Center,
         ) {
             TxGlyphIcon(
-                glyph = glyphOf(tx.direction),
+                glyph = if (line.notSent) TxGlyph.FAILED else glyphOf(tx.direction),
                 color = if (line.incoming && !frame) palette.vaultBlue else palette.ink,
                 size = MARK,
             )
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(modifier = Modifier.weight(1f).then(if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier)) {
-            Text(text = line.title, style = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = line.title, style = titleStyle, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             DetailLine(
                 text = line.detail,
-                style = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body,
+                style = detailStyle,
                 color = palette.ink2,
                 spark = tx.status == TxStatus.PENDING,
             )
+            if (stacked) {
+                // The amount moves under the detail, start-aligned, when the list's values stack (D3 C, #2802).
+                Spacer(Modifier.height(STACKED_GAP))
+                RowValue(line = line, shown = shown, frame = frame, align = TextAlign.Start)
+            }
         }
-        Spacer(Modifier.width(ClearAirSpacing.sm))
-        Column(modifier = if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier, horizontalAlignment = Alignment.End) {
-            Text(
-                text = Masking.amount(line.amount, hidden = !shown),
-                style = if (frame) ClearAirType.rowValue.inLineBox() else ClearAirType.rowValue,
-                color = if (line.incoming) palette.vaultBlue else palette.ink,
-                textAlign = TextAlign.End,
-            )
-            if (line.feeOnly) {
-                Text(text = "Fee only", style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = TextAlign.End)
-            } else {
-                line.usd?.let {
-                    Text(text = Masking.amount(LocalFiat.current.amount(it), hidden = !shown), style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = TextAlign.End)
-                }
+        if (!stacked) {
+            Spacer(Modifier.width(ClearAirSpacing.sm))
+            Column(modifier = if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier, horizontalAlignment = Alignment.End) {
+                RowValue(line = line, shown = shown, frame = frame, align = TextAlign.End)
             }
         }
     }
 }
+
+/** The text of [item]'s row, its party named from [names] by the counterparty's address key. */
+@Composable
+private fun rememberActivityLine(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, nowMs: Long?, dayHeaders: Boolean): ActivityLine {
+    val party = item.tx.counterparty?.let { names[addressKeyOf(it)] }
+    return remember(item, party, zone, nowMs, dayHeaders) {
+        ActivityText.line(item.tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts)
+    }
+}
+
+/** A row's amount and, under it, its value in dollars or "Fee only". Money in is vault blue, a Not Sent amount ink2, and the rest ink. */
+@Composable
+private fun RowValue(line: ActivityLine, shown: Boolean, frame: Boolean, align: TextAlign) {
+    val palette = LocalClearAirPalette.current
+    Text(
+        text = Masking.amount(line.amount, hidden = !shown),
+        style = if (frame) ClearAirType.rowValue.inLineBox() else ClearAirType.rowValue,
+        color = when {
+            line.incoming -> palette.vaultBlue
+            line.notSent -> palette.ink2
+            else -> palette.ink
+        },
+        textAlign = align,
+    )
+    secondLineOf(line, shown, LocalFiat.current)?.let { text ->
+        Text(text = text, style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = align)
+    }
+}
+
+/** The line under a row's amount: "Fee only", or its value in dollars when a price is known, or none. */
+private fun secondLineOf(line: ActivityLine, shown: Boolean, fiat: Fiat): String? = when {
+    line.feeOnly -> "Fee only"
+    else -> line.usd?.let { Masking.amount(fiat.amount(it), hidden = !shown) }
+}
+
+/**
+ * Whether the amounts of a list of activity [items], [widthPx] wide, stack under their details: they do when one row's title, beside its amount, would be cut, or a word of its
+ * detail would not fit. Then every row of the list stacks, so the list moves together (approved large-text D3 C, applied to activity rows by #2802).
+ */
+@Composable
+fun activityStacks(
+    items: List<TxFeedItem>,
+    names: Map<String, String>,
+    zone: ZoneId,
+    shown: Boolean,
+    widthPx: Int,
+    frame: Boolean = false,
+    nowMs: Long? = null,
+    dayHeaders: Boolean = false,
+): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val fiat = LocalFiat.current
+    val insetPx = with(density) { (ClearAirSpacing.gutter * 2 + DISC + ClearAirSpacing.sm * 2).roundToPx() }
+    val titleStyle = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
+    val detailStyle = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body
+    val secondStyle = if (frame) USD_STYLE else ClearAirType.body
+    return remember(items, names, zone, shown, frame, nowMs, dayHeaders, widthPx, fiat) {
+        items.any { item ->
+            val party = item.tx.counterparty?.let { names[addressKeyOf(it)] }
+            val line = ActivityText.line(item.tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts)
+            val valuePx = maxOf(
+                measurer.measure(Masking.amount(line.amount, hidden = !shown), if (frame) ClearAirType.rowValue.inLineBox() else ClearAirType.rowValue, softWrap = false).size.width,
+                secondLineOf(line, shown, fiat)?.let { measurer.measure(it, secondStyle, softWrap = false).size.width } ?: 0,
+            )
+            val besidePx = widthPx - insetPx - valuePx
+            val widestWord = line.detail.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { measurer.measure(it, detailStyle, softWrap = false).size.width } ?: 0
+            measurer.measure(line.title, titleStyle, softWrap = false).size.width > besidePx || widestWord > besidePx
+        }
+    }
+}
+
+/**
+ * The rows of a list of activity [items], laid out by [content] in a column as wide as the list, told whether their amounts stack ([activityStacks]).
+ */
+@Composable
+fun ActivityRowsColumn(
+    items: List<TxFeedItem>,
+    names: Map<String, String>,
+    zone: ZoneId,
+    shown: Boolean,
+    frame: Boolean = false,
+    nowMs: Long? = null,
+    dayHeaders: Boolean = false,
+    content: @Composable (stacked: Boolean) -> Unit,
+) {
+    BoxWithConstraints {
+        val stacked = activityStacks(items, names, zone, shown, constraints.maxWidth, frame, nowMs, dayHeaders)
+        Column { content(stacked) }
+    }
+}
+
+/** The gap between a row's detail and its stacked amount. */
+private val STACKED_GAP = 2.dp
 
 /** A row's line under its title, led by the inline spark when [spark] is set: the first line starts after the spark, and the lines after it under it. */
 @Composable

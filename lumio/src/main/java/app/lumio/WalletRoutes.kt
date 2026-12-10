@@ -301,9 +301,12 @@ internal fun AccountRoute(
                 hidesSmall = display::hidesSmallBalance,
                 assets = assetRows,
                 loadingAssets = reads.tokens == null || reads.holdings == null,
-                activity = activity.orEmpty(),
+                activity = activity.items.orEmpty(),
                 names = names,
-                loadingActivity = activity == null,
+                // An Algorand account's empty list waits for its read to answer: "No activity yet" is said only after a read that answered.
+                loadingActivity = activity.items == null || (account.namespace == Networks.ALGORAND && activity.reading && activity.items.isEmpty()),
+                activityFailed = activity.failed,
+                onRetryActivity = activity.retry,
                 refreshing = board.refreshing,
                 refreshByPull = board.refreshByPull,
                 updatedAtMs = board.updatedAtMs,
@@ -411,7 +414,7 @@ internal fun AssetRoute(
             asset = asset,
             showBalance = display.showAssets,
             chart = chart,
-            activity = activity.orEmpty().filter { AssetRows.assetKeyOf(it.tx) == assetKey },
+            activity = activity.items.orEmpty().filter { AssetRows.assetKeyOf(it.tx) == assetKey },
             names = names,
             onSend = { navController.navigate(assetSendRoute(account, asset, mode)) },
             onReceive = {
@@ -456,10 +459,16 @@ private fun rememberAssetRows(app: LumioApp, account: WalletAccount, reads: Acco
 }
 
 /**
+ * The activity of an account: its rows ([items], null until the first page is read), whether its network reads are still running ([reading]), whether an
+ * Algorand history read [failed], and a [retry] that reads again.
+ */
+private class AccountActivityState(val items: List<TxFeedItem>?, val reading: Boolean, val failed: Boolean, val retry: () -> Unit)
+
+/**
  * The newest rows of [account] on [mode]'s side, from [reads] and then as they land. The board reads the rows as the vault opens, so they show on the first
- * frame. The account's network reads run as the screen opens: the Ethereum address on each enabled network, or the Bitcoin account's scan. A Bitcoin
- * account's rows are those of every address that the scan turns up, and each read that lands shows its rows. Solana and Algorand have no history provider
- * yet, so they show none. Null until the first page is read.
+ * frame. The account's network reads run as the screen opens: the Ethereum address on each enabled network, the Bitcoin account's scan, or the Algorand
+ * address's history. A Bitcoin account's rows are those of every address that the scan turns up, and each read that lands shows its rows. Solana has no
+ * history provider yet, so it shows none. An Algorand read that fails is reported, so the tab says so rather than that there is no activity.
  */
 @Composable
 private fun rememberAccountActivity(
@@ -468,7 +477,7 @@ private fun rememberAccountActivity(
     mode: NetworkMode,
     account: WalletAccount,
     reads: AccountReads,
-): List<TxFeedItem>? {
+): AccountActivityState {
     val vault = app.lumioVault()
     val plan by produceState<TxSyncPlan?>(null, session, mode, account.walletId, account.id) {
         value = withContext(Dispatchers.IO) { AccountReadsLoader.planOf(app, session, mode, account) }
@@ -477,15 +486,21 @@ private fun rememberAccountActivity(
     val landed = remember(session, mode, account.walletId, account.id) { MutableStateFlow(0) }
     val landedNow by landed.collectAsState()
     val owned by reads.addresses.collectAsState()
-    LaunchedEffect(plan) {
+    var attempt by remember(session, mode, account.walletId, account.id) { mutableIntStateOf(0) }
+    var reading by remember(session, mode, account.walletId, account.id) { mutableStateOf(true) }
+    var failed by remember(session, mode, account.walletId, account.id) { mutableStateOf(false) }
+    LaunchedEffect(plan, attempt) {
         val current = plan ?: return@LaunchedEffect
         val open = vault ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) {
+        reading = true
+        val failedNets = withContext(Dispatchers.IO) {
             TxSync.run(app, open, current, onStored = { landed.update { it + 1 } }, onAddress = { address -> reads.addresses.update { it + address } })
         }
+        failed = failedNets.any { it.isAlgo }
+        reading = false
     }
     val addresses = when (account.namespace) {
-        Networks.EIP155 -> setOf(account.address)
+        Networks.EIP155, Networks.ALGORAND -> setOf(account.address)
         Networks.BIP122 -> owned
         else -> emptySet()
     }
@@ -498,7 +513,7 @@ private fun rememberAccountActivity(
         reads.activity = page
         value = page
     }
-    return items
+    return AccountActivityState(items = items, reading = reading, failed = failed, retry = { attempt++ })
 }
 
 /**

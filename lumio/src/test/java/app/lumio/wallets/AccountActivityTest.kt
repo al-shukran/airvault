@@ -15,7 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The reads of an account's activity: an Ethereum address on each network given, a Bitcoin account's scan, and nothing for Solana and Algorand. */
+/** The reads of an account's activity: an Ethereum address on each network given, a Bitcoin account's scan, an Algorand address on its network, and nothing for Solana. */
 class AccountActivityTest {
     private val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, false, null)
     private val base = EvmChain(8453L, "Base", "ETH", 18, false, null)
@@ -66,5 +66,15 @@ class AccountActivityTest {
             assertTrue(plan.reads.isEmpty())
             assertTrue(plan.btc.isEmpty())
         }
+    }
+
+    @Test
+    fun anAlgorandAccountReadsItsAddressOnTheSidesAlgorandNetwork() {
+        val algo = "VCMJKWOY" + "Q".repeat(44) + "UYBIJA"
+        val account = account(Networks.ALGO_MAINNET).copy(id = AccountId.of(Networks.ALGO_MAINNET, algo))
+        val plan = AccountActivity.plan(account, listOf(ethereum), bitcoin = null, algorand = app.lumio.data.provider.algorand.ALGORAND_MAINNET)
+
+        assertEquals(listOf(HistoryRead(app.lumio.data.provider.algorand.ALGORAND_MAINNET, algo)), plan.reads)
+        assertEquals(setOf(app.lumio.data.provider.algorand.ALGORAND_MAINNET), plan.networks)
     }
 }

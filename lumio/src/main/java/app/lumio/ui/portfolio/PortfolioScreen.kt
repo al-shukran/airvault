@@ -108,6 +108,7 @@ import app.lumio.ui.kit.inLineBox
 import app.lumio.ui.kit.valueWidthPx
 import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.transactions.ActivityRowItem
+import app.lumio.ui.transactions.ActivityRowsColumn
 import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -213,8 +214,10 @@ fun PortfolioScreen(
             if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
         }
         ActivityHeader(onOpenActivity = onOpenActivity)
-        for (item in recent) {
-            ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) })
+        ActivityRowsColumn(recent, names, zone, showBalance) { stacked ->
+            for (item in recent) {
+                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) }, stacked = stacked)
+            }
         }
     }
 }
