@@ -672,6 +672,26 @@ class BiometricUnlockTest {
         opened.close()
     }
 
+    /** The Duress reseal of a current-form file deletes a 1.1.0 key the Keystore lets go, as every writer of the current form does (#3333). */
+    @Test
+    fun aDuressResealOfTheCurrentFormDeletesAStaleReleasedKey() {
+        val real = openApp()
+        assertTrue(runBlocking { unlock.enable(real) })
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+        // Set only now, so neither enable nor the Duress setup deletes it: only the promotion's reseal can.
+        biometric.releasedKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
+        val promotedKey = promoteByDuress()
+
+        assertFalse(biometric.releasedKeyPresent(), "the reseal deleted the 1.1.0 key")
+        assertTrue(unlock.isOn())
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertEquals(1, opened.side)
+        assertContentEquals(promotedKey, opened.copyOfVaultKey())
+        opened.close()
+    }
+
     /** The Duress reseal of a 1.1.0 file that cannot create the current key drops the old file and both keys: no seal of the old vault stays. */
     @Test
     fun aDuressResealThatCannotCreateTheCurrentKeyDropsTheReleasedBlob() {
