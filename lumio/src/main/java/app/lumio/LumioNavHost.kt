@@ -365,6 +365,18 @@ internal object LumioRoute {
     /** The route of the cancel of the Bitcoin send [sendId] from [account] of [walletId]. */
     fun btcCancel(walletId: String, account: AccountId, sendId: String): String = "bitcoin-cancel/$walletId/${account.caip10}/$sendId"
 
+    /** Pending Send of the Bitcoin send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG] (#2764 T4). */
+    const val BTC_PENDING_SEND = "bitcoin-pending-send/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
+
+    /** The route of Pending Send of the Bitcoin send [sendId] from [account] of [walletId]. */
+    fun btcPendingSend(walletId: String, account: AccountId, sendId: String): String = "bitcoin-pending-send/$walletId/${account.caip10}/$sendId"
+
+    /** Replace Send of the pending Bitcoin send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG] (#2764 T4). */
+    const val BTC_REPLACE = "bitcoin-replace/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
+
+    /** The route of Replace Send of the Bitcoin send [sendId] from [account] of [walletId]. */
+    fun btcReplace(walletId: String, account: AccountId, sendId: String): String = "bitcoin-replace/$walletId/${account.caip10}/$sendId"
+
     /** The cancel of the pending Solana send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG], through its durable nonce (#2805 T3). */
     const val SOLANA_CANCEL = "solana-cancel/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
 
@@ -1068,6 +1080,46 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         mode = selection.mode,
                         sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                         onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.BTC_PENDING_SEND,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    BtcPendingSendRoute(
+                        navController = navController,
+                        gate = gate,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        account = entry.accountId(),
+                        mode = selection.mode,
+                        sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
+                        onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.BTC_REPLACE,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    BtcSendRoute(
+                        navController = navController,
+                        gate = gate,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        account = entry.accountId(),
+                        mode = selection.mode,
+                        onLock = { lock() },
+                        replaceSendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                     )
                 }
             }

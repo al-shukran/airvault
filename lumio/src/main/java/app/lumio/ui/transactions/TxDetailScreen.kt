@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressKeyOf
-import app.lensly.app.hasAddressLikeName
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainName
 import app.lensly.app.withAddressLikeReason
 import app.lensly.core.algorand.AlgorandAccount
@@ -261,11 +261,11 @@ private fun entryOf(address: String, book: List<AddressBookEntry>): AddressBookE
     book.firstOrNull { addressKeyOf(it.address) == addressKeyOf(address) }
 
 /**
- * The other side's line: its entry's name, as plain text, when the address book has it, with the reason when that name or label looks like part of an
+ * The other side's line: its entry's name, as plain text, when the address book has it, with the reason when that name looks like part of an
  * address and is not shown (#3386), and otherwise "Not in Address Book", with the invitation to add it.
  */
 internal fun counterpartyLine(entry: AddressBookEntry?): PartyLine = if (entry != null) {
-    PartyLine(name = entry.plainName(), detail = withAddressLikeReason(addressBookSourceOf(entry), entry.hasAddressLikeName()), named = true)
+    PartyLine(name = entry.plainName(), detail = withAddressLikeReason(addressBookSourceOf(entry), isAddressLikeName(entry.name)), named = true)
 } else {
     PartyLine(name = "Not in Address Book", detail = "Tap to add it on Lensly", named = false)
 }

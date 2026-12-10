@@ -4,6 +4,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithText
+import app.airvault.core.model.ChainId
+import app.airvault.core.model.Coverage
+import app.airvault.core.model.NetworkLabel
+import app.airvault.core.model.Review
+import app.airvault.core.model.SummaryPart
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
@@ -34,6 +39,37 @@ class AddressLikeNameReasonTest {
         assertEquals(ADDRESS_LIKE_NAME_REASON, signerNameNote(SigningAccount(ADDRESS_LIKE, "Savings", address)))
         assertEquals(ADDRESS_LIKE_NAME_REASON, signerNameNote(SigningAccount("Daily", ADDRESS_LIKE, address)))
         assertNull(signerNameNote(SigningAccount("Daily", "Savings", address)))
+    }
+
+    // DeepSeek review of #3415, lane A: the signing review itself, not only its helper, carries the reason under the header.
+    @Test
+    fun theSigningReviewSaysWhyItsSignerNameIsNotShown() {
+        val chain = ChainId("eip155:1")
+        val review = Review(
+            title = "Review",
+            chain = chain,
+            network = NetworkLabel("Ethereum", testnet = false, detail = null),
+            summary = listOf(SummaryPart.Text("Sends 1 ETH.")),
+            facts = emptyList(),
+            sections = emptyList(),
+            warnings = emptyList(),
+            coverage = Coverage(decoded = emptySet(), excluded = emptyMap()),
+        )
+        compose.setContent {
+            LumenTheme {
+                ReviewScreen(
+                    review = review,
+                    signer = SigningAccount(ADDRESS_LIKE, "Savings", address),
+                    addressNotes = emptyMap(),
+                    addressChain = chain,
+                    onApprove = {},
+                    onReject = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(ADDRESS_LIKE_NAME_REASON).assertExists()
+        compose.onAllNodesWithText(ADDRESS_LIKE, substring = true).assertCountEquals(0)
     }
 
     @Test

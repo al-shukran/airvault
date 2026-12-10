@@ -863,7 +863,7 @@ internal fun SendRoute(
 }
 
 /** The note of a review whose recipient neither the device nor the Address Book names. */
-private const val FIRST_TIME = "First time sending here. Compare every group with where you got it."
+internal const val FIRST_TIME = "First time sending here. Compare every group with where you got it."
 
 /**
  * The page of the replacement [send] of [base] on [chain] (#2764 T3), its recipient named as Pending Send names it, and the attempts already sent as
@@ -1004,8 +1004,18 @@ internal fun isFirstTime(notes: AddressNotes?): Boolean = notes?.internal == nul
 internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
     notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(it.address)}.") }.orEmpty()
 
+/**
+ * The line under the recipient's title ([nameOrAddress]) on the Amount and Review pages. Its first line says why ([ADDRESS_LIKE_NAME_REASON], #3386) only
+ * when a name the title or this line would show looks like part of an address: the entry's name, an account's Display Name with no entry name before
+ * it, the wallet name of a named account, or the label of an entry that is no account. A label or name neither of them shows is not counted.
+ */
 internal fun notesDetail(notes: AddressNotes): String {
-    notes.internal?.let { return withAddressLikeReason(it.reviewDetail(), notes.hasAddressLikeName()) }
+    notes.internal?.let { own ->
+        val dropped = isAddressLikeName(notes.entry?.name) ||
+            (plainNameOrNull(notes.entry?.name) == null && isAddressLikeName(own.displayName)) ||
+            (plainNameOrNull(own.displayName) != null && isAddressLikeName(own.walletName))
+        return withAddressLikeReason(own.reviewDetail(), dropped)
+    }
     val entry = notes.entry ?: return ""
     val saved = entry.plainLabel()
     return withAddressLikeReason(if (entry.chain?.namespace == EVM_FAMILY.namespace) "$saved\n$SAVED_FOR_ALL_EVM" else saved, entry.hasAddressLikeName())

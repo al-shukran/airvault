@@ -150,11 +150,19 @@ private fun Modifier.acrossGutters(gutter: Dp): Modifier = layout { measurable, 
  * pending, so the page shows no attempt as pending and offers no cancel. [nonce] is the send's nonce. Close leaves.
  */
 @Composable
-internal fun PendingNonceUsedPage(nonce: Long, onClose: () -> Unit, backLabel: String, onLock: () -> Unit) {
+internal fun PendingNonceUsedPage(nonce: Long, onClose: () -> Unit, backLabel: String, onLock: () -> Unit) =
+    PendingNoLongerPage(whatHappened = NonceUsed(nonce).message.orEmpty(), onClose = onClose, backLabel = backLabel, onLock = onLock)
+
+/**
+ * Pending Send once an attempt of the send is known to have confirmed, before the history holds which one: the send is no longer pending, so the page
+ * shows no attempt as pending and offers no cancel. [whatHappened] says how Lumio knows. Close leaves.
+ */
+@Composable
+internal fun PendingNoLongerPage(whatHappened: String, onClose: () -> Unit, backLabel: String, onLock: () -> Unit) {
     SendOutcomePage(
         heading = EvmCancelCopy.USED_HEADING,
         body = EvmPendingSend.USED_BODY,
-        notes = listOf("What Happened" to NonceUsed(nonce).message.orEmpty(), "What You Can Do" to EvmCancelCopy.USED_NEXT),
+        notes = listOf("What Happened" to whatHappened, "What You Can Do" to EvmCancelCopy.USED_NEXT),
         detail = null,
         primary = EvmPendingSend.CLOSE,
         onPrimary = onClose,

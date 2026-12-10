@@ -223,6 +223,13 @@ internal fun BtcCancelRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            onPendingSend = {
+                // Pending Send in place of the cancel: the one under it, when the cancel was opened from there, takes the new attempt on its next read.
+                navController.navigate(LumioRoute.btcPendingSend(walletId, account, sendId)) {
+                    popUpTo(LumioRoute.BTC_CANCEL) { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
         )
     }
 }
@@ -278,6 +285,7 @@ internal fun BtcCancelFlow(
     storedCopy: BtcCancelCopy? = null,
     broadcastStored: suspend (BtcSignedCancel) -> String = { error("No cancel was stored with this send.") },
     refused: List<ByteArray> = emptyList(),
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val opening = remember { runCatching { BtcCancel.unlike(start, refused) } }
@@ -468,6 +476,7 @@ internal fun BtcCancelFlow(
             onLock = onLock,
             signedAtMs = now.signedAtMs,
             stored = now.stored,
+            onPendingSend = onPendingSend,
         )
     }
 }
@@ -556,6 +565,7 @@ internal fun BtcCancelSending(
     onLock: () -> Unit,
     signedAtMs: Long = machine.signedAtMs,
     stored: Boolean = false,
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val state by machine.state.collectAsState()
     when (val sent = state) {
@@ -586,6 +596,7 @@ internal fun BtcCancelSending(
             onDone = onLeave,
             backLabel = backLabel,
             onLock = onLock,
+            onPendingSend = onPendingSend,
         )
         is SubmitState.Failed -> if (sent.retryable || sent.message != BtcCancel.CONFIRMED) {
             // The cancel pays its coins back to the account, so only its fee can have left it: that is the amount the page names. A failure with no Try
