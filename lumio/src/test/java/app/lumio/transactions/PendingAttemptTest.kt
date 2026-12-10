@@ -81,7 +81,7 @@ class PendingAttemptTest {
 
     @Test
     fun noAttemptShowsOnAnotherChainAConfirmedPageAReceivedPageOrACancelsOwnPage() {
-        assertNull(pageAttemptOf(tx(NetworkId(Networks.ALGO_MAINNET, testnet = false)), null, found))
+        assertNull(pageAttemptOf(tx(NetworkId(Networks.SOL_MAINNET, testnet = false)), null, found))
         assertNull(pageAttemptOf(tx(network, status = TxStatus.CONFIRMED), chain, found))
         // A send from another account, maybe of another wallet: its cancel is not this page's to open.
         assertNull(pageAttemptOf(tx(network, TxDirection.IN), chain, found))
@@ -108,5 +108,30 @@ class PendingAttemptTest {
         val page = pendingAttemptOf(AttemptOfTx(attempt, attempts = 3), btc, "BTC")
 
         assertEquals(PendingAttempt(number = 3, attempts = 3, maxFee = "0.00001974 BTC", gwei = null, sendId = "the-send", account = "bc1qk3account0"), page)
+    }
+
+    private fun algoAttempt(kind: AttemptKind = AttemptKind.SEND) = SendAttempt(
+        index = 0, kind = kind, txid = "T".repeat(52), plannedFee = BigInteger.valueOf(1_000L), sentAtMs = 1_000L, status = AttemptStatus.PENDING,
+        chain = "algorand", slot = AttemptSlot.Algorand(lease = null, firstValid = 1L, lastValid = 1_001L), sendId = "the-algo-send",
+    )
+
+    private fun algoTx(asset: TxAsset, amount: Long, direction: TxDirection) = LumioTx(
+        id = "algo", network = app.lumio.data.provider.algorand.ALGORAND_MAINNET, account = "ME", hash = "T".repeat(52), timestampMs = 0L, asset = asset,
+        amount = BigInteger.valueOf(amount), direction = direction, fee = null, counterparty = null, status = TxStatus.PENDING, confirmations = 0L,
+        inputData = null, memo = null,
+    )
+
+    @Test
+    fun aPendingAlgorandSendShowsItsCardWithItsFeeInAlgo() {
+        val page = pageAttemptOf(algoTx(app.lumio.data.tx.ALGO_ASSET, 250_000_000L, TxDirection.OUT), null, AttemptOfTx(algoAttempt(), attempts = 1))
+
+        assertEquals(PendingAttempt(number = 1, attempts = 1, maxFee = "0.001 ALGO", gwei = null, sendId = "the-algo-send", account = page?.account), page)
+    }
+
+    @Test
+    fun aPendingAlgorandOptInOrCancelShowsNoCard() {
+        val usdc = TxAsset(contract = "31566704", symbol = "USDC", name = "USDC", decimals = 6)
+        assertNull(pageAttemptOf(algoTx(usdc, 0L, TxDirection.SELF), null, AttemptOfTx(algoAttempt(), attempts = 1)))
+        assertNull(pageAttemptOf(algoTx(app.lumio.data.tx.ALGO_ASSET, 0L, TxDirection.SELF), null, AttemptOfTx(algoAttempt(AttemptKind.CANCEL), attempts = 2)))
     }
 }

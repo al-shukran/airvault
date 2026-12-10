@@ -1,0 +1,1 @@
+An Algorand send shows in Activity as soon as the network takes it ("Confirming"), and its transaction page shows the Pending Send card, whose Cancel This Send opens the Algorand cancel; an opt-in or a cancel shows no card.

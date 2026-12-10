@@ -126,7 +126,8 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
 
 /**
  * The route that the Cancel This Send row of [tx]'s page opens for its send [sendId], of the wallet [walletId]: the EVM cancel on the chain of [tx], or the
- * Bitcoin cancel of the account that sent [attempt], the pending attempt the page shows. Null on a chain whose cancel no transaction page opens.
+ * Bitcoin cancel of the account that sent [attempt], the pending attempt the page shows, or the Algorand cancel of the account of [tx]. Null on a chain whose
+ * cancel no transaction page opens.
  */
 internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttempt?, sendId: String): String? {
     val network = tx.network
@@ -134,6 +135,8 @@ internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttemp
         network.isEvm -> LumioRoute.cancel(walletId, AccountId.of(network.chain, Keys.toChecksumAddress(tx.account)), Networks.evmIdOf(network.chain), sendId)
         // A Bitcoin page's row is one of many addresses of the account: the attempt holds the account's own key, its first receive address.
         network.isBtc -> attempt?.account?.let { LumioRoute.btcCancel(walletId, AccountId.of(network.chain, it), sendId) }
+        // An Algorand send is cancelled through its lease, from the account that sent it (#2797).
+        network.isAlgo -> LumioRoute.algorandCancel(walletId, AccountId.of(network.chain, tx.account), sendId)
         else -> null
     }
 }
