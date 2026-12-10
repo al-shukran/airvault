@@ -2256,6 +2256,15 @@ claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("dates are not covered [OPEN]", "dates are not covered")'
 expect_claims_error "a PART scope line with no tag" "P2 is not done and has neither [OPEN] nor [accepted DATE] (rule 5)"
 claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 The gate is argued. [ARGUED]\n### Copies\n")'
+expect_claims_error "an ARGUED line, which names no evidence, with no tag" "P1.3 is not done and has neither [OPEN] nor [accepted DATE] (rule 5)"
+# Rule 5 (Decision 2026-12-10): a not-done line that names its evidence needs no tag.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[TESTED: GateTest] [accepted 2026-12-01]", "[TESTED: GateTest]")'
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[GUARDED: pinCheck] [OPEN]", "[GUARDED: pinCheck]")'
+"$claims_copy" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write failed on TESTED and GUARDED lines with evidence and no tag"
+expect_pass "TESTED and GUARDED lines that name their evidence and carry no tag" "$claims_copy" "$work/claims"
+claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: SealedGate] [OPEN]")'
 expect_claims_error "a done line marked open" "P1.1 is done (COMPILED) and carries [OPEN] (rule 5)"
 # Rule 6: the README row of a converted document is the text the script makes; --write restores it.
