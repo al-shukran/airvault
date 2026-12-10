@@ -83,9 +83,9 @@ private val SCRIM_FULL = 48.dp
 private const val SCRIM_ALPHA = 0.8f
 
 /**
- * The caption: across the camera, 30 dp up from its foot, under the brackets and over the bar, in full paper. It takes as many lines as it needs, broken at
- * words and never cut short; each line past the first makes the camera that much taller under the brackets, so at large text it still clears them
- * (issue #3014).
+ * The caption: across the camera, 30 dp up from its foot, under the brackets and over the bar, in full paper unless the page sets [captionAlpha]. It takes
+ * as many lines as it needs, broken at words and never cut short; each line past the first makes the camera that much taller under the brackets, so at
+ * large text it still clears them (issue #3014).
  */
 private val CAPTION_BOTTOM = 30.dp
 private const val CAPTION_ALPHA = 1f
@@ -103,6 +103,7 @@ fun SegmentedViewfinder(
     complete: Boolean,
     caption: String,
     modifier: Modifier = Modifier,
+    captionAlpha: Float = CAPTION_ALPHA,
     viewport: @Composable (Modifier) -> Unit,
 ) {
     ScanFeedback(progress = progress, complete = complete)
@@ -120,7 +121,7 @@ fun SegmentedViewfinder(
                 text = caption,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = CAPTION_BOTTOM).semantics { if (isAlert(caption)) liveRegion = LiveRegionMode.Polite },
                 style = ClearAirType.time,
-                color = paper.copy(alpha = CAPTION_ALPHA),
+                color = paper.copy(alpha = captionAlpha),
                 textAlign = TextAlign.Center,
             )
             Bar(filled = filled, modifier = Modifier.align(Alignment.BottomCenter))
