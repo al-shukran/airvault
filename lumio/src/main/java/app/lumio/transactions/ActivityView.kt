@@ -51,6 +51,8 @@ data class ActivityLine(
     val addressWord: String = "To",
     /** True for a native-coin row that moved no amount and has a fee: the fee is its amount, and its value reads "Fee only" in place of a price. */
     val feeOnly: Boolean = false,
+    /** True for an Algorand send of Lumio's that was never confirmed and can no longer be: "Not Sent", its amount with no sign and no value. */
+    val notSent: Boolean = false,
 )
 
 /** The text of the activity rows: what each one is, who it went to or came from, when, and how much. */
@@ -99,9 +101,14 @@ object ActivityText {
      */
     fun line(tx: LumioTx, chain: String, usd: Double?, party: String?, zone: ZoneId, nowMs: Long? = null, dayHeaders: Boolean = false, attempts: Int = 1): ActivityLine {
         val incoming = tx.direction == TxDirection.IN
+        val notSent = isNotSent(tx)
+        val optIn = isOptIn(tx)
         val title = when {
+            notSent -> "Not Sent"
             incoming -> "Received"
-            tx.direction == TxDirection.OUT && isContractCall(tx) -> "Contract Call"
+            optIn -> "Opted In"
+            tx.direction == TxDirection.OUT && (isContractCall(tx) || tx.txType == APP_CALL) -> "Contract Call"
+            tx.txType != null -> "Other Transaction"
             else -> "Sent"
         }
         val address = tx.counterparty?.takeIf { party == null }
@@ -112,12 +119,12 @@ object ActivityText {
         val parts = listOfNotNull(
             if (pending) "Confirming" else null,
             if (pending && attempts > 1) "$attempts attempts" else null,
-            direction,
+            if (optIn) tx.asset.symbol else direction,
             chain,
             if (pending) null else time,
         )
         val sign = when {
-            tx.amount.signum() == 0 -> ""
+            tx.amount.signum() == 0 || notSent -> ""
             incoming -> "+"
             else -> "−"
         }
@@ -134,12 +141,23 @@ object ActivityText {
             },
             address = address,
             addressWord = word,
-            usd = usd,
+            // A row that moved nothing has no value in dollars: an opt-in reads "Fee only", never "$0.00" under it.
+            usd = if (notSent || tx.amount.signum() == 0) null else usd,
             incoming = incoming,
             pending = pending,
             feeOnly = feeOnly,
+            notSent = notSent,
         )
     }
+
+    /** An Algorand transaction that failed: only Lumio's own send that the network never confirmed and no longer can, since a block holds no failed one. */
+    fun isNotSent(tx: LumioTx): Boolean = tx.network.isAlgo && tx.status == TxStatus.FAILED
+
+    /** An Algorand opt-in: a transfer of none of an asset from the account to itself. */
+    fun isOptIn(tx: LumioTx): Boolean = tx.network.isAlgo && tx.direction == TxDirection.SELF && tx.asset.contract != null && tx.amount.signum() == 0
+
+    /** Algorand's type of an application call. */
+    private const val APP_CALL = "appl"
 
     /** Whether [tx] calls a contract: an outgoing transaction that carries call data. A plain transfer carries none. */
     private fun isContractCall(tx: LumioTx): Boolean = tx.inputData?.let { it.isNotEmpty() && it != "0x" } == true

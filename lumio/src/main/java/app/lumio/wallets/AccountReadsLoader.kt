@@ -62,25 +62,31 @@ internal object AccountReadsLoader {
                 ChainHoldings.solana(scheduler, network, account.address, ChainHoldings.solanaNames(app), account.networkName)
             }
             Networks.ALGORAND -> {
-                val network = if (mode.holds(ALGORAND_TESTNET.testnet)) ALGORAND_TESTNET else ALGORAND_MAINNET
+                val network = algorandNetworkOf(mode)
                 ChainHoldings.algorand(scheduler, network, account.address, account.networkName)
             }
             else -> emptyList()
         }
     }
 
-    /** The reads that the activity of [account] makes on [mode]'s side: its address on each enabled network, or its Bitcoin account's scan. */
+    /**
+     * The reads that the activity of [account] makes on [mode]'s side: its address on each enabled network, its Bitcoin account's scan, or its Algorand
+     * address on the side's Algorand network.
+     */
     fun planOf(app: LumioApp, session: VaultSession, mode: NetworkMode, account: WalletAccount): TxSyncPlan {
         val bitcoin = if (account.namespace == Networks.BIP122) bitcoinAccountRef(session, account.walletId, account.index, mode) else null
-        return AccountActivity.plan(account, chainsOf(app, session, mode), bitcoin)
+        return AccountActivity.plan(account, chainsOf(app, session, mode), bitcoin, algorandNetworkOf(mode))
     }
 
+    /** The Algorand network of [mode]'s side. */
+    fun algorandNetworkOf(mode: NetworkMode): NetworkId = if (mode.holds(ALGORAND_TESTNET.testnet)) ALGORAND_TESTNET else ALGORAND_MAINNET
+
     /**
-     * The addresses that the activity of [account] is read for: its Ethereum address, or the addresses that the last scan of its Bitcoin account found in
-     * use. Empty for the other chains, and for a Bitcoin account that has no scan yet.
+     * The addresses that the activity of [account] is read for: its Ethereum or Algorand address, or the addresses that the last scan of its Bitcoin
+     * account found in use. Empty for the other chains, and for a Bitcoin account that has no scan yet.
      */
     suspend fun addressesOf(vault: LumioVault, session: VaultSession, mode: NetworkMode, account: WalletAccount): Set<String> = when (account.namespace) {
-        Networks.EIP155 -> setOf(account.address)
+        Networks.EIP155, Networks.ALGORAND -> setOf(account.address)
         Networks.BIP122 -> bitcoinAccountRef(session, account.walletId, account.index, mode)
             ?.let { vault.store.addresses(it.key).toSet() }
             .orEmpty()

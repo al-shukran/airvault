@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,6 +49,7 @@ import app.lumio.ui.kit.HiddenSmallLine
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.rememberCopyAction
 import app.lumio.ui.transactions.ActivityRowItem
+import app.lumio.ui.transactions.ActivityRowsColumn
 import app.lumio.wallets.WalletAccount
 import java.time.ZoneId
 
@@ -92,6 +94,9 @@ internal fun AccountScreen(
     onRefresh: () -> Unit = {},
     loadingAssets: Boolean = false,
     loadingActivity: Boolean = false,
+    /** Whether the account's Algorand history read failed: the tab then says so, above any rows read before, with a Retry. */
+    activityFailed: Boolean = false,
+    onRetryActivity: () -> Unit = {},
     clock: Clock = WallClock,
     zone: ZoneId = ZoneId.systemDefault(),
     online: Boolean = true,
@@ -151,6 +156,8 @@ internal fun AccountScreen(
                     activity = activity,
                     names = names,
                     loadingActivity = loadingActivity,
+                    failed = activityFailed,
+                    onRetry = onRetryActivity,
                     showBalance = showBalance,
                     zone = zone,
                     onOpenTransaction = onOpenTransaction,
@@ -283,27 +290,61 @@ private fun LazyListScope.assetItems(
     }
 }
 
-/** The activity of the account: its newest transactions, a bar while they are read, or the line that says there are none yet. */
+/**
+ * The activity of the account: its newest transactions, a bar while they are read, or the line that says there are none yet. A [failed] read puts the
+ * chain's failure note with Retry above the rows read before, and never says there is no activity. The rows' amounts move under their details together
+ * when one title would be cut ([activityStacks]).
+ */
 private fun LazyListScope.activityItems(
     account: WalletAccount,
     activity: List<TxFeedItem>,
     names: Map<String, String>,
     loadingActivity: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
     showBalance: Boolean,
     zone: ZoneId,
     onOpenTransaction: (TxFeedItem) -> Unit,
 ) {
+    if (account.namespace == Networks.SOLANA) {
+        item(key = "activity-none") { EmptyLine("Activity is not read for ${familyLabel(account.namespace)} yet.") }
+        return
+    }
+    if (failed) {
+        item(key = "activity-failed") {
+            Column {
+                Spacer(Modifier.height(ClearAirSpacing.xs))
+                ChainFailureNote(
+                    text = activityFailureText(account.namespace),
+                    showRetry = true,
+                    onRetry = onRetry,
+                    modifier = Modifier.heightIn(min = FAILURE_NOTE_HEIGHT),
+                )
+            }
+        }
+    }
     when {
-        account.namespace == Networks.SOLANA || account.namespace == Networks.ALGORAND ->
-            item(key = "activity-none") { EmptyLine("Activity is not read for ${familyLabel(account.namespace)} yet.") }
+        activity.isEmpty() && failed -> Unit
         activity.isEmpty() && loadingActivity -> item(key = "activity-loading") { LoadingRow() }
         activity.isEmpty() -> item(key = "activity-empty") { EmptyLine("No activity yet. Your first receive will appear here.") }
-        else -> itemsIndexed(activity, key = { _, entry -> entry.tx.id }) { index, entry ->
-            if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
-            ActivityRowItem(item = entry, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(entry) })
+        else -> item(key = "activity-rows") {
+            ActivityRowsColumn(activity, names, zone, showBalance) { stacked ->
+                Column {
+                activity.forEachIndexed { index, entry ->
+                    if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
+                    ActivityRowItem(item = entry, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(entry) }, stacked = stacked)
+                }
+                }
+            }
         }
     }
 }
+
+/** The height of the could-not-be-read note, as the approved frame sets it. */
+internal val FAILURE_NOTE_HEIGHT = 48.dp
+
+/** The note of an activity read of [namespace]'s chain that failed, such as "Algorand activity could not be read." */
+internal fun activityFailureText(namespace: String): String = "${familyLabel(namespace)} activity could not be read."
 
 /** The amount and value of an asset at the right of its row. A hidden balance shows only the mask. */
 @Composable

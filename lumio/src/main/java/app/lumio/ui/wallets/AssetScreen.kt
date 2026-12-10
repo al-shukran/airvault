@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,7 @@ import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.LumioAssetIcon
 import app.lumio.ui.transactions.ActivityRowItem
+import app.lumio.ui.transactions.ActivityRowsColumn
 import java.time.ZoneId
 
 /** The logo of the asset at the head of its page. */
@@ -36,7 +38,7 @@ private val ICON_SIZE = 48.dp
 
 /**
  * One asset of an account, on Clear Air: its logo and name, its amount with its value in dollars, its price chart when it is priced, Send and Receive,
- * and the activity of the asset. Send is the capsule and Receive the text action, and an asset of nothing offers Receive alone. A [notice] that the
+ * and the activity of the asset, with the account's read: its loading row, or its failure note with Retry ([activityFailure]). Send is the capsule and Receive the text action, and an asset of nothing offers Receive alone. A [notice] that the
  * account cannot hold the asset yet replaces the actions. The page around it is the route's.
  */
 @Composable
@@ -50,6 +52,10 @@ internal fun AssetScreen(
     activity: List<TxFeedItem> = emptyList(),
     names: Map<String, String> = emptyMap(),
     notice: String? = null,
+    loadingActivity: Boolean = false,
+    /** The note of the account's activity read that failed, shown with Retry above any rows read before; null when the read did not fail. */
+    activityFailure: String? = null,
+    onRetryActivity: () -> Unit = {},
     onOpenTransaction: (TxFeedItem) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -85,16 +91,24 @@ internal fun AssetScreen(
         ) {
             ClearAirEyebrow(text = "Activity")
         }
-        if (activity.isEmpty()) {
-            Text(
+        activityFailure?.let { text ->
+            ChainFailureNote(text = text, showRetry = true, onRetry = onRetryActivity, modifier = Modifier.heightIn(min = FAILURE_NOTE_HEIGHT))
+        }
+        // "No activity yet" is said only after a read that answered: a failed read says so, and a read still running shows the loading row.
+        when {
+            activity.isNotEmpty() || activityFailure != null -> Unit
+            loadingActivity -> LoadingRow()
+            else -> Text(
                 text = "No activity yet. Your first receive will appear here.",
                 style = ClearAirType.body,
                 color = palette.ink2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
             )
         }
-        activity.forEach { item ->
-            ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(item) })
+        ActivityRowsColumn(activity, names, zone, showBalance) { stacked ->
+            activity.forEach { item ->
+                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenTransaction(item) }, stacked = stacked)
+            }
         }
     }
 }
