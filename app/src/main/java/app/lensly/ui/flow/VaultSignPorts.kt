@@ -82,6 +82,7 @@ import app.lensly.app.sign.evmCounterparties
 import app.lensly.app.visualIdentity
 import app.lensly.chains.installedSignerOf
 import app.lensly.ui.sign.bitcoinReviewOf
+import app.airvault.chains.algorand.signer.AlgorandCancelShape
 import app.airvault.chains.algorand.signer.AlgorandDecoded
 import app.airvault.chains.algorand.signer.AlgorandRefusals
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
@@ -284,7 +285,9 @@ internal class VaultSignPorts(
 
     /**
      * Reviews the Algorand [appRequest] against wallet [walletId]. The request must name the wallet's master fingerprint, and the review uses
-     * the Algorand public keys the wallet stores, so the seed is not read here. A request the rules refuse is [AppPrepared.Refused].
+     * the Algorand public keys the wallet stores, so the seed is not read here. A request the rules refuse is [AppPrepared.Refused]. A request that
+     * carries a cancel (#2806) is refused whole with [READER_FALLBACK] unless [AlgorandCancelShape.of] finds it to be the cancel of its
+     * transaction; its review then shows the cancel too.
      */
     private suspend fun algorandPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
         val decoded = guardedDecode(AlgoSignRequest.Result.Rejected(ALGORAND_UNREADABLE)) { AlgoSignRequest.decode(appRequest.body) }
@@ -312,9 +315,8 @@ internal class VaultSignPorts(
         if (verdict is Verdict.Refused && (verdict.reasons and Islands.DIFFERENT_WALLET) != 0) {
             return@withContext AppPrepared.Refused("This request is for a different wallet")
         }
-        val checked = guardedDecode(AlgorandRequestCheck.Result.Refused(ALGORAND_UNREADABLE)) {
-            checkAlgorand(request, keys, AsaCatalogHolder.get(context))
-        }
+        val assets = AsaCatalogHolder.get(context)
+        val checked = guardedDecode(AlgorandRequestCheck.Result.Refused(ALGORAND_UNREADABLE)) { checkAlgorand(request, keys, assets) }
         // The check refuses what the island refused, in the words it has always shown. A check that accepts it is refused all the same.
         val acceptance = when (verdict) {
             is Verdict.Accepted -> verdict.acceptance
@@ -326,17 +328,29 @@ internal class VaultSignPorts(
         when (checked) {
             is AlgorandRequestCheck.Result.Ok -> {
                 val review = checked.review
+                // A cancel signed with the send (#2806) is checked under the same rules, and it must be the cancel of this send, or the whole request
+                // is refused. It is shown beside the send, and one hold signs both.
+                val cancel = AlgorandCancelShape.requestOf(request)?.let { cancelRequest ->
+                    val cancelChecked = guardedDecode<AlgorandRequestCheck.Result>(AlgorandRequestCheck.Result.Refused(READER_FALLBACK)) {
+                        checkAlgorand(cancelRequest, keys, assets)
+                    }
+                    (cancelChecked as? AlgorandRequestCheck.Result.Ok)?.review?.let { AlgorandCancelShape.of(review, it) }
+                        ?: return@withContext AppPrepared.Refused(READER_FALLBACK)
+                }
+                val signer = signerOf(wallet, review.accountIndex, review.signerAddress)
+                val shown = review.toReview()
                 val counterparties = algorandCounterparties(review)
                 AppPrepared.Ready(
                     walletId = walletId,
                     request = appRequest,
-                    review = review.toReview(),
+                    review = cancel?.let { AlgorandCancelShape.shownIn(shown, it, signer.name) } ?: shown,
                     accountIndex = review.accountIndex,
-                    signer = signerOf(wallet, review.accountIndex, review.signerAddress),
+                    signer = signer,
                     addressChain = ALGORAND_FAMILY,
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, ALGORAND_FAMILY),
                     acceptance = acceptance,
+                    signsCancel = cancel != null,
                 )
             }
             is AlgorandRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)

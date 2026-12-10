@@ -331,7 +331,7 @@ private fun noteValue(note: ByteArray): DisplayValue? = when {
 private fun basicLatinNotes(value: DisplayValue): List<String> =
     if (value is DisplayValue.Text && outsideBasicLatin(value.text)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
 
-private fun algoAmount(microAlgos: ULong): DisplayValue.Amount = DisplayValue.Amount(microAlgos.toBig(), MICRO_ALGO_DECIMALS, "ALGO")
+internal fun algoAmount(microAlgos: ULong): DisplayValue.Amount = DisplayValue.Amount(microAlgos.toBig(), MICRO_ALGO_DECIMALS, "ALGO")
 
 /** An asset amount in its unit, with exactly the asset's decimal places, when the catalog gives them. Otherwise in base units. */
 private fun assetAmount(amount: ULong, asset: Asa?): DisplayValue.Amount =
