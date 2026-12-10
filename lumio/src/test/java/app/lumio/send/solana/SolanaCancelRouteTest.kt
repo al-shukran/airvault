@@ -30,6 +30,7 @@ import app.lumio.data.tx.recordBroadcast
 import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
+import app.lumio.ui.kit.addressLineText
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.SolanaCancelCopy
 import com.sparrowwallet.hummingbird.UR
@@ -142,6 +143,8 @@ class SolanaCancelRouteTest {
     private fun scanReply(reply: String) {
         compose.onNodeWithText("Cancel This Send").performClick()
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
+        // The code page says what Lensly shows, naming the account by its address (PR #3292 review).
+        compose.onNodeWithText("Lensly shows: send 0 SOL back to this account (${addressLineText(send.senderAddress)}), nonce account", substring = true).assertExists()
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
     }

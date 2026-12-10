@@ -277,7 +277,7 @@ object SolanaCancel {
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
             recipientName = recipientName,
             ownName = own.label,
-            lenslyName = own.lenslyName,
+            ownAddress = cancel.recipientAddress,
             nonceAccount = Base58.encode(SolanaNonce.accountOf(cancel.account.key)),
             cancelFee = solText(BigInteger.valueOf(cancelFee)),
             priorityFee = cancel.priorityFeeLamports.takeIf { it > 0 }?.let { solText(BigInteger.valueOf(it)) },

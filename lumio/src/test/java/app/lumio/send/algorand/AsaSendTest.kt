@@ -2,6 +2,8 @@ package app.lumio.send.algorand
 
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.airvault.chains.algorand.signer.AlgorandRequestCheck
+import app.airvault.chains.algorand.signer.toReview
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lensly.core.wallet.toHex
@@ -178,6 +180,32 @@ class AsaSendTest {
             AsaSend.optIn(ALGORAND_TESTNET, short, fingerprint = 1L, accountIndex = 0, signer = signer, assetId = 9UL)
         }.message)
         assertTrue(AsaSend.optIn(ALGORAND_TESTNET, enough, fingerprint = 1L, accountIndex = 0, signer = signer, assetId = 9UL).isOptIn)
+    }
+
+    /**
+     * The Review hint names only what Lensly's review of the same request shows (#3280). Lensly's review of an opt-in has an Asset and a Fee row, and
+     * no Amount and no Receiver row, so its hint promises the asset and fee; the review of an asset send shows its amount, receiver and fee.
+     */
+    @Test
+    fun theReviewHintNamesOnlyWhatLenslysReviewShows() {
+        // Lensly signs only for a network whose genesis hash it knows: testnet's.
+        val testnet = params.copy(genesisHash = java.util.Base64.getDecoder().decode("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="))
+        val optIn = AsaSend.optIn(ALGORAND_TESTNET, AlgorandFunds(optInFunds.balance, testnet), fingerprint = 1L, accountIndex = 0, signer = signer, assetId = usdc)
+        val optInRows = lenslyRows(optIn)
+        assertTrue(optInRows.containsAll(listOf("Asset", "Fee")), "Lensly's review of the opt-in shows $optInRows")
+        assertTrue("Amount" !in optInRows && "Receiver" !in optInRows, "Lensly's review of the opt-in shows $optInRows")
+        assertEquals("Lensly shows this same asset and fee next.", algorandReviewHint(optIn))
+
+        val send = transfer(funds = AlgorandFunds(transferFunds.balance, testnet))
+        val sendRows = lenslyRows(send)
+        assertTrue(sendRows.containsAll(listOf("Amount", "Receiver", "Fee")), "Lensly's review of the asset send shows $sendRows")
+        assertEquals("Lensly shows this same amount, address and fee next.", algorandReviewHint(send))
+    }
+
+    /** The labels of the rows of Lensly's review of [plan], from the bytes Lumio asks it to sign. */
+    private fun lenslyRows(plan: AlgorandSendPlan): List<String> {
+        val checked = AlgorandRequestCheck.checkSigner(plan.txnBytes, index = 0, signer = signer)
+        return assertIs<AlgorandRequestCheck.Result.Ok>(checked).review.toReview().sections.flatMap { it.rows }.map { it.label }
     }
 
     @Test

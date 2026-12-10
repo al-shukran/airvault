@@ -853,6 +853,9 @@ class EvmReviewTest {
         assertNull(cancel.acknowledge)
         assertEquals(CANCEL_ETH_NONCE_7, cancel.message)
         assertEquals("0 ETH", review.sections.single { it.heading == "Transaction" }.rows.single { it.label == "Amount" }.value.text())
+        // The To row shows the signing account's address, by which Lumio's cancel code page names the account (#3277).
+        val to = assertIs<DisplayValue.Address>(review.sections.single { it.heading == "Transaction" }.rows.single { it.label == "To" }.value)
+        assertEquals(SENDER, to.address)
     }
 
     /** The facts of a cancel open with its nonce, as the approved frame lensly-eth draws it; any other transaction's facts are its fees. */
