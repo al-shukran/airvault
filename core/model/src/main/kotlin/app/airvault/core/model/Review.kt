@@ -124,8 +124,12 @@ sealed interface DisplayValue {
     /** A message the owner reads whole, in the monospace face on a raised block, since its text is what is signed. */
     data class Message(val text: String) : DisplayValue
 
-    /** Bytes, shown as hex and never as guessed text. */
-    class Bytes(val bytes: ByteArray) : DisplayValue
+    /** Bytes, shown as hex and never as guessed text. Two are equal when their bytes are, so two reviews of the same request are equal. */
+    class Bytes(val bytes: ByteArray) : DisplayValue {
+        override fun equals(other: Any?): Boolean = other is Bytes && bytes.contentEquals(other.bytes)
+
+        override fun hashCode(): Int = bytes.contentHashCode()
+    }
 }
 
 /** The text a value shows on screen and in a record. A row with no value shows no text. */

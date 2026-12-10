@@ -8,6 +8,9 @@ import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Approval
+import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.Review
+import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.checkLabels
 import app.airvault.core.model.text
 import app.airvault.core.signer.AppRequest
@@ -159,7 +162,7 @@ class SolanaPresignedCancelTest {
     }
 
     @Test
-    fun aCancelOfAnotherNonceAccountRefusesTheWholeRequest() {
+    fun aSendOfAnotherNonceAccountThanItsCancelRefusesTheWholeRequest() {
         val other = ByteArray(32) { 0x31 }
         val send = message(
             listOf(account),
@@ -231,9 +234,9 @@ class SolanaPresignedCancelTest {
         assertRefused(request(send(), byteArrayOf(1, 2, 3)))
     }
 
-    /** The signer checks the cancel again: an approval of a review that does not show it signs nothing (#2806). */
+    /** An approval of a review that does not show the cancel signs nothing (#2806); the signer's own check is SolanaPresignedCancelSignerTest's. */
     @Test
-    fun theSignerRefusesACancelTheApprovedReviewDoesNotShow() {
+    fun anApprovalOfAReviewThatDoesNotShowTheCancelSignsNothing() {
         val ready = ready(request(send(), nonceCancel(account, NONCE_VALUE)))
         val hidden = ready.review.copy(
             warnings = ready.review.warnings.filterNot { it.code == SolanaCancelShape.WARNING_CODE },
@@ -243,7 +246,46 @@ class SolanaPresignedCancelTest {
 
         val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
 
-        assertEquals(READER_FALLBACK, refused.message)
+        assertEquals(REVIEW_CHANGED, refused.message)
+    }
+
+    /**
+     * The fees the review shows come from the registry, which a package can change after the review. An approval whose cancel fees are not the
+     * ones Lensly computes for the request at sign time signs nothing (PR #3262 review, lane a).
+     */
+    @Test
+    fun anApprovalOfOtherCancelFeesSignsNothing() {
+        val ready = ready(request(send(), nonceCancel(account, NONCE_VALUE)))
+        val shown = ready.review.copy(
+            sections = ready.review.sections.map { section ->
+                if (section.heading != SolanaCancelShape.HEADING) section else section.copy(rows = section.rows.map(::oneLamport))
+            },
+        )
+
+        assertSignsNothing(ready, shown)
+    }
+
+    /** The same holds for the send's own fee rows, with or without a cancel (master, before #2806). */
+    @Test
+    fun anApprovalOfOtherSendFeesSignsNothing() {
+        val ready = ready(request(send(), cancel = null))
+        val shown = ready.review.copy(facts = ready.review.facts.map(::oneLamport), sections = ready.review.sections.map { it.copy(rows = it.rows.map(::oneLamport)) })
+
+        assertSignsNothing(ready, shown)
+    }
+
+    /** [row] showing a fee of 1 lamport when it is a fee row. */
+    private fun oneLamport(row: ReviewRow): ReviewRow =
+        if (row.label == "Max Fee" || row.label == "Priority Fee") row.copy(value = DisplayValue.Text("1 lamports", mono = true)) else row
+
+    /** [shown] differs from the review of [ready], and an approval of it signs nothing. */
+    private fun assertSignsNothing(ready: AppPrepared.Ready, shown: Review) {
+        assertTrue(shown != ready.review, "The approved review differs from the computed one")
+        val approval = assertNotNull(Approval.of(shown, shown.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+        val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
+
+        assertEquals(REVIEW_CHANGED, refused.message)
     }
 
     private fun assertRefused(request: AppRequest) {
@@ -278,5 +320,6 @@ class SolanaPresignedCancelTest {
         val NONCE_VALUE = ByteArray(32) { 0x17 }
         const val LAMPORTS = 1_000_000L
         const val PRICE = SolanaRequestFixtures.CANCEL_PRICE
+        const val REVIEW_CHANGED = "What Lensly shows for this request changed after you approved it. Nothing was signed."
     }
 }

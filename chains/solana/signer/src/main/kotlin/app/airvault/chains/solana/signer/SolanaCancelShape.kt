@@ -93,7 +93,7 @@ object SolanaCancelShape {
     /**
      * Whether [review] shows a cancel: its banner sentence once, and its section with the rows [shownIn] gives, where the Value and Nonce Account
      * say what [of] checked. The To row names the account, and the fees rest on the network constants of the app's registry, which the signer does
-     * not hold, so only their labels are compared.
+     * not hold, so only their labels are compared here; the app's appSign refuses an approved review that is not the one it prepares again (#3268).
      */
     fun isShownIn(review: Review): Boolean {
         val section = review.sections.singleOrNull { it.heading == HEADING } ?: return false
