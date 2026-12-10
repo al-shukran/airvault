@@ -169,7 +169,8 @@ class BtcSendPlanTest {
 
     @Test
     fun theFeeRateCopyAndTheFormCheckReadTheSameRange() {
-        assertEquals("1 to 1,000", FEE_RATE_RANGE_WORDS)
+        assertEquals("1 to 1,000", feeRateRangeWords(MIN_FEE_RATE))
+        assertEquals("19 to 1,000", feeRateRangeWords(18.5))
         val refused = assertFailsWith<IllegalArgumentException> { BtcSendInput.feeRate("1001") }
         assertEquals("The fee rate must be from 1 to 1,000 sat/vB.", refused.message)
     }

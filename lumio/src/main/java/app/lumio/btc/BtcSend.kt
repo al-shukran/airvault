@@ -75,11 +75,11 @@ const val FALLBACK_FEE_RATE_SAT_PER_VB = 2.0
 internal const val MIN_FEE_RATE = 1.0
 internal const val MAX_FEE_RATE = 1000.0
 
-/** The range that the form accepts, in the words the owner reads: "1 to 1,000". The fee sheet's copy and the form's error both show it. */
-internal val FEE_RATE_RANGE_WORDS = feeRateRangeWords(MIN_FEE_RATE)
-
-/** The words of the fee rate range from [min] to [MAX_FEE_RATE], as the fee sheet and its refusal show it. */
-internal fun feeRateRangeWords(min: Double): String = String.format(Locale.ROOT, "%,d to %,d", min.toLong(), MAX_FEE_RATE.toLong())
+/**
+ * The words of the fee rate range from [min] to [MAX_FEE_RATE], as the fee sheet and its refusal show it: "1 to 1,000". A minimum with decimals is rounded
+ * up, so the words never name a whole number the check refuses.
+ */
+internal fun feeRateRangeWords(min: Double): String = String.format(Locale.ROOT, "%,d to %,d", ceil(min).toLong(), MAX_FEE_RATE.toLong())
 
 /** The network reads of a send, each named in the words that an error shows. */
 enum class BtcReadStep(val words: String) {

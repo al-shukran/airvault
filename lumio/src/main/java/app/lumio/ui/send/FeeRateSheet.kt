@@ -60,9 +60,9 @@ data class PendingCoinsRow(val line: AnnotatedString, val minRate: Double?)
  * text the field holds validly is passed to [onApply], and the send is planned again at that rate.
  *
  * While the account has a [pending] send whose coins this send may spend, a Coins section under the slider offers New Coins or the Coins of Your Pending
- * Send, with [replace] the current choice. Picking the pending send's coins raises the field to its [PendingCoinsRow.minRate] when it holds less, and while
- * they are picked, a rate below that minimum is refused. The
- * choice is passed to [onReplace] when the sheet closes, as the rate is.
+ * Send, with [replace] the current choice. Picking the pending send's coins raises the field to its [PendingCoinsRow.minRate] when it holds less, the sheet
+ * opens at no less than it while they are picked, and while they are picked, a rate below that minimum is refused. The choice is passed to [onReplace]
+ * when the sheet closes, only with a rate the field holds validly, as the rate is.
  */
 @Composable
 fun SendFeeRateSheet(
@@ -78,7 +78,10 @@ fun SendFeeRateSheet(
     onReplace: (Boolean) -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
-    var text by remember(visible, rate) { mutableStateOf(BtcSend.formatFeeRate(rate)) }
+    // While the pending send's coins are picked, the sheet opens at no less than their minimum, as a pick raises the field to it: the minimum rises when
+    // the send grows, so the page's rate can be under it.
+    val least = pending?.minRate?.takeIf { replace }
+    var text by remember(visible, rate) { mutableStateOf(BtcSend.formatFeeRate(if (least != null) maxOf(rate, least) else rate)) }
     var useCoins by remember(visible, replace, pending != null) { mutableStateOf(replace && pending != null) }
     // Decision (2026-12-10): while the pending send's coins are picked, the range starts at the replacement minimum; with none, at 1.
     val minRate = if (useCoins) (pending?.minRate ?: MIN_FEE_RATE) else MIN_FEE_RATE
@@ -89,9 +92,12 @@ fun SendFeeRateSheet(
     val warnings = value?.let { BtcAdvanced.warnings(suggestedRate, it) }.orEmpty()
     ClearAirSheet(
         visible = visible,
+        // A refused rate applies nothing, the coin choice included, so a send never replaces the pending send at a rate the sheet refused.
         onClose = {
-            if (value != null) onApply(text)
-            if (pending != null) onReplace(useCoins)
+            if (value != null) {
+                onApply(text)
+                if (pending != null) onReplace(useCoins)
+            }
             onClose()
         },
         // As the approved frame us-sheet-btc draws it: the sheet starts 112 dp below the screen's top and runs to the bottom.
