@@ -27,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -96,6 +97,17 @@ class AlgorandCancelTest {
         assertEquals(other, copy.recipient)
         assertEquals(2, copy.attempt)
         assertEquals("0.002 ALGO", copy.sendFeeText)
+        assertEquals("This cancel also stops the other attempts of this send.", copy.alsoStops, "the cancel takes the lease of both the SEND and the REPLACE attempt")
+    }
+
+    /** #3382: the line that the cancel also stops other attempts shows only when the send has another attempt that is not a cancel. */
+    @Test
+    fun aSendWithOneAttemptHasNoLineAboutOtherAttempts() {
+        val one = listOf(attempt())
+        assertNull(AlgorandCancel.copyOf(build(one), one, SendAccountName("Algo 0", null), null, "Algorand Testnet").alsoStops)
+
+        val withCancel = listOf(attempt(), attempt(index = 1, plannedFee = BigInteger.valueOf(5_000L)))
+        assertNull(AlgorandCancel.copyOf(build(withCancel), withCancel, SendAccountName("Algo 0", null), null, "Algorand Testnet").alsoStops)
     }
 
     /**

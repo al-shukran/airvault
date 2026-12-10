@@ -153,6 +153,7 @@ class AlgorandCancelRouteVaultTest {
 
         awaitText("Cancel Your 1 ALGO Send?")
         compose.onNodeWithText("Algorand Testnet").assertExists()
+        compose.onAllNodesWithText(ALSO_STOPS).assertCountEquals(0)
         scanReply(replySigning(cancelOf(opened)))
 
         awaitText("Your Cancel Is on Its Way")
@@ -211,6 +212,8 @@ class AlgorandCancelRouteVaultTest {
         awaitText("Cancel Your 3 ALGO Send?")
         awaitText("To ${groupAddress(address)} · ${isolated("Algo 0")}")
         compose.onAllNodesWithText("Cancel Your 1 ALGO Send?").assertCountEquals(0)
+        // #3382: the cancel takes the lease of both attempts, so the review says it also stops the other one.
+        compose.onNodeWithText(ALSO_STOPS).assertExists()
     }
 
     @Test
@@ -369,6 +372,9 @@ class AlgorandCancelRouteVaultTest {
         const val ROUND = 61_000_000L
         const val BALANCE = 100_000_000_000L
         const val WAIT_MS = 10_000L
+
+        /** The decided line of #3382, written out so the test reads the words on screen, not the constant. */
+        const val ALSO_STOPS = "This cancel also stops the other attempts of this send."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
