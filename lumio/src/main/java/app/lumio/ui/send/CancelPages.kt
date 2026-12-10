@@ -155,7 +155,8 @@ internal class EvmCancelCopy(
 /**
  * What the review, the code and the sent page of an Algorand cancel say (frames cancel-algo, csent-algo), as text (#2797). [amount] is the send's
  * amount with its symbol, and [token] the symbol of the asset it moves, null for ALGO. [attempt] is the number of the send's attempt shown, with its
- * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account.
+ * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on
+ * Lumio's own lines, and [lenslyName] is the name Lensly's review shows for it, null when the pairing does not show it (`SendAccountName`, #3159).
  * [leaseStart] is the start of the send's lease in base64, as the frame groups it ("K7f2 Qm9x"), and [lastValid] its last valid round. [cancelFee] is the cancel's fee, and [above] says it is above the
  * send's.
  */
@@ -167,6 +168,7 @@ internal class AlgorandCancelCopy(
     override val recipient: String,
     val recipientName: String?,
     override val ownName: String,
+    val lenslyName: String?,
     val leaseStart: String,
     val lastValid: Long,
     override val cancelFee: String,
@@ -196,7 +198,8 @@ internal class AlgorandCancelCopy(
 
     /** Algorand makes no claim about the higher fee (design decision 5.4): only that one can confirm, until the last valid round. */
     override val fact: String get() = "Only one can confirm, until round ${round}."
-    override val lenslyShows: String get() = "Lensly shows: send 0 ALGO to ${isolated(ownName)}, fee ${cancelFee}."
+    /** It names the account only by [lenslyName]: Lumio's [ownName] may be an Auto-Name Lensly does not show (#3155), and then the line names no account. */
+    override val lenslyShows: String get() = "Lensly shows: send 0 ALGO" + lenslyName?.let { " to ${isolated(it)}" }.orEmpty() + ", fee ${cancelFee}."
     override val sentSummary: String get() = "If it confirms first, your ${amount} send to ${groupAddress(recipient)} can no longer confirm."
     override val staysTitle: String get() = "${amount} Stays With You"
 }

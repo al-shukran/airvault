@@ -1,14 +1,13 @@
 package app.lumio.send.algorand
 
-import app.lensly.app.autoAccountName
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.groupedAmount
-import app.lumio.pair.PairedWallet
 import app.lumio.send.Landing
+import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.algorand.AlgorandSlot.AttemptLanding
 import app.lumio.send.cancel.ReplacementFee
@@ -67,10 +66,10 @@ object AlgorandCancel {
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the send's first attempt, its amount, recipient and fee, and the
-     * cancel's fee against the highest fee of the attempts. [ownName] names the sending account, [recipientName] the recipient, null when nothing names it,
+     * cancel's fee against the highest fee of the attempts. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientName] the recipient, null when nothing names it,
      * and [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
-    internal fun copyOf(cancel: AlgorandPaymentPlan, attempts: List<SendAttempt>, ownName: String, recipientName: String?, network: String): AlgorandCancelCopy {
+    internal fun copyOf(cancel: AlgorandPaymentPlan, attempts: List<SendAttempt>, own: SendAccountName, recipientName: String?, network: String): AlgorandCancelCopy {
         val send = requireNotNull(attempts.firstOrNull { it.kind == AttemptKind.SEND }) { "The send does not hold its first attempt." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
         val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
@@ -82,7 +81,8 @@ object AlgorandCancel {
             sendFeeText = algoOf(send.plannedFee),
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
             recipientName = recipientName,
-            ownName = ownName,
+            ownName = own.label,
+            lenslyName = own.lenslyName,
             leaseStart = leaseStartOf(lease),
             lastValid = cancel.lastValid.toLong(),
             cancelFee = algoOf(cancel.fee),
@@ -90,13 +90,6 @@ object AlgorandCancel {
             network = network,
         )
     }
-
-    /**
-     * The name of Algorand account [index] of [wallet] on the cancel's pages: the name the pairing gives it, as Lumio's account list shows it, else its
-     * Auto-Name, which Lensly's review shows for an account with no name. The code page says "Lensly shows: send 0 ALGO to" this name, so it is never
-     * "Account N", which Lensly does not show.
-     */
-    internal fun ownNameOf(wallet: PairedWallet, index: Int): String = wallet.algorandNameAt(index) ?: autoAccountName(wallet.autoNameBase, index)
 
     private fun algoOf(micro: java.math.BigInteger): String = "${AlgorandSend.algoText(micro)} ALGO"
 

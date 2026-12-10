@@ -27,6 +27,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.send.Landing
+import app.lumio.send.SendAccountName
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
@@ -113,7 +114,7 @@ class AlgorandCancelRouteTest {
         AlgoSignatureEncoder.encode(requestId, sign(bytesToSign(signed.txnBytes)), signer).first()
 
     private fun showFlow(cancel: AlgorandPaymentPlan, broadcasts: AtomicInteger, network: () -> String = { txid }) {
-        val copy = AlgorandCancel.copyOf(cancel, runBlocking { store.attempts(send.sendId) }, "Account 1", null, "Algorand Testnet")
+        val copy = AlgorandCancel.copyOf(cancel, runBlocking { store.attempts(send.sendId) }, SendAccountName("Algo 0", null), null, "Algorand Testnet")
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {

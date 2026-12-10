@@ -14,8 +14,10 @@ import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxStore
 import app.lumio.pair.PairedWallet
 import app.lumio.send.Landing
+import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.send.sendAccountNameOf
 import app.lumio.send.cancel.ReplacementFee
 import app.lumio.ui.send.AlgorandCancelCopy
 import java.math.BigInteger
@@ -76,20 +78,22 @@ class AlgorandCancelTest {
     private fun refusalOf(attempts: List<SendAttempt> = listOf(attempt()), at: AlgorandFunds = funds, landing: Landing = Landing.PENDING): String =
         assertFailsWith<IllegalArgumentException> { build(attempts, at, landing) }.message.orEmpty()
 
-    /** The code page says "Lensly shows: send 0 ALGO to" the account's name: it is the name Lensly shows, never Lumio's "Account N" (#2797). */
+    /**
+     * The code page's "Lensly shows" line names the account only by a name the pairing carries, which Lensly's review shows. An Auto-Name is no evidence
+     * of the name Lensly shows (#3155), so with it the line names no account; Lumio's own lines still name the account by its Auto-Name (#3159).
+     */
     @Test
-    fun theCancelNamesTheAccountAsLenslyNamesIt() {
+    fun theCancelNamesTheAccountOnlyAsLenslyShowsIt() {
         val wallet = PairedWallet(
             id = "w", name = "Savings", autoNameBase = "Algo", fingerprint = 1L, createdAtMs = 0L, bitcoin = emptyList(), algorand = listOf(signer, recipient),
         )
-        assertEquals("Algo 0", AlgorandCancel.ownNameOf(wallet, 0))
-        assertEquals("Algo 1", AlgorandCancel.ownNameOf(wallet, 1))
+        val unnamed = AlgorandCancel.copyOf(build(), listOf(attempt()), sendAccountNameOf(wallet, wallet.algorandNames, 0), null, "Algorand Testnet")
+        assertEquals("Algo 0", unnamed.ownName)
+        assertEquals("Lensly shows: send 0 ALGO, fee ${unnamed.cancelFee}.", unnamed.lenslyShows)
         val named = wallet.copy(algorandNames = listOf("Payroll", null))
-        assertEquals("Payroll", AlgorandCancel.ownNameOf(named, 0))
-        assertEquals("Algo 1", AlgorandCancel.ownNameOf(named, 1))
-        val copy = AlgorandCancel.copyOf(build(), listOf(attempt()), AlgorandCancel.ownNameOf(wallet, 0), null, "Algorand Testnet")
-        assertTrue(copy.lenslyShows.startsWith("Lensly shows: send 0 ALGO to "), copy.lenslyShows)
-        assertTrue("Algo 0" in copy.lenslyShows, copy.lenslyShows)
+        val payroll = AlgorandCancel.copyOf(build(), listOf(attempt()), sendAccountNameOf(named, named.algorandNames, 0), null, "Algorand Testnet")
+        assertEquals("Payroll", payroll.ownName)
+        assertEquals("Lensly shows: send 0 ALGO to \u2068Payroll\u2069, fee ${payroll.cancelFee}.", payroll.lenslyShows)
     }
 
     @Test
@@ -175,7 +179,7 @@ class AlgorandCancelTest {
     fun theWordsAreTheFramesWords() {
         val to = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ"
         val copy = AlgorandCancelCopy(
-            amount = "18,000 ALGO", token = null, attempt = 1, sendFeeText = "0.001 ALGO", recipient = to, recipientName = null, ownName = "Algo 0",
+            amount = "18,000 ALGO", token = null, attempt = 1, sendFeeText = "0.001 ALGO", recipient = to, recipientName = null, ownName = "Algo 0", lenslyName = null,
             leaseStart = "K7f2 Qm9x", lastValid = 47_812_340L, cancelFee = "0.01 ALGO", above = true, network = "Algorand Mainnet",
         )
         val grouped = "MXQ4 3KBN 63OX X7N3 4XFV XRWA HZMO XMEC CLRR 3WY5 QRY5 BOO4 K3CQ EIKK EQ"
@@ -203,7 +207,7 @@ class AlgorandCancelTest {
     @Test
     fun theCopyOfABuiltCancelNamesItsFeeAndTheSendsLeaseAndLastRound() {
         val cancel = build()
-        val copy = AlgorandCancel.copyOf(cancel, listOf(attempt()), "Account 1", null, "Algorand Testnet")
+        val copy = AlgorandCancel.copyOf(cancel, listOf(attempt()), SendAccountName("Algo 0", null), null, "Algorand Testnet")
         assertEquals("2 ALGO", copy.amount)
         assertEquals("0.01 ALGO", copy.cancelFee)
         assertEquals("Fee 0.001 ALGO", copy.sendFee)

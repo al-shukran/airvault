@@ -98,6 +98,7 @@ class CancelScreenshotTest {
         recipient = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ",
         recipientName = null,
         ownName = "Algo 0",
+        lenslyName = null,
         leaseStart = "K7f2 Qm9x",
         lastValid = 47_812_340L,
         cancelFee = "0.01 ALGO",
