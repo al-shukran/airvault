@@ -202,6 +202,23 @@ class AddressLikeNameReasonTest {
         assertFalse(nameDropped(null))
     }
 
+    /**
+     * DeepSeek review of #3438, lane A: an unnamed account whose Auto-Name looks like part of an address (its wallet was named so before the check)
+     * is shown as the bare address on Last Chance, On Its Way, the mismatch page and the Review page's recipient line, so each says why.
+     */
+    @Test
+    fun anAddressLikeAutoNameCountsAsDropped() {
+        val unnamed = account.copy(displayName = null, autoName = "0x71C7656E 0")
+        assertEquals("", notesName(AddressNotes(unnamed, null)))
+        assertTrue(nameDropped(AddressNotes(unnamed, null)))
+        assertEquals(reasoned("Your account"), notesDetail(AddressNotes(unnamed, null)))
+        val mismatch = mismatchNotes("0.25 MON", nameWithAddress(AddressNotes(unnamed, null), address), nameDropped(AddressNotes(unnamed, null)))
+        assertTrue(mismatch[1].second.startsWith(ADDRESS_LIKE_NAME_REASON), mismatch[1].second)
+        // A plain entry name is shown in its place, so no name is dropped.
+        assertFalse(nameDropped(AddressNotes(unnamed, plain)))
+        assertEquals("Your account", notesDetail(AddressNotes(unnamed, plain)))
+    }
+
     private companion object {
         const val ADDRESS_LIKE = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
     }

@@ -963,11 +963,12 @@ internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: groupAddress(address)
 
 /**
- * Whether the name [notesName] would give looks like part of an address and is dropped (#3423): the Address Book entry's name, or an account's
- * Display Name with no entry name before it. A page that names the recipient through [nameWithAddress] or [sendSummary] says why when it is.
+ * Whether a name [notesName] would give looks like part of an address and is dropped (#3423): the Address Book entry's name, an account's Display
+ * Name with no entry name before it, or the account's Auto-Name with neither before it (#3441). A name after the one shown is not counted. A page
+ * that names the recipient through [nameWithAddress] or [sendSummary] says why when it is.
  */
 internal fun nameDropped(notes: AddressNotes?): Boolean =
-    isAddressLikeName(notes?.entry?.name) || (plainNameOrNull(notes?.entry?.name) == null && isAddressLikeName(notes?.internal?.displayName))
+    listOf(notes?.entry?.name, notes?.internal?.displayName, notes?.internal?.autoName).takeWhile { plainNameOrNull(it) == null }.any(::isAddressLikeName)
 
 /** [address] in a sentence: "Name (address in groups)" when [notes] name it, else the address in groups. A name never stands for it alone. */
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
