@@ -116,6 +116,19 @@ class EvmReads(
 
     suspend fun broadcast(chain: EvmChain, raw: ByteArray): String = run(chain, Priority.FOREGROUND, Broadcast(net(chain), raw))
 
+    /**
+     * Sends [raw] through every enabled provider of [chain] at once (#3379, "Send Again"): only the owner's address on a chain that has one. Returns
+     * each provider's outcome: the hash it reported, or why it failed.
+     */
+    suspend fun broadcastToEach(chain: EvmChain, raw: ByteArray): List<Result<String>> = runOnEach(chain, Priority.FOREGROUND, Broadcast(net(chain), raw))
+
+    /**
+     * The transaction [hash] on [chain] as each enabled provider holds it (#3379): null from a provider that answered that it does not know it, or why
+     * the read failed. Only the owner's address on a chain that has one.
+     */
+    suspend fun transactionOnEach(chain: EvmChain, hash: String, priority: Priority = Priority.VISIBLE): List<Result<EvmTx?>> =
+        runOnEach(chain, priority, TxByHash(net(chain), hash))
+
     /** The return data of a read-only call of [to] with [data] on [chain], in hex. Token balances and metadata are read this way. */
     override suspend fun call(chain: EvmChain, to: String, data: String): String =
         run(chain, Priority.VISIBLE, ContractCall(net(chain), to, data))
@@ -159,6 +172,12 @@ class EvmReads(
                 if (req is Broadcast || settings().activeRpc(chain.chainId) == url) throw e.toRpcFailure()
             }
         }
+    }
+
+    /** [req] on each provider of [chain]'s scheduler ([Scheduler.runOnEach]): the owner's address when the chain has one, else the public pool. */
+    private suspend fun <T> runOnEach(chain: EvmChain, priority: Priority, req: Request<T>): List<Result<T>> {
+        val url = settings().activeRpc(chain.chainId)
+        return (if (url != null) ownerOf(chain.chainId, url) else pool).runOnEach(req, priority)
     }
 
     companion object {

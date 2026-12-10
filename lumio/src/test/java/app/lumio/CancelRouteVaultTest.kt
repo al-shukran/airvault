@@ -60,6 +60,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -118,6 +119,10 @@ class CancelRouteVaultTest {
     /** The account's confirmed transaction count the RPC answers: the send's nonce while it is pending. */
     @Volatile
     private var confirmedCount = 41L
+
+    /** Whether the RPC takes a broadcast but reports a hash that is not its bytes', so its outcome is unknown. */
+    @Volatile
+    private var wrongHash = false
 
     @Before
     fun start() {
@@ -223,6 +228,30 @@ class CancelRouteVaultTest {
 
         awaitText("Your Cancel Is on Its Way")
         assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
+    }
+
+    /**
+     * #3409: a cancel whose broadcast has an unknown outcome (the endpoint reports a hash that is not the cancel's) is stored as a CANCEL attempt of the
+     * send, with its bytes, as an EVM send is: the next cancel then starts at the replacement minimum above it, which the node does not refuse.
+     */
+    @Test
+    fun aCancelWithAnUnknownOutcomeIsStoredSoTheNextCancelPaysAboveIt() {
+        wrongHash = true
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+
+        awaitText("Cancel This Send")
+        val first = cancelOf(opened)
+        scanReply(replySigning(first))
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posts.get() == 1 }
+        runCatching { compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { opened.vault.attempts.attempts(send.sendId) }.size == 2 } }
+
+        val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+        val raw = checkNotNull(first.tx.encodeSigned(signatureOf(first)))
+        assertEquals(listOf("0x" + Hash.sha3(raw).toHex(), raw.toHex()), listOf(stored[1].txid, stored[1].raw))
+        val next = cancelOf(opened)
+        assertTrue(next.maxFeePerGas.multiply(BigInteger.TEN) >= first.maxFeePerGas.multiply(BigInteger.valueOf(11)), "${next.maxFeePerGas} after ${first.maxFeePerGas}")
     }
 
     /**
@@ -374,7 +403,7 @@ class CancelRouteVaultTest {
                 "eth_sendRawTransaction" -> {
                     posts.incrementAndGet()
                     sent += rawOf(body)
-                    "\"0x" + Hash.sha3(rawOf(body)).toHex() + "\""
+                    if (wrongHash) "\"0x" + "99".repeat(32) + "\"" else "\"0x" + Hash.sha3(rawOf(body)).toHex() + "\""
                 }
                 else -> return MockResponse.Builder().code(400).build()
             }

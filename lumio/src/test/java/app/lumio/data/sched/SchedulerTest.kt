@@ -252,6 +252,23 @@ class SchedulerTest {
         assertEquals(0, b.calls)
     }
 
+    /**
+     * #3379 (Send Again): [Scheduler.runOnEach] sends a broadcast to every enabled provider that serves it, once each, and keeps each one's outcome: a
+     * provider that times out is not asked again and does not stop the others, and a provider that does not serve broadcasts is not asked.
+     */
+    @Test
+    fun runOnEachAsksEveryProviderOnceAndKeepsEachOutcome() = runTest {
+        val a = provider("a").apply { outcomes.add(ProviderError.Transient(SocketTimeoutException("read timed out"))) }
+        val b = provider("b")
+        val c = FakeProvider("c", ops = setOf(Ops.BTC_TIP_HEIGHT))
+        val each = scheduler(a, b, c, configs = PREFER_A).runOnEach(Broadcast(ETH, byteArrayOf(1)), Priority.FOREGROUND)
+
+        assertEquals(listOf(1, 1, 0), listOf(a.calls, b.calls, c.calls))
+        assertEquals(2, each.size)
+        assertTrue(each.single { it.isFailure }.exceptionOrNull() is ProviderError.Transient)
+        assertEquals("0xtx", each.single { it.isSuccess }.getOrNull())
+    }
+
     /** Sends a broadcast whose first provider fails with [cause], and says whether the second provider was asked. */
     private suspend fun TestScope.failsOver(cause: IOException): Boolean {
         val a = provider("a").apply { outcomes.add(ProviderError.Transient(cause)) }

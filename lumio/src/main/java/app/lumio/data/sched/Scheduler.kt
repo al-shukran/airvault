@@ -24,6 +24,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -139,9 +142,30 @@ class Scheduler(
         return value
     }
 
-    private suspend fun <T> call(req: Request<T>, priority: Priority): T {
+    /**
+     * Serves [req] at [priority] on each enabled provider that can serve it by its settings and traits, one call per provider, all at once, and returns
+     * each one's outcome: its answer, or the [ProviderError] it ended with. A call to one provider fails over to no other, and fails as [run] fails
+     * (a [Broadcast] is never sent twice to one provider). Empty when no enabled provider can serve the request.
+     */
+    suspend fun <T> runOnEach(req: Request<T>, priority: Priority = Priority.VISIBLE): List<Result<T>> {
+        val current = configs()
+        val each = all.filter { isEligible(it, req.net, req.op, current) }.map { it.id }
+        return coroutineScope {
+            each.map { id ->
+                async {
+                    try {
+                        Result.success(call(req, priority, excludedFirst = each.toSet() - id))
+                    } catch (e: ProviderError) {
+                        Result.failure(e)
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    private suspend fun <T> call(req: Request<T>, priority: Priority, excludedFirst: Set<String> = emptySet()): T {
         val tried = HashSet<String>()
-        val excluded = HashSet<String>()
+        val excluded = HashSet(excludedFirst)
         var failedAttempts = 0
         var lastError: ProviderError? = null
         while (true) {

@@ -62,7 +62,8 @@ data class PendingAttemptRow(
 /**
  * Pending Send of a send whose attempts are all still pending (#2764; frames pend-eth, pend-usdc, cancelling-eth): the [heading], the [status] line
  * under it, the [recipient] with its [recipientName] and the [recipientLine] under the name, null when nothing names it, the [note], its [attempts]
- * oldest first, and whether a cancel is out ([cancelling]), which makes Close the primary action in place of Cancel This Send.
+ * oldest first, and whether a cancel is out ([cancelling]), which makes Close the primary action in place of Cancel This Send. [gone] is true when no
+ * provider sees any attempt at the send's nonce and the nonce is still unused (#3379): the page then offers Send Again and Cancel This Send.
  *
  * Once an attempt is in a block (#2764 T2), the page's [title] names the [outcome], its [notes] say what it means, [usd] is the send's value in dollars
  * when it confirmed (null when unknown or on a testnet), and [outcomeTxid] is the transaction ID of the attempt in the block, which the explorer opens
@@ -82,6 +83,7 @@ data class PendingSendView(
     val notes: List<PendingNote> = emptyList(),
     val usd: Double? = null,
     val outcomeTxid: String? = null,
+    val gone: Boolean = false,
 )
 
 /** The words of Pending Send of an EVM send. */
@@ -100,6 +102,10 @@ object EvmPendingSend {
     const val REPLACED = "Replaced"
     const val DROPPED = "Dropped"
     const val COPY_TXID = "Copy Transaction ID"
+    const val SEND_AGAIN = "Send Again"
+
+    /** The line of an attempt that no provider sees now (#3379). */
+    const val NOT_SEEN = "None of your providers sees it now."
     const val WAS_GOING_TO = "Was Going To"
     const val TO = "To"
 
@@ -113,6 +119,9 @@ object EvmPendingSend {
      * Pending Send of the send whose broadcasts are [attempts], in broadcast order, on [chain], sent from the account named [ownName]. [recipientName]
      * and [recipientLine] name the send's recipient, null when nothing does. [blocksTake] is what blocks take per gas now ([app.lumio.evm.EvmCancel.blocksTake]),
      * null when it could not be read: the fee note shows only when it is above the fee cap of every attempt. [nowMs] is the clock the age is counted to.
+     * [atNonce] is the number of transactions of the account sent at the send's nonce, the send's attempts and any other send's ([app.lumio.evm.EvmCancel.atNonce]),
+     * which the note of a send with a cancel out counts. [gone] is true when no provider sees any of them and the nonce is still unused (#3379), and
+     * [sendAgain] when the newest attempt's signed bytes are held, so Send Again can send them.
      * Throws IllegalArgumentException when the attempts are not one EVM send's, in one nonce, whose first attempt holds what the screen shows.
      */
     fun viewOf(
@@ -125,6 +134,9 @@ object EvmPendingSend {
         nowMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
+        atNonce: Int = attempts.size,
+        gone: Boolean = false,
+        sendAgain: Boolean = false,
     ): PendingSendView {
         val (nonce, amount, recipient) = sendOf(attempts, hidden)
         val send = attempts.first()
@@ -136,10 +148,15 @@ object EvmPendingSend {
             else -> "Not confirmed · sent ${clockOf(send.sentAtMs, zone)}, ${ageOf(nowMs - send.sentAtMs)}"
         }
         val note = when {
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, nonce, amount, ownName))
+            gone -> PendingNote(PendingNoteMark.INFO, goneNote(atNonce, nonce, attempts.size.takeIf { sendAgain }))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(atNonce, nonce, amount, ownName))
             else -> feeNote(attempts, blocksTake)
         }
-        val line = if (several) "Can confirm until an attempt uses nonce $nonce." else WAITING
+        val line = when {
+            gone -> NOT_SEEN
+            several -> "Can confirm until an attempt uses nonce $nonce."
+            else -> WAITING
+        }
         val rows = attempts.mapIndexed { place, attempt ->
             PendingAttemptRow(
                 title = "Attempt ${place + 1}",
@@ -160,6 +177,7 @@ object EvmPendingSend {
             note = note,
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
+            gone = gone,
         )
     }
 
@@ -311,7 +329,26 @@ object EvmPendingSend {
     }
 
     /**
-     * The note of a send with a cancel out: two attempts are both signed; with more, the count. Each uses the nonce, so only one confirms, and a cancel
+     * The note of a send whose [count] transactions at [nonce] no provider sees now, with the nonce still unused (#3379), and what Send Again sends: the
+     * attempt numbered [again], the send's newest, or nothing when its bytes are not held (null).
+     */
+    private fun goneNote(count: Int, nonce: Long, again: Int?): String {
+        val seen = if (count == 1) {
+            "None of your providers sees this send now, and nonce $nonce is still unused."
+        } else {
+            "None of your providers sees any of the $count attempts at nonce $nonce now, and the nonce is still unused."
+        }
+        val send = when {
+            again == null -> ""
+            count == 1 -> " Send Again sends the same signed transaction again."
+            else -> " Send Again sends attempt $again again."
+        }
+        return seen + send
+    }
+
+    /**
+     * The note of a send with a cancel out: two attempts are both signed; with more, the count. [count] holds every transaction of the account at the
+     * nonce, another send's included. Each uses the nonce, so only one confirms, and a cancel
      * that confirms first leaves the send's [amount] in the account [ownName].
      */
     private fun cancellingNote(count: Int, nonce: Long, amount: String, ownName: String): String =
