@@ -18,6 +18,7 @@ import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.DebugBtcFixture
 import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.VaultGate
@@ -33,7 +34,9 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.dropStoredCancel
+import app.lumio.keepRefusedCancel
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -78,7 +81,8 @@ private sealed interface AlgorandCancelLoad {
     /**
      * [cancel] as prepared; [planAbove] plans it again at a least fee ([AlgorandCancel.planOf]) and [copyOf] gives the words of a cancel. [store] is the
      * open vault's attempt store, where the broadcast is stored; [confirmed] reads whether an attempt of the send has confirmed. [stored] is the cancel
-     * Lensly signed with the send, when Lumio uses it (#2806), and [storedCopy] its words.
+     * Lensly signed with the send, when Lumio uses it (#2806), and [storedCopy] its words. [refused] holds the signed bytes of every cancel of the send
+     * the node refused (#3294).
      */
     class Ready(
         val cancel: AlgorandPaymentPlan,
@@ -88,6 +92,7 @@ private sealed interface AlgorandCancelLoad {
         val confirmed: suspend () -> Boolean,
         val stored: AlgorandSignedCancel?,
         val storedCopy: AlgorandCancelCopy?,
+        val refused: List<ByteArray>,
     ) : AlgorandCancelLoad
 
     class Failed(val notice: String) : AlgorandCancelLoad
@@ -157,6 +162,7 @@ internal fun AlgorandCancelRoute(
                     confirmed = { AlgorandCancel.anyConfirmed(attempts, reads) },
                     stored = stored.takeIf { storedCopy != null },
                     storedCopy = storedCopy,
+                    refused = refusedCancelsOf(attempts),
                 )
             }.getOrElse { error -> AlgorandCancelLoad.Failed(AlgorandCancel.notice(error, PREPARE_FAILED)) }
         }
@@ -189,6 +195,7 @@ internal fun AlgorandCancelRoute(
             stored = now.stored,
             storedCopy = now.storedCopy,
             broadcastStored = { kept -> algorandBroadcastSigned(scheduler, kept.send) },
+            refused = now.refused,
             onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(now.cancel.network, txid)) },
             onLeave = { navController.popBackStack() },
             backLabel = backLabel,
@@ -236,6 +243,10 @@ private sealed interface AlgorandCancelStep {
  * [broadcastStored], with no Lensly trip, and stores it the same way. The node's own refusal of the stored bytes ([AlgorandCancel.storedFailure]) drops them
  * from the send's attempt, and Try Again opens a new cancel signed on Lensly, whose bytes differ from the refused ones ([AlgorandCancel.retryAfter], at a
  * least fee through [planAbove]); when none can differ, the page offers no Try Again.
+ *
+ * No cancel the review opens with, or Try Again opens, is the transaction of [refused], the signed bytes of every cancel of the send the node refused: such
+ * a cancel is planned at least 1 microAlgo higher, each time ([AlgorandCancel.unlike], #3294). When none can be planned, the review says why and keeps
+ * Cancel This Send off. The node's refusal of a cancel signed on Lensly here keeps its bytes with the send.
  */
 @Composable
 internal fun AlgorandCancelFlow(
@@ -254,9 +265,13 @@ internal fun AlgorandCancelFlow(
     stored: AlgorandSignedCancel? = null,
     storedCopy: AlgorandCancelCopy? = null,
     broadcastStored: suspend (AlgorandSignedCancel) -> String = { error("No cancel was stored with this send.") },
+    refused: List<ByteArray> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
-    var cancel by remember { mutableStateOf(start) }
+    val opening = remember { runCatching { AlgorandCancel.unlike(start, refused, planAbove) } }
+    var cancel by remember { mutableStateOf(opening.getOrDefault(start)) }
+    // Why no cancel unlike every refused one can be planned; the review keeps the cancel it opened with, and Cancel This Send stays off.
+    var refusal by remember { mutableStateOf(opening.exceptionOrNull()?.let { AlgorandCancel.notice(it, PREPARE_FAILED) }) }
     var step by remember { mutableStateOf<AlgorandCancelStep>(if (stored != null && storedCopy != null) AlgorandCancelStep.Presigned else AlgorandCancelStep.Review) }
     var notice by remember { mutableStateOf<String?>(null) }
     var scan by remember { mutableStateOf(SignatureScan()) }
@@ -283,12 +298,24 @@ internal fun AlgorandCancelFlow(
                     notice = AlgorandSend.ownerWords(error, SIGNATURE_FAILED)
                 },
                 onSuccess = { paired ->
+                    var mayHaveLeft = false
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signed ->
                             withContext(Dispatchers.IO) {
-                                AlgorandCancel.broadcast(sendConfirmed) { broadcast(signed) }
-                                    .also { txid -> attempts.recordAlgorandBroadcast(scanning.cancel, AlgorandAssets.native, txid, AttemptKind.CANCEL) }
+                                val txid = try {
+                                    AlgorandCancel.broadcast(sendConfirmed) { broadcast(signed) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    // The node's refusal of these bytes stays with the send, so no cancel planned again is them (#3294).
+                                    mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
+                                    if (AlgorandCancel.refusedByNode(e, mayHaveLeft)) {
+                                        attempts.keepRefusedCancel(scanning.cancel.sendId, AlgoSignedTxn.assemble(scanning.cancel.txnBytes, signed.value.signature))
+                                    }
+                                    throw e
+                                }
+                                txid.also { attempts.recordAlgorandBroadcast(scanning.cancel, AlgorandAssets.native, it, AttemptKind.CANCEL) }
                             }
                         },
                         describe = AlgorandCancel::failure,
@@ -392,6 +419,7 @@ internal fun AlgorandCancelFlow(
             offline = offline,
             onBack = onLeave,
             onLock = onLock,
+            refusal = refusal,
         )
         is AlgorandCancelStep.Show -> SendShowPage(
             parts = now.parts,
@@ -454,7 +482,11 @@ internal fun AlgorandCancelFlow(
                 is SubmitState.Failed -> if (sent.retryable || !AlgorandCancel.noLongerPending(sent.message)) {
                     // A failure with no Try Again on these bytes is the node's refusal of the stored cancel (#2806): Try Again opens a new cancel for Lensly
                     // to sign, at a fee that makes its bytes differ from the refused ones, or the page offers no Try Again when none can (Decision 2026-12-10).
-                    val next = if (sent.retryable) null else AlgorandCancel.retryAfter(now.cancel, planAbove)
+                    val next = if (sent.retryable) {
+                        null
+                    } else {
+                        AlgorandCancel.retryAfter(now.cancel, planAbove)?.let { runCatching { AlgorandCancel.unlike(it, refused, planAbove) }.getOrNull() }
+                    }
                     SendFailedPage(
                         failed = sent,
                         amount = now.copy.cancelValue,
@@ -464,6 +496,7 @@ internal fun AlgorandCancelFlow(
                             next != null -> {
                                 {
                                     cancel = next
+                                    refusal = null
                                     step = AlgorandCancelStep.Review
                                 }
                             }

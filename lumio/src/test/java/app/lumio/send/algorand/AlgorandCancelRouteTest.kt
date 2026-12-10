@@ -11,6 +11,7 @@ import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.bytesToSign
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.DebugBtcFixture
 import app.lensly.core.ur.AlgoSignatureEncoder
 import app.lensly.core.vault.MemoryKeystore
@@ -26,6 +27,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.send.Landing
 import app.lumio.send.SendAccountName
 import app.lumio.ui.send.AlgorandCancelCopy
@@ -33,9 +35,11 @@ import app.lumio.ui.send.EvmCancelCopy
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlinx.coroutines.runBlocking
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -235,6 +239,26 @@ class AlgorandCancelRouteTest {
         compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onNodeWithText("Try Again").assertExists()
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3294 (Algorand): the node's own refusal of a cancel signed on Lensly keeps its bytes with the send, so the cancel opened again is planned at least
+     * 1 microAlgo above it, never the refused transaction.
+     */
+    @Test
+    fun theNodesRefusalOfACancelSignedOnLenslyStaysWithTheSend() {
+        val cancel = cancelOfStoredSend()
+        showFlow(cancel, AtomicInteger(), network = { throw ProviderError.BroadcastRefused() })
+
+        scanReply(replySigning(cancel))
+        compose.waitUntil(timeoutMillis = 10_000) { shown(AlgorandCancelCopy.NOT_SENT_HEADING) }
+
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        val refused = refusedCancelsOf(attempts)
+        assertContentEquals(AlgoSignedTxn.assemble(cancel.txnBytes, sign(bytesToSign(cancel.txnBytes))), refused.single())
+        val next = AlgorandCancel.unlike(cancel, refused) { least -> AlgorandCancel.planOf(attempts, account, funds, least) }
+        assertEquals(cancel.fee + BigInteger.ONE, next.fee)
+        assertSame(next, AlgorandCancel.unlike(next, refused) { error("not planned again") })
     }
 
     /**
