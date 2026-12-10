@@ -185,6 +185,7 @@ internal class SolanaCalls(
                 failed = fields["err"].present() != null,
                 lamportDelta = balanceChange(req.address, transaction),
                 recentBlockhash = recentBlockhash(transaction),
+                fee = (transaction["meta"].present() as? JsonObject)?.get("fee").present()?.whole(0, Long.MAX_VALUE),
             )
         }
     }

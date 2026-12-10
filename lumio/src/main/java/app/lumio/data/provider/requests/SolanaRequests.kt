@@ -51,7 +51,8 @@ class SolanaAddressHistory(net: NetworkId, val address: String, val limit: Int) 
 
 /**
  * One transaction of a Solana history: [blockTimeS] in epoch seconds, [lamportDelta] the address's balance change in lamports, and [recentBlockhash]
- * the recent blockhash its message names (for a durable-nonce transaction, the nonce value it used), or null when the answer does not show it.
+ * the recent blockhash its message names (for a durable-nonce transaction, the nonce value it used), or null when the answer does not show it. [fee] is
+ * the fee in lamports the transaction paid, as its answer's meta gives it, or null when the answer does not show it.
  */
 data class SolanaTx(
     val signature: String,
@@ -60,6 +61,7 @@ data class SolanaTx(
     val failed: Boolean,
     val lamportDelta: Long?,
     val recentBlockhash: String?,
+    val fee: Long? = null,
 )
 
 /** The SPL token balances of [owner], under the classic token program and Token-2022. Each [SplBalance] is one token account. */

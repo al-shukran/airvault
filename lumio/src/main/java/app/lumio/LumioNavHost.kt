@@ -62,6 +62,7 @@ import app.lumio.send.algorand.AlgorandCancelRoute
 import app.lumio.send.algorand.AlgorandSendRoute
 import app.lumio.send.solana.SolanaAssets
 import app.lumio.send.solana.SolanaCancelRoute
+import app.lumio.send.solana.SolanaPendingSendRoute
 import app.lumio.send.solana.SolanaSendRoute
 import app.lumio.ui.firstrun.FirstRunStep
 import app.lumio.ui.gate.ClearAirGateLook
@@ -382,6 +383,18 @@ internal object LumioRoute {
 
     /** The route of the cancel of the Solana send [sendId] from [account] of [walletId]. */
     fun solanaCancel(walletId: String, account: AccountId, sendId: String): String = "solana-cancel/$walletId/${account.caip10}/$sendId"
+
+    /** Pending Send of the Solana send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG] (#2764 T5). */
+    const val SOLANA_PENDING_SEND = "solana-pending-send/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
+
+    /** The route of Pending Send of the Solana send [sendId] from [account] of [walletId]. */
+    fun solanaPendingSend(walletId: String, account: AccountId, sendId: String): String = "solana-pending-send/$walletId/${account.caip10}/$sendId"
+
+    /** Replace Send of the pending Solana send [CANCEL_SEND_ARG] from the account [ACCOUNT_ARG] of the wallet [WALLET_ARG] (#2764 T5). */
+    const val SOLANA_REPLACE = "solana-replace/{$WALLET_ARG}/{$ACCOUNT_ARG}/{$CANCEL_SEND_ARG}"
+
+    /** The route of Replace Send of the Solana send [sendId] from [account] of [walletId]. */
+    fun solanaReplace(walletId: String, account: AccountId, sendId: String): String = "solana-replace/$walletId/${account.caip10}/$sendId"
 
     /** The route of the cancel of the Algorand send [sendId] from [account] of [walletId]. */
     fun algorandCancel(walletId: String, account: AccountId, sendId: String): String = "algorand-cancel/$walletId/${account.caip10}/$sendId"
@@ -1140,6 +1153,46 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         account = entry.accountId(),
                         sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                         onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.SOLANA_PENDING_SEND,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    SolanaPendingSendRoute(
+                        navController = navController,
+                        gate = gate,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        account = entry.accountId(),
+                        mode = selection.mode,
+                        sendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
+                        onLock = { lock() },
+                    )
+                }
+            }
+            lumioComposable(
+                route = LumioRoute.SOLANA_REPLACE,
+                arguments = listOf(
+                    navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.ACCOUNT_ARG) { type = NavType.StringType },
+                    navArgument(LumioRoute.CANCEL_SEND_ARG) { type = NavType.StringType },
+                ),
+            ) { entry ->
+                LumioBackdrop(selection) {
+                    SolanaSendRoute(
+                        navController = navController,
+                        gate = gate,
+                        walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
+                        accountId = entry.accountId(),
+                        mode = selection.mode,
+                        onLock = { lock() },
+                        replaceSendId = entry.arguments?.getString(LumioRoute.CANCEL_SEND_ARG).orEmpty(),
                     )
                 }
             }

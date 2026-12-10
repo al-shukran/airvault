@@ -26,6 +26,7 @@ import app.lensly.app.addressNotesOf
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.LumioApp
+import app.lumio.LumioRoute
 import app.lumio.LumioVault
 import app.lumio.backLabel
 import app.lumio.data.provider.solana.SOLANA_DEVNET
@@ -193,6 +194,13 @@ internal fun SolanaCancelRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            onPendingSend = {
+                // Pending Send in place of the cancel (#2764 T5): the one under it, when the cancel was opened from there, takes the new attempt on its next read.
+                navController.navigate(LumioRoute.solanaPendingSend(walletId, account, sendId)) {
+                    popUpTo(LumioRoute.SOLANA_CANCEL) { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
         )
     }
 }
@@ -235,7 +243,7 @@ private sealed interface SolanaCancelStep {
  *
  * [start] is planned at [startPrice], and [refused] holds the messages of the cancels of the send the node refused (#3294): the fee sheet never applies
  * a cancel with one of them, which only the switch turned off can give, for a refused cancel with no priority fee. The node's refusal of a cancel
- * signed on Lensly here keeps its bytes with the send.
+ * signed on Lensly here keeps its bytes with the send. [onPendingSend] opens Pending Send from the sent page's Pending Send row (#2764 T5).
  */
 @Composable
 internal fun SolanaCancelFlow(
@@ -254,6 +262,7 @@ internal fun SolanaCancelFlow(
     broadcastStored: suspend (SolanaSignedCancel) -> String = { error("No cancel was stored with this send.") },
     startPrice: Long = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT,
     refused: List<ByteArray> = emptyList(),
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(start) }
@@ -486,6 +495,7 @@ internal fun SolanaCancelFlow(
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,
+                    onPendingSend = onPendingSend,
                 )
                 is SubmitState.Failed -> if (sent.retryable || !SolanaCancel.noLongerPending(sent.message)) {
                     // The cancel sends 0 SOL to the account itself, so only its fee can have left it: that is the amount the page names. A failure with no
