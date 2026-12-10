@@ -210,13 +210,23 @@ internal object EsploraParse {
         )
     }
 
+    /**
+     * One side of the history. Each count is in 0..Int.MAX_VALUE, so the sum of both sides' transaction counts cannot wrap. A side that funds or
+     * spends an output but counts no transaction contradicts itself, and would read a used address as unused: it is refused (#3364).
+     */
     private fun side(o: JsonObject): EsploraSide = EsploraSide(
-        fundedCount = o.long("funded_txo_count"),
+        fundedCount = o.count("funded_txo_count"),
         fundedSum = o.sats("funded_txo_sum"),
-        spentCount = o.long("spent_txo_count"),
+        spentCount = o.count("spent_txo_count"),
         spentSum = o.sats("spent_txo_sum"),
-        txCount = o.long("tx_count").also { require(it in 0..Int.MAX_VALUE) { "tx_count out of range" } },
-    )
+        txCount = o.count("tx_count"),
+    ).also {
+        require(it.txCount > 0 || (it.fundedCount == 0L && it.fundedSum == 0L && it.spentCount == 0L && it.spentSum == 0L)) {
+            "a history without a transaction"
+        }
+    }
+
+    private fun JsonObject.count(key: String): Long = long(key).also { require(it in 0..Int.MAX_VALUE) { "$key out of range" } }
 
     /** A transaction whose inputs, or whose outputs, add up past the coin supply is not real: it is refused, so no sum after it can overflow. */
     private fun checkTotals(tx: EsploraTx) {

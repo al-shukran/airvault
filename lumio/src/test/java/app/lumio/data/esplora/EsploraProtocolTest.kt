@@ -493,6 +493,48 @@ class EsploraProtocolTest {
         assertFalse(EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).used)
     }
 
+    /**
+     * A side that funds or spends an output, but counts no transaction, contradicts itself: read as it is, a used address with coins would read as
+     * unused, so the scan would neither list its coins nor count it as used. It is refused like any other answer that cannot be read (#3364).
+     */
+    @Test
+    fun aSideWithHistoryButNoTransactionIsRefused(): Unit = runBlocking {
+        val funded = side(fundedCount = 1, fundedSum = 100_000)
+        val refused = listOf(
+            addressJson(chain = side(fundedCount = 1, fundedSum = 100_000, txCount = 0)),
+            addressJson(mempool = side(fundedCount = 1, fundedSum = 100_000, txCount = 0)),
+            addressJson(chain = side(fundedCount = 1, txCount = 0)),
+            addressJson(chain = side(fundedSum = 100_000, txCount = 0)),
+            addressJson(chain = funded, mempool = side(spentCount = 1, txCount = 0)),
+            addressJson(chain = funded, mempool = side(spentSum = 50_000, txCount = 0)),
+        )
+        for (answer in refused) {
+            reply(200, answer)
+            assertFailsWith<ProviderError.Unreadable>(answer) { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+        }
+        reply(200, addressJson(chain = side(fundedCount = 1, fundedSum = 100_000, txCount = 1)))
+        assertTrue(EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).used)
+    }
+
+    /** The funded and spent output counts are accepted only in 0..Int.MAX_VALUE, like the transaction count (#3364). */
+    @Test
+    fun anOutputCountOutsideZeroToIntMaxIsRefused(): Unit = runBlocking {
+        val past = Int.MAX_VALUE.toLong() + 1
+        val refused = listOf(
+            addressJson(chain = side(fundedCount = -1, txCount = 1)),
+            addressJson(chain = side(fundedCount = past, txCount = 1)),
+            addressJson(mempool = side(spentCount = -1, txCount = 1)),
+            addressJson(mempool = side(spentCount = past, txCount = 1)),
+        )
+        for (answer in refused) {
+            reply(200, answer)
+            assertFailsWith<ProviderError.Unreadable>(answer) { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+        }
+        val max = Int.MAX_VALUE.toLong()
+        reply(200, addressJson(chain = side(fundedCount = max, spentCount = max, txCount = 1)))
+        assertTrue(EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).used)
+    }
+
     @Test
     fun aCombinedBalanceBelowZeroIsRefused(): Unit = runBlocking {
         reply(200, addressJson(chain = side(fundedSum = 1_000, spentSum = 1_000), mempool = side(spentSum = 1)))

@@ -6,13 +6,16 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
 
-/** One side of an address's history as Esplora writes it: the funded and spent outputs, and the transactions. */
+/**
+ * One side of an address's history as Esplora writes it: the funded and spent outputs, and the transactions. A side with any history counts one
+ * transaction unless [txCount] says otherwise, since a side with history and no transaction is refused.
+ */
 internal fun side(
     fundedCount: Long = 0,
     fundedSum: Long = 0,
     spentCount: Long = 0,
     spentSum: Long = 0,
-    txCount: Long = 0,
+    txCount: Long = if (fundedCount != 0L || fundedSum != 0L || spentCount != 0L || spentSum != 0L) 1 else 0,
 ): String = """{"funded_txo_count":$fundedCount,"funded_txo_sum":$fundedSum,"spent_txo_count":$spentCount,""" +
     """"spent_txo_sum":$spentSum,"tx_count":$txCount}"""
 
