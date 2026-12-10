@@ -49,8 +49,18 @@ class SolanaAddressHistory(net: NetworkId, val address: String, val limit: Int) 
     }
 }
 
-/** One transaction of a Solana history: [blockTimeS] in epoch seconds, [lamportDelta] the address's balance change in lamports. */
-data class SolanaTx(val signature: String, val slot: Long, val blockTimeS: Long?, val failed: Boolean, val lamportDelta: Long?)
+/**
+ * One transaction of a Solana history: [blockTimeS] in epoch seconds, [lamportDelta] the address's balance change in lamports, and [recentBlockhash]
+ * the recent blockhash its message names (for a durable-nonce transaction, the nonce value it used), or null when the answer does not show it.
+ */
+data class SolanaTx(
+    val signature: String,
+    val slot: Long,
+    val blockTimeS: Long?,
+    val failed: Boolean,
+    val lamportDelta: Long?,
+    val recentBlockhash: String?,
+)
 
 /** The SPL token balances of [owner], under the classic token program and Token-2022. Each [SplBalance] is one token account. */
 class SplTokenBalances(net: NetworkId, val owner: String) : Request<List<SplBalance>>(net, Ops.SOL_TOKEN_BALANCES) {

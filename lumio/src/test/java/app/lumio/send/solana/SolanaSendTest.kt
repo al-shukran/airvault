@@ -680,6 +680,7 @@ class SolanaSendTest {
         server.enqueue(noStatus)
         server.enqueue(noStatus)
         server.enqueue(noStatus)
+        server.enqueue(emptyHistory)
         assertEquals(Landing.PENDING, unconfirmed.landing(SIGNATURE))
 
         val otherNonce = SolanaSendLanding(scheduler(), plan()) { listOf(storedSend(OTHER_SIGNATURE, moved)) }
@@ -689,6 +690,7 @@ class SolanaSendTest {
         server.enqueue(nonceAnswer(moved))
         server.enqueue(noStatus)
         server.enqueue(noStatus)
+        server.enqueue(emptyHistory)
         assertEquals(Landing.PENDING, otherNonce.landing(SIGNATURE))
     }
 
@@ -734,7 +736,86 @@ class SolanaSendTest {
         server.enqueue(nonceAnswer(moved))
         server.enqueue(noStatus)
         server.enqueue(noStatus)
+        server.enqueue(emptyHistory)
         assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+    }
+
+    /**
+     * #3359: a transaction Lumio did not store used the send's nonce. The chain shows it: it touched the nonce account and names the send's nonce
+     * value as its recent blockhash, so the send is no longer pending. A later transaction of the moved nonce is not the one that took it.
+     */
+    @Test
+    fun aTransactionLumioDidNotStoreThatUsedTheNonceMakesTheSendNoLongerPending() = runBlocking {
+        val moved = ByteArray(32) { 9 }
+        val watch = SolanaSendLanding(scheduler(), plan())
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        enqueueNonceHistory(THIRD_SIGNATURE to moved, OTHER_SIGNATURE to blockhash)
+        assertEquals(Landing.TAKEN, watch.landing(SIGNATURE))
+    }
+
+    /**
+     * #3359: the send's own landing moves the nonce too, and a status read can miss it. The chain shows the send itself used the nonce, so it is
+     * not "no longer pending": it stays pending, as does a send whose nonce history names its value nowhere.
+     */
+    @Test
+    fun theSendItselfUsingTheNonceDoesNotReadAsNoLongerPending() = runBlocking {
+        val moved = ByteArray(32) { 9 }
+        for (history in listOf(listOf(THIRD_SIGNATURE to moved, SIGNATURE to blockhash), listOf(OTHER_SIGNATURE to moved))) {
+            val watch = SolanaSendLanding(scheduler(), plan())
+            server.enqueue(nonceAnswer(moved))
+            server.enqueue(noStatus)
+            assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+
+            server.enqueue(nonceAnswer(moved))
+            server.enqueue(noStatus)
+            server.enqueue(noStatus)
+            enqueueNonceHistory(*history.toTypedArray())
+            assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+        }
+    }
+
+    /**
+     * #3359: a nonce history that cannot be read decides nothing. The read throws, and the watch counts a failed read as pending
+     * (SendArrivalsTest.aFailedReadCountsAsPendingAndIsReadAgain).
+     */
+    @Test
+    fun aNonceHistoryThatCannotBeReadDoesNotEndTheSend() = runBlocking {
+        val moved = ByteArray(32) { 9 }
+        val watch = SolanaSendLanding(scheduler(), plan())
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        server.enqueue(answer("""[{"signature":"$OTHER_SIGNATURE","slot":5,"err":null,"blockTime":null}]"""))
+        server.enqueue(answer("null"))
+        assertFailsWith<ProviderError> { watch.landing(SIGNATURE) }
+        Unit
+    }
+
+    /**
+     * The nonce account's history as `getSignaturesForAddress` and then `getTransaction` answer it, newest first: each of [uses] is a signature and the
+     * recent blockhash its message names.
+     */
+    private fun enqueueNonceHistory(vararg uses: Pair<String, ByteArray>) {
+        val nonceAddress = Base58.encode(SolanaNonce.accountOf(sender))
+        server.enqueue(answer(uses.joinToString(",", "[", "]") { (signature, _) -> """{"signature":"$signature","slot":5,"err":null,"blockTime":null}""" }))
+        for ((signature, nonce) in uses) {
+            server.enqueue(
+                answer(
+                    """{"slot":5,"blockTime":null,"meta":{"err":null,"fee":5000,"preBalances":[1],"postBalances":[1],"loadedAddresses":null},""" +
+                        """"transaction":{"message":{"accountKeys":["$nonceAddress"],"recentBlockhash":"${Base58.encode(nonce)}"},"signatures":["$signature"]}}""",
+                ),
+            )
+        }
     }
 
     @Test
@@ -770,6 +851,9 @@ class SolanaSendTest {
         """{"context":{"slot":1},"value":{"data":["${Base64.getEncoder().encodeToString(nonceAccount(sender, nonce))}","base64"],""" +
             """"owner":"11111111111111111111111111111111","lamports":1,"executable":false,"rentEpoch":0,"space":80}}""",
     )
+
+    /** A nonce account history that names no transaction. */
+    private val emptyHistory = answer("[]")
 
     private val noStatus = answer("""{"context":{"slot":1},"value":[null]}""")
 
@@ -836,5 +920,6 @@ class SolanaSendTest {
         const val BLOCKHASH = "3K2oo9odsrvknS7gMzJ4eLBnjd3UG14yPuJc8DiviJqY"
         val SIGNATURE = "B".repeat(88)
         val OTHER_SIGNATURE = "C".repeat(88)
+        val THIRD_SIGNATURE = "D".repeat(88)
     }
 }
