@@ -37,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import app.lumio.ui.kit.ClearAirChangePercent
 import app.lumio.ui.kit.ClearAirEyebrow
+import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRefreshBox
 import app.lumio.ui.kit.ClearAirRow
@@ -140,7 +141,7 @@ fun WalletsScreen(
                     }
                 }
                 item(key = "pair") {
-                    ClearAirTextAction(text = "Pair Another Wallet", onClick = onPair, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+                    ClearAirTextAction(text = "Pair Another Wallet", onClick = onPair, icon = ClearAirGlyph.PLUS, modifier = Modifier.padding(start = ClearAirSpacing.gutter + 6.dp))
                 }
                 item(key = "caption") {
                     Text(
