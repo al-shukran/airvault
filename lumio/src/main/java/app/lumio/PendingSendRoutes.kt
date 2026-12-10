@@ -18,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
+import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.YOUR_ACCOUNT
@@ -48,6 +49,26 @@ import kotlinx.coroutines.withContext
 
 /** The words of Pending Send when the send's attempts do not hold what the screen shows, such as an attempt stored before they were kept. */
 internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this send."
+
+/**
+ * The words of Pending Send when it cannot be opened for any other reason: its account or its network is not in the wallet's settings any more, or the
+ * vault could not be read. They say nothing about the attempts, which may be intact (DeepSeek review of #3363, lane B).
+ */
+internal const val PENDING_FAILED = "Lumio could not open this send."
+
+/**
+ * The name of a send's recipient on Pending Send and the line under it, from its [notes]: an Address Book entry's name over "Address book", an own
+ * account's name over "Your account", or neither when nothing names it (frames pend-eth and us-pend-eth).
+ */
+internal fun recipientOf(notes: AddressNotes?): Pair<String?, String?> {
+    val entry = notes?.entry
+    val own = notes?.internal
+    return when {
+        entry != null -> entry.plainName() to EvmPendingSend.ADDRESS_BOOK
+        own != null -> own.plainName() to YOUR_ACCOUNT
+        else -> null to null
+    }
+}
 
 private const val NO_BROWSER = "No browser can open the explorer."
 
@@ -105,20 +126,15 @@ internal fun PendingSendRoute(
                 endedRow(vault, ready.from, chain, attempts)?.let { return@runCatching PendingLoad.Ended(it) }
                 val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
                 if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching PendingLoad.Used(nonce)
-                val notes = addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook)
-                val entry = notes?.entry
-                val own = notes?.internal
-                val view = EvmPendingSend.viewOf(
-                    attempts = attempts,
-                    chain = chain,
-                    ownName = fromNameOf(ready),
-                    recipientName = entry?.plainName() ?: own?.plainName(),
-                    recipientLine = if (entry != null) EvmPendingSend.ADDRESS_BOOK else own?.let { YOUR_ACCOUNT },
-                    blocksTake = blocksTakeOrNull(reads, chain),
-                    nowMs = System.currentTimeMillis(),
-                )
+                val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
+                val blocksTake = blocksTakeOrNull(reads, chain)
+                val view = try {
+                    EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis())
+                } catch (e: IllegalArgumentException) {
+                    return@runCatching PendingLoad.Failed(PENDING_UNREADABLE)
+                }
                 PendingLoad.Ready(view, chain)
-            }.getOrElse { PendingLoad.Failed(PENDING_UNREADABLE) }
+            }.getOrElse { PendingLoad.Failed(PENDING_FAILED) }
         }
     }
     fun openExplorer(url: String) {

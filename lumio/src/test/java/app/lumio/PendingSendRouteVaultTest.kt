@@ -8,6 +8,9 @@ import androidx.compose.ui.test.printToString
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.core.model.AccountId
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
+import app.lensly.app.InternalAccount
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.testVaultGate
@@ -166,6 +169,24 @@ class PendingSendRouteVaultTest {
         val other = openedRowOf("0x" + "33".repeat(32))
         opened.vault.txs.put(listOf(other))
         assertEquals(sendTxid, endedRow(opened.vault, from, sepolia, attempts)?.hash)
+    }
+
+    @Test
+    fun aSendOnANetworkThatIsOffSaysLumioCouldNotOpenItNotThatItsAttemptsAreUnreadable() {
+        val opened = openVaultWithPendingSend()
+        runBlocking { EvmSettingsStore.write(opened.vault.session, settings().copy(enabled = emptySet())) }
+        showRoute(opened)
+
+        awaitText("Lumio could not open this send.")
+        assertEquals(0, compose.onAllNodesWithText("Lumio cannot show the attempts of this send.").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun theRecipientIsNamedByTheAddressBookOrAsAnOwnAccount() {
+        val entry = AddressBookEntry(id = "bob", address = send.to, name = "Bob", label = null)
+        assertEquals("Bob" to "Address book", recipientOf(AddressNotes(internal = null, entry = entry)))
+        assertEquals("Art 1" to "Your account", recipientOf(AddressNotes(internal = InternalAccount(displayName = "Art 1", autoName = "Ethereum 1", label = null), entry = null)))
+        assertEquals(null to null, recipientOf(null))
     }
 
     private fun openedRowOf(hash: String): LumioTx = row(hash, TxStatus.CONFIRMED)
