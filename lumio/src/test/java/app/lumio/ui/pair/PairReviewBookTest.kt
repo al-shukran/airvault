@@ -65,6 +65,11 @@ class PairReviewBookTest {
         compose.onNodeWithText(AddressGroups.group(ATTACKER)).assertExists()
         compose.onNodeWithText("Was").assertExists()
         compose.onNodeWithText(AddressGroups.group(storedDeposit.address)).assertExists()
+        // The new address is the entry's own, above "Was"; the old one is under "Was", inside the Changed section.
+        val changedEntry = listOf(AddressGroups.group(ATTACKER), "Was", AddressGroups.group(storedDeposit.address), "NEW · 1").map { text ->
+            compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue("new address, then Was, then the old address, then NEW: $changedEntry", changedEntry.zipWithNext().all { (a, b) -> a < b })
         compose.onNodeWithText("Landlord").assertExists()
         compose.onNodeWithText(AddressGroups.group(added.address)).assertExists()
         compose.onNodeWithText("Cold storage").assertExists()

@@ -226,7 +226,7 @@ private fun BookSections(book: BookDiff) {
 
 /**
  * A list of Address Book entries under [title], its eyebrow in [eyebrowColor]: each entry 12 dp above and below, with a hairline above every entry but the
- * first, its name, its network, and its full address 10 dp under them, all in ink2 when the entry is [removed]; then the [notes] of its place in the list.
+ * first, its name, its network, and its full address 10 dp under them, the address all in ink2 when the entry is [removed]; then the [notes] of its place in the list.
  */
 @Composable
 private fun BookSection(
