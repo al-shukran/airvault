@@ -45,6 +45,10 @@ data class TxAsset(val contract: String?, val symbol: String, val name: String, 
  * fee. [counterparty] is the other address, or null for a self transfer. [inputData] is the EVM input data as hex, and [memo] is that data as text
  * when it is printable text. [confirmations] is the depth at which the network reported the transaction, and [blockNumber] is the height of the block that
  * holds it, null while it is not in a block yet. [spam] is set by the spam heuristic, not by a provider.
+ *
+ * Algorand only: [txType] is the indexer's type of a transaction that moved no coin of the account (`appl`, `acfg`, `afrz`, `keyreg` and others), and
+ * null for a payment or an asset transfer. [rekeyTo] is the address that controls the account from this transaction on, and [closeTo] the address that
+ * the account's remaining balance of the asset went to when this transaction closed it out.
  */
 @Serializable
 data class LumioTx(
@@ -64,6 +68,9 @@ data class LumioTx(
     val inputData: String?,
     val memo: String?,
     val spam: Boolean = false,
+    val txType: String? = null,
+    val rekeyTo: String? = null,
+    val closeTo: String? = null,
 ) {
     init {
         require(amount.signum() >= 0) { "An amount is not negative." }

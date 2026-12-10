@@ -26,6 +26,7 @@ import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.export.accountSteps
 import app.lensly.app.export.keyExport
+import app.lensly.app.isolated
 import app.lensly.app.testVaultGate
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.ur.AlgoSignatureEncoder
@@ -34,6 +35,7 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateOutcome
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -114,6 +116,7 @@ class AlgorandCancelRouteVaultTest {
     private val recipient = ByteArray(32) { 0x42 }
     private val requestId = ByteArray(16) { 7 }
     private val sendTxid = "S".repeat(52)
+    private val replaceTxid = "R".repeat(52)
     private val params = AlgorandSuggestedParams(
         genesisId = "testnet-v1.0",
         genesisHash = java.util.Base64.getDecoder().decode(GENESIS_HASH),
@@ -187,6 +190,27 @@ class AlgorandCancelRouteVaultTest {
         compose.onAllNodesWithText("Try Again").assertCountEquals(0)
         assertEquals(1, posts.get())
         assertEquals(listOf(AttemptKind.SEND), runBlocking { opened.vault.attempts.attempts(opened.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3360: a send placed in the pending send's lease is stored as its REPLACE attempt. The route's review names that send, the newest attempt that is
+     * not a cancel: its amount, and its recipient with the name the wallet gives that address, not the first send's.
+     */
+    @Test
+    fun theReviewAfterALeaseSendNamesTheNewestAttempt() {
+        val opened = openVaultWithPendingSend()
+        val first = runBlocking { opened.vault.attempts.attempts(opened.sendId) }.single()
+        runBlocking {
+            opened.vault.attempts.recordBroadcast(
+                opened.sendId, address, ALGORAND_TESTNET, replaceTxid, BigInteger.valueOf(2_000L), first.slot, AttemptKind.REPLACE,
+                amount = BigInteger.valueOf(3_000_000L), asset = first.asset, recipient = address, feeDetail = AttemptFeeDetail.Algorand,
+            )
+        }
+        showRoute(opened)
+
+        awaitText("Cancel Your 3 ALGO Send?")
+        awaitText("To ${groupAddress(address)} · ${isolated("Algo 0")}")
+        compose.onAllNodesWithText("Cancel Your 1 ALGO Send?").assertCountEquals(0)
     }
 
     @Test
@@ -312,7 +336,7 @@ class AlgorandCancelRouteVaultTest {
             request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
                 """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$ROUND,"fee":0,"min-fee":1000}""",
             ).build()
-            request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
+            request.target == "/v2/transactions/pending/$sendTxid" || request.target == "/v2/transactions/pending/$replaceTxid" -> MockResponse.Builder().body(
                 if (sendConfirmed) """{"pool-error":"","confirmed-round":$ROUND}""" else """{"pool-error":""}""",
             ).build()
             request.method == "POST" && request.target == "/v2/transactions" -> {

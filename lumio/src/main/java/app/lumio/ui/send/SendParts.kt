@@ -1,6 +1,7 @@
 package app.lumio.ui.send
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -8,9 +9,11 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -26,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -205,6 +210,8 @@ internal fun SendFactRow(
     padTop: Dp = 9.dp,
     padBottom: Dp = 9.dp,
     onClick: (() -> Unit)? = null,
+    detail: String? = null,
+    onChange: (() -> Unit)? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val base = if (text) ClearAirType.rowTitle.copy(fontSize = 14.sp, lineHeight = 20.sp) else ClearAirType.rowValue.copy(fontSize = 13.5.sp)
@@ -246,6 +253,20 @@ internal fun SendFactRow(
                 )
             }
             if (onClick != null) ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink, size = 18.dp)
+        }
+        // A line under the value that says where it comes from, and the Change link of a value the owner can change from the review (#3320).
+        detail?.let {
+            Text(text = it, style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth().padding(top = 1.dp))
+        }
+        onChange?.let { change ->
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    text = "Change",
+                    style = ClearAirType.button.copy(textDecoration = TextDecoration.Underline),
+                    color = palette.ink,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = change).heightIn(min = ClearAirSpacing.touchTarget).wrapContentHeight(),
+                )
+            }
         }
         note?.let {
             Text(

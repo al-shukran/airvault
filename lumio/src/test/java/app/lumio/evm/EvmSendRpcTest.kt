@@ -414,7 +414,7 @@ class EvmSendRpcTest {
         answers["eth_getTransactionCount"] = "\"0x8\""
 
         assertEquals(Landing.PENDING, runBlocking { watch.landing(HASH) })
-        assertEquals(Landing.REFUSED, runBlocking { watch.landing(HASH) })
+        assertEquals(Landing.DROPPED, runBlocking { watch.landing(HASH) })
     }
 
     @Test
@@ -471,7 +471,7 @@ class EvmSendRpcTest {
 
         assertEquals(Landing.PENDING, runBlocking { watch.landing(HASH) })
         assertEquals(emptyList<String>(), dropped.toList())
-        assertEquals(Landing.REFUSED, runBlocking { watch.landing(HASH) })
+        assertEquals(Landing.DROPPED, runBlocking { watch.landing(HASH) })
         assertEquals(listOf(HASH), dropped.toList())
     }
 

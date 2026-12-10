@@ -4,6 +4,8 @@ import app.lensly.core.algorand.AlgorandAccount
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.AlgorandAccountTxs
+import app.lumio.data.provider.AlgorandTxPage
 import app.lumio.data.provider.AsaAssetInfo
 import app.lumio.data.provider.AsaHolding
 import app.lumio.data.provider.AsaHoldings
@@ -248,5 +250,63 @@ class AlgorandAlgodTest {
     @Test
     fun theCatalogListsTheAlgorandProvider() {
         assertEquals(listOf("algorand"), ProviderCatalog.algorandProviders().map { it.id })
+    }
+
+    /** The provider with the testnet indexer set to the local server. */
+    private fun indexerProvider() = AlgorandAlgod(mapOf("testnet" to localBase()), mapOf("testnet" to localBase()))
+
+    private fun history(body: String, next: String? = null): AlgorandTxPage {
+        server.enqueue(MockResponse.Builder().body(body).build())
+        return runBlocking { indexerProvider().execute(AlgorandAccountTxs(ALGORAND_TESTNET, address, next), cfg, http) }
+    }
+
+    private val other = AlgorandAccount.addressOf(ByteArray(32) { 9 })
+    private val txid = "Q".repeat(52)
+
+    private fun payJson(extra: String = "", payment: String = """{"amount":5,"close-amount":0,"receiver":"$other"}""") =
+        """{"id":"$txid","tx-type":"pay","sender":"$address","fee":1000,"round-time":1700000000,"confirmed-round":12,""" +
+            """"payment-transaction":$payment$extra}"""
+
+    @Test
+    fun aHistoryPageIsTheIndexersListWithItsRoundAndNextToken() {
+        val tx = payJson(""","note":"aGk=","rekey-to":"$other"""")
+        val page = history("""{"current-round":20,"next-token":"tok","transactions":[$tx]}""", next = "abc")
+        assertEquals(20L, page.currentRound)
+        assertEquals("tok", page.nextToken)
+        val read = page.txs.single()
+        assertEquals(txid, read.id)
+        assertEquals(BigInteger.valueOf(5), read.payment?.amount)
+        assertEquals(other, read.payment?.receiver)
+        assertEquals(other, read.rekeyTo)
+        assertEquals("hi", read.note?.decodeToString())
+        assertEquals("/v2/accounts/$address/transactions?limit=50&next=abc", server.takeRequest().target)
+    }
+
+    @Test
+    fun anAssetTransferAndAnInnerTransactionAreRead() {
+        val inner = """{"tx-type":"axfer","sender":"$other","fee":0,"round-time":1700000000,"confirmed-round":12,""" +
+            """"asset-transfer-transaction":{"amount":7,"asset-id":31566704,"close-amount":0,"receiver":"$address"}}"""
+        val tx = payJson(""","inner-txns":[$inner]""")
+        val page = history("""{"current-round":20,"transactions":[$tx]}""")
+        val child = page.txs.single().inner.single()
+        assertEquals(null, child.id)
+        assertEquals(31566704UL, child.assetTransfer?.assetId)
+        assertEquals(null, page.nextToken)
+    }
+
+    @Test
+    fun aMissingFieldFailsTheWholePage() {
+        val broken = listOf(
+            payJson().replace(""""fee":1000,""", ""),
+            payJson().replace(""""round-time":1700000000,""", ""),
+            payJson().replace(""""id":"$txid",""", ""),
+            payJson(payment = """{"close-amount":0,"receiver":"$other"}"""),
+            payJson(payment = """{"amount":5,"receiver":"$other","close-remainder-to":"$other"}"""),
+            payJson().replace(""""payment-transaction":""", """"x":"""),
+        )
+        for (tx in broken) {
+            assertFailsWith<ProviderError> { history("""{"current-round":20,"transactions":[$tx]}""") }
+        }
+        assertFailsWith<ProviderError> { history("""{"transactions":[]}""") }
     }
 }

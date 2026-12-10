@@ -80,6 +80,25 @@ class AlgorandCancelTest {
         assertFailsWith<IllegalArgumentException> { build(attempts, at, landing) }.message.orEmpty()
 
     /**
+     * #3360: a send placed in the pending send's lease is stored as the send's REPLACE attempt. The cancel review names the newest attempt that is not a
+     * cancel, the transaction the cancel competes with (as #3253 decided): its amount, recipient, number and fee, not the first send's.
+     */
+    @Test
+    fun theReviewOfACancelAfterALeaseSendNamesTheNewestAttemptThatIsNotACancel() {
+        val other = AlgoAddress.encode(ByteArray(32) { 6 })
+        val replace = attempt(index = 1, plannedFee = BigInteger.valueOf(2_000L))
+            .copy(kind = AttemptKind.REPLACE, amount = BigInteger.valueOf(3_000_000L), recipient = other)
+        val attempts = listOf(attempt(), replace, attempt(index = 2, plannedFee = BigInteger.valueOf(5_000L)))
+
+        val copy = AlgorandCancel.copyOf(build(attempts), attempts, SendAccountName("Algo 0", null), null, "Algorand Testnet")
+
+        assertEquals("3 ALGO", copy.amount)
+        assertEquals(other, copy.recipient)
+        assertEquals(2, copy.attempt)
+        assertEquals("0.002 ALGO", copy.sendFeeText)
+    }
+
+    /**
      * The code page's "Lensly shows" line names no account (#3155): an Auto-Name is no evidence of the name Lensly shows, and a Display Name the pairing
      * carries can be renamed on Lensly after the pairing. Lumio's own lines name the account by the carried name, else its Auto-Name (#3159).
      */

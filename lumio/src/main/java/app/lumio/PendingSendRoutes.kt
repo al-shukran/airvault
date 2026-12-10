@@ -59,15 +59,16 @@ internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this 
 internal const val PENDING_FAILED = "Lumio could not open this send."
 
 /**
- * The name of a send's recipient on Pending Send and the line under it, from its [notes]: an Address Book entry's name over "Address book", an own
- * account's name over "Your account", or neither when nothing names it (frames pend-eth and us-pend-eth).
+ * The name of a send's recipient on Pending Send and the line under it, from its [notes]: an own account's name over "Your account", else an Address
+ * Book entry's name over "Address book", or neither when nothing names it (frames pend-eth and us-pend-eth). An own account comes first, as on the
+ * transaction page.
  */
 internal fun recipientOf(notes: AddressNotes?): Pair<String?, String?> {
     val entry = notes?.entry
     val own = notes?.internal
     return when {
-        entry != null -> entry.plainName() to EvmPendingSend.ADDRESS_BOOK
         own != null -> own.plainName() to YOUR_ACCOUNT
+        entry != null -> entry.plainName() to EvmPendingSend.ADDRESS_BOOK
         else -> null to null
     }
 }
@@ -119,7 +120,7 @@ internal fun PendingSendRoute(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { reading++ } }
     val hidden = !display.showAssets
-    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, chainId, sendId, reading, hidden) {
+    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, mode, chainId, sendId, reading, hidden) {
         if (reading == 0) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -240,7 +241,7 @@ internal suspend fun endedRow(vault: LumioVault, from: String, chain: EvmChain, 
  * Whether a confirmed transaction of [from] on [chain] already uses [nonce]: its confirmed transaction count is above it. False when the count cannot be
  * read, so the page then shows the attempts as the history holds them.
  */
-private suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean = try {
+internal suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean = try {
     reads.nonce(chain, from, pending = false, Priority.FOREGROUND) > nonce
 } catch (e: CancellationException) {
     throw e
