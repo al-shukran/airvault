@@ -551,6 +551,29 @@ class BitcoinReviewTest {
         assertEquals("0x00400002, replace-by-fee on, relative lock 17 minutes", review.sequenceRow(3))
     }
 
+    /** The longest time lock wins over an earlier, shorter one (#3333): the first time lock alone would read 17 minutes, input 1. */
+    @Test
+    fun twoDifferentTimeLocksNameTheLongest() {
+        val review = lockedReview(2L, 0x00400002L, 0x0040FFFFL)
+        assertEquals(listOf(Danger.CAUTION to lockText("388 days, 8 hours, 32 minutes", 2)), review.relativeLocks().map { it.level to it.message })
+    }
+
+    /** A relative lock on an input this wallet does not sign holds the transaction back too, so it is named (#3333). */
+    @Test
+    fun aRelativeLockOnAnInputTheWalletDoesNotSignIsACaution() {
+        val review = reviewOf(
+            request(feeSats = 10_000L).copy(
+                version = 2L,
+                inputs = listOf(
+                    BtcReviewInput(0, OutPoint(first.txid, 0L), 10_000L, true, owned, FINAL_SEQUENCE),
+                    BtcReviewInput(1, OutPoint(first.txid, 1L), 10_000L, true, owned, 0xFFFFFFFDL),
+                    BtcReviewInput(2, OutPoint(first.txid, 2L), 10_000L, true, ownerPath = null, sequence = 0x0000FFFFL),
+                ),
+            ),
+        )
+        assertEquals(listOf(Danger.CAUTION to lockText("65535 blocks", 2)), review.relativeLocks().map { it.level to it.message })
+    }
+
     @Test
     fun equalLocksNameTheFirstInput() {
         val review = lockedReview(2L, 0x0000000AL, 0x0000000AL, 0x00400004L, 0x00400004L)
