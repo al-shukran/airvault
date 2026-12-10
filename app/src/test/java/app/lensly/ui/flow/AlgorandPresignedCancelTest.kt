@@ -115,7 +115,7 @@ class AlgorandPresignedCancelTest {
 
     /**
      * The cancel's own review shows only its cancel-shape caution (#3233 review: a second transaction's own warnings are shown too), and the banner
-     * sentence takes its place; the send keeps its own lease caution.
+     * sentence takes its place. The send, on Lumio's window of 1,000 rounds, shows no lease caution (#2798).
      */
     @Test
     fun everyWarningOfTheCancelsOwnReviewIsShown() {
@@ -125,7 +125,7 @@ class AlgorandPresignedCancelTest {
         val own = assertIs<AlgorandRequestCheck.Result.Ok>(AlgorandRequestCheck.check(cancelRequest, listOf(account))).review.toReview().warnings
 
         assertEquals(listOf("algorand.cancel"), own.map { it.code })
-        assertEquals(listOf("algorand.lease", AlgorandCancelShape.WARNING_CODE), ready.review.warnings.map { it.code })
+        assertEquals(listOf(AlgorandCancelShape.WARNING_CODE), ready.review.warnings.map { it.code })
     }
 
     /** One approval signs the send and its cancel with the account's key, in one answer: both signatures verify against their own bytes. */

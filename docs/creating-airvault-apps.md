@@ -368,7 +368,7 @@ Minimum warnings each app must raise when the field exists in its chain. Sources
 |---|---|---|
 | Algorand `rekey-to` set (not to sender) | DANGER | <https://dev.algorand.co/concepts/transactions/reference/> |
 | Algorand `close-to` set | DANGER | same |
-| Algorand `lease` set | CAUTION | same |
+| Algorand `lease` set, valid window (`lastValid - firstValid`) above 1,000 rounds (#2798) | CAUTION | same |
 | ASA with clawback or freeze address | CAUTION | <https://dev.algorand.co/concepts/assets/asset-operations/> |
 | EVM `approve` with unlimited value | DANGER | <https://eips.ethereum.org/EIPS/eip-20> |
 | ERC-721/1155 `setApprovalForAll(true)` | DANGER | <https://eips.ethereum.org/EIPS/eip-721> |
@@ -681,7 +681,7 @@ Examples from the research (sources inline):
 | Algorand | `algorand.note` | MemoBytes | up to 1024 bytes; shown as text only if valid UTF-8 <https://dev.algorand.co/concepts/transactions/reference/> |
 | Algorand | `algorand.closeTo` | AddressField, DANGER | closes the account <https://dev.algorand.co/concepts/transactions/reference/> |
 | Algorand | `algorand.rekeyTo` | AddressField, DANGER | hands signing authority to another address; same page |
-| Algorand | `algorand.lease` | MemoBytes(fixedLength 32), CAUTION | blocks duplicate txns until `lastValid`; same page |
+| Algorand | `algorand.lease` | MemoBytes(fixedLength 32), CAUTION above a 1,000-round valid window (#2798) | blocks duplicate txns until `lastValid`; same page |
 | Solana | `solana.memo` | MemoText(UTF-8) | invalid UTF-8 fails; length bounded by compute (566 single-byte chars as of v1.5.1) <https://www.solana-program.com/docs/memo> |
 | Solana | `fee.cuPrice`, `fee.cuLimit` | FeeParam ComputeBudget instructions `setComputeUnitPrice` and `setComputeUnitLimit` (<https://github.com/solana-program/compute-budget/blob/main/idl.json>). A blockhash is accepted for processing only within 150 slots (`MAX_PROCESSING_AGE`, <https://github.com/anza-xyz/solana-sdk/blob/master/clock/src/lib.rs>) |
 | EVM | `fee.maxFeePerGas`, `fee.maxPriorityFeePerGas`, `fee.gasLimit` | FeeParam | EIP-1559 <https://eips.ethereum.org/EIPS/eip-1559> |
