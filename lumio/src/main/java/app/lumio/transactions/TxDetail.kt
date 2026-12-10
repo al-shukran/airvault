@@ -21,8 +21,8 @@ import java.math.BigDecimal
 
 /**
  * Everything the detail screen shows about one transaction: the transaction itself, its value in dollars, its comment, its chain, its fee as text, its
- * explorer link when one is on file, the reasons that the spam heuristic gives for hiding it, as words, and, while an EVM transaction is pending, the stored
- * attempt that broadcast it.
+ * explorer link when one is on file, the reasons that the spam heuristic gives for hiding it, as words, and, while an EVM or Bitcoin transaction is pending,
+ * the stored attempt that broadcast it.
  */
 data class TxDetail(
     val tx: LumioTx,
@@ -37,9 +37,10 @@ data class TxDetail(
 
 /**
  * The attempt of a pending transaction as the detail screen shows it: its number among its send's attempts, the attempts its send has, its max fee as text such
- * as "0.0000504 ETH", and its max fee per gas in gwei, such as "2.4", when the attempt holds it. [sendId] is its send's ID, which the cancel opens with.
+ * as "0.0000504 ETH", and its max fee per gas in gwei, such as "2.4", when the attempt holds it. [sendId] is its send's ID, which the cancel opens with,
+ * and [account] the account the attempt was sent from, as the store holds it (a Bitcoin account's first receive address).
  */
-data class PendingAttempt(val number: Int, val attempts: Int, val maxFee: String, val gwei: String?, val sendId: String? = null)
+data class PendingAttempt(val number: Int, val attempts: Int, val maxFee: String, val gwei: String?, val sendId: String? = null, val account: String? = null)
 
 /** The detail of the transaction [txId] of [account] in [vault], or null when the store does not hold it. */
 internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: String, txId: String): TxDetail? {
@@ -54,7 +55,8 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
         isCustomToken = { network, contract -> CustomTokenStore.holds(owned, network, contract) },
     )
     val reasons = spam.reasons(tx, vault.txs.counterparties(account))
-    val attempt = if (tx.status == TxStatus.PENDING && chain != null) vault.attempts.attemptOf(tx.hash)?.let { pendingAttemptOf(it, tx.network, chain) } else null
+    val symbol = attemptSymbolOf(tx.network, chain)
+    val attempt = if (tx.status == TxStatus.PENDING && symbol != null) vault.attempts.attemptOf(tx.hash)?.let { pendingAttemptOf(it, tx.network, symbol) } else null
     return TxDetail(
         tx = tx,
         usd = price?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
@@ -74,13 +76,23 @@ internal fun feeText(tx: LumioTx, chain: EvmChain?): String? {
     return "${Amounts.format(fee, TxStore.feeDecimals(tx.network))} $symbol".trim()
 }
 
-/** The pending attempt [found] names, on [network] and [chain]. Its max fee is the planned fee: the gas limit times the max fee per gas. */
-internal fun pendingAttemptOf(found: AttemptOfTx, network: NetworkId, chain: EvmChain): PendingAttempt = PendingAttempt(
+/**
+ * The fee coin of a pending transaction on [network] whose page shows its stored attempt, with its Pending Send card: BTC on Bitcoin, and the coin of
+ * [chain] on an EVM chain. Null on other chains, whose page shows no attempt.
+ */
+internal fun attemptSymbolOf(network: NetworkId, chain: EvmChain?): String? = if (network.isBtc) "BTC" else chain?.symbol
+
+/**
+ * The pending attempt [found] names, on [network], whose fee coin is [symbol]. Its max fee is the planned fee: on an EVM chain the gas limit times the max
+ * fee per gas, and on Bitcoin the fee the attempt pays.
+ */
+internal fun pendingAttemptOf(found: AttemptOfTx, network: NetworkId, symbol: String): PendingAttempt = PendingAttempt(
     number = found.attempt.index + 1,
     attempts = found.attempts,
-    maxFee = EvmFormat.amount(found.attempt.plannedFee, TxStore.feeDecimals(network), chain.symbol),
+    maxFee = EvmFormat.amount(found.attempt.plannedFee, TxStore.feeDecimals(network), symbol),
     gwei = found.attempt.maxFeePerGas?.let { EvmAdvanced.gwei(it) },
     sendId = found.attempt.sendId,
+    account = found.attempt.account,
 )
 
 /** The explorer page of [tx], or null when no explorer is on file for its chain. */

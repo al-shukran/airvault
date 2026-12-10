@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.junit.Test
 
-/** The cancel that each chain's Cancel This Send row opens (#2802): from the transaction page, and from the Algorand sent screen. */
+/** The cancel that each chain's Cancel This Send row opens (#2802): from the transaction page (EVM, Bitcoin), and from the Algorand sent screen. */
 class CancelRouteOfTest {
     private val attempt = PendingAttempt(number = 1, attempts = 1, maxFee = "0.0000504 ETH", gwei = "2.4", sendId = "the-send")
 
@@ -51,7 +51,16 @@ class CancelRouteOfTest {
     @Test
     fun aTransactionPageOfAChainWithNoCancelOpensNothing() {
         assertNull(cancelRouteOf("w1", tx(NetworkId(Networks.SOL_MAINNET, testnet = false), "So1ana"), attempt, "the-send"))
-        assertNull(cancelRouteOf("w1", tx(NetworkId(Networks.BTC_MAINNET, testnet = false), "bc1qaccount"), attempt, "the-send"))
+    }
+
+    @Test
+    fun aBitcoinTransactionPageOpensTheBitcoinCancelOfTheAccountThatSentTheAttempt() {
+        val btc = NetworkId(Networks.BTC_MAINNET, testnet = false)
+        // The page's row is a change address of the account; the attempt names the account by its first receive address.
+        val sent = attempt.copy(account = "bc1qreceive0")
+
+        assertEquals(LumioRoute.btcCancel("w1", AccountId.of(Networks.BTC_MAINNET, "bc1qreceive0"), "the-send"), cancelRouteOf("w1", tx(btc, "bc1qchange7"), sent, "the-send"))
+        assertNull(cancelRouteOf("w1", tx(btc, "bc1qchange7"), attempt, "the-send"))
     }
 
     private val funds = AlgorandFunds(

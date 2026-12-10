@@ -10,9 +10,13 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.evm.EvmChain
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.junit.Test
 
-/** The figures that a pending transaction's card and rows show, read from its stored attempt: its number, its send's count, its max fee and its gwei. */
+/**
+ * The figures that a pending transaction's card and rows show, read from its stored attempt: its number, its send's count, its max fee, its gwei, and the send
+ * and account its cancel opens with.
+ */
 class PendingAttemptTest {
     private val chain = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
     private val network = NetworkId(Networks.evm(1), testnet = false)
@@ -32,15 +36,43 @@ class PendingAttemptTest {
 
     @Test
     fun theOnlyAttemptOfASendIsAttemptOneWithItsFeeInEthAndGwei() {
-        val page = pendingAttemptOf(AttemptOfTx(attempt(0, BigInteger.valueOf(2_400_000_000L)), attempts = 1), network, chain)
+        val page = pendingAttemptOf(AttemptOfTx(attempt(0, BigInteger.valueOf(2_400_000_000L)), attempts = 1), network, chain.symbol)
 
         assertEquals(PendingAttempt(number = 1, attempts = 1, maxFee = "0.0000504 ETH", gwei = "2.4"), page)
     }
 
     @Test
     fun aLaterAttemptNamesItsOwnNumberAndTheCountOfItsSend() {
-        val page = pendingAttemptOf(AttemptOfTx(attempt(2, maxFeePerGas = null), attempts = 3), network, chain)
+        val page = pendingAttemptOf(AttemptOfTx(attempt(2, maxFeePerGas = null), attempts = 3), network, chain.symbol)
 
         assertEquals(PendingAttempt(number = 3, attempts = 3, maxFee = "0.0000504 ETH", gwei = null), page)
+    }
+
+    @Test
+    fun theAttemptShowsOnEvmAndBitcoinPagesOnly() {
+        assertEquals("ETH", attemptSymbolOf(network, chain))
+        assertEquals("BTC", attemptSymbolOf(NetworkId(Networks.BTC_MAINNET, testnet = false), null))
+        assertNull(attemptSymbolOf(NetworkId(Networks.ALGO_MAINNET, testnet = false), null))
+    }
+
+    @Test
+    fun aBitcoinAttemptShowsItsFeeInBtcAndKeepsItsSendAndAccountForTheCancel() {
+        val btc = NetworkId(Networks.BTC_MAINNET, testnet = false)
+        val attempt = SendAttempt(
+            index = 2,
+            kind = AttemptKind.REPLACE,
+            txid = "53ab6592" + "0".repeat(48) + "6015ba4c",
+            plannedFee = BigInteger.valueOf(1_974L),
+            sentAtMs = 1_000L,
+            status = AttemptStatus.PENDING,
+            chain = "bitcoin",
+            slot = AttemptSlot.Bitcoin(listOf("aa".repeat(32) + ":0")),
+            sendId = "the-send",
+            account = "bc1qk3account0",
+        )
+
+        val page = pendingAttemptOf(AttemptOfTx(attempt, attempts = 3), btc, "BTC")
+
+        assertEquals(PendingAttempt(number = 3, attempts = 3, maxFee = "0.00001974 BTC", gwei = null, sendId = "the-send", account = "bc1qk3account0"), page)
     }
 }
