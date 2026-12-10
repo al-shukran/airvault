@@ -132,6 +132,7 @@ import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.send.rememberSendOffline
+import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.canonicalAddress
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
@@ -674,6 +675,7 @@ internal fun SendRoute(
                 notes = mismatchNotes(amountText(now.send), toName),
                 detail = null,
                 primary = "Scan Again",
+                primaryIcon = ClearAirGlyph.SCAN,
                 onPrimary = { startScan(now.send, now.requestId, now.parts, now.cancel) },
                 secondary = "Cancel Send",
                 onSecondary = { step = SendStep.Declined(now.send) },

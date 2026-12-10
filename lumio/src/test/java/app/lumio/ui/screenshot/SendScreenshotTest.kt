@@ -24,6 +24,7 @@ import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Token
+import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChoice
@@ -537,6 +538,7 @@ class SendScreenshotTest {
             ),
             detail = null,
             primary = "Scan Again",
+            primaryIcon = ClearAirGlyph.SCAN,
             onPrimary = {},
             secondary = "Cancel Send",
             onSecondary = {},
