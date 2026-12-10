@@ -23,7 +23,7 @@ import app.lensly.app.EVM_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.YOUR_ACCOUNT
 import app.lensly.app.addressNotesOf
-import app.lensly.app.hasAddressLikeName
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.withAddressLikeReason
 import app.lensly.app.plainName
 import app.lensly.ui.navigation.GateRoutes
@@ -68,14 +68,15 @@ internal const val PENDING_FAILED = "Lumio could not open this send."
 /**
  * The name of a send's recipient on Pending Send and the line under it, from its [notes]: an own account's name over "Your account", else an Address
  * Book entry's name over "Address book", or neither when nothing names it (frames pend-eth and us-pend-eth). An own account comes first, as on the
- * transaction page.
+ * transaction page. The line says why first when the name shown stands in for one that looks like part of an address (#3386); a label or wallet name,
+ * which this card never shows, is not counted.
  */
 internal fun recipientOf(notes: AddressNotes?): Pair<String?, String?> {
     val entry = notes?.entry
     val own = notes?.internal
     return when {
-        own != null -> own.plainName() to withAddressLikeReason(YOUR_ACCOUNT, own.hasAddressLikeName())
-        entry != null -> entry.plainName() to withAddressLikeReason(EvmPendingSend.ADDRESS_BOOK, entry.hasAddressLikeName())
+        own != null -> own.plainName() to withAddressLikeReason(YOUR_ACCOUNT, isAddressLikeName(own.displayName))
+        entry != null -> entry.plainName() to withAddressLikeReason(EvmPendingSend.ADDRESS_BOOK, isAddressLikeName(entry.name))
         else -> null to null
     }
 }

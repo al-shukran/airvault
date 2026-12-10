@@ -12,6 +12,7 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
+import app.lumio.pair.PairedAccount
 import app.lumio.pair.PairedWallet
 import app.lumio.portfolio.PortfolioReads
 import app.lumio.transactions.EvmPendingSend
@@ -148,6 +149,44 @@ class AddressLikeNameReasonTest {
         val line = activityLineOf(item, party = null, addressLike = true, zone = utc, nowMs = null, dayHeaders = false)
         val before = activityLineOf(item, party = null, addressLike = false, zone = utc, nowMs = null, dayHeaders = false)
         assertEquals(reasoned(before.detail), line.detail)
+    }
+
+    // DeepSeek review of #3415, lane B: a row says why only when a name it would show is dropped, never for a label, wallet name or entry it does not show.
+    @Test
+    fun aLineSaysNothingOfANameItDoesNotShow() {
+        // Pending Send shows the account's name or the entry's name, and never a label or a wallet name.
+        assertEquals("Your account", recipientOf(AddressNotes(named.copy(label = ADDRESS_LIKE), null)).second)
+        assertEquals("Your account", recipientOf(AddressNotes(named.copy(walletName = ADDRESS_LIKE), null)).second)
+        assertEquals(EvmPendingSend.ADDRESS_BOOK, recipientOf(AddressNotes(null, plain.copy(label = ADDRESS_LIKE))).second)
+        // The transaction page's other side shows the entry's name over its source, never its label.
+        assertFalse(ADDRESS_LIKE_NAME_REASON in counterpartyLine(plain.copy(label = ADDRESS_LIKE)).detail)
+        // The recipient line of an own account: the entry's name is the title when it has one, and neither labels nor that entry's label show.
+        assertEquals("Your account · Air 1", notesDetail(AddressNotes(named.copy(label = ADDRESS_LIKE), null)))
+        assertEquals("Your account · Air 1", notesDetail(AddressNotes(named, plain.copy(label = ADDRESS_LIKE))))
+        assertEquals("Your account", notesDetail(AddressNotes(account, plain)))
+        // A name it would show is dropped: the entry's name over the account's, or the wallet name of a named account.
+        assertEquals(reasoned("Your account · Air 1"), notesDetail(AddressNotes(named, entry)))
+        assertEquals(reasoned("Your account"), notesDetail(AddressNotes(named.copy(walletName = ADDRESS_LIKE), null)))
+    }
+
+    @Test
+    fun anActivityRowSaysWhyOnlyWhenTheNameItWouldShowIsDropped() {
+        val key = addressKeyOf(address)
+        val own = PairedAccount(index = 0, address = address, name = ADDRESS_LIKE, label = null, group = null)
+        val wallet = PairedWallet(id = "a", name = "a", fingerprint = 1L, createdAtMs = 1L, bitcoin = emptyList(), evmAccounts = listOf(own))
+        // The own account's name is dropped and its Auto-Name stands in.
+        assertEquals(setOf(key), PortfolioReads.addressLikeParties(listOf(wallet)))
+        // The Address Book's plain name is the one the row shows, so the account's name was never going to show.
+        val booked = wallet.copy(addressBook = listOf(plain))
+        assertEquals("Alice", PortfolioReads.partyNames(listOf(booked))[key])
+        assertEquals(emptySet(), PortfolioReads.addressLikeParties(listOf(booked)))
+        // Two entries of one address: the later one is the name the row would show.
+        val laterPlain = PairedWallet(id = "b", name = "b", fingerprint = 2L, createdAtMs = 1L, bitcoin = emptyList(), addressBook = listOf(entry, plain.copy(id = "5f0c2a1e-0002")))
+        assertEquals("Alice", PortfolioReads.partyNames(listOf(laterPlain))[key])
+        assertEquals(emptySet(), PortfolioReads.addressLikeParties(listOf(laterPlain)))
+        val laterAddressLike = laterPlain.copy(addressBook = laterPlain.addressBook.reversed())
+        assertEquals("Alice", PortfolioReads.partyNames(listOf(laterAddressLike))[key])
+        assertEquals(setOf(key), PortfolioReads.addressLikeParties(listOf(laterAddressLike)))
     }
 
     private companion object {

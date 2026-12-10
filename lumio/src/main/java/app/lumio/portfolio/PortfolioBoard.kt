@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.lensly.app.isAddressLikeName
+import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.vault.VaultSession
 import app.lumio.LumioApp
@@ -273,10 +274,13 @@ internal object PortfolioReads {
     }
 
     /**
-     * The keys of the parties whose Address Book name or own account's Display Name looks like part of an address, so [partyNames] does not use it
-     * and their activity rows say why (#3386).
+     * The keys of the parties whose activity rows say why a name is not used (#3386): the name [partyNames] would give them without the address-like
+     * check, resolved the same way (the last Address Book name with something visible, else the own account's Display Name), looks like part of an
+     * address. A name that would lose to another anyway is not counted, so a row never says why under the very name it shows.
      */
-    fun addressLikeParties(wallets: List<PairedWallet>): Set<String> =
-        sharedAddressBook(wallets).filter { isAddressLikeName(it.name) }.map { addressKeyOf(it.address) }.toSet() +
-            ownAccountsOf(wallets).filterValues { isAddressLikeName(it.displayName) }.keys
+    fun addressLikeParties(wallets: List<PairedWallet>): Set<String> {
+        val book = sharedAddressBook(wallets).filter { plainNameOf(it.name).isNotEmpty() }.associate { addressKeyOf(it.address) to it.name }
+        val own = ownAccountsOf(wallets).mapNotNull { (key, account) -> account.displayName?.takeIf { plainNameOf(it).isNotEmpty() }?.let { key to it } }.toMap()
+        return (own + book).filterValues { isAddressLikeName(it) }.keys
+    }
 }
