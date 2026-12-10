@@ -34,14 +34,26 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.evm.EvmCancel
+import app.lumio.evm.EvmSignedCancel
+import app.lumio.evm.RpcFailure
+import app.lumio.evm.toRpcFailure
+import app.lumio.data.provider.ProviderError
+import app.lumio.evm.StoredCancel
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.clockOf
+import app.lensly.core.wallet.toHex
+import org.web3j.crypto.Hash
+import kotlin.test.assertContentEquals
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.send.cancel.EvmFee
-import app.lumio.ui.send.EvmCancelCopy
 import java.io.File
+import java.io.IOException
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -72,6 +84,7 @@ class CancelRouteTest {
     private val from = AccountAddresses.addressAt(HdWallet(Mnemonic.toSeed(EvmFixtures.artMnemonic)).accountXpub(), 0)
     private val requestId = ByteArray(16) { 7 }
     private val txid = "0x" + "ab".repeat(32)
+    private val signedAtMs = 1_765_000_000_000L
     private lateinit var database: LumioDatabase
     private lateinit var store: TxAttemptStore
 
@@ -122,6 +135,10 @@ class CancelRouteTest {
         broadcasts: AtomicInteger,
         network: () -> String = { txid },
         onLeave: () -> Unit = {},
+        stored: StoredCancel? = null,
+        storedCopy: EvmCancelCopy? = null,
+        broadcastStored: suspend (StoredCancel) -> String = { error("No stored cancel.") },
+        confirmed: () -> Long = { 41 },
     ) {
         compose.setContent {
             LumenTheme {
@@ -134,6 +151,7 @@ class CancelRouteTest {
                             broadcasts.incrementAndGet()
                             network()
                         },
+                        confirmedNonce = { confirmed() },
                         attempts = store,
                         explorerUrl = { null },
                         onExplorer = {},
@@ -142,6 +160,9 @@ class CancelRouteTest {
                         offline = null,
                         onLock = {},
                         newRequestId = { requestId.copyOf() },
+                        stored = stored,
+                        storedCopy = storedCopy,
+                        broadcastStored = broadcastStored,
                     )
                 }
             }
@@ -149,6 +170,170 @@ class CancelRouteTest {
     }
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** The cancel Lensly signed with the send: nonce 41 at 14 gwei and a 2 gwei tip, 21,000 gas, read at [signedAtMs]. */
+    private val presigned = PreparedSend(
+        sepolia, 0, from, from, BigInteger.ZERO, 41, BigInteger.valueOf(21_000), BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L),
+        BigInteger.TEN.pow(18), sendId = send.sendId,
+    )
+
+    /** The send stored as its only attempt with the cancel Lensly signed with it, and that cancel as Lumio reads it back from the store. */
+    private fun storedSendWithItsCancel(): Pair<SendAttempt, StoredCancel> {
+        val signature = TxSigner.signatureOf(presigned.payload, EvmSigned(presigned.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+        val signed = EvmSignedCancel(presigned, signature, checkNotNull(presigned.tx.encodeSigned(signature)), signedAtMs)
+        runBlocking { store.recordEvmBroadcast(send, "0x" + "11".repeat(32), cancel = signed) }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        return attempts.single() to checkNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+    }
+
+    /**
+     * Shows the flow of the send with its stored cancel, whose fee is low when blocks take [blocksTake] per gas, and sends it through
+     * [EvmCancel.sendStored] with the account's confirmed transaction count [confirmed] and the endpoint [network]. It returns the bytes sent.
+     */
+    private fun showStoredFlow(
+        broadcasts: AtomicInteger,
+        confirmed: Long = 41,
+        blocksTake: BigInteger = BigInteger.valueOf(10_000_000_000L),
+        network: (ByteArray) -> String = { raw -> "0x" + Hash.sha3(raw).toHex() },
+        confirmedAfter: () -> Long = { confirmed },
+        countRead: () -> Long = { confirmed },
+    ): Pair<StoredCancel, MutableList<ByteArray>> {
+        val (first, stored) = storedSendWithItsCancel()
+        val fresh = EvmCancel.build(
+            sepolia, 0, from, send.sendId, listOf(first), EvmFee(BigInteger.valueOf(15_000_000_000L), BigInteger.valueOf(2_000_000_000L)),
+            BigInteger.valueOf(21_000), BigInteger.TEN.pow(18),
+        )
+        val sent = mutableListOf<ByteArray>()
+        showFlow(
+            fresh, first, broadcasts,
+            stored = stored,
+            storedCopy = evmCancelCopyOf(stored.cancel, first, "PulsarNova", "PulsarNova #5", null, stored.signedAtMs, blocksTake),
+            broadcastStored = { kept ->
+                EvmCancel.sendStored(kept, confirmedNonce = { countRead() }) { raw ->
+                    broadcasts.incrementAndGet()
+                    sent += raw
+                    network(raw)
+                }
+            },
+            confirmed = confirmedAfter,
+        )
+        return stored to sent
+    }
+
+    /** The node's own JSON-RPC refusal of a broadcast, as [app.lumio.evm.EvmReads] passes it on: its words, with the error that names it as the cause. */
+    private fun nodeRefusal(words: String) = RpcFailure(RpcFailure.Reason.ERROR, words, ProviderError.JsonRpcError(words))
+
+    /** #2806 T5: Cancel This Send on a stuck send sends the cancel Lensly signed with it at once, as it is, with no trip to Lensly. */
+    @Test
+    fun aStuckSendsStoredCancelIsSentAtOnceAndStoredAsItsCancel() {
+        val broadcasts = AtomicInteger()
+        val (stored, sent) = showStoredFlow(broadcasts)
+        val at = clockOf(signedAtMs)
+
+        compose.onNodeWithText("Lensly signed this cancel with your send at $at. Lumio sends it the moment you tap.").assertExists()
+        compose.onNodeWithText("Set at $at, when Lensly signed it").assertExists()
+        compose.onAllNodesWithText("Change Fee").assertCountEquals(0)
+        compose.onAllNodesWithText(EvmCancelCopy.LOW_TITLE).assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, broadcasts.get())
+        assertContentEquals(stored.raw, sent.single())
+        compose.onAllNodesWithText("Show This Cancel to Lensly").assertCountEquals(0)
+
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+        val stop = attempts.last()
+        assertEquals("0x" + Hash.sha3(stored.raw).toHex(), stop.txid)
+        assertEquals(41L, (stop.slot as AttemptSlot.Evm).nonce)
+        assertEquals(from, stop.recipient)
+        assertEquals(BigInteger.ZERO, stop.amount)
+        assertEquals(BigInteger.valueOf(14_000_000_000L), stop.maxFeePerGas)
+    }
+
+    /**
+     * A send whose nonce a confirmed transaction already uses is not cancelled: the stored cancel is never broadcast, and nothing is stored. The send is
+     * no longer pending, so the page never says it is unchanged or that nothing left the account, and offers no new cancel at that nonce.
+     */
+    @Test
+    fun aConfirmedSendsStoredCancelIsNeverSent() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, confirmed = 42)
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") }
+        assertEquals(0, broadcasts.get())
+        compose.onNodeWithText("Nonce 41 is already used by a confirmed transaction.").assertExists()
+        compose.onNodeWithText(
+            "The cancel was not sent. Your send, or another transaction in its place, already confirmed, so nothing is left to cancel.",
+        ).assertExists()
+        compose.onAllNodesWithText("Your Cancel Was Not Sent").assertCountEquals(0)
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Start the send again", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3162: an endpoint that refuses the stored cancel's fixed gas limit says so in its own words, through the failure page. The same bytes are never
+     * sent again: Try Again opens the review of a new cancel, signed on Lensly at a gas limit the network takes.
+     */
+    @Test
+    fun aStoredCancelTheEndpointRefusesForItsGasOffersANewCancelOnLensly() {
+        val broadcasts = AtomicInteger()
+        val refusal = "intrinsic gas too low: gas 21000, minimum needed 21531"
+        showStoredFlow(broadcasts, network = { throw nodeRefusal(refusal) })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Was Not Sent") }
+        compose.onNodeWithText(refusal).assertExists()
+        compose.onNodeWithText("The cancel changed nothing about your send.").assertExists()
+        compose.onNodeWithText("This signed transaction can no longer be sent. Try Again opens a new cancel for Lensly to sign.").assertExists()
+        compose.onAllNodesWithText("Start the send again", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Change Fee") }
+        assertEquals(1, broadcasts.get())
+        compose.onNodeWithText(EvmCancelCopy.NEXT).assertExists()
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
+        assertEquals(1, broadcasts.get())
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** Decision 2026-12-07 (frame presign-low): blocks take more than the stored cap, so the review offers a new cancel signed on Lensly first. */
+    @Test
+    fun aStoredCancelWhoseFeeIsLowNowOffersANewCancelFirst() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, blocksTake = BigInteger.valueOf(16_000_000_000L))
+        val at = clockOf(signedAtMs)
+
+        compose.onNodeWithText(EvmCancelCopy.LOW_TITLE).assertExists()
+        compose.onNodeWithText(
+            "Fees rose since $at. Blocks take about 16 gwei now, above this cancel's 14 gwei, so it can wait too. A new cancel signed on Lensly can pay more.",
+        ).assertExists()
+        compose.onNodeWithText("Lensly signs a new cancel at today's fee.").assertExists()
+        compose.onNodeWithText("Send the Signed Cancel Now").assertExists()
+        compose.onNodeWithText("Sign a New Cancel on Lensly").performClick()
+
+        compose.onNodeWithText("Change Fee").assertExists()
+        compose.onNodeWithText(EvmCancelCopy.NEXT).assertExists()
+        assertEquals(0, broadcasts.get())
+    }
+
+    @Test
+    fun sendTheSignedCancelNowSendsTheStoredCancelWhoseFeeIsLow() {
+        val broadcasts = AtomicInteger()
+        val (stored, sent) = showStoredFlow(broadcasts, blocksTake = BigInteger.valueOf(16_000_000_000L))
+
+        compose.onNodeWithText("Send the Signed Cancel Now").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertContentEquals(stored.raw, sent.single())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
 
     @Test
     fun readingTheReplySendsTheCancelAtOnceAndStoresItAsTheSendsCancel() {
@@ -245,11 +430,11 @@ class CancelRouteTest {
     }
 
     /**
-     * A cancel the network did not take says so, never "Your 0 ETH is still in" (decision 2026-12-09). The send may have confirmed while the cancel was
-     * signed, so the page never says that nothing left the account or that the send is unchanged (#3153).
+     * A cancel the network did not take says so, and that it changed nothing about the send: never "Your 0 ETH is still in" (#2805, #3175). The send
+     * may have confirmed while the cancel was signed, so the page never says that nothing left the account or that the send is unchanged (#3153).
      */
     @Test
-    fun aCancelTheNetworkDidNotTakeNeverSaysTheSendIsUnchanged() {
+    fun aCancelTheNetworkDidNotTakeSaysItChangedNothing() {
         val (cancel, first) = cancelOfStoredSend()
         val broadcasts = AtomicInteger()
         showFlow(cancel, first, broadcasts, network = { throw IllegalArgumentException("replacement transaction underpriced") })
@@ -258,13 +443,247 @@ class CancelRouteTest {
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
 
-        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Was Not Sent") }
         assertEquals(1, broadcasts.get())
-        compose.onNodeWithText(EvmCancelCopy.NOT_SENT).assertExists()
+        compose.onNodeWithText("The cancel changed nothing about your send.").assertExists()
         compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onAllNodesWithText("is still in", substring = true).assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** The page of a send whose nonce a confirmed transaction uses (#3173): no word says the send is unchanged or pending, and no Try Again. */
+    private fun assertNonceUsedPage() {
+        compose.onNodeWithText("Nonce 41 is already used by a confirmed transaction.").assertExists()
+        compose.onNodeWithText(
+            "The cancel was not sent. Your send, or another transaction in its place, already confirmed, so nothing is left to cancel.",
+        ).assertExists()
+        compose.onAllNodesWithText("Your Cancel Was Not Sent").assertCountEquals(0)
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
+    }
+
+    /**
+     * #3175: the send confirms before its cancel, signed on Lensly (flow A), reaches the network, and the endpoint refuses the cancel for its nonce. The
+     * confirmed transaction count is above the nonce, so the page says the send is no longer pending, never that it is unchanged, and offers no new
+     * cancel at that nonce.
+     */
+    @Test
+    fun aCancelRefusedAfterTheSendConfirmedSaysTheSendIsNoLongerPending() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, first, broadcasts, network = { throw RpcFailure(RpcFailure.Reason.ERROR, "nonce too low: next nonce 42, tx nonce 41") }, confirmed = { 42 })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") || shown("Your Cancel Was Not Sent") }
+        assertEquals(1, broadcasts.get())
+        assertNonceUsedPage()
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3175: after an unknown outcome the cancel itself may be what confirmed in the send's nonce, so the page never says the cancel was not sent, even
+     * when the confirmed count is above the nonce.
+     */
+    @Test
+    fun aCancelWithAnUnknownOutcomeNeverSaysItWasNotSent() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, first, broadcasts, network = { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.", ProviderError.Transient()) }, confirmed = { 42 })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("We Couldn't Confirm It Was Sent") || shown("Your Send Is No Longer Pending") }
+        compose.onAllNodesWithText("Your Send Is No Longer Pending").assertCountEquals(0)
+        compose.onAllNodesWithText("The cancel was not sent", substring = true).assertCountEquals(0)
+    }
+
+    /**
+     * #3175: the send confirms after Lumio read its nonce unused and before the stored cancel reaches the endpoint, which refuses it. The confirmed count
+     * read after the refusal is above the nonce, so the nonce-used page shows, and Try Again never opens a new cancel at that nonce.
+     */
+    @Test
+    fun aStoredCancelRefusedAfterTheSendConfirmedSaysTheSendIsNoLongerPending() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, network = { throw nodeRefusal("nonce too low: next nonce 42, tx nonce 41") }, confirmedAfter = { 42 })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") || shown("Your Cancel Was Not Sent") }
+        assertEquals(1, broadcasts.get())
+        assertNonceUsedPage()
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3175: after a refusal, a confirmed count that cannot be read cannot show that the send is still pending, so the page never says it is unchanged
+     * or that nothing left the account.
+     */
+    @Test
+    fun aCancelRefusedWhenTheCountCannotBeReadNeverSaysTheSendIsUnchanged() {
+        val (cancel, first) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(
+            cancel, first, broadcasts,
+            network = { throw RpcFailure(RpcFailure.Reason.ERROR, "nonce too low: next nonce 42, tx nonce 41") },
+            confirmed = { throw IOException("The count could not be read.") },
+        )
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Was Not Sent") || shown("Nothing Left Your Account") }
+        compose.onNodeWithText("Your Cancel Was Not Sent").assertExists()
+        compose.onNodeWithText("The cancel changed nothing about your send.").assertExists()
+        compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+    }
+
+    /** #3174: a stored cancel the endpoint refused is dropped from the send's attempt, so Cancel, opened again, runs a new cancel signed on Lensly. */
+    @Test
+    fun aStoredCancelTheEndpointRefusedIsNotOfferedAgain() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, network = { throw nodeRefusal("intrinsic gas too low: gas 21000, minimum needed 21531") })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND), attempts.map { it.kind })
+        assertEquals("0x" + "11".repeat(32), attempts.single().txid)
+        assertNull(attempts.single().presignedCancel)
+        assertNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+    }
+
+    /** #3174: an endpoint that could not be reached refused nothing, so Try Again keeps the same bytes and Cancel still offers them when opened again. */
+    @Test
+    fun aStoredCancelThatDidNotReachTheEndpointIsOfferedAgain() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, network = { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.") })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        assertEquals(1, broadcasts.get())
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertNotNull(attempts.single().presignedCancel)
+        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+    }
+
+    /** After a failure that says nothing final about the stored cancel's bytes, Try Again keeps them, and Cancel still offers them when opened again. */
+    private fun assertStoredCancelKept() {
+        compose.onAllNodesWithText("This signed transaction can no longer be sent", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Try Again").assertExists()
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertNotNull(attempts.single().presignedCancel)
+        assertNotNull(EvmCancel.stored(sepolia, 0, from, attempts, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18)))
+    }
+
+    /**
+     * PR #3172 review: a JSON-RPC error answered to the read of the confirmed count, before any broadcast, sends nothing, so it is no refusal of the
+     * stored cancel's bytes: they are kept.
+     */
+    @Test
+    fun aStoredCancelWhoseCountReadFailsIsKept() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, countRead = { throw nodeRefusal("header not found") })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        assertEquals(0, broadcasts.get())
+        assertStoredCancelKept()
+    }
+
+    /** PR #3172 review: a count read that times out before any broadcast sent nothing, so the page never says the cancel may have been sent. */
+    @Test
+    fun aStoredCancelWhoseCountReadTimesOutSaysItWasNotSent() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, countRead = { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.", ProviderError.Transient()) })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        assertEquals(0, broadcasts.get())
+        compose.onNodeWithText("Your Cancel Was Not Sent").assertExists()
+        compose.onAllNodesWithText("We Couldn't Confirm It Was Sent").assertCountEquals(0)
+        assertStoredCancelKept()
+    }
+
+    /** PR #3172 review: a provider that refuses the request (HTTP 403, a rejected key) says nothing about the stored cancel's bytes: they are kept. */
+    @Test
+    fun aStoredCancelTheProviderRefusesIsKept() {
+        val broadcasts = AtomicInteger()
+        val rejected = "The provider rejected the request."
+        showStoredFlow(broadcasts, network = { throw RpcFailure(RpcFailure.Reason.ERROR, rejected, ProviderError.Fatal(rejected)) })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        assertEquals(1, broadcasts.get())
+        assertStoredCancelKept()
+    }
+
+    /** PR #3172 review: no RPC address that serves the chain says nothing about the stored cancel's bytes: they are kept. */
+    @Test
+    fun aStoredCancelNoAddressServesIsKept() {
+        val broadcasts = AtomicInteger()
+        showStoredFlow(broadcasts, network = { throw ProviderError.Unsupported().toRpcFailure() })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        assertStoredCancelKept()
+    }
+
+    /** PR #3172 review: after an unknown outcome the network may hold the stored cancel, so a later refusal of the same bytes never drops them. */
+    @Test
+    fun aStoredCancelRefusedAfterAnUnknownOutcomeIsKept() {
+        val broadcasts = AtomicInteger()
+        val refusal = "nonce too low: next nonce 42, tx nonce 41"
+        showStoredFlow(broadcasts, network = {
+            if (broadcasts.get() == 1) throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.", ProviderError.Transient())
+            throw nodeRefusal(refusal)
+        })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(refusal) }
+        assertEquals(2, broadcasts.get())
+        assertStoredCancelKept()
+    }
+
+    /**
+     * PR #3172 review: after an unknown outcome the stored cancel itself may be what confirmed in the send's nonce, so a later try that finds the nonce
+     * used never says the cancel was not sent, and keeps the stored cancel.
+     */
+    @Test
+    fun aStoredCancelWithAnUnknownOutcomeNeverSaysItWasNotSent() {
+        val broadcasts = AtomicInteger()
+        val reads = AtomicInteger()
+        showStoredFlow(
+            broadcasts,
+            countRead = { if (reads.incrementAndGet() == 1) 41 else 42 },
+            network = { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "The endpoint did not answer.", ProviderError.Transient()) },
+        )
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Send Is No Longer Pending") || reads.get() == 2 && shown("Try Again") }
+        assertEquals(1, broadcasts.get())
+        compose.onAllNodesWithText("Your Send Is No Longer Pending").assertCountEquals(0)
+        compose.onAllNodesWithText("The cancel was not sent", substring = true).assertCountEquals(0)
+        assertStoredCancelKept()
     }
 
     @Test

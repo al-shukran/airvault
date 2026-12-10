@@ -353,8 +353,8 @@ internal fun AlgorandCancelFlow(
                         onDone = onLeave,
                         backLabel = backLabel,
                         onLock = onLock,
-                        notTaken = EvmCancelCopy.NOT_SENT,
-                        notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
+                        notTaken = AlgorandCancelCopy.NOT_SENT,
+                        notTakenHeading = AlgorandCancelCopy.NOT_SENT_HEADING,
                     )
                 } else {
                     // A final failure ([AlgorandCancel.failure]) is a cancel past its last valid round, which is the send's, so the send has confirmed or

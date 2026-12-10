@@ -180,7 +180,7 @@ class AlgorandCancelRouteVaultTest {
         refuseBroadcast = true
         scanReply(replySigning(cancel))
 
-        awaitText(EvmCancelCopy.NO_LONGER_PENDING)
+        awaitText(EvmCancelCopy.USED_HEADING)
         compose.onNodeWithText(AlgorandCancel.CONFIRMED).assertExists()
         compose.onAllNodesWithText("Try Again").assertCountEquals(0)
         assertEquals(1, posts.get())

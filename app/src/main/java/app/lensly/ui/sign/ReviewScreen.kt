@@ -68,6 +68,8 @@ fun ReviewScreen(
     ticked: Set<String> = emptySet(),
     /** The owner ticked, or unticked, a check: its label and its new tick. */
     onTick: (String, Boolean) -> Unit = { _, _ -> },
+    /** Whether the hold signs the request and the cancel the review shows with it (#2806): its label is then "Hold to Sign Both". */
+    signsBoth: Boolean = false,
 ) {
     val open = addressTapOn(addressChain, onOpenAddress)
     // A different request starts unread, so nothing carries over from the last one.
@@ -88,6 +90,7 @@ fun ReviewScreen(
                         review.uncoveredCount() == 0,
                     onApprove = onApprove,
                     onReject = onReject,
+                    holdLabel = if (signsBoth) HOLD_TO_SIGN_BOTH else HOLD_TO_SIGN,
                 )
             },
         ) {

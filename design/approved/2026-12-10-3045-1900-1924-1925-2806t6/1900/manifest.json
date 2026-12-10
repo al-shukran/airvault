@@ -1,0 +1,86 @@
+{
+ "pair-review-changes-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "row-62#1": 62,
+   "row-62#2": 62,
+   "bookentry#1": 178,
+   "was#1": 57,
+   "bookentry#2": 111,
+   "bookentry#3": 111,
+   "bookentry#4": 111.8,
+   "unchanged#1": 32,
+   "button#1": 52
+  },
+  "newText": {
+   "new#1": "CHANGED · 1",
+   "new#2": "Was\n0x5aAe b605 3F3E 94C9 b9A0 9f33 6694 35E7 Ef1B eAed"
+  },
+  "scroll": 323,
+  "hOverflow": false
+ },
+ "pair-review-changes-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "row-62#1": 62,
+   "row-62#2": 62,
+   "bookentry#1": 178,
+   "was#1": 57,
+   "bookentry#2": 111,
+   "bookentry#3": 111,
+   "bookentry#4": 111.8,
+   "unchanged#1": 32,
+   "button#1": 52
+  },
+  "newText": {
+   "new#1": "CHANGED · 1",
+   "new#2": "Was\n0x5aAe b605 3F3E 94C9 b9A0 9f33 6694 35E7 Ef1B eAed"
+  },
+  "scroll": 323,
+  "hOverflow": false
+ },
+ "pair-review-changes-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "row-62#1": 62,
+   "row-62#2": 62,
+   "bookentry#1": 221.3,
+   "was#1": 75.6,
+   "bookentry#2": 135.6,
+   "bookentry#3": 135.6,
+   "bookentry#4": 163.3,
+   "unchanged#1": 38.6,
+   "button#1": 52
+  },
+  "newText": {
+   "new#1": "CHANGED · 1",
+   "new#2": "Was\n0x5aAe b605 3F3E 94C9 b9A0 9f33 6694 35E7 Ef1B eAed"
+  },
+  "scroll": 667,
+  "hOverflow": false
+ },
+ "pair-review-changes-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "topbar#1": 52,
+   "row-62#1": 62,
+   "row-62#2": 62,
+   "bookentry#1": 221.3,
+   "was#1": 75.6,
+   "bookentry#2": 135.6,
+   "bookentry#3": 135.6,
+   "bookentry#4": 163.3,
+   "unchanged#1": 38.6,
+   "button#1": 52
+  },
+  "newText": {
+   "new#1": "CHANGED · 1",
+   "new#2": "Was\n0x5aAe b605 3F3E 94C9 b9A0 9f33 6694 35E7 Ef1B eAed"
+  },
+  "scroll": 667,
+  "hOverflow": false
+ }
+}

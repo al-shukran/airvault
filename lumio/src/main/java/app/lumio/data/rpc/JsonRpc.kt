@@ -153,7 +153,7 @@ object JsonRpc {
             if (ALREADY_KNOWN.containsMatchIn(message)) throw ProviderError.AlreadyKnown()
             if (INSUFFICIENT_FUNDS.containsMatchIn(message)) throw ProviderError.Fatal(INSUFFICIENT_FUNDS_MESSAGE)
             if (BLOCKHASH_UNKNOWN.containsMatchIn(message)) throw ProviderError.Fatal(BLOCKHASH_REFUSED_MESSAGE)
-            throw ProviderError.Fatal("The endpoint returned a JSON-RPC error.")
+            throw ProviderError.JsonRpcError("The endpoint returned a JSON-RPC error.")
         }
         val result = root["result"] ?: throw ProviderError.Unreadable("The endpoint sent no result.")
         if (result is JsonNull && !nullIsAnswer) throw ProviderError.Unreadable("The endpoint sent no result.")

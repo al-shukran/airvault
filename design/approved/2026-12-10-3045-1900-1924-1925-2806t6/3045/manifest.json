@@ -1,0 +1,218 @@
+{
+ "wallets-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 366.6,
+   "lrow#1": 90.8,
+   "lflag#1": 20,
+   "lrow#2": 68.8,
+   "lrow#3": 68.8,
+   "lrow#4": 68.8,
+   "lrow#5": 68
+  },
+  "newText": {
+   "new#1": "Bitcoin App could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallets-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 366.6,
+   "lrow#1": 90.8,
+   "lflag#1": 20,
+   "lrow#2": 68.8,
+   "lrow#3": 68.8,
+   "lrow#4": 68.8,
+   "lrow#5": 68
+  },
+  "newText": {
+   "new#1": "Bitcoin App could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallets-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 567.5,
+   "lrow#1": 163.2,
+   "lflag#1": 53.7,
+   "lrow#2": 107.5,
+   "lrow#3": 80.7,
+   "lrow#4": 107.5,
+   "lrow#5": 106.5
+  },
+  "newText": {
+   "new#1": "Bitcoin App could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallets-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 567.5,
+   "lrow#1": 163.2,
+   "lflag#1": 53.7,
+   "lrow#2": 107.5,
+   "lrow#3": 80.7,
+   "lrow#4": 107.5,
+   "lrow#5": 106.5
+  },
+  "newText": {
+   "new#1": "Bitcoin App could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallet-detail-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 196,
+   "lrow#1": 68.8,
+   "lrow#2": 68.8,
+   "lrow#3": 57
+  },
+  "newText": {
+   "new#1": "Could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallet-detail-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 196,
+   "lrow#1": 68.8,
+   "lrow#2": 68.8,
+   "lrow#3": 57
+  },
+  "newText": {
+   "new#1": "Could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallet-detail-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 220.3,
+   "lrow#1": 80.7,
+   "lrow#2": 80.7,
+   "lrow#3": 57
+  },
+  "newText": {
+   "new#1": "Could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "wallet-detail-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lcard#1": 220.3,
+   "lrow#1": 80.7,
+   "lrow#2": 80.7,
+   "lrow#3": 57
+  },
+  "newText": {
+   "new#1": "Could not be read"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "app-unreadable-411-1.0-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lalert#1": 157.5,
+   "lopt#1": 86,
+   "lopt#2": 66,
+   "hold#1": 56,
+   "ldestructive#1": 48
+  },
+  "newText": {
+   "new#1": "This App Could Not Be Read\nLensly could not read what it stored for the Bitcoin App of Seed wallet, so it cannot show, change or sign with its accounts.\nThe wallet's other Apps are not affected.",
+   "new#2": "What You Can Do",
+   "new#3": "Set Up Bitcoin Again\nLensly makes the Bitcoin App again from this wallet's secret, as when you first added it. Bitcoin accounts you added later, and their names, labels and groups, are not brought bac",
+   "new#4": "Delete Wallet\nRemoves Seed wallet and all its Apps from this phone. Lensly asks for your App Password first.",
+   "new#5": "Set Up Bitcoin Again",
+   "new#6": "Delete Wallet"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "app-unreadable-411-1.0-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lalert#1": 157.5,
+   "lopt#1": 86,
+   "lopt#2": 66,
+   "hold#1": 56,
+   "ldestructive#1": 48
+  },
+  "newText": {
+   "new#1": "This App Could Not Be Read\nLensly could not read what it stored for the Bitcoin App of Seed wallet, so it cannot show, change or sign with its accounts.\nThe wallet's other Apps are not affected.",
+   "new#2": "What You Can Do",
+   "new#3": "Set Up Bitcoin Again\nLensly makes the Bitcoin App again from this wallet's secret, as when you first added it. Bitcoin accounts you added later, and their names, labels and groups, are not brought bac",
+   "new#4": "Delete Wallet\nRemoves Seed wallet and all its Apps from this phone. Lensly asks for your App Password first.",
+   "new#5": "Set Up Bitcoin Again",
+   "new#6": "Delete Wallet"
+  },
+  "scroll": 0,
+  "hOverflow": false
+ },
+ "app-unreadable-360-1.3-light": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lalert#1": 245.5,
+   "lopt#1": 167.1,
+   "lopt#2": 112.9,
+   "hold#1": 56,
+   "ldestructive#1": 48
+  },
+  "newText": {
+   "new#1": "This App Could Not Be Read\nLensly could not read what it stored for the Bitcoin App of Seed wallet, so it cannot show, change or sign with its accounts.\nThe wallet's other Apps are not affected.",
+   "new#2": "What You Can Do",
+   "new#3": "Set Up Bitcoin Again\nLensly makes the Bitcoin App again from this wallet's secret, as when you first added it. Bitcoin accounts you added later, and their names, labels and groups, are not brought bac",
+   "new#4": "Delete Wallet\nRemoves Seed wallet and all its Apps from this phone. Lensly asks for your App Password first.",
+   "new#5": "Set Up Bitcoin Again",
+   "new#6": "Delete Wallet"
+  },
+  "scroll": 62,
+  "hOverflow": false
+ },
+ "app-unreadable-360-1.3-dark": {
+  "sizes": {
+   "statusbar#1": 40,
+   "ltopbar#1": 56,
+   "lalert#1": 245.5,
+   "lopt#1": 167.1,
+   "lopt#2": 112.9,
+   "hold#1": 56,
+   "ldestructive#1": 48
+  },
+  "newText": {
+   "new#1": "This App Could Not Be Read\nLensly could not read what it stored for the Bitcoin App of Seed wallet, so it cannot show, change or sign with its accounts.\nThe wallet's other Apps are not affected.",
+   "new#2": "What You Can Do",
+   "new#3": "Set Up Bitcoin Again\nLensly makes the Bitcoin App again from this wallet's secret, as when you first added it. Bitcoin accounts you added later, and their names, labels and groups, are not brought bac",
+   "new#4": "Delete Wallet\nRemoves Seed wallet and all its Apps from this phone. Lensly asks for your App Password first.",
+   "new#5": "Set Up Bitcoin Again",
+   "new#6": "Delete Wallet"
+  },
+  "scroll": 62,
+  "hOverflow": false
+ }
+}

@@ -154,6 +154,7 @@ internal fun SignedSendSteps(
  * the owner can do. Try Again calls [onTryAgain], which sends the same signed bytes again when the failure is retryable and otherwise starts over.
  * [notTaken] replaces the line that says where the [amount] is when the network did not take the transaction, and [notTakenHeading] the heading
  * that says nothing left the account, as a cancel's page does: a send that confirmed while its cancel was signed has left the account (#3153).
+ * [startAgain] is the words after [NO_LONGER_SENDABLE] that say how to start over.
  */
 @Composable
 internal fun SendFailedPage(
@@ -165,10 +166,11 @@ internal fun SendFailedPage(
     backLabel: String,
     onLock: () -> Unit,
     notTaken: String? = null,
-    notTakenHeading: String = "Nothing Left Your Account",
+    notTakenHeading: String? = null,
+    startAgain: String = "Start the send again, and Lensly signs it afresh.",
 ) {
     SendOutcomePage(
-        heading = if (failed.unknown) "We Couldn't Confirm It Was Sent" else notTakenHeading,
+        heading = if (failed.unknown) "We Couldn't Confirm It Was Sent" else notTakenHeading ?: "Nothing Left Your Account",
         body = if (failed.unknown) {
             "Your $amount may have left ${isolated(fromName)}. Check its activity before you try again."
         } else {
@@ -185,9 +187,9 @@ internal fun SendFailedPage(
                 }
             } else if (failed.unknown) {
                 "The network may have taken the transaction. Check the account's activity before you try again. " +
-                    "$NO_LONGER_SENDABLE Start the send again, and Lensly signs it afresh."
+                    "$NO_LONGER_SENDABLE $startAgain"
             } else {
-                "$NO_LONGER_SENDABLE Start the send again, and Lensly signs it afresh."
+                "$NO_LONGER_SENDABLE $startAgain"
             },
         ),
         detail = failed.detail,

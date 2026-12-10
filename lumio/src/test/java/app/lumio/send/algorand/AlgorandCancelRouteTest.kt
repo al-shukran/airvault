@@ -28,6 +28,7 @@ import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.send.Landing
 import app.lumio.send.SendAccountName
+import app.lumio.ui.send.AlgorandCancelCopy
 import app.lumio.ui.send.EvmCancelCopy
 import java.io.File
 import java.math.BigInteger
@@ -205,7 +206,7 @@ class AlgorandCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { broadcasts.get() == 2 && shown(AlgorandCancel.NO_LONGER_SENDABLE) }
 
         // Past the last valid round, neither the send nor the cancel can confirm from now on, whatever the first try did (#3157).
-        compose.onNodeWithText(EvmCancelCopy.NO_LONGER_PENDING).assertExists()
+        compose.onNodeWithText(EvmCancelCopy.USED_HEADING).assertExists()
         compose.onAllNodesWithText("expired", substring = true, ignoreCase = true).assertCountEquals(0)
         compose.onAllNodesWithText("not sent", substring = true, ignoreCase = true).assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
@@ -222,9 +223,9 @@ class AlgorandCancelRouteTest {
         showFlow(cancel, broadcasts, network = { throw ProviderError.Fatal("TransactionPool.Remember: transaction already in ledger") })
 
         scanReply(replySigning(cancel))
-        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.waitUntil(timeoutMillis = 10_000) { shown(AlgorandCancelCopy.NOT_SENT_HEADING) }
 
-        compose.onNodeWithText(EvmCancelCopy.NOT_SENT).assertExists()
+        compose.onNodeWithText(AlgorandCancelCopy.NOT_SENT).assertExists()
         compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onNodeWithText("Try Again").assertExists()
@@ -248,13 +249,13 @@ class AlgorandCancelRouteTest {
         )
 
         scanReply(replySigning(cancel))
-        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NO_LONGER_PENDING) }
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.USED_HEADING) }
 
         compose.onNodeWithText(AlgorandCancel.CONFIRMED).assertExists()
         compose.onNodeWithText(AlgorandCancel.NO_LONGER_SENDABLE).assertExists()
         compose.onNodeWithText(AlgorandCancel.CHECK_ACTIVITY).assertExists()
         compose.onAllNodesWithText("Try Again").assertCountEquals(0)
-        compose.onAllNodesWithText(EvmCancelCopy.NOT_SENT_HEADING).assertCountEquals(0)
+        compose.onAllNodesWithText(AlgorandCancelCopy.NOT_SENT_HEADING).assertCountEquals(0)
         compose.onAllNodesWithText(AlgorandCancel.ROUND_PASSED).assertCountEquals(0)
         assertEquals(1, broadcasts.get())
         assertEquals(1, reads.get())
@@ -272,7 +273,7 @@ class AlgorandCancelRouteTest {
         showFlow(cancel, broadcasts, network = { throw AlgorandSendExpired() })
 
         scanReply(replySigning(cancel))
-        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NO_LONGER_PENDING) }
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.USED_HEADING) }
 
         compose.onNodeWithText(AlgorandCancel.ROUND_PASSED).assertExists()
         compose.onNodeWithText(AlgorandCancel.NO_LONGER_SENDABLE).assertExists()
