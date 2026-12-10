@@ -384,7 +384,8 @@ class WalletStore(
      * is written first, then the name and the metadata. The metadata is saved incomplete, the Bitcoin account is added, and the metadata is
      * saved complete last, so a crash before that leaves a wallet [list] does not show. If a write fails, the partial wallet is removed.
      *
-     * @throws IllegalArgumentException if [name] is not a valid Display Name, or [words] is not a valid 24-word mnemonic. Nothing is
+     * @throws IllegalArgumentException if [name] is not a valid Display Name or looks like part of an address (see [typedDisplayNameOf]), or [words]
+     * is not a valid 24-word mnemonic. Nothing is
      * written then.
      */
     fun create(
@@ -395,7 +396,7 @@ class WalletStore(
         nowMs: Long,
         seedBackedUp: Boolean = true,
     ): String {
-        val clean = displayNameOf(name)
+        val clean = typedDisplayNameOf(name)
         val fingerprint = fingerprintOf(words, passphrase.orEmpty())
         val id = session.createWallet()
         try {
@@ -433,11 +434,12 @@ class WalletStore(
      * the caller keeps its copy. The secret is written first and the metadata last, as in [create]. The metadata holds the public key of the key,
      * so the key is read again only to sign with it or to reveal it (#2661).
      *
-     * @throws IllegalArgumentException if [name] is not a valid Display Name, or [privateKey] is not a valid key (see
+     * @throws IllegalArgumentException if [name] is not a valid Display Name or looks like part of an address (see [typedDisplayNameOf]), or
+     * [privateKey] is not a valid key (see
      * [PrivateKey.isValid]). Nothing is written then.
      */
     fun createSingleKey(name: String, privateKey: ByteArray, nowMs: Long): String {
-        val clean = displayNameOf(name)
+        val clean = typedDisplayNameOf(name)
         require(PrivateKey.isValid(privateKey)) { "Not a valid private key." }
         val id = session.createWallet()
         try {
@@ -916,14 +918,16 @@ class WalletStore(
      * profile is saved. The account is found by its key, and its address and every other account keep what they were. A blank name is the
      * Auto-Name, as it is for an Ethereum account.
      *
-     * @throws IllegalArgumentException if a name, label or group is not valid, the wallet holds no such account, or the Bitcoin record would
+     * @throws IllegalArgumentException if a name, label or group is not valid, a new name looks like part of an address (see [requireNotAddressLike]),
+     * the wallet holds no such account, or the Bitcoin record would
      * no longer fit. Nothing is saved then.
      */
     fun saveBitcoinProfile(id: String, account: BitcoinAccountRecord, profile: AccountProfile) {
         val clean = profile.checked()
         synchronized(session) {
             val record = bitcoinRecord(id)
-            require(record.accounts.any { it.key == account.key }) { "Wallet $id holds no such Bitcoin account." }
+            val stored = requireNotNull(record.accounts.find { it.key == account.key }) { "Wallet $id holds no such Bitcoin account." }
+            requireNotAddressLike(clean.name, stored.profile.name)
             putBitcoinRecord(id, record.copy(accounts = record.accounts.map { if (it.key == account.key) it.copy(profile = clean) else it }))
         }
     }
@@ -1247,10 +1251,11 @@ class WalletStore(
      * Renames wallet [id] to [name], trimmed, and returns the updated metadata. Only the META record changes, so the
      * secret, the account public key and every account keep what they were. Account names are not rewritten.
      *
-     * @throws IllegalArgumentException if [name] is not a valid Display Name, or the wallet does not exist.
+     * @throws IllegalArgumentException if [name] is not a valid Display Name or looks like part of an address (see [typedDisplayNameOf]), or the
+     * wallet does not exist.
      */
     fun renameWallet(id: String, name: String): WalletMeta {
-        val clean = displayNameOf(name)
+        val clean = typedDisplayNameOf(name)
         return synchronized(session) {
             val current = requireMeta(id)
             val updated = current.copy(name = clean)
@@ -1334,25 +1339,27 @@ class WalletStore(
      * group. A null field is the default, and an empty profile removes the record. The account's address and every other
      * account stay as they are.
      *
-     * @throws IllegalArgumentException if the name, label or group is not valid, or the wallet has no account [index].
+     * @throws IllegalArgumentException if the name, label or group is not valid, a new name looks like part of an address (a stored one is kept,
+     * see [requireNotAddressLike]), or the wallet has no account [index].
      * Nothing is saved then.
      * @throws UnreadableWallet if the account's profile record cannot be read (see [accountProfile]). Nothing is saved, so the record stays
      * as it is.
      */
     fun saveAccountProfile(id: String, index: Int, profile: AccountProfile) {
         val clean = profile.checked()
-        changeAccountProfiles(id, listOf(index)) { _, _ -> clean }
+        changeAccountProfiles(id, listOf(index)) { _, stored -> clean.also { requireNotAddressLike(it.name, stored.name) } }
     }
 
     /**
      * Gives account [index] of wallet [id] the Display Name [name], trimmed. Its colour, icon, label and group are kept. The
      * account's address and every other account stay as they are.
      *
-     * @throws IllegalArgumentException if [name] is not a valid Display Name, or the wallet has no account [index].
+     * @throws IllegalArgumentException if [name] is not a valid Display Name or looks like part of an address (see [typedDisplayNameOf]), or the
+     * wallet has no account [index].
      * @throws UnreadableWallet if the account's profile record cannot be read (see [accountProfile]). Nothing is saved then.
      */
     fun renameAccount(id: String, index: Int, name: String) {
-        val clean = displayNameOf(name)
+        val clean = typedDisplayNameOf(name)
         changeAccountProfiles(id, listOf(index)) { _, profile -> profile.copy(name = clean) }
     }
 
@@ -1373,7 +1380,7 @@ class WalletStore(
      * is trimmed first.
      *
      * @throws IllegalArgumentException if [indices] is empty, [base] is not a valid batch base for them (see
-     * [isValidBatchBase]), or an index is not an account of the wallet. Nothing is saved then.
+     * [isValidBatchBase]), a name it gives looks like part of an address, or an index is not an account of the wallet. Nothing is saved then.
      * @throws UnreadableWallet if the profile record of one of the accounts cannot be read (see [accountProfile]). Nothing is saved then.
      */
     fun renameAccounts(id: String, indices: Collection<Int>, base: String) {
@@ -1382,6 +1389,8 @@ class WalletStore(
         require(isValidBatchBase(clean, accounts)) {
             "A batch name is 1 to ${batchBaseMaxLength(accounts)} characters, with no control, hidden or question mark character."
         }
+        // Each account gets "<base> <index>", so that is the name the address check reads (#3316).
+        accounts.forEach { index -> requireNotAddressLike(autoAccountName(clean, index)) }
         changeAccountProfiles(id, accounts) { index, profile -> profile.copy(name = autoAccountName(clean, index)) }
     }
 

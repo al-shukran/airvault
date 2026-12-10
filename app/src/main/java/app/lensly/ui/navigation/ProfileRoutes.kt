@@ -302,15 +302,23 @@ private fun StyleAccountsRoute(navController: NavHostController, gate: VaultGate
 
     var edits by remember(walletId, indices) { mutableStateOf(StyleEdits()) }
     var saving by remember(walletId, indices) { mutableStateOf(false) }
+    var refusal by remember(walletId, indices) { mutableStateOf<String?>(null) }
 
     // One write for the whole batch, then back to the wallet, whose detail reads the styles again.
     fun applyChanges(changes: List<StyleChange>) {
         if (saving) return
         saving = true
+        refusal = null
         scope.launch {
             whileUnlocked(navController, gate) {
-                withContext(Dispatchers.IO) { WalletStore(session).changeAccountStyles(walletId, indices, changes) }
-                navController.popBackStack()
+                try {
+                    withContext(Dispatchers.IO) { WalletStore(session).changeAccountStyles(walletId, indices, changes) }
+                    navController.popBackStack()
+                } catch (e: IllegalArgumentException) {
+                    // A refused label is not written, and the screen says why (#3326).
+                    refusal = e.message
+                    saving = false
+                }
             }
         }
     }
@@ -325,6 +333,7 @@ private fun StyleAccountsRoute(navController: NavHostController, gate: VaultGate
         onPickIcon = { icon -> edits = edits.pickIcon(icon) },
         onClear = { field -> edits = edits.clear(field) },
         onResetStyle = { applyChanges(listOf(StyleChange.Reset)) },
+        error = refusal,
         onSave = {
             if (!saving) {
                 val changes = edits.changes()
