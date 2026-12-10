@@ -17,6 +17,7 @@ import app.lensly.core.btc.ScriptType
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.toHex
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.btc.BtcCancel
@@ -40,6 +41,9 @@ import app.lumio.ui.send.SendFeeRateSheet
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import fr.acinq.bitcoin.Transaction
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -357,6 +361,27 @@ class BtcCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { runBlocking { store.attempts(send.sendId) }.single().presignedCancel == null }
         compose.onNodeWithText("Try Again").performClick()
         compose.onNodeWithText("Change Fee").assertExists()
+    }
+
+    /**
+     * #3294: the stored cancel and the cancel this flow plans can be one transaction (same rate, same change address). After the node refused the stored
+     * cancel, Try Again opens a cancel that pays 1 sat more, so Lensly is never asked to sign the refused transaction again.
+     */
+    @Test
+    fun tryAgainAfterTheNodesRefusalOpensACancelThatIsNotTheRefusedTransaction() {
+        val (signed, attempts, copy) = storedCancelOfStoredSend()
+        storedFlow(signed, attempts, copy, network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused()) })
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.onNodeWithText("Change Fee").assertExists()
+        val refused = Transaction.write(signed.tx)
+        val next = BtcCancel.unlike(signed.plan, refused)
+        assertEquals(signed.plan.feeSats + 1, next.feeSats)
+        assertTrue(shown(copyOf(next, attempts).cancelFee), "the review shows the cancel that pays 1 sat more")
+        assertFalse(shown(copyOf(signed.plan, attempts).cancelFee), "never the refused one")
+        assertEquals(refused.toHex(), runBlocking { store.attempts(send.sendId) }.single().refusedCancel)
     }
 
     /** The words of the stored cancel [signed] when Blocks take 1,000 sat/vB now: its fee is low (frame presign-low). */

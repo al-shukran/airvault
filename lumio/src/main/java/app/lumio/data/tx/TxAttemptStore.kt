@@ -14,6 +14,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import org.web3j.utils.Numeric
 
 /** What a broadcast attempt is: the send itself, a cancel that takes the send's slot, or a replacement placed in the send's slot. All three are attempts of the same send. */
 enum class AttemptKind { SEND, CANCEL, REPLACE }
@@ -98,6 +99,11 @@ data class SendAttempt(
     val account: String? = null,
     /** The cancel Lensly signed with this attempt's send, or null when it signed none. */
     val presignedCancel: PresignedCancel? = null,
+    /**
+     * The signed bytes, as lowercase hex without 0x, of the cancel Lensly signed with this attempt's send once an endpoint refused them
+     * ([TxAttemptStore.dropPresignedCancel], #3294), or null. A cancel planned for the send never has these bytes.
+     */
+    val refusedCancel: String? = null,
 )
 
 /**
@@ -138,7 +144,15 @@ private data class AttemptPayload(
     val sendId: String? = null,
     val account: String? = null,
     val presignedCancel: PresignedCancel? = null,
+    val refusedCancel: String? = null,
 )
+
+/**
+ * The signed bytes of the cancel Lensly signed with the send whose broadcasts are [attempts], once an endpoint refused them ([SendAttempt.refusedCancel],
+ * #3294), or null when no endpoint refused them.
+ */
+fun refusedCancelOf(attempts: List<SendAttempt>): ByteArray? =
+    attempts.firstNotNullOfOrNull { it.refusedCancel }?.let { runCatching { Numeric.hexStringToByteArray(it) }.getOrNull() }
 
 /**
  * The broadcast attempts of each send, in Room. A send's ID is random, made when the send is prepared, and both are stored as keyed hashes, so the table
@@ -241,12 +255,14 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 
     /**
      * Removes the cancel Lensly signed with the send [sendId] from its attempts (#3174). An endpoint refused those bytes, so Cancel never offers them
-     * again and runs a new cancel signed on Lensly. Everything else in each attempt stays as it was.
+     * again and runs a new cancel signed on Lensly. The bytes stay as the attempt's [SendAttempt.refusedCancel], so a cancel planned again never asks
+     * Lensly to sign them again (#3294). Everything else in each attempt stays as it was.
      */
     suspend fun dropPresignedCancel(sendId: String) {
         for (row in dao.rowsOf(sendKeyOf(sendId))) {
             val payload = payloadOf(row)?.takeIf { it.presignedCancel != null } ?: continue
-            val plain = json.encodeToString(AttemptPayload.serializer(), payload.copy(presignedCancel = null)).encodeToByteArray()
+            val refused = payload.copy(presignedCancel = null, refusedCancel = payload.presignedCancel?.raw)
+            val plain = json.encodeToString(AttemptPayload.serializer(), refused).encodeToByteArray()
             dao.replacePayload(row.sendKey, row.attemptIndex, Aead.seal(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), plain))
         }
     }
@@ -281,6 +297,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             sendId = payload.sendId,
             account = payload.account,
             presignedCancel = payload.presignedCancel,
+            refusedCancel = payload.refusedCancel,
         )
     } catch (e: GeneralSecurityException) {
         null

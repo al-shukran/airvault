@@ -205,6 +205,21 @@ object SolanaCancel {
         return next.takeUnless { it.message.contentEquals(refused.message) }
     }
 
+    /**
+     * The Priority Fee price, in micro-lamports per compute unit, that the cancel of a send starts at (#3294): [SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT],
+     * or 1 micro-lamport per unit above it when the cancel at that price, through [planAt] (the switch, the price), has the message [refused], that of
+     * the cancel Lensly signed with the send once an endpoint refused it ([messageOf]). Lensly's Ed25519 signature of the same message is the same, so
+     * that cancel would be the refused transaction again.
+     */
+    internal fun startPrice(refused: ByteArray?, planAt: (Boolean, Long) -> SolanaSendPlan): Long {
+        val price = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT
+        return if (refused != null && planAt(true, price).message.contentEquals(refused)) price + 1 else price
+    }
+
+    /** The message of [raw], a signed transaction with one signature: its count (1), the 64-byte signature, then the message. Null for other bytes. */
+    internal fun messageOf(raw: ByteArray): ByteArray? =
+        raw.takeIf { it.size > 1 + SIGNATURE_BYTES && it[0] == 1.toByte() }?.copyOfRange(1 + SIGNATURE_BYTES, raw.size)
+
     /** True when [error] is the node's own refusal of the broadcast bytes, with no unknown outcome before it ([storedFailure]). */
     internal fun nodeRefused(error: Throwable, unknown: Boolean): Boolean =
         !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }

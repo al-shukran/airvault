@@ -111,6 +111,39 @@ object BtcCancel {
     }
 
     /**
+     * [cancel], or, when it is the transaction of [refused], the signed bytes of a cancel an endpoint refused (#3294), [cancel] with its fee 1 sat higher,
+     * the smallest fee step, taken from its one output. Lensly's signatures are deterministic, so the same transaction signed again would be the refused
+     * bytes, which the node refuses again. [cancel] is that transaction when its version, lock time, inputs with their sequences, and outputs are those of
+     * [refused]. Throws IllegalArgumentException with [BELOW_DUST_WORDS] when the output less 1 sat is below the dust limit.
+     */
+    fun unlike(cancel: BtcSendPlan, refused: ByteArray?): BtcSendPlan {
+        val tx = refused?.let { runCatching { Transaction.read(it) }.getOrNull() } ?: return cancel
+        val unsigned = cancel.tx
+        val same = tx.version == unsigned.version && tx.lockTime == unsigned.lockTime && tx.txOut == unsigned.txOut &&
+            tx.txIn.map { it.outPoint to it.sequence } == unsigned.txIn.map { it.outPoint to it.sequence }
+        if (!same) return cancel
+        val output = unsigned.txOut.single()
+        val amount = cancel.amountSats - 1
+        require(amount >= DUST_SATS) { BELOW_DUST_WORDS }
+        return BtcSendPlan(
+            network = cancel.network,
+            account = cancel.account,
+            recipient = cancel.recipient,
+            amountSats = amount,
+            feeRateSatPerVb = cancel.feeRateSatPerVb,
+            coins = cancel.coins,
+            changeIndex = null,
+            changeSats = 0L,
+            feeSats = cancel.feeSats + 1,
+            vsize = cancel.vsize,
+            psbt = BtcUnsignedPsbt.build(cancel.account, cancel.coins, listOf(TxOut(Satoshi(amount), output.publicKeyScript))),
+            sendId = cancel.sendId,
+            heldSpent = cancel.heldSpent,
+            replacing = cancel.replacing,
+        )
+    }
+
+    /**
      * The words of a cancel whose send has no attempt pending ([pendingAttempt] null): [CONFIRMED] when [confirmed] reads that an attempt of the send
      * confirmed, else [notPending], since the send may only have left the pool. A read of [confirmed] that fails says [notPending].
      */

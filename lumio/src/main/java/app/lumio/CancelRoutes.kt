@@ -136,6 +136,7 @@ private sealed interface CancelLoad {
         val stored: StoredCancel?,
         val storedCopy: EvmCancelCopy?,
         val attempts: TxAttemptStore,
+        val refused: ByteArray?,
     ) : CancelLoad
 
     class Failed(val notice: String) : CancelLoad
@@ -190,7 +191,7 @@ internal fun CancelRoute(
                 copyOf(cancel)
                 val stored = loaded.stored
                 val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake) }
-                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts)
+                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts, loaded.refused)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
     }
@@ -220,6 +221,7 @@ internal fun CancelRoute(
             broadcast = { signed -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, signed) } },
             stored = now.stored,
             storedCopy = now.storedCopy,
+            refused = now.refused,
             broadcastStored = { kept ->
                 withContext(Dispatchers.IO) {
                     val chain = kept.cancel.chain
@@ -324,6 +326,10 @@ private sealed interface CancelStep {
  * With [stored], the cancel Lensly signed with the send (#2806), the flow opens on its review ([storedCopy]), and a tap sends it at once through
  * [broadcastStored], with no trip to Lensly; it is stored the same way. When its fee is low now, the review offers a new cancel first. The node's refusal
  * of the stored cancel is never retried with the same bytes ([storedCancelFailure]): Try Again opens the review of a new cancel signed on Lensly.
+ *
+ * No cancel the review shows is the transaction of [refused], the signed bytes of the cancel Lensly signed with the send once an endpoint refused them,
+ * or of the stored cancel once the node refused it in this flow: a fee the sheet applies, or the cancel Try Again opens, that would be one of them has a
+ * fee cap 1 wei higher ([EvmCancel.unlike], #3294).
  */
 @Composable
 internal fun EvmCancelFlow(
@@ -344,9 +350,12 @@ internal fun EvmCancelFlow(
     stored: StoredCancel? = null,
     storedCopy: EvmCancelCopy? = null,
     broadcastStored: suspend (StoredCancel) -> String = { error("No cancel was stored with this send.") },
+    refused: ByteArray? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var cancel by remember { mutableStateOf(start) }
+    var cancel by remember { mutableStateOf(EvmCancel.unlike(start, refused)) }
+    // The signed bytes an endpoint refused, which no cancel the review shows may be: those of an earlier refusal, then the stored cancel's once refused.
+    var refusedBytes by remember { mutableStateOf(refused) }
     var step by remember { mutableStateOf<CancelStep>(if (stored != null && storedCopy != null) CancelStep.Presigned else CancelStep.Review) }
     var sheetOpen by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -514,7 +523,7 @@ internal fun EvmCancelFlow(
                 current = cancel,
                 timing = EVM_FEE_TIMING,
                 least = { least },
-                onApply = { edited -> cancel = EvmCancel.withFees(cancel, edited) },
+                onApply = { edited -> cancel = EvmCancel.unlike(EvmCancel.withFees(cancel, edited), refusedBytes) },
                 onClose = { sheetOpen = false },
             )
         }
@@ -589,7 +598,16 @@ internal fun EvmCancelFlow(
                     failed = sent,
                     amount = copy.cancelValue,
                     fromName = copy.ownName,
-                    onTryAgain = { if (sent.retryable) scope.launch { now.machine.submit() } else step = CancelStep.Review },
+                    onTryAgain = {
+                        if (sent.retryable) {
+                            scope.launch { now.machine.submit() }
+                        } else {
+                            // The node refused the stored cancel: the new cancel is never its transaction (#3294).
+                            if (now.stored) refusedBytes = stored?.raw ?: refusedBytes
+                            cancel = EvmCancel.unlike(cancel, refusedBytes)
+                            step = CancelStep.Review
+                        }
+                    },
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,

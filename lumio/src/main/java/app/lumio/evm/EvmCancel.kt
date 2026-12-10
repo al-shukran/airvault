@@ -13,6 +13,7 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxStore
+import app.lumio.data.tx.refusedCancelOf
 import app.lumio.send.cancel.EvmFee
 import app.lumio.send.cancel.ReplacementFee
 import java.math.BigInteger
@@ -139,6 +140,30 @@ object EvmCancel {
     )
 
     /**
+     * [cancel], or, when it is the transaction of [refused], the signed bytes of a cancel an endpoint refused (#3294), [cancel] with its fee cap 1 wei
+     * higher, the smallest fee step. Lensly's signature is deterministic (RFC 6979), so the same transaction signed again would be the refused bytes,
+     * which the endpoint refuses again. [cancel] is that transaction when it re-encodes with the signature of [refused] to [refused] byte for byte.
+     */
+    fun unlike(cancel: PreparedSend, refused: ByteArray?): PreparedSend {
+        val signature = refused?.let(::signatureOf) ?: return cancel
+        if (cancel.tx.encodeSigned(signature)?.contentEquals(refused) != true) return cancel
+        return PreparedSend(
+            chain = cancel.chain,
+            index = cancel.index,
+            from = cancel.from,
+            to = cancel.from,
+            valueWei = BigInteger.ZERO,
+            nonce = cancel.nonce,
+            gasLimit = cancel.gasLimit,
+            maxFeePerGas = cancel.maxFeePerGas + BigInteger.ONE,
+            maxPriorityFeePerGas = cancel.maxPriorityFeePerGas,
+            balanceWei = cancel.balanceWei,
+            sendId = cancel.sendId,
+            confirmedNonce = cancel.confirmedNonce,
+        )
+    }
+
+    /**
      * The gas limit of a cancel whose transfer the endpoint estimates at [estimate]: a plain transfer's 21,000 when that is the estimate, since a value
      * transfer to an account with no code costs exactly that, and otherwise the send's own margin ([EvmSend.gasLimitOf]).
      */
@@ -147,9 +172,10 @@ object EvmCancel {
     /**
      * What the cancel of a send reads before its review opens: [fresh], the cancel Lensly signs now (flow A, #2805); [least], the replacement minimum
      * over every pending attempt of the send, below which its fee sheet refuses a fee (Decision 2026-12-10); [stored], the cancel Lensly signed with the
-     * send when Lumio uses it ([stored]), else null; and [blocksTake], the latest base fee plus the Normal priority fee, per gas.
+     * send when Lumio uses it ([stored]), else null; [blocksTake], the latest base fee plus the Normal priority fee, per gas; and [refused], the signed
+     * bytes of the cancel Lensly signed with the send once an endpoint refused them ([refusedCancelOf]), which [fresh] never is ([unlike]).
      */
-    class Loaded(val fresh: PreparedSend, val least: EvmFee, val stored: StoredCancel?, val blocksTake: BigInteger)
+    class Loaded(val fresh: PreparedSend, val least: EvmFee, val stored: StoredCancel?, val blocksTake: BigInteger, val refused: ByteArray? = null)
 
     /**
      * Reads what the cancel of the send [sendId] needs on [chain] and builds it ([build]): the balance, the network's suggested fee, whose Fast stop
@@ -165,8 +191,9 @@ object EvmCancel {
         val estimate = reads.estimateGas(chain, from, from, BigInteger.ZERO, "0x", Priority.FOREGROUND)
         if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
         val gas = gasLimitOf(estimate)
-        val fresh = build(chain, index, from, sendId, attempts, fast, gas, balance)
-        return Loaded(fresh, ReplacementFee.evmMinimum(attempts), stored(chain, index, from, attempts, gas, balance), blocksTake(quote))
+        val refused = refusedCancelOf(attempts)
+        val fresh = unlike(build(chain, index, from, sendId, attempts, fast, gas, balance), refused)
+        return Loaded(fresh, ReplacementFee.evmMinimum(attempts), stored(chain, index, from, attempts, gas, balance), blocksTake(quote), refused)
     }
 
     /** What blocks take per gas now: the latest base fee plus the Normal priority fee (the fee sheet's Normal stop, NetworkFeeSheet.fieldsFor). */

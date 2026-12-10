@@ -23,6 +23,8 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.solana.SolanaPriorityFee
+import app.lensly.core.solana.SolanaTransaction
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -127,6 +129,25 @@ class SolanaCancelRouteVaultTest {
         compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
     }
 
+    /**
+     * #3294: the node refused the cancel Lensly signed with the send, and Lumio dropped it. Opening Cancel again plans the new cancel 1 micro-lamport per
+     * unit above the usual price, so its message is never the refused one, which Lensly's deterministic Ed25519 signature would make the refused
+     * transaction again.
+     */
+    @Test
+    fun cancelOpenedAgainAfterTheNodesRefusalIsNeverTheRefusedMessage() {
+        val opened = openVaultWithPendingSend(refusedCancel = true)
+        showRoute(opened)
+
+        val usual = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT
+        awaitText("Cancel Your 1 SOL Send?")
+        // The cancel's fee at the raised price; at the usual price it would be the send's own 0.0000059 SOL, the refused cancel's fee.
+        awaitText(feeText(usual + 1))
+    }
+
+    /** The cancel's fee, as the review writes it, with its Priority Fee at [price] micro-lamports per compute unit. */
+    private fun feeText(price: Long): String = "${SolanaSendInput.format(BigInteger.valueOf(SOLANA_FEE_LAMPORTS + SolanaCancel.priorityFee(price)))} SOL"
+
     @Test
     fun aStoredAttemptThatLacksAPartGivesTheRoutesOwnWords() {
         val opened = openVaultWithPendingSend(keepAsset = false)
@@ -143,7 +164,7 @@ class SolanaCancelRouteVaultTest {
      * A vault paired with one wallet whose Solana account 0 holds a pending 1 SOL send at [sendNonce], stored as its first attempt; without its asset when
      * [keepAsset] is false, as a store that lost the part would hold it.
      */
-    private fun openVaultWithPendingSend(keepAsset: Boolean = true): Opened = runBlocking {
+    private fun openVaultWithPendingSend(keepAsset: Boolean = true, refusedCancel: Boolean = false): Opened = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertIs<CreateResult.Created>(vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
@@ -159,7 +180,13 @@ class SolanaCancelRouteVaultTest {
         authority = account.key
         val send = SolanaSend.plan(SOLANA_DEVNET, account, ByteArray(32) { 0x21 }, 1_000_000_000L, BigInteger.valueOf(BALANCE), sendNonce, ByteArray(16) { 1 }, true)
         val store = checkNotNull(gate.sessionAttachment() as? LumioVault).attempts
-        if (keepAsset) {
+        if (refusedCancel) {
+            // The cancel Lensly signed with the send, which the node then refused: Lumio drops it from the attempt (#3174).
+            val cancel = checkNotNull(SolanaCancel.presigned(send, signsCancel = true, replacing = false))
+            val signed = SolanaSignedCancel(SolanaSignedSend(cancel, SolanaTransaction.signed(listOf(ByteArray(64) { 3 }), cancel.message), "sig"), 0L)
+            store.recordSolanaBroadcast(send, setup = false, txid = "S".repeat(87), shown = SolanaAssets.native, presigned = signed)
+            store.dropPresignedCancel(send.sendId)
+        } else if (keepAsset) {
             store.recordSolanaBroadcast(send, setup = false, txid = "S".repeat(87), shown = SolanaAssets.native)
         } else {
             store.recordBroadcast(

@@ -46,6 +46,7 @@ import app.lumio.send.solana.recordSolanaBroadcast
 import app.lumio.tokens.Token
 import java.io.File
 import java.math.BigInteger
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -330,6 +331,26 @@ class TxAttemptStoreTest {
         assertEquals(1_700_000_000_000L, kept.signedAtMs)
         assertEquals(kept, store.attemptOf(hashOf(1))?.attempt?.presignedCancel)
         assertNull(store.attemptOf(hashOf(2))?.attempt?.presignedCancel)    }
+
+    /** #3294: an endpoint's refusal removes the cancel Lensly signed with a send, and its bytes stay with the attempt as refused. */
+    @Test
+    fun aRefusedCancelLeavesItsBytesWithTheAttemptAsRefused() = runBlocking {
+        val cancel = PreparedSend(
+            chain = sepolia, index = 0, from = EVM_TO, to = EVM_TO, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000L),
+            maxFeePerGas = BigInteger.valueOf(3_400_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+            sendId = SEND,
+        )
+        val raw = ByteArray(110) { (it + 7).toByte() }
+        store.recordEvmBroadcast(evmSend(), hashOf(1), cancel = EvmSignedCancel(cancel, ByteArray(65) { 1 }, raw, signedAtMs = 1_700_000_000_000L))
+        assertNull(store.attempts(SEND).single().refusedCancel)
+
+        store.dropPresignedCancel(SEND)
+
+        val attempt = store.attempts(SEND).single()
+        assertNull(attempt.presignedCancel)
+        assertEquals(raw.toHex(), attempt.refusedCancel)
+        assertContentEquals(raw, refusedCancelOf(store.attempts(SEND)))
+    }
 
     @Test
     fun anEvmTokenBroadcastKeepsTheTokenWithItsContractInLowerCase() = runBlocking {

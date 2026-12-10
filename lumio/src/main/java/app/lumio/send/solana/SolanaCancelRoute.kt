@@ -32,6 +32,7 @@ import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.refusedCancelOf
 import app.lumio.dropStoredCancel
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -77,7 +78,8 @@ private sealed interface SolanaCancelLoad {
     /**
      * [cancel] with the Priority Fee switch on; [planAt] plans it again with the switch and its price per compute unit as given. [store] is the open
      * vault's attempt store. [stored] is the
-     * cancel Lensly signed with the send, when Lumio uses it (#2806), and [storedCopy] its words.
+     * cancel Lensly signed with the send, when Lumio uses it (#2806), and [storedCopy] its words. [price] is the Priority Fee price [cancel] is planned
+     * at, and [refused] the message of the cancel Lensly signed with the send once an endpoint refused it (#3294).
      */
     class Ready(
         val cancel: SolanaSendPlan,
@@ -86,6 +88,8 @@ private sealed interface SolanaCancelLoad {
         val store: TxAttemptStore,
         val stored: SolanaSignedCancel?,
         val storedCopy: SolanaCancelCopy?,
+        val price: Long,
+        val refused: ByteArray?,
     ) : SolanaCancelLoad
 
     class Failed(val notice: String) : SolanaCancelLoad
@@ -134,8 +138,11 @@ internal fun SolanaCancelRoute(
                 val planAt = { priority: Boolean, price: Long ->
                     SolanaCancel.plan(network, from, attempts, balance, heldNonce, priority, SolanaSend.newRequestId(), price)
                 }
-                // The cancel starts with the Priority Fee switch on (Decision 2026-12-07, #2805).
-                val cancel = planAt(true, SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT)
+                // The cancel starts with the Priority Fee switch on (Decision 2026-12-07, #2805), at a price whose message is never that of a cancel an
+                // endpoint refused (#3294).
+                val refused = refusedCancelOf(attempts)?.let(SolanaCancel::messageOf)
+                val price = SolanaCancel.startPrice(refused, planAt)
+                val cancel = planAt(true, price)
                 val recipient = SolanaCancel.sendOf(attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, SOLANA_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
@@ -147,7 +154,7 @@ internal fun SolanaCancelRoute(
                 val storedCopy = stored?.let {
                     runCatching { SolanaCancel.copyOf(it.send.plan, attempts, own, recipientName, solanaNetworkName(network), it.signedAtMs) }.getOrNull()
                 }
-                SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts, stored.takeIf { storedCopy != null }, storedCopy)
+                SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts, stored.takeIf { storedCopy != null }, storedCopy, price, refused)
             }.getOrElse { error -> SolanaCancelLoad.Failed(SolanaCancel.notice(error, PREPARE_FAILED)) }
         }
     }
@@ -178,6 +185,8 @@ internal fun SolanaCancelRoute(
             stored = now.stored,
             storedCopy = now.storedCopy,
             broadcastStored = { kept -> SolanaSend.broadcastSigned(scheduler, kept.send) },
+            startPrice = now.price,
+            refused = now.refused,
             onExplorer = { signature -> openExplorer(SolanaSend.explorerTxUrl(now.cancel.network, signature)) },
             onLeave = { navController.popBackStack() },
             backLabel = backLabel,
@@ -222,6 +231,9 @@ private sealed interface SolanaCancelStep {
  * [broadcastStored], with no Lensly trip, and stores it the same way. The node's own refusal of the stored bytes ([SolanaCancel.storedFailure]) drops them
  * from the send's attempt, and Try Again opens a new cancel signed on Lensly, whose bytes differ from the refused ones ([SolanaCancel.retryAfter]); when
  * none can differ, the page offers no Try Again.
+ *
+ * [start] is planned at [startPrice], and [refused] is the message of the cancel Lensly signed with the send once an endpoint refused it (#3294): the
+ * fee sheet never applies a cancel with that message, which only the switch turned off can give, for a refused cancel with no priority fee.
  */
 @Composable
 internal fun SolanaCancelFlow(
@@ -238,11 +250,13 @@ internal fun SolanaCancelFlow(
     stored: SolanaSignedCancel? = null,
     storedCopy: SolanaCancelCopy? = null,
     broadcastStored: suspend (SolanaSignedCancel) -> String = { error("No cancel was stored with this send.") },
+    startPrice: Long = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT,
+    refused: ByteArray? = null,
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(start) }
     // The Priority Fee's price per compute unit; a Try Again after a final failure raises it, so Lensly never signs the failed bytes again (#3291).
-    var price by remember { mutableStateOf(SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT) }
+    var price by remember { mutableStateOf(startPrice) }
     // Why the switch the fee sheet applied cannot be planned, such as a balance too low; the review keeps the last cancel that could.
     var refusal by remember { mutableStateOf<String?>(null) }
     var step by remember { mutableStateOf<SolanaCancelStep>(if (stored != null && storedCopy != null) SolanaCancelStep.Presigned else SolanaCancelStep.Review) }
@@ -393,8 +407,11 @@ internal fun SolanaCancelFlow(
                 onApply = { on ->
                     runCatching { planAt(on, price) }
                         .onSuccess {
-                            cancel = it
-                            refusal = null
+                            // A cancel with the refused message is never applied: the review keeps the one it shows (#3294).
+                            if (refused?.contentEquals(it.message) != true) {
+                                cancel = it
+                                refusal = null
+                            }
                         }
                         .onFailure { error -> refusal = SolanaCancel.notice(error, PREPARE_FAILED) }
                 },

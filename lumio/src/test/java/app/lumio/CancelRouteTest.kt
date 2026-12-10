@@ -202,12 +202,10 @@ class CancelRouteTest {
         network: (ByteArray) -> String = { raw -> "0x" + Hash.sha3(raw).toHex() },
         confirmedAfter: () -> Long = { confirmed },
         countRead: () -> Long = { confirmed },
+        freshFee: EvmFee = EvmFee(BigInteger.valueOf(15_000_000_000L), BigInteger.valueOf(2_000_000_000L)),
     ): Pair<StoredCancel, MutableList<ByteArray>> {
         val (first, stored) = storedSendWithItsCancel()
-        val fresh = EvmCancel.build(
-            sepolia, 0, from, send.sendId, listOf(first), EvmFee(BigInteger.valueOf(15_000_000_000L), BigInteger.valueOf(2_000_000_000L)),
-            BigInteger.valueOf(21_000), BigInteger.TEN.pow(18),
-        )
+        val fresh = EvmCancel.build(sepolia, 0, from, send.sendId, listOf(first), freshFee, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18))
         val sent = mutableListOf<ByteArray>()
         showFlow(
             fresh, first, broadcasts,
@@ -306,6 +304,38 @@ class CancelRouteTest {
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
         assertEquals(1, broadcasts.get())
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3294: when the fee suggestion has not moved, the cancel this flow plans is the stored cancel's transaction. After the node refused the stored cancel,
+     * Try Again never asks Lensly to sign it again (RFC 6979 would give the refused bytes): the new cancel's fee cap is 1 wei higher, and Lumio sends a
+     * reply that signs it. The refused bytes stay with the send's attempt.
+     */
+    @Test
+    fun tryAgainAfterTheNodeRefusedTheStoredCancelNeverAsksLenslyForItsTransaction() {
+        val broadcasts = AtomicInteger()
+        val (stored, sent) = showStoredFlow(
+            broadcasts,
+            network = { throw nodeRefusal("already known") },
+            freshFee = EvmFee(presigned.maxFeePerGas, presigned.maxPriorityFeePerGas),
+        )
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Was Not Sent") }
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Change Fee") }
+        compose.onNodeWithText("Cancel This Send").performClick()
+        val next = EvmCancel.unlike(presigned, stored.raw)
+        assertEquals(presigned.maxFeePerGas + BigInteger.ONE, next.maxFeePerGas)
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(next)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, sent.size, "the refused bytes were sent once")
+        assertEquals(2, broadcasts.get())
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+        assertEquals(stored.raw.toHex(), attempts.first().refusedCancel)
     }
 
     /** Decision 2026-12-07 (frame presign-low): blocks take more than the stored cap, so the review offers a new cancel signed on Lensly first. */
