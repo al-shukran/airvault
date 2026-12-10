@@ -1,0 +1,1 @@
+Solana sends from a Lensly that announced the pre-signed cancel carry their cancel: Lensly signs both at once, Lumio stores the signed cancel with the send, and Cancel This Send sends it at once, with no Lensly trip.

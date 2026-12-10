@@ -1,9 +1,13 @@
 package app.lumio.send.solana
 
 import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaTransaction
+import app.lensly.core.ur.SolSignature
+import app.lensly.core.wallet.Ed25519Signer
 import app.lensly.core.wallet.toHex
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.NativeBalance
+import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.SolanaAccountRead
 import app.lumio.data.rpc.JsonRpc
@@ -12,6 +16,7 @@ import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
 import app.lumio.groupedAmount
 import app.lumio.send.FAILED_AFTER_UNKNOWN
@@ -19,10 +24,14 @@ import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.cancel.ReplacementFee
+import app.lumio.send.causes
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.SolanaCancelCopy
+import app.lumio.ui.send.clockOf
+import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.math.BigInteger
+import org.web3j.utils.Numeric
 
 /**
  * The cancel of a pending Solana send (#2805 T3): Advance Nonce of the account's own nonce account at the send's nonce value, then 0 SOL from the account
@@ -67,19 +76,105 @@ object SolanaCancel {
         require(nonceValue == heldNonce.toHex()) { NONCE_USED }
         val priorityFee = if (priority) ReplacementFee.solanaCancelPriority() else 0L
         require(balance >= BigInteger.valueOf(SOLANA_FEE_LAMPORTS + priorityFee + SOLANA_RENT_RESERVE_LAMPORTS)) { LOW_BALANCE }
-        return SolanaSendPlan(
-            network = network,
-            account = account,
-            recipient = account.key,
-            lamports = 0L,
-            feeLamports = SOLANA_FEE_LAMPORTS,
-            priorityFeeLamports = priorityFee,
-            blockhash = heldNonce.copyOf(),
-            requestId = requestId,
-            message = SolanaNonce.cancelMessage(account.key, heldNonce, priority),
-            sendId = sendId,
-        )
+        return cancelPlan(network, account, heldNonce, priority, requestId, sendId)
     }
+
+    /** The cancel of the send [sendId] from [account] on [network], at [nonceValue], the send's nonce value, under [requestId]. */
+    private fun cancelPlan(
+        network: NetworkId,
+        account: SolanaSendAccount,
+        nonceValue: ByteArray,
+        priority: Boolean,
+        requestId: ByteArray,
+        sendId: String,
+    ): SolanaSendPlan = SolanaSendPlan(
+        network = network,
+        account = account,
+        recipient = account.key,
+        lamports = 0L,
+        feeLamports = SOLANA_FEE_LAMPORTS,
+        priorityFeeLamports = if (priority) ReplacementFee.solanaCancelPriority() else 0L,
+        blockhash = nonceValue.copyOf(),
+        requestId = requestId,
+        message = SolanaNonce.cancelMessage(account.key, nonceValue, priority),
+        sendId = sendId,
+    )
+
+    /**
+     * The cancel that Lensly signs together with [send] (#2806), or null when Lumio asks for none: [signsCancel] is false (the paired Lensly did not
+     * announce in its pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one), [send] is the one-time setup, which names no nonce,
+     * or [replacing] is true, as for a send placed in a pending send's nonce (its cancel would never be used: Cancel uses the stored cancel only for a send
+     * with one attempt). It is the cancel flow A builds ([plan]), taken at send time: the advance of the send's nonce at its value, then 0 SOL from the
+     * account to itself, with the Priority Fee switch on, under the send's request ID and send ID.
+     */
+    fun presigned(send: SolanaSendPlan, signsCancel: Boolean, replacing: Boolean): SolanaSendPlan? {
+        if (!signsCancel || replacing || send.window != null) return null
+        return cancelPlan(send.network, send.account, send.blockhash, priority = true, requestId = send.requestId, sendId = send.sendId)
+    }
+
+    /**
+     * The signed cancel that Lensly's answer [ur] carries for [cancel] (#2806), read at [nowMs], or null when there is none to keep: [cancel] is null, the
+     * answer carries no cancel signature (key 3), or it is not the account's signature of [cancel]'s message under its request ID. A null keeps no cancel;
+     * the send itself still goes out, as [SolanaSend.signed] accepted it.
+     */
+    fun signedCancel(cancel: SolanaSendPlan?, ur: UR, nowMs: Long): SolanaSignedCancel? {
+        cancel ?: return null
+        val answer = (SolSignature.decode(ur) as? SolSignature.Result.Ok)?.signature ?: return null
+        val signature = answer.cancelSignature ?: return null
+        if (!answer.requestId.contentEquals(cancel.requestId)) return null
+        if (!runCatching { Ed25519Signer.verify(cancel.account.key, cancel.message, signature) }.getOrDefault(false)) return null
+        return SolanaSignedCancel(SolanaSignedSend(cancel, SolanaTransaction.signed(listOf(signature), cancel.message), Base58.encode(signature)), nowMs)
+    }
+
+    /** [signed] as the send's attempt stores it (#2806): the signed transaction and its priority fee. Its fee is read from its bytes when it is used. */
+    fun presignedCancelOf(signed: SolanaSignedCancel): PresignedCancel = PresignedCancel(
+        raw = signed.send.raw.toHex(),
+        maxFeePerGas = null,
+        feeDetail = AttemptFeeDetail.Solana(signed.send.plan.priorityFeeLamports),
+        signedAtMs = signed.signedAtMs,
+    )
+
+    /**
+     * The cancel Lensly signed with the send whose broadcasts are [attempts] (#2806), from [account] on [network], ready to send as it is, or null when
+     * Lumio does not use it and Cancel runs flow A instead (Decision 2026-12-07): the send has more than its first attempt, its attempt holds no cancel,
+     * its nonce account holds a value other than the send's ([heldNonce]), or the stored bytes are not the cancel of the send: one signature, the account's,
+     * over the cancel message flow A builds at the send's nonce value, with the Priority Fee switch on or off. Its fees are read from those bytes.
+     */
+    fun stored(network: NetworkId, account: SolanaSendAccount, attempts: List<SendAttempt>, heldNonce: ByteArray): SolanaSignedCancel? {
+        val send = attempts.singleOrNull()?.takeIf { it.kind == AttemptKind.SEND } ?: return null
+        val kept = send.presignedCancel ?: return null
+        if (kept.feeDetail !is AttemptFeeDetail.Solana) return null
+        val sendId = send.sendId ?: return null
+        val nonceValue = (send.slot as? AttemptSlot.Solana)?.nonceValue ?: return null
+        if (nonceValue != heldNonce.toHex()) return null
+        val raw = runCatching { Numeric.hexStringToByteArray(kept.raw) }.getOrNull() ?: return null
+        // A signed transaction with one signature: its count (1), the 64-byte signature, then the message.
+        if (raw.size <= 1 + SIGNATURE_BYTES || raw[0] != 1.toByte()) return null
+        val signature = raw.copyOfRange(1, 1 + SIGNATURE_BYTES)
+        val message = raw.copyOfRange(1 + SIGNATURE_BYTES, raw.size)
+        val plan = listOf(true, false).map { cancelPlan(network, account, heldNonce, it, SolanaSend.newRequestId(), sendId) }
+            .firstOrNull { it.message.contentEquals(message) } ?: return null
+        if (!runCatching { Ed25519Signer.verify(account.key, message, signature) }.getOrDefault(false)) return null
+        return SolanaSignedCancel(SolanaSignedSend(plan, raw, Base58.encode(signature)), kept.signedAtMs)
+    }
+
+    /**
+     * The words of a failed send of the cancel Lensly signed with the send (#2806): those of [failure]. Only the node's own refusal of these bytes is final
+     * for them: a JSON-RPC error answered to their broadcast ([ProviderError.JsonRpcError]), with no unknown outcome before it and no failed read marked
+     * [NotSent]. The node refuses the same bytes again, so Lumio drops them and Try Again opens a new cancel signed on Lensly. Every other failure keeps Try
+     * Again on the same bytes, as for EVM ([app.lumio.storedCancelFailure]); a moved nonce keeps the final words of [failure].
+     */
+    internal fun storedFailure(error: Throwable, unknown: Boolean): SubmitFailure {
+        val words = failure(error, unknown)
+        return if (words.retryable && nodeRefused(error, unknown)) SubmitFailure(words.message, retryable = false) else words
+    }
+
+    /** True when [error] is the node's own refusal of the broadcast bytes, with no unknown outcome before it ([storedFailure]). */
+    internal fun nodeRefused(error: Throwable, unknown: Boolean): Boolean =
+        !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }
+
+    /** True when [message] is a final failure of [failure]: the send's nonce has moved, so the send is no longer pending. */
+    internal fun noLongerPending(message: String): Boolean = message == NONCE_USED || message == NO_LONGER_SENDABLE
 
     /**
      * What a cancel of [account] on [network] reads before it is planned: the balance and the nonce value its nonce account holds now, through
@@ -122,9 +217,17 @@ object SolanaCancel {
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient
      * and fee, the nonce account, and the cancel's fee. [own] names the sending account, [recipientName] the recipient, null when nothing names it, and
-     * [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
+     * [network] the network. [signedAtMs] is when Lumio read Lensly's reply for the cancel Lensly signed with the send (#2806), else null. Throws
+     * IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
-    internal fun copyOf(cancel: SolanaSendPlan, attempts: List<SendAttempt>, own: SendAccountName, recipientName: String?, network: String): SolanaCancelCopy {
+    internal fun copyOf(
+        cancel: SolanaSendPlan,
+        attempts: List<SendAttempt>,
+        own: SendAccountName,
+        recipientName: String?,
+        network: String,
+        signedAtMs: Long? = null,
+    ): SolanaCancelCopy {
         val send = requireNotNull(sendOf(attempts)) { "The send does not hold its attempt." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
         val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
@@ -145,8 +248,14 @@ object SolanaCancel {
             // Lensly says "up to" for a fee that rests on the default compute limit, which a priority fee with no limit does.
             lenslyMaxFee = (if (cancel.priorityFeeLamports > 0) "up to " else "") + "$cancelFee lamports",
             network = network,
+            signedAt = signedAtMs?.let { clockOf(it) },
         )
     }
 
+    private const val SIGNATURE_BYTES = 64
+
     private fun solText(lamports: BigInteger): String = "${SolanaSendInput.format(lamports)} SOL"
 }
+
+/** A cancel Lensly signed together with a send (#2806): [send] is the cancel and its signed bytes, and [signedAtMs] the time Lumio read Lensly's reply. */
+class SolanaSignedCancel(val send: SolanaSignedSend, val signedAtMs: Long)
