@@ -28,11 +28,13 @@ import app.airvault.chains.algorand.bytesToSign
 import app.airvault.core.model.AccountId
 import app.airvault.core.model.Curve
 import app.lensly.DebugBtcFixture
+import app.lensly.app.AddressBookEntry
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingAccount
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.accountSteps
 import app.lensly.app.export.keyExport
+import app.lensly.app.isolated
 import app.lensly.app.testVaultGate
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.ur.AlgoSignatureEncoder
@@ -57,8 +59,10 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.recordBroadcast
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
@@ -119,6 +123,7 @@ class AlgorandLeaseSendRouteTest {
     private val address = AlgoAddress.encode(signer)
     private val recipient = ByteArray(32) { 0x42 }
     private val newRecipient = ByteArray(32) { 0x24 }
+    private val leaseRecipient = ByteArray(32) { 0x33 }
     private val requestId = ByteArray(16) { 7 }
     private val sendTxid = "S".repeat(52)
     private val params = AlgorandSuggestedParams(
@@ -263,6 +268,46 @@ class AlgorandLeaseSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(CANCEL_FEE).fetchSemanticsNodes().size)
     }
 
+    /**
+     * The Lease sheet's row, as the route builds it, names the pending send's newest attempt that is not a cancel, with its recipient named by the
+     * wallet's address book: after a send placed in the lease (stored as the REPLACE attempt, 3 ALGO to Bob), the row reads "3 ALGO to Bob", not the
+     * first send's "1 ALGO to Lena" (#3360, #3381). The review of a send placed in that lease names the same attempt on its card.
+     */
+    @Test
+    fun theLeaseSheetNamesTheNewestAttemptOfThePendingSendAsTheAddressBookNamesIt() {
+        val lena = AlgoAddress.encode(recipient)
+        val bob = AlgoAddress.encode(leaseRecipient)
+        val opened = openVault(
+            pending = true,
+            book = listOf(AddressBookEntry("5f0c2a1e-0001", lena, "Lena", null), AddressBookEntry("5f0c2a1e-0002", bob, "Bob", null)),
+        )
+        val first = runBlocking { opened.vault.attempts.attempts(opened.sendId) }.single()
+        runBlocking {
+            opened.vault.attempts.recordBroadcast(
+                opened.sendId, address, ALGORAND_TESTNET, LEASE_SEND_TXID, BigInteger.valueOf(10_000L), first.slot, AttemptKind.REPLACE,
+                amount = BigInteger.valueOf(3_000_000L), asset = first.asset, recipient = bob, feeDetail = AttemptFeeDetail.Algorand,
+            )
+        }
+        showRoute(opened)
+        openAmountPage()
+
+        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        awaitText("Lease of Your Pending Send")
+        awaitText("3 ALGO to ${isolated("Bob")} · sent", substring = true)
+        assertEquals(0, compose.onAllNodesWithText("to ${isolated("Lena")} · sent", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("1 ALGO to", substring = true).fetchSemanticsNodes().size)
+
+        // The review of a send placed in that lease names the same attempt on its card, with the same name.
+        compose.onNodeWithText("Lease of Your Pending Send").performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("5")
+        compose.onNodeWithText("Review").performClick()
+        awaitText("Show to Lensly")
+        awaitText("Send 3 ALGO to ${isolated("Bob")}")
+        assertEquals(0, compose.onAllNodesWithText("Send 3 ALGO to ${isolated("Lena")}").fetchSemanticsNodes().size)
+    }
+
     /** Opens the Lease sheet from the Network Fee row, picks the pending send's lease and closes the sheet, which applies the choice. */
     private fun chooseThePendingSendsLease() {
         compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
@@ -274,15 +319,18 @@ class AlgorandLeaseSendRouteTest {
 
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId, val fingerprint: Long, val sendId: String)
 
-    /** A vault paired with one wallet whose Algorand account 0 is the test key; with [pending], it holds a pending 1 ALGO send of that account. */
-    private fun openVault(pending: Boolean): Opened = runBlocking {
+    /**
+     * A vault paired with one wallet whose Algorand account 0 is the test key and whose address book is [book]; with [pending], it holds a pending
+     * 1 ALGO send of that account.
+     */
+    private fun openVault(pending: Boolean, book: List<AddressBookEntry> = emptyList()): Opened = runBlocking {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
         val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
         val account = PairingAccount(
             keyExport(algorandMainnet, PairFixtures.fingerprint(PairFixtures.seed), accountSteps(44, 283, 0, 0, 0), Curve.ED25519_BIP32, signer),
             "Algo 0", null, null,
         )
-        val payload = PairFixtures.payloadOf(listOf(account))
+        val payload = PairFixtures.payloadOf(listOf(account)).copy(addressBook = book)
         PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null))), nowMs = 100L)
         val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
         val send = AlgorandSend.plan(ALGORAND_TESTNET, AlgorandFunds(BigInteger.valueOf(BALANCE), params), wallet.fingerprint, 0, signer, recipient, BigInteger.valueOf(1_000_000L))
@@ -365,6 +413,7 @@ class AlgorandLeaseSendRouteTest {
             request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
                 """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
             ).build()
+            request.target == "/v2/transactions/pending/$LEASE_SEND_TXID" -> MockResponse.Builder().body("""{"pool-error":""}""").build()
             request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
                 if (sendConfirmed) """{"pool-error":"","confirmed-round":$ROUND}""" else """{"pool-error":""}""",
             ).build()
@@ -395,6 +444,9 @@ class AlgorandLeaseSendRouteTest {
         const val ROUND = 61_000_200L
         const val BALANCE = 100_000_000_000L
         const val WAIT_MS = 10_000L
+
+        /** The txid of a send stored as the pending send's REPLACE attempt. */
+        val LEASE_SEND_TXID = "R".repeat(52)
 
         /** The cancel's fee at the minimum fee of 1,000 microAlgos, which a send in the pending send's lease pays. */
         const val CANCEL_FEE = "0.01 ALGO"

@@ -128,24 +128,8 @@ class AlgorandLeaseSheetTest {
     /** The row of a stored pending send carries the frame's texts: its line, the start of its lease, its rounds, and about how long until its last round. */
     @Test
     fun aStoredSendGivesTheRowTheFrameDraws() {
-        val lease = java.util.Base64.getDecoder().decode("K7f2Qm9x" + "A".repeat(36))
-        val sent = LocalDateTime.of(2026, 12, 7, 14, 2).toInstant(ZoneOffset.UTC).toEpochMilli()
-        val attempt = SendAttempt(
-            index = 0,
-            kind = AttemptKind.SEND,
-            txid = "TX0",
-            plannedFee = BigInteger.valueOf(1_000L),
-            sentAtMs = sent,
-            status = AttemptStatus.PENDING,
-            chain = "algorand-mainnet",
-            slot = AttemptSlot.Algorand(lease.joinToString("") { "%02x".format(it) }, 47_811_340L, 47_812_340L),
-            amount = BigInteger.valueOf(250_000_000L),
-            asset = TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6),
-            recipient = "IJBEEQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4AM",
-            sendId = "send-1",
-        )
         // 660 rounds at 2.82 s are 31 minutes.
-        val row = pendingLeaseRow(listOf(attempt), "Lena Park", 47_812_340L - 660L, ZoneOffset.UTC)
+        val row = pendingLeaseRow(listOf(stored), LAST_VALID - 660L, ZoneOffset.UTC, ::nameOf)
 
         assertEquals("send-1", row.sendId)
         assertEquals("250 ALGO to ${isolated("Lena Park")} · sent 14:02", row.line)
@@ -156,5 +140,51 @@ class AlgorandLeaseSheetTest {
                 "from now, like the send it replaces.",
             row.note,
         )
+    }
+
+    /**
+     * #3360: a send placed in the pending send's lease is stored as its REPLACE attempt. The row names the newest attempt that is not a cancel, as the
+     * cancel review does: its amount, its recipient by name and the time it was sent, not the first send's.
+     */
+    @Test
+    fun aSendWithALeaseSendNamesTheNewestAttemptThatIsNotACancel() {
+        val replace = stored.copy(
+            index = 1, kind = AttemptKind.REPLACE, txid = "TX1", amount = BigInteger.valueOf(100_000_000L), recipient = BOB, sentAtMs = SENT + 3 * MINUTE,
+        )
+        val cancel = stored.copy(index = 2, kind = AttemptKind.CANCEL, txid = "TX2", amount = BigInteger.ZERO, recipient = OWN, sentAtMs = SENT + 5 * MINUTE)
+
+        val row = pendingLeaseRow(listOf(stored, replace, cancel), LAST_VALID - 660L, ZoneOffset.UTC, ::nameOf)
+
+        assertEquals("send-1", row.sendId)
+        assertEquals("100 ALGO to ${isolated("Bob")} · sent 14:05", row.line)
+    }
+
+    private fun nameOf(address: String): String? = mapOf(LENA to "Lena Park", BOB to "Bob", OWN to "Algo 0")[address]
+
+    /** The pending send as the store holds it: 250 ALGO to Lena, sent at 14:02 in the frame's lease and rounds. */
+    private val stored = SendAttempt(
+        index = 0,
+        kind = AttemptKind.SEND,
+        txid = "TX0",
+        plannedFee = BigInteger.valueOf(1_000L),
+        sentAtMs = SENT,
+        status = AttemptStatus.PENDING,
+        chain = "algorand-mainnet",
+        slot = AttemptSlot.Algorand(
+            java.util.Base64.getDecoder().decode("K7f2Qm9x" + "A".repeat(36)).joinToString("") { "%02x".format(it) }, 47_811_340L, LAST_VALID,
+        ),
+        amount = BigInteger.valueOf(250_000_000L),
+        asset = TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6),
+        recipient = LENA,
+        sendId = "send-1",
+    )
+
+    private companion object {
+        const val LENA = "IJBEEQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4AM"
+        const val BOB = "BOBXQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4AM"
+        const val OWN = "OWNXQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4AM"
+        const val LAST_VALID = 47_812_340L
+        const val MINUTE = 60_000L
+        val SENT: Long = LocalDateTime.of(2026, 12, 7, 14, 2).toInstant(ZoneOffset.UTC).toEpochMilli()
     }
 }

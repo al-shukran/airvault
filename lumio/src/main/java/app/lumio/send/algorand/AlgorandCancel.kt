@@ -269,7 +269,13 @@ object AlgorandCancel {
     private val OWNER_WORDS = setOf(CONFIRMED, AsaSend.NOT_ENOUGH_ALGO, AlgorandSlot.SEND_EXPIRED_WORDS)
 
     /**
-     * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the send's first attempt, its amount, recipient and fee, and the
+     * The attempt a cancel of the send whose broadcasts are [attempts] takes the place of: the newest that is not a cancel. A send placed in the send's
+     * lease is stored as its REPLACE attempt, so after one the review shows that send, not the first (#3360, as #3253 decided). Null when there is none.
+     */
+    internal fun sendOf(attempts: List<SendAttempt>): SendAttempt? = attempts.filter { it.kind != AttemptKind.CANCEL }.maxByOrNull { it.index }
+
+    /**
+     * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient and fee, and the
      * cancel's fee against the highest fee of the attempts. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientName] the recipient, null when nothing names it,
      * and [network] the network. [signedAtMs] is when Lumio read Lensly's reply for the cancel Lensly signed with the send (#2806), else null. Throws
      * IllegalArgumentException when the send's attempt does not hold what the review shows.
@@ -282,7 +288,7 @@ object AlgorandCancel {
         network: String,
         signedAtMs: Long? = null,
     ): AlgorandCancelCopy {
-        val send = requireNotNull(attempts.firstOrNull { it.kind == AttemptKind.SEND }) { "The send does not hold its first attempt." }
+        val send = requireNotNull(sendOf(attempts)) { "The send does not hold its attempt." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
         val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
         val lease = requireNotNull(cancel.txn.lease) { "The cancel holds no lease." }
