@@ -35,7 +35,7 @@ private val DIGITS = Regex("[0-9]{1,80}")
 private val WHOLE = Regex("-?[0-9]{1,19}")
 private val HEX64 = Regex("[0-9a-fA-F]{64}")
 
-/** The most of a refused broadcast's body that is read for [HTTP_ALREADY_KNOWN], [HTTP_TXN_DEAD] and [HTTP_NODE_REFUSAL]. */
+/** The most of a refused broadcast's body that is read for [HTTP_ALREADY_KNOWN], [HTTP_TXN_DEAD], [HTTP_NODE_REFUSAL] and [HTTP_ALGOD_REFUSAL]. */
 private const val MAX_REFUSAL_BYTES = 1024L
 
 /**
@@ -49,6 +49,12 @@ private const val MAX_REFUSAL_BYTES = 1024L
  * any other body (a proxy page, an empty body, a request the server could not read) says nothing about the transaction.
  */
 private val HTTP_NODE_REFUSAL = Regex("""RPC error(:\s*\{\s*"code"\s*:\s*|\s+)-\d+""", RegexOption.IGNORE_CASE)
+
+/**
+ * The body of algod's own refusal of a transaction it was sent: its transaction pool's error, as "TransactionPool.Remember: …" (an overlapping lease, an
+ * overspend, a fee below what the pool takes). Only such a body judges the bytes of an Algorand broadcast (#2806), as [HTTP_NODE_REFUSAL] does for Bitcoin.
+ */
+private val HTTP_ALGOD_REFUSAL = Regex("""TransactionPool\.Remember:""")
 
 private val HTTP_ALREADY_KNOWN = Regex("""transaction (outputs )?already in (block ?chain|utxo set|ledger)|txn-already-(known|in-mempool)""", RegexOption.IGNORE_CASE)
 
@@ -114,8 +120,8 @@ internal suspend fun fetchBytes(client: OkHttpClient, request: okhttp3.Request, 
  * Sends [request] off the main thread and returns the answer text. A status that is not a success becomes the [ProviderError] that
  * [failureFor] names. An IOException is left for the scheduler, which reads it as transient. [notFoundIsAnswer] is set for a lookup whose 404 means
  * "no such thing". [broadcast] is set for a transaction broadcast: a 400 whose body says the node already holds the transaction is then
- * [ProviderError.AlreadyKnown], a 400 whose body is a Bitcoin node's own error ([HTTP_NODE_REFUSAL]) is the node's refusal, [ProviderError.BroadcastRefused],
- * and any other 400 is read by [failureFor], as any other status. [limit] is the largest answer read, in bytes.
+ * [ProviderError.AlreadyKnown], a 400 whose body is a Bitcoin node's own error ([HTTP_NODE_REFUSAL]) or algod's ([HTTP_ALGOD_REFUSAL]) is the node's
+ * refusal, [ProviderError.BroadcastRefused], and any other 400 is read by [failureFor], as any other status. [limit] is the largest answer read, in bytes.
  */
 internal suspend fun fetchText(
     client: OkHttpClient,
@@ -130,7 +136,7 @@ internal suspend fun fetchText(
             val refusal = answer.peekBody(MAX_REFUSAL_BYTES).string()
             if (HTTP_ALREADY_KNOWN.containsMatchIn(refusal)) throw ProviderError.AlreadyKnown()
             if (pastLastValid(refusal)) throw ProviderError.Fatal(TXN_EXPIRED_MESSAGE)
-            if (HTTP_NODE_REFUSAL.containsMatchIn(refusal)) throw ProviderError.BroadcastRefused()
+            if (HTTP_NODE_REFUSAL.containsMatchIn(refusal) || HTTP_ALGOD_REFUSAL.containsMatchIn(refusal)) throw ProviderError.BroadcastRefused()
         }
         throw failureFor(answer.code, answer.header("Retry-After"), banMs, notFoundIsAnswer)
     }
