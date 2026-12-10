@@ -5,6 +5,8 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.BlockTimeAt
+import app.lumio.data.provider.Permit2Logs
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EvmLog
 import app.lumio.data.provider.HeadBlock
@@ -556,5 +558,81 @@ class EvmCallsTest {
         assertTrue(rpcs.isNotEmpty())
         for (p in rpcs) assertEquals(p.id, p.supports(ETH, Ops.EVM_RECEIPT, ProviderConfig()), p.supports(ETH, Ops.EVM_LOGS, ProviderConfig()))
         assertTrue(rpcs.any { it.supports(ETH, Ops.EVM_LOGS, ProviderConfig()) })
+    }
+    private val permit2ApprovalTopic = "0xda9fa7c1b00402c17d0161b249b1ab8bbec047c5a52207b9c112deffd817036b"
+    private val permit2PermitTopic = "0xc6a377bfc4eb120024a8ac08eef205be16b817020812c73223e81d1bdb9708ec"
+    private val permit2Logs = Permit2Logs(ETH, listOf(owner, otherOwner), fromBlock = 0x10, toBlock = 1_234_567L)
+
+    /** #3341: Permit2's Approval and Permit events of the asked owners are read with one eth_getLogs of Permit2; the token is topic 2, the spender topic 3. */
+    @Test
+    fun permit2EventsAreReadWithEthGetLogsOfPermit2ForTheAskedOwners() {
+        answers["eth_blockNumber"] = heldHead
+        answers["eth_getLogs"] = "[" + listOf(
+            logJson(address = permit2, topics = listOf(permit2PermitTopic, word(owner), word(usdc), word(spender))),
+            logJson(address = permit2.lowercase(), topics = listOf(permit2ApprovalTopic, word(otherOwner), word(dai), word(spender)), block = "\"0x12d687\""),
+            logJson(address = permit2, topics = listOf(permit2ApprovalTopic, word(owner), word(dai), word(spender)), removed = "true"),
+        ).joinToString(",") + "]"
+
+        assertEquals(
+            listOf(
+                ApprovalLog(token = usdc.lowercase(), owner = owner.lowercase(), spender = spender, blockNumber = 0x10, permit2 = true),
+                ApprovalLog(token = dai.lowercase(), owner = otherOwner, spender = spender, blockNumber = 1_234_567L, permit2 = true),
+            ),
+            run(permit2Logs),
+        )
+        val filter = "{\"fromBlock\":\"0x10\",\"toBlock\":\"0x12d687\",\"address\":\"${permit2.lowercase()}\"," +
+            "\"topics\":[[\"$permit2ApprovalTopic\",\"$permit2PermitTopic\"],[\"${word(owner.lowercase())}\",\"${word(otherOwner)}\"]]}"
+        val logsBody = bodies.single { it.contains("eth_getLogs") }
+        assertTrue(logsBody, logsBody.contains("\"method\":\"eth_getLogs\",\"params\":[$filter]"))
+        assertEquals(listOf("eth_blockNumber", "eth_getLogs", "eth_blockNumber"), bodies.map { Regex("\"method\":\"([^\"]+)\"").find(it)!!.groupValues[1] })
+    }
+
+    /** #3341: an answer that is not only Permit2 approvals of the asked owners in the asked blocks is malformed as a whole. */
+    @Test
+    fun aPermit2AnswerThatIsNotOnlyPermit2ApprovalsOfTheAskedOwnersIsMalformed() {
+        answers["eth_blockNumber"] = heldHead
+        val good = listOf(permit2ApprovalTopic, word(owner), word(usdc), word(spender))
+        val malformed = mapOf(
+            "not a list" to "{}",
+            "another contract" to "[" + logJson(address = usdc, topics = good) + "]",
+            "an ERC-20 Approval" to "[" + logJson(address = permit2, topics = listOf(approvalTopic, word(owner), word(usdc), word(spender))) + "]",
+            "a Lockdown" to "[" + logJson(address = permit2, topics = listOf("0x89b1add15eff56b3dfe299ad94e01f2b52fbcb80ae1a3baea6ae8c04cb2b98a4", word(owner), word(usdc), word(spender))) + "]",
+            "three topics" to "[" + logJson(address = permit2, topics = good.take(3)) + "]",
+            "an owner not asked for" to "[" + logJson(address = permit2, topics = listOf(permit2ApprovalTopic, word(spender), word(usdc), word(spender))) + "]",
+            "a token that is not an address word" to "[" + logJson(address = permit2, topics = listOf(permit2ApprovalTopic, word(owner), "0x" + "ff".repeat(32), word(spender))) + "]",
+            "a spender that is not an address word" to "[" + logJson(address = permit2, topics = listOf(permit2ApprovalTopic, word(owner), word(usdc), "0x" + "ff".repeat(32))) + "]",
+            "a block after the range" to "[" + logJson(address = permit2, topics = good, block = "\"0x12d688\"") + "]",
+            "no block" to "[" + logJson(address = permit2, topics = good, block = null) + "]",
+        )
+        for ((case, answer) in malformed) {
+            answers["eth_getLogs"] = answer
+            assertThrows(case, ProviderError.Fatal::class.java) { run(permit2Logs) }
+        }
+        // An endpoint behind the asked blocks is refused before its events are read (#3168).
+        answers["eth_blockNumber"] = "\"0x12d686\""
+        answers["eth_getLogs"] = "[]"
+        assertThrows(ProviderError.Fatal::class.java) { run(permit2Logs) }
+    }
+
+    /**
+     * #3341: a block's time is its timestamp in seconds, read from an endpoint that holds the block. An endpoint behind it, or one that answers no block
+     * at a height it holds (another node behind the same address), is refused, so the scheduler asks another endpoint instead of ending the read as not
+     * found. A block without a time is malformed.
+     */
+    @Test
+    fun aBlockTimeIsTheTimestampOfTheBlockAtThatNumberFromAnEndpointThatHoldsIt() {
+        answers["eth_blockNumber"] = "\"0x112a880\""
+        answers["eth_getBlockByNumber"] = """{"number":"0x112a880","timestamp":"0x6b1b23c7"}"""
+        assertEquals(0x6b1b23c7L, run(BlockTimeAt(ETH, 18_000_000L)))
+        assertTrue(bodies.single { it.contains("eth_getBlockByNumber") }.contains("\"params\":[\"0x112a880\",false]"))
+
+        answers["eth_getBlockByNumber"] = "null"
+        assertThrows(ProviderError.Fatal::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
+        answers["eth_getBlockByNumber"] = """{"number":"0x112a880"}"""
+        assertThrows(ProviderError.Fatal::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
+        // An endpoint behind the block is refused before the block is read.
+        answers["eth_blockNumber"] = "\"0x112a87f\""
+        answers["eth_getBlockByNumber"] = """{"number":"0x112a880","timestamp":"0x6b1b23c7"}"""
+        assertThrows(ProviderError.Fatal::class.java) { run(BlockTimeAt(ETH, 18_000_000L)) }
     }
 }

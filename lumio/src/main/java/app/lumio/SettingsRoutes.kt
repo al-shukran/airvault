@@ -228,6 +228,7 @@ internal fun NavGraphBuilder.settingsPageRoutes(
             navArgument(LumioRoute.REVOKE_TOKEN_ARG) { type = NavType.StringType },
             navArgument(LumioRoute.REVOKE_OWNER_ARG) { type = NavType.StringType },
             navArgument(LumioRoute.REVOKE_SPENDER_ARG) { type = NavType.StringType },
+            navArgument(LumioRoute.REVOKE_PERMIT2_ARG) { type = NavType.BoolType },
         ),
     ) { entry ->
         val args = entry.arguments
@@ -236,6 +237,7 @@ internal fun NavGraphBuilder.settingsPageRoutes(
             token = args?.getString(LumioRoute.REVOKE_TOKEN_ARG).orEmpty().lowercase(),
             owner = args?.getString(LumioRoute.REVOKE_OWNER_ARG).orEmpty().lowercase(),
             spender = args?.getString(LumioRoute.REVOKE_SPENDER_ARG).orEmpty().lowercase(),
+            permit2 = args?.getBoolean(LumioRoute.REVOKE_PERMIT2_ARG) ?: false,
         )
         LumioBackdrop(selection) { RevokeRoute(navController = navController, gate = gate, mode = selection.mode, key = key, onLock = onLock) }
     }
