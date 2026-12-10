@@ -68,6 +68,22 @@ class EvmReplaceTest {
         assertNull(review.noteAddress)
     }
 
+    /**
+     * PR #3403 review (lane B): another send of the account at the send's nonce is one more signed transaction there, so Replace Send names the attempts
+     * and counts it, as the cancel does, and does not say "the two".
+     */
+    @Test
+    fun anotherSendAtTheNonceMakesTheReplacementNameTheAttempts() {
+        val own = PendingSendFrames.send()
+        val other = own.copy(txid = "0x" + "cd".repeat(32), sendId = "other-send")
+        val base = EvmReplace.baseOf(listOf(own), listOf(own, other))
+        val edit = EvmReplace.viewOf(base, ReplaceFrames.replacement(), PendingSendFrames.ethereum, true, false, null, null, emptyList())
+        assertEquals("The replacement uses your send's nonce, 41, so only one of the attempts can confirm. Change what you need.", edit.intro)
+        val review = EvmReplace.viewOf(base, ReplaceFrames.replacement(), PendingSendFrames.ethereum, false, true, null, null, emptyList())
+        assertEquals("All 3 are signed. Only one can confirm. If an earlier attempt confirms first, this replacement is refused and costs nothing.", review.note)
+        assertNull(review.noteAddress)
+    }
+
     @Test
     fun aReplacementStartsFromTheLastAttemptThatIsNotACancel() {
         val replaced = PendingSendFrames.send(txid = "0x" + "ab".repeat(32)).copy(index = 1, kind = AttemptKind.REPLACE, amount = BigInteger.TEN.pow(18))

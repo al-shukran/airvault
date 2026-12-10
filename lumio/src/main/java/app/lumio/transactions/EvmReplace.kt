@@ -116,7 +116,8 @@ object EvmReplace {
         val sameRecipient = send.to.equals(base.recipient, ignoreCase = true)
         val gwei = EvmAdvanced.gwei(send.maxFeePerGas)
         val was = base.attempt.maxFeePerGas?.let { " · was ${EvmAdvanced.gwei(it)} gwei" }.orEmpty()
-        val alone = base.attempts.size == 1
+        // Every signed transaction at the nonce counts, another send's included (PR #3403 review), as the cancel counts them (EvmCancelCopy.pending).
+        val alone = base.atNonce.size == 1
         return ReplaceView(
             heading = if (review) "Replace Your Send with $amount to " else "Replace Your $baseAmount Send",
             intro = if (review) {
@@ -143,7 +144,7 @@ object EvmReplace {
             } else if (alone) {
                 "Both are signed. Only one can confirm. If attempt 1 confirms first, this replacement is refused and costs nothing, and $baseAmount reaches ${groupAddress(base.recipient)}."
             } else {
-                "All ${base.attempts.size + 1} are signed. Only one can confirm. If an earlier attempt confirms first, this replacement is refused and costs nothing."
+                "All ${base.atNonce.size + 1} are signed. Only one can confirm. If an earlier attempt confirms first, this replacement is refused and costs nothing."
             },
             noteAddress = if (review && alone) base.recipient else null,
             attempts = attemptRows,
