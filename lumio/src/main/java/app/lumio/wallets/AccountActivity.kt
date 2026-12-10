@@ -36,4 +36,14 @@ internal object AccountActivity {
         )
         else -> TxSyncPlan(networks = emptySet(), reads = emptyList(), btc = emptyList())
     }
+
+    /** Whether a read whose unread networks are [failedNets] failed as the activity tab says it: an Algorand history read that did not answer. */
+    fun failed(failedNets: Set<NetworkId>): Boolean = failedNets.any { it.isAlgo }
+
+    /**
+     * Whether the activity of [account] shows its loading row in place of [rows], the rows a page shows (null until the first page is read) while its
+     * reads are [reading]. An Algorand account's empty list waits for its read to answer: "No activity yet" is said only after a read that answered.
+     */
+    fun loading(account: WalletAccount, rows: List<*>?, reading: Boolean): Boolean =
+        rows == null || (account.namespace == Networks.ALGORAND && reading && rows.isEmpty())
 }

@@ -45,6 +45,13 @@ class AlgorandActivityTextTest {
     }
 
     @Test
+    fun aRowThatMovedNothingHasNoDollarValueEvenWhenItsAssetIsPriced() {
+        // A priced asset's opt-in reads "Fee only" with no "$0.00" under it, as the approved a-rows frame draws it (#3348 review).
+        assertNull(line(tx(TxDirection.SELF, "0", asset = usdc, party = null), party = null, usd = 0.0).usd)
+        assertNull(line(tx(TxDirection.OUT, "0", asset = usdc), usd = 0.0).usd)
+    }
+
+    @Test
     fun aSendThatNeverConfirmedIsNotSentWithNoSignAndNoValue() {
         val line = line(tx(TxDirection.OUT, "250000000", status = TxStatus.FAILED, fee = null), usd = 46.25)
         assertEquals("Not Sent", line.title)

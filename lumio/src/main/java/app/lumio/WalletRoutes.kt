@@ -62,8 +62,10 @@ import app.lumio.ui.wallets.WalletRow
 import app.lumio.ui.wallets.WalletScreen
 import app.lumio.ui.wallets.WalletsScreen
 import app.lumio.ui.wallets.accountIndex
+import app.lumio.ui.wallets.activityFailureText
 import app.lumio.ui.wallets.accountTitle
 import app.lumio.ui.wallets.summaryLine
+import app.lumio.wallets.AccountActivity
 import app.lumio.wallets.AccountReads
 import app.lumio.wallets.AccountReadsLoader
 import app.lumio.wallets.WalletAccount
@@ -303,8 +305,7 @@ internal fun AccountRoute(
                 loadingAssets = reads.tokens == null || reads.holdings == null,
                 activity = activity.items.orEmpty(),
                 names = names,
-                // An Algorand account's empty list waits for its read to answer: "No activity yet" is said only after a read that answered.
-                loadingActivity = activity.items == null || (account.namespace == Networks.ALGORAND && activity.reading && activity.items.isEmpty()),
+                loadingActivity = AccountActivity.loading(account, activity.items, activity.reading),
                 activityFailed = activity.failed,
                 onRetryActivity = activity.retry,
                 refreshing = board.refreshing,
@@ -389,6 +390,7 @@ internal fun AssetRoute(
         value = series
     }
     val activity = rememberAccountActivity(app, session, mode, account, reads)
+    val assetActivity = activity.items?.filter { AssetRows.assetKeyOf(it.tx) == assetKey }
     val names = remember(view) { PortfolioReads.partyNames(view.wallets) }
     LumioPageScreen(
         title = asset.symbol,
@@ -414,7 +416,11 @@ internal fun AssetRoute(
             asset = asset,
             showBalance = display.showAssets,
             chart = chart,
-            activity = activity.items.orEmpty().filter { AssetRows.assetKeyOf(it.tx) == assetKey },
+            activity = assetActivity.orEmpty(),
+            // The asset's rows wait for the account's read, and a read that failed says so, as on the Account page: never "No activity yet" (#2802).
+            loadingActivity = AccountActivity.loading(account, assetActivity, activity.reading),
+            activityFailure = if (activity.failed) activityFailureText(account.namespace) else null,
+            onRetryActivity = activity.retry,
             names = names,
             onSend = { navController.navigate(assetSendRoute(account, asset, mode)) },
             onReceive = {
@@ -496,7 +502,7 @@ private fun rememberAccountActivity(
         val failedNets = withContext(Dispatchers.IO) {
             TxSync.run(app, open, current, onStored = { landed.update { it + 1 } }, onAddress = { address -> reads.addresses.update { it + address } })
         }
-        failed = failedNets.any { it.isAlgo }
+        failed = AccountActivity.failed(failedNets)
         reading = false
     }
     val addresses = when (account.namespace) {

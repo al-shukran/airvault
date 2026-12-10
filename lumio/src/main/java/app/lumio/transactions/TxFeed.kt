@@ -5,6 +5,7 @@ import app.lumio.LumioVault
 import app.lumio.data.asset.AssetId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.price.Price
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxQuery
 import app.lumio.evm.EvmCatalog
@@ -23,6 +24,16 @@ data class TxPage(val items: List<TxFeedItem>, val count: Int) {
     companion object {
         val EMPTY = TxPage(emptyList(), 0)
     }
+}
+
+/**
+ * The value in dollars of the account row [tx] at [prices]: only a mainnet Algorand row that moved some of a priced coin has one (#2802). A testnet row,
+ * another chain's row and a row that moved nothing (an opt-in) have none.
+ */
+internal fun accountRowUsd(tx: LumioTx, prices: Map<AssetId, Price>): Double? {
+    if (!tx.network.isAlgo || tx.network.testnet || tx.amount.signum() == 0) return null
+    val price = prices[assetIdOf(tx)] ?: return null
+    return BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * price.usd
 }
 
 /** The EVM network of [chain], as the store names it. */
@@ -49,7 +60,7 @@ internal fun vaultChains(app: LumioApp, vault: LumioVault): Map<NetworkId, EvmCh
 /**
  * The newest [limit] rows of the accounts [addresses] on [networks], from the vault's store, each with its comment and its chain. Spam is left out. Only a
  * mainnet Algorand row carries its value in dollars, ALGO or a priced asset, as the approved Algorand activity frames draw it (#2802); the other chains'
- * rows show as the store holds them.
+ * rows show as the store holds them. It reads no network: the prices are the last ones kept.
  */
 internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Set<String>, networks: Set<NetworkId>, limit: Int): TxPage {
     if (addresses.isEmpty() || networks.isEmpty()) return TxPage.EMPTY
@@ -61,10 +72,10 @@ internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Se
     val matches = store.search(query)
     val rows = matches.take(limit)
     val priced = rows.filter { it.network.isAlgo && !it.network.testnet }.map { assetIdOf(it) }.distinct()
-    val prices = if (priced.isEmpty()) emptyMap() else app.prices.assetPrices(priced)
+    // The last prices kept: the rows never wait on a price source, as the board's own reads have kept the prices of the account's assets.
+    val prices = if (priced.isEmpty()) emptyMap() else app.prices.lastPrices(priced)
     val items = rows.map { tx ->
-        val usd = prices[assetIdOf(tx)]?.takeIf { tx.network.isAlgo }?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd }
-        TxFeedItem(tx = tx, usd = usd, comment = notes[tx.id], chain = chainLabel(tx.network, chains), attempts = attemptCounts[tx.hash] ?: 1)
+        TxFeedItem(tx = tx, usd = accountRowUsd(tx, prices), comment = notes[tx.id], chain = chainLabel(tx.network, chains), attempts = attemptCounts[tx.hash] ?: 1)
     }
     return TxPage(items = items, count = matches.size)
 }

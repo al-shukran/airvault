@@ -141,7 +141,8 @@ object ActivityText {
             },
             address = address,
             addressWord = word,
-            usd = if (notSent) null else usd,
+            // A row that moved nothing has no value in dollars: an opt-in reads "Fee only", never "$0.00" under it.
+            usd = if (notSent || tx.amount.signum() == 0) null else usd,
             incoming = incoming,
             pending = pending,
             feeOnly = feeOnly,
