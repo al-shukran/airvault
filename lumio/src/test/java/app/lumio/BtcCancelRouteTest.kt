@@ -151,7 +151,7 @@ class BtcCancelRouteTest {
         compose.onNodeWithText("Cancel This Send").performClick()
 
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
-        compose.onNodeWithText("Lensly shows: send 0.74996084 BTC back to your account, fee 0.00003916 BTC.").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0.74996084 BTC back to this account, fee 0.00003916 BTC.").assertExists()
         compose.onNodeWithText("Go Back").assertExists()
         compose.onAllNodesWithText("Cancel Send").assertCountEquals(0)
     }

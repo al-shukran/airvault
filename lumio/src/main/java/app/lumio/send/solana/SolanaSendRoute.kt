@@ -91,6 +91,7 @@ import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendRecipientPage
 import app.lumio.ui.send.SAME_AMOUNT_HINT
+import app.lumio.ui.send.TOKEN_SEND_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
@@ -712,7 +713,7 @@ internal fun SolanaSendRoute(
                     step = SolanaSendStep.Amount
                 },
                 onLock = onLock,
-                lenslyShows = SAME_AMOUNT_HINT,
+                lenslyShows = solanaReviewHint(current.plan),
             )
         }
         is SolanaSendStep.SetupReview -> SendReviewPage(
@@ -891,6 +892,12 @@ private fun solanaRows(plan: SolanaSendPlan, symbol: String): List<SummaryRow> =
     add(SummaryRow("Network", solanaNetworkName(plan.network)))
     add(SummaryRow("From", groupAddress(plan.senderAddress)))
 }
+
+/**
+ * The hint above Show to Lensly on the review of [plan]: what Lensly's review of it shows next. A token send goes to the recipient's token account,
+ * which Lensly shows in place of the wallet address this page shows (#3280).
+ */
+internal fun solanaReviewHint(plan: SolanaSendPlan): String = if (plan.token != null) TOKEN_SEND_HINT else SAME_AMOUNT_HINT
 
 /** A rent in lamports as SOL, rounded to a thousandth as the copy shows it. */
 private fun solAmountText(lamports: Long): String =

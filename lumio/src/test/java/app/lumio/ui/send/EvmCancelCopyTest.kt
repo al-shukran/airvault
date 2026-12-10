@@ -124,7 +124,8 @@ class EvmCancelCopyTest {
     @Test
     fun theCodeAndTheSentPageSayWhatTheFramesSay() {
         val copy = copyOf()
-        assertEquals("Lensly shows: send 0 ETH to PulsarNova, nonce 41, max fee 0.000294 ETH.", plain(copy.lenslyShows))
+        // The account is named PulsarNova on Lumio, and the line names no account: a rename on Lensly after the pairing makes the name stale (#3277).
+        assertEquals("Lensly shows: send 0 ETH back to this account, nonce 41, max fee 0.000294 ETH.", plain(copy.lenslyShows))
         assertEquals("If it confirms first, your 4.85 ETH send to 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2 can no longer confirm.", copy.sentSummary)
         assertEquals("4.85 ETH Stays With You", copy.staysTitle)
     }

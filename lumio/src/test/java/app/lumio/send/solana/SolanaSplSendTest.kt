@@ -1,6 +1,9 @@
 package app.lumio.send.solana
 
 import app.airvault.chains.solana.signer.SolanaMessage
+import app.airvault.chains.solana.signer.toReview
+import app.airvault.core.model.SummaryPart
+import app.airvault.core.model.text
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.solana.SolanaSplTransfer
@@ -15,6 +18,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -88,6 +92,29 @@ class SolanaSplSendTest {
         )
         assertEquals(40_600L, opened.priorityFeeLamports)
         assertEquals(40_600uL, reviewOf(opened, listOf(account.key)).priorityFeeLamports)
+    }
+
+    /**
+     * A token send goes to the recipient's token account (#3280). Lensly's sentence sends its amount there, not to the wallet address the Review page
+     * shows, whether the send opens that account or not; the wallet shows only as the Owner of an account the send opens. So the page's hint promises
+     * the same amount and fee, and says Lensly shows the send to the token account.
+     */
+    @Test
+    fun theReviewHintSaysLenslyShowsTheSendToTheTokenAccount() {
+        val wallet = Base58.encode(recipient)
+        for (exists in listOf(true, false)) {
+            val plan = plan(recipientAccountExists = exists, available = sol + BigInteger.valueOf(if (exists) 0L else RENT_165_BYTES))
+            val review = reviewOf(plan, listOf(account.key)).toReview()
+            val send = assertIs<SummaryPart.Send>(review.summary.single())
+            assertEquals("1.234567", send.amount)
+            assertNotEquals(wallet, send.to, "Lensly's sentence sends to the wallet address")
+            val walletRows = review.sections.flatMap { it.rows }.filter { it.value?.text() == wallet }.map { it.label }
+            assertEquals(if (exists) emptyList() else listOf("Owner"), walletRows)
+            assertEquals(
+                "Lensly shows this same amount and fee next. It shows the send to the recipient's token account, not to this address.",
+                solanaReviewHint(plan),
+            )
+        }
     }
 
     @Test

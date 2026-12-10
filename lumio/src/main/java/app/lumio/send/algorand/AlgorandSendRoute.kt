@@ -87,6 +87,7 @@ import app.lumio.ui.send.SendOption
 import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendReadingPage
 import app.lumio.ui.send.SendRecipientPage
+import app.lumio.ui.send.OPT_IN_HINT
 import app.lumio.ui.send.SAME_AMOUNT_HINT
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
@@ -658,7 +659,7 @@ internal fun AlgorandSendRoute(
                 offline = offline,
                 onBack = { backToStart() },
                 onLock = onLock,
-                lenslyShows = SAME_AMOUNT_HINT,
+                lenslyShows = algorandReviewHint(current.plan),
             )
         }
         is AlgorandSendStep.Request -> SendShowPage(
@@ -888,6 +889,9 @@ internal suspend fun TxAttemptStore.recordAlgorandBroadcast(plan: AlgorandSendPl
         )
     }
 }
+
+/** The hint above Show to Lensly on the review of [plan]: what Lensly's review of it shows next, the asset and fee of an opt-in (#3280). */
+internal fun algorandReviewHint(plan: AlgorandSendPlan): String = if (plan is AsaSendPlan && plan.isOptIn) OPT_IN_HINT else SAME_AMOUNT_HINT
 
 /**
  * The heading of an Algorand review: the opt-in question for [asset], or the send of its amount to the recipient [notes] name, with no sending

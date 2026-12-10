@@ -162,10 +162,11 @@ class BtcCancelTest {
         assertEquals("The 0.73 BTC stays with you: 0.74996084 BTC comes back to ${isolated("Savings")}, both coins less the cancel's fee.", copy.cancelWins)
         assertEquals("The higher fee most likely wins, but if a block already holds your send, the cancel is refused.", copy.fact)
 
-        // Decision 2026-12-10 (#2805 OPEN-1): the account only by a name the pairing carries, the amount and fee as Lensly prints them.
-        assertEquals("Lensly shows: send 0.74996084 BTC back to ${isolated("Savings")}, fee 0.00003916 BTC.", copy.lenslyShows)
+        // Decision 2026-12-10 (#2805 OPEN-1): the amount and fee as Lensly prints them. No account by name, not even one the pairing carries: a rename
+        // on Lensly after the pairing makes it stale (#3277).
+        assertEquals("Lensly shows: send 0.74996084 BTC back to this account, fee 0.00003916 BTC.", copy.lenslyShows)
         val unnamed = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Wallet 0", null), null, "Bitcoin Testnet4")
-        assertEquals("Lensly shows: send 0.74996084 BTC back to your account, fee 0.00003916 BTC.", unnamed.lenslyShows)
+        assertEquals("Lensly shows: send 0.74996084 BTC back to this account, fee 0.00003916 BTC.", unnamed.lenslyShows)
     }
 
     @Test
@@ -176,7 +177,7 @@ class BtcCancelTest {
         assertEquals(4_450L, cancel.feeSats)
         assertEquals("0.0000445 BTC", btcText(cancel.feeSats))
         val copy = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), null, "Bitcoin Testnet4")
-        assertEquals("Lensly shows: send 0.74995550 BTC back to ${isolated("Savings")}, fee 0.00004450 BTC.", copy.lenslyShows)
+        assertEquals("Lensly shows: send 0.74995550 BTC back to this account, fee 0.00004450 BTC.", copy.lenslyShows)
 
         // The same texts are rows of Lensly's own review of this cancel.
         val review = BtcFixtures.signerOf(account, PairFixtures.seed).review(cancel.psbt).toReview(

@@ -563,6 +563,26 @@ class BtcSendRouteTest {
         assertFalse(shownPart("Send ${btcText(20_000L)} from"), "Review opens for a send whose attempt has no open vault to be stored in.")
     }
 
+    /**
+     * The Review heading names the sending account, as Lumio's pairing names it, so the page promises only the amount, address and fee that Lensly
+     * shows next, not its sentence (#3277).
+     */
+    @Test
+    fun theReviewSaysLenslyShowsTheSameAmountAddressAndFeeNotTheSameSentence() {
+        showSend(openVaultWithBitcoinWallet())
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0002")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Send ${btcText(20_000L)} from") }
+
+        assertTrue(shown(SAME_AMOUNT), "The Review page does not say Lensly shows the same amount, address and fee.")
+        assertFalse(shown(SAME_SENTENCE), "The page says Lensly shows this same sentence, which names the account.")
+    }
+
     /** A coin of [sats] at the account's receive address 0 that a pending send spends. */
     private fun pendingCoin(sats: Long): BtcCoin {
         val funding = Transaction(
@@ -630,6 +650,8 @@ class BtcSendRouteTest {
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val SHEET_LINE = "Changes apply when you close this sheet."
         const val USE_MAX_SHORT = "The confirmed balance does not cover the fee."
+        const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
+        const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
         val PENDING_TXID = "b".repeat(64)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
