@@ -457,7 +457,7 @@ internal fun SendRoute(
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
                                 // The cancel Lensly signed with the send is stored with its attempt, never broadcast with it (#2806).
-                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, kind) {
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, kind, sent.value.raw) {
                                     EvmSend.broadcast(reads, sent)
                                 }
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
@@ -1147,12 +1147,14 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
  * fee fields. A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one. A cancel is stored as
  * [AttemptKind.CANCEL] under the ID of the send it cancels. [cancel], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806).
+ * [raw], the signed bytes of the attempt, is kept so Pending Send can send them again once the network no longer holds them (#3379).
  */
 internal suspend fun TxAttemptStore.recordEvmBroadcast(
     send: PreparedSend,
     txid: String,
     kind: AttemptKind = AttemptKind.SEND,
     cancel: EvmSignedCancel? = null,
+    raw: ByteArray? = null,
 ) {
     afterBroadcast {
         if (attempts(send.sendId).any { it.txid == txid }) return@afterBroadcast
@@ -1168,7 +1170,7 @@ internal suspend fun TxAttemptStore.recordEvmBroadcast(
         recordBroadcast(
             send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), kind,
             amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
-            presignedCancel = cancel?.let(::presignedCancelOf),
+            presignedCancel = cancel?.let(::presignedCancelOf), raw = raw,
         )
     }
 }
@@ -1185,11 +1187,12 @@ internal suspend fun recordedEvmBroadcast(
     attempts: TxAttemptStore,
     cancel: EvmSignedCancel? = null,
     kind: AttemptKind = AttemptKind.SEND,
+    raw: ByteArray? = null,
     broadcast: suspend () -> String,
 ): String =
     EvmOwnPending.recordingBroadcast(
         record = {
-            attempts.recordEvmBroadcast(send, txid, kind, cancel)
+            attempts.recordEvmBroadcast(send, txid, kind, cancel, raw)
             EvmSentNonces.add(session, walletId, send.chain.chainId, send.from, send.nonce)
         },
         broadcast = broadcast,

@@ -367,7 +367,10 @@ object EvmSend {
     }
 
     /** The hash of the signed transaction of [signed], as the network names it. Lumio knows it before the broadcast. */
-    fun txidOf(signed: PairedSignature<EvmSignedSend>): String = "0x" + Hash.sha3(signed.value.raw).toHex()
+    fun txidOf(signed: PairedSignature<EvmSignedSend>): String = txidOf(signed.value.raw)
+
+    /** The hash of the signed transaction [raw], as the network names it. */
+    fun txidOf(raw: ByteArray): String = "0x" + Hash.sha3(raw).toHex()
 
     /** The explorer page of [hash] on [chain], or null when no explorer is on file for it. */
     fun explorerLink(chain: EvmChain, hash: String): String? = chain.explorerUrl?.let { "$it/tx/$hash" }

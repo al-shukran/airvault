@@ -30,6 +30,18 @@ internal fun isEligible(p: Provider, net: NetworkId, op: OpKey, configs: Map<Str
 }
 
 /**
+ * The providers of [found], the eligible ones for [op] on [net], that the owner's server, MEV and fallback rules of [Router] (rules 1 and 2) offer,
+ * counting only those [available] says can serve now. [Scheduler.runOnEach][app.lumio.data.sched.Scheduler.runOnEach] asks these, so a fan-out
+ * never reaches a provider that one routed call could not.
+ */
+internal fun offeredOf(found: List<Provider>, net: NetworkId, op: OpKey, available: (Provider) -> Boolean = { true }): List<Provider> {
+    val eligible = found.filter { Trait.OWN_SERVER in it.traits }.ifEmpty { found }.filter(available)
+    val protectedOnly = op == Ops.EVM_BROADCAST && net.isEvm && eligible.any { Trait.MEV_PROTECTED in it.traits }
+    val offered = if (protectedOnly) eligible.filter { Trait.MEV_PROTECTED in it.traits } else eligible
+    return offered.filter { Trait.FALLBACK_ONLY !in it.traits }.ifEmpty { offered }
+}
+
+/**
  * Chooses the providers for one request, best first. A provider is a candidate when [isEligible] holds and [ProviderState] says it is available.
  * Then:
  * 1. for BROADCAST on an EVM network, while a candidate is MEV-protected, no other candidate is offered: a transaction never goes to a provider
@@ -57,11 +69,7 @@ class Router(private val providers: List<Provider>) {
         // An enabled owner's server ([Trait.OWN_SERVER]) takes its network for itself: while it is enabled, no public provider serves that network,
         // so the owner's addresses never reach a third party. When it is cooling, the call waits for it rather than going elsewhere.
         val found = providers.filter { p -> p.id !in excluded && isEligible(p, net, op, configs) }
-        val eligible = found.filter { Trait.OWN_SERVER in it.traits }.ifEmpty { found }.filter { p -> state.available(p.id, nowMs) }
-        val protectedOnly = op == Ops.EVM_BROADCAST && net.isEvm && eligible.any { Trait.MEV_PROTECTED in it.traits }
-        val offered = if (protectedOnly) eligible.filter { Trait.MEV_PROTECTED in it.traits } else eligible
-        val others = offered.filter { Trait.FALLBACK_ONLY !in it.traits }
-        val candidates = others.ifEmpty { offered }
+        val candidates = offeredOf(found, net, op) { p -> state.available(p.id, nowMs) }
         if (candidates.isEmpty()) return emptyList()
         val penalized = candidates.filter { state.penalized(it.id, nowMs) }.mapTo(HashSet()) { it.id }
         val ranked = candidates.sortedWith(

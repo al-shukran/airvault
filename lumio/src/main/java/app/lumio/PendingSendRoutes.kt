@@ -9,8 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -54,7 +56,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.web3j.utils.Numeric
 
 /** The words of Pending Send when the send's attempts do not hold what the screen shows, such as an attempt stored before they were kept. */
 internal const val PENDING_UNREADABLE = "Lumio cannot show the attempts of this send."
@@ -85,8 +89,11 @@ private const val NO_BROWSER = "No browser can open the explorer."
 
 /** What Pending Send reads: the screen, the page of an attempt that is no longer pending, or why it cannot be shown. */
 private sealed interface PendingLoad {
-    /** The send's attempts as the page shows them, on [chain], sent from [from] with [nonce] (null when the attempts do not hold it). */
-    class Ready(val view: PendingSendView, val chain: EvmChain, val from: String = "", val nonce: Long? = null) : PendingLoad
+    /**
+     * The send's attempts as the page shows them, on [chain], sent from [from] with [nonce] (null when the attempts do not hold it). [again] is the
+     * signed bytes Send Again sends, those of the send's newest attempt, while no provider sees any attempt at the nonce (#3379); else null.
+     */
+    class Ready(val view: PendingSendView, val chain: EvmChain, val from: String = "", val nonce: Long? = null, val again: ByteArray? = null) : PendingLoad
 
     /** An attempt of the send is in a block, confirmed or failed: the screen opens that transaction's page ([row]) in its place (#2764 T1). */
     class Ended(val row: LumioTx) : PendingLoad
@@ -147,18 +154,39 @@ internal fun PendingSendRoute(
                         ?: PendingLoad.Ended(row)
                 }
                 val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
-                if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching PendingLoad.Used(nonce)
+                val confirmed = confirmedCountOrNull(reads, chain, ready.from)
+                if (nonce != null && confirmed != null && confirmed > nonce) return@runCatching PendingLoad.Used(nonce)
+                val atNonce = EvmCancel.atNonce(attempts, vault.attempts.attemptsOf(ready.from))
+                val gone = nonce != null && confirmed != null && noProviderSees(reads, chain, atNonce)
+                val again = attempts.lastOrNull()?.raw?.takeIf { gone }?.let { raw -> runCatching { Numeric.hexStringToByteArray(raw) }.getOrNull() }
                 val blocksTake = blocksTakeOrNull(reads, chain)
                 val view = try {
-                    EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis(), hidden = hidden)
+                    EvmPendingSend.viewOf(
+                        attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis(), hidden = hidden, atNonce = atNonce.size,
+                        gone = gone, sendAgain = again != null,
+                    )
                 } catch (e: IllegalArgumentException) {
                     return@runCatching PendingLoad.Failed(PENDING_UNREADABLE)
                 }
-                PendingLoad.Ready(view, chain, ready.from, nonce)
+                PendingLoad.Ready(view, chain, ready.from, nonce, again)
             }.getOrElse { PendingLoad.Failed(PENDING_FAILED) }
         }
     }
     val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
+    val scope = rememberCoroutineScope()
+    var sendingAgain by remember { mutableStateOf(false) }
+
+    /** Sends [raw] again through every enabled provider (#3379), then reads the page again; a toast says when no provider took it. */
+    fun sendAgain(chain: EvmChain, raw: ByteArray) {
+        if (sendingAgain) return
+        sendingAgain = true
+        scope.launch {
+            val took = withContext(Dispatchers.IO) { sentAgain(reads, chain, raw) }
+            sendingAgain = false
+            Toast.makeText(context, if (took) SENT_AGAIN else SEND_AGAIN_FAILED, Toast.LENGTH_SHORT).show()
+            reading++
+        }
+    }
     FollowAttempts(app, vault, (load as? PendingLoad.Ready)?.takeIf { it.view.outcome == null && it.nonce != null }, reads, historyRefresh) { reading++ }
     fun openExplorer(url: String) {
         try {
@@ -193,6 +221,7 @@ internal fun PendingSendRoute(
         is PendingLoad.Ready -> PendingSendPage(
             view = now.view,
             onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId)) },
+            onSendAgain = now.again?.let { raw -> { sendAgain(now.chain, raw) } },
             onReplace = { navController.navigate(LumioRoute.replace(walletId, account, chainId, sendId)) },
             onExplorer = if (EvmSend.explorerLink(now.chain, now.view.attempts.first().txid) != null) {
                 { hash -> EvmSend.explorerLink(now.chain, hash)?.let(::openExplorer) }
@@ -304,13 +333,57 @@ internal suspend fun endedRow(vault: LumioVault, from: String, chain: EvmChain, 
  * Whether a confirmed transaction of [from] on [chain] already uses [nonce]: its confirmed transaction count is above it. False when the count cannot be
  * read, so the page then shows the attempts as the history holds them.
  */
-internal suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean = try {
-    reads.nonce(chain, from, pending = false, Priority.FOREGROUND) > nonce
+internal suspend fun nonceUsed(reads: EvmReads, chain: EvmChain, from: String, nonce: Long): Boolean =
+    confirmedCountOrNull(reads, chain, from)?.let { it > nonce } ?: false
+
+/** The confirmed transaction count of [from] on [chain], or null when it cannot be read. */
+private suspend fun confirmedCountOrNull(reads: EvmReads, chain: EvmChain, from: String): Long? = try {
+    reads.nonce(chain, from, pending = false, Priority.FOREGROUND)
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
-    false
+    null
 }
+
+/**
+ * Whether no provider sees any of [atNonce], the account's transactions at one nonce on [chain], now (#3379, Decision 2026-12-10): every enabled
+ * provider answered for each of them that it does not know it. A read that failed on any provider is no such answer, so the result is then false, as
+ * it is with no provider to ask.
+ */
+internal suspend fun noProviderSees(reads: EvmReads, chain: EvmChain, atNonce: List<SendAttempt>): Boolean {
+    if (atNonce.isEmpty()) return false
+    return atNonce.all { attempt ->
+        val answers = try {
+            reads.transactionOnEach(chain, attempt.txid, Priority.FOREGROUND)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return false
+        }
+        answers.isNotEmpty() && answers.all { it.isSuccess && it.getOrNull() == null }
+    }
+}
+
+/**
+ * Sends [raw] again through every enabled provider of [chain] (#3379): true when one of them reported its hash, so it took the transaction. Each
+ * provider is asked once; a failure of one does not stop the others.
+ */
+internal suspend fun sentAgain(reads: EvmReads, chain: EvmChain, raw: ByteArray): Boolean {
+    val txid = EvmSend.txidOf(raw)
+    return try {
+        reads.broadcastToEach(chain, raw).any { it.getOrNull()?.equals(txid, ignoreCase = true) == true }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/** The toast once a provider took the transaction Send Again sent (#3379). */
+internal const val SENT_AGAIN = "Sent again."
+
+/** The toast once no provider reported that it took the transaction Send Again sent (#3379). */
+internal const val SEND_AGAIN_FAILED = "No provider said it took the transaction."
 
 /** What blocks take per gas on [chain] now ([EvmCancel.blocksTake]), or null when the fee cannot be read: the note that needs it is then left out. */
 private suspend fun blocksTakeOrNull(reads: EvmReads, chain: EvmChain) = try {
