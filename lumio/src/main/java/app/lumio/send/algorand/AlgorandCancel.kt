@@ -167,8 +167,14 @@ object AlgorandCancel {
      */
     internal fun storedFailure(error: Throwable, unknown: Boolean): SubmitFailure {
         val words = failure(error, unknown)
-        return if (words.retryable && nodeRefused(error, unknown)) SubmitFailure(words.message, retryable = false) else words
+        return if (refusedByNode(error, unknown)) SubmitFailure(words.message, retryable = false) else words
     }
+
+    /**
+     * True when [error], a failed cancel broadcast, is the node's own refusal of the bytes ([nodeRefused]) with no [unknown] outcome before it, and not a
+     * final failure of [failure], such as a refusal after an attempt confirmed.
+     */
+    internal fun refusedByNode(error: Throwable, unknown: Boolean): Boolean = failure(error, unknown).retryable && nodeRefused(error, unknown)
 
     /**
      * True when [error] is the node's own refusal of the broadcast bytes ([ProviderError.BroadcastRefused], algod's refusal through its transaction pool),
@@ -185,6 +191,18 @@ object AlgorandCancel {
      */
     internal fun retryAfter(refused: AlgorandPaymentPlan, planAbove: (BigInteger) -> AlgorandPaymentPlan): AlgorandPaymentPlan? =
         runCatching { planAbove(refused.fee + BigInteger.ONE) }.getOrNull()?.takeUnless { it.txnBytes.contentEquals(refused.txnBytes) }
+
+    /**
+     * [cancel], or, while its transaction is that of one of [refused], the signed bytes of the cancels of the send the node refused (#3294), the cancel
+     * planned through [planAbove] at a fee at least 1 microAlgo above its own, each time. Lensly's Ed25519 signature of the same transaction is the same,
+     * so it would be the refused bytes again. Throws as [planAbove] does when no such cancel can be planned, such as a balance that cannot pay its fee.
+     */
+    internal fun unlike(cancel: AlgorandPaymentPlan, refused: List<ByteArray>, planAbove: (BigInteger) -> AlgorandPaymentPlan): AlgorandPaymentPlan {
+        val txns = refused.mapNotNull { raw -> raw.takeIf { it.size > TXN_AT }?.copyOfRange(TXN_AT, raw.size) }
+        var now = cancel
+        while (txns.any { it.contentEquals(now.txnBytes) }) now = planAbove(now.fee + BigInteger.ONE)
+        return now
+    }
 
     /** True when [message] is a final failure of [failure]: an attempt of the send confirmed, or its last valid round passed. */
     internal fun noLongerPending(message: String): Boolean = message == CONFIRMED || message == NO_LONGER_SENDABLE

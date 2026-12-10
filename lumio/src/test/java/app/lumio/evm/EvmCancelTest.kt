@@ -1,8 +1,13 @@
 package app.lumio.evm
 
 import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
+import app.airvault.chains.evm.signer.signedFields
+import app.lensly.core.evm.EvmFixtures
+import app.lensly.core.evm.TxSigner
+import app.lensly.core.wallet.toHex
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.AttemptFeeDetail
@@ -21,9 +26,12 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import org.junit.Test
 
 /** The cancel of a pending EVM send (#2805): 0 to the sending account itself, no data, in the send's nonce, at the cancel's fee, under the send's ID. */
@@ -186,6 +194,42 @@ class EvmCancelTest {
             assertEquals(EvmFee(BigInteger.valueOf(15_400_000_000L), BigInteger.valueOf(2_200_000_000L)), loaded.least)
             assertEquals(loaded.least.maxFeePerGas, loaded.fresh.maxFeePerGas)
             assertEquals(loaded.least.maxPriorityFeePerGas, loaded.fresh.maxPriorityFeePerGas)
+        } finally {
+            server.close()
+        }
+    }
+
+    /**
+     * #3294: with Lensly's deterministic (RFC 6979) signature, a cancel planned after the node refused the stored cancel, on a chain whose fee suggestion
+     * has not moved, would be the refused transaction again. The refused bytes stay with the send's attempt, and the cancel loaded again has a fee cap
+     * 1 wei higher.
+     */
+    @Test
+    fun aCancelLoadedAfterTheNodeRefusedTheStoredOneIsNeverTheRefusedBytes() {
+        val server = mainnetServer { 21_000L }
+        try {
+            val send = attempt(chain = MAINNET_KEY)
+            val first = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send)) }.fresh
+            val signature = TxSigner.signatureOf(first.payload, EvmSigned(first.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+            val refused = checkNotNull(first.tx.encodeSigned(signature))
+
+            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex())))) }
+            assertContentEquals(refused, loaded.refused.single())
+            // The review opens with the cancel unlike every refused one (EvmCancelFlow).
+            val shown = EvmCancel.unlike(loaded.fresh, loaded.refused)
+            assertFalse(shown.tx.encodeSigned(signature).contentEquals(refused), "Lensly is never asked for the refused transaction again")
+            assertEquals(first.maxFeePerGas + BigInteger.ONE, shown.maxFeePerGas)
+            assertEquals(first.maxPriorityFeePerGas, shown.maxPriorityFeePerGas)
+            assertEquals(first.nonce, shown.nonce)
+            assertSame(shown, EvmCancel.unlike(shown, loaded.refused), "a fee the sheet applies is raised only when it would be a refused one")
+
+            // PR #3301 review (lanes A and B, finding 1): the node refused the cancel 1 wei higher too; neither refused cancel is planned again.
+            val secondSignature = TxSigner.signatureOf(shown.payload, EvmSigned(shown.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+            val second = checkNotNull(shown.tx.encodeSigned(secondSignature))
+            val twice = runBlocking {
+                EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex(), second.toHex()))))
+            }
+            assertEquals(first.maxFeePerGas + BigInteger.TWO, EvmCancel.unlike(twice.fresh, twice.refused).maxFeePerGas)
         } finally {
             server.close()
         }

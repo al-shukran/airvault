@@ -198,6 +198,28 @@ class AlgorandCancelRouteVaultTest {
         compose.onAllNodesWithText("The send does not hold its asset.").assertCountEquals(0)
     }
 
+    /**
+     * #3294 (Algorand, comment of PR #3303): after the node refused a cancel, opening Cancel again never shows its bytes. With the cancel the route plans
+     * stored as refused, the review opens with the cancel 1 microAlgo above it: Lensly's reply signing that cancel is sent.
+     */
+    @Test
+    fun theRouteNeverOpensWithACancelTheNodeRefused() {
+        val opened = openVaultWithPendingSend()
+        val planned = cancelOf(opened)
+        val refused = AlgoSignedTxn.assemble(planned.txnBytes, sign(bytesToSign(planned.txnBytes)))
+        runBlocking { opened.vault.attempts.addRefusedCancel(opened.sendId, refused) }
+        showRoute(opened)
+
+        awaitText("Cancel Your 1 ALGO Send?")
+        val next = cancelOf(opened, least = planned.fee + BigInteger.ONE)
+        assertEquals(planned.fee + BigInteger.ONE, next.fee)
+        scanReply(replySigning(next))
+
+        awaitText("Your Cancel Is on Its Way")
+        assertEquals(1, posts.get())
+        assertEquals(next.fee, runBlocking { opened.vault.attempts.attempts(opened.sendId) }.last().plannedFee)
+    }
+
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId, val fingerprint: Long, val sendId: String)
 
     /** A vault paired with one wallet whose Algorand account 0 is the test key, holding a pending 1 ALGO send of that account as its first attempt; without its asset when [keepAsset] is false, as a store that lost the part would hold it. */
@@ -223,12 +245,14 @@ class AlgorandCancelRouteVaultTest {
         Opened(vault, wallet.id, AccountId.of(Networks.ALGO_TESTNET, address), wallet.fingerprint, send.sendId)
     }
 
-    /** The cancel the route builds: the same attempts, account and network answers give the same transaction. */
-    private fun cancelOf(opened: Opened): AlgorandPaymentPlan = runBlocking {
+    /** The cancel the route builds: the same attempts, account and network answers give the same transaction; with [least], its fee is at least that. */
+    private fun cancelOf(opened: Opened, least: BigInteger? = null): AlgorandPaymentPlan = runBlocking {
         val attempts = opened.vault.attempts.attempts(opened.sendId)
         val reads = scheduler()
         val funds = AlgorandSend.funds(reads, ALGORAND_TESTNET, address)
-        AlgorandCancel.build(attempts, AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, opened.fingerprint, 0), funds, AlgorandCancel.landingReads(reads, ALGORAND_TESTNET, attempts))
+        val slotAccount = AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, opened.fingerprint, 0)
+        if (least != null) AlgorandCancel.planOf(attempts, slotAccount, funds, least)
+        else AlgorandCancel.build(attempts, slotAccount, funds, AlgorandCancel.landingReads(reads, ALGORAND_TESTNET, attempts))
     }
 
     private fun sign(message: ByteArray): ByteArray {

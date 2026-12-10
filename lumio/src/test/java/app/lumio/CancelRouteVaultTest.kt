@@ -52,6 +52,7 @@ import app.lumio.pair.PairedWallets
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -86,6 +87,7 @@ class CancelRouteVaultTest {
 
     private val server = MockWebServer()
     private val posts = AtomicInteger()
+    private val sent = CopyOnWriteArrayList<ByteArray>()
     private val signerSeed = Mnemonic.toSeed(EvmFixtures.artMnemonic)
     private val from = PairFixtures.address(signerSeed, 0)
     private val requestId = ByteArray(16) { 7 }
@@ -139,6 +141,27 @@ class CancelRouteVaultTest {
         assertEquals(listOf(stored[0].slot, BigInteger.ZERO), listOf(stored[1].slot, stored[1].amount))
     }
 
+    /**
+     * PR #3301 review (lane A, finding 3): the route hands the cancels the node refused to the flow. With the transaction the route plans stored as
+     * refused, the review opens with the cancel 1 wei above it: Lensly's reply signing that cancel is sent, and the refused bytes never are.
+     */
+    @Test
+    fun theRouteNeverOpensWithACancelTheNodeRefused() {
+        val opened = openVaultWithPendingSend()
+        val planned = cancelOf(opened)
+        val refused = checkNotNull(planned.tx.encodeSigned(signatureOf(planned)))
+        runBlocking { opened.vault.attempts.addRefusedCancel(send.sendId, refused) }
+        showRoute(opened)
+
+        awaitText("Cancel This Send")
+        val next = EvmCancel.unlike(planned, listOf(refused))
+        assertEquals(planned.maxFeePerGas + BigInteger.ONE, next.maxFeePerGas)
+        scanReply(replySigning(next))
+
+        awaitText("Your Cancel Is on Its Way")
+        assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
+    }
+
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with the test key's Ethereum account 0, holding a pending 0.25 ETH send of that account as its first attempt. */
@@ -158,9 +181,10 @@ class CancelRouteVaultTest {
         EvmCancel.load(reads, sepolia, from, 0, send.sendId, opened.vault.attempts.attempts(send.sendId)).fresh
     }
 
-    private fun replySigning(signed: PreparedSend): String = partsOf(
-        EthSignatureEncoder.encode(requestId, TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))),
-    ).joinToString(" ")
+    private fun signatureOf(signed: PreparedSend): ByteArray =
+        TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+
+    private fun replySigning(signed: PreparedSend): String = partsOf(EthSignatureEncoder.encode(requestId, signatureOf(signed))).joinToString(" ")
 
     private fun scanReply(reply: String) {
         compose.onNodeWithText("Cancel This Send").performClick()
@@ -209,6 +233,7 @@ class CancelRouteVaultTest {
                 "eth_estimateGas" -> "\"0x5208\""
                 "eth_sendRawTransaction" -> {
                     posts.incrementAndGet()
+                    sent += rawOf(body)
                     "\"0x" + Hash.sha3(rawOf(body)).toHex() + "\""
                 }
                 else -> return MockResponse.Builder().code(400).build()

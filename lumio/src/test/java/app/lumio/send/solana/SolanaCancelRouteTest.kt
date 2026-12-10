@@ -27,6 +27,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.recordBroadcast
+import app.lumio.data.tx.refusedCancelsOf
 import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
@@ -37,6 +38,7 @@ import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.runBlocking
@@ -204,6 +206,23 @@ class SolanaCancelRouteTest {
         compose.onAllNodesWithText(FAILED_AFTER_UNKNOWN).assertCountEquals(0)
         compose.onAllNodesWithText("Try Again").assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * PR #3301 review (lanes A and B, finding 1): the node's own refusal of a cancel signed on Lensly keeps its bytes with the send, so the cancel opened
+     * again starts 1 micro-lamport per unit above it, never at the refused message.
+     */
+    @Test
+    fun theNodesRefusalOfACancelSignedOnLenslyStaysWithTheSend() {
+        val cancel = cancelOfStoredSend()
+        showFlow(cancel, AtomicInteger(), network = { throw ProviderError.JsonRpcError("Transaction simulation failed") })
+
+        scanReply(replySigning(cancel.message))
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        val refused = refusedCancelsOf(runBlocking { store.attempts(send.sendId) }).mapNotNull(SolanaCancel::messageOf)
+        assertContentEquals(cancel.message, refused.single())
+        assertEquals(SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT + 1, SolanaCancel.startPrice(refused) { on, price -> planOf(on, price) })
     }
 
     /**
