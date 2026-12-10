@@ -16,7 +16,7 @@ import java.util.Base64
 
 /**
  * The cancel of a pending Algorand send (#2797): a payment of 0 ALGO from the sending account to itself in the send's lease and rounds
- * ([AlgorandSlot.cancelOf]), at [ReplacementFee.algorandCancelFee]. Only one of the send and its cancel can confirm. The cancel is planned under the
+ * ([AlgorandSlot.cancelOf]), at [ReplacementFee.algorandCancelFee], raised to the network's fee per byte of the cancel ([AlgorandSlot.cancelFeeOf], #3154). Only one of the send and its cancel can confirm. The cancel is planned under the
  * send's ID, so its broadcast is stored as the next attempt of the send, of kind CANCEL.
  */
 object AlgorandCancel {
@@ -30,6 +30,15 @@ object AlgorandCancel {
     internal const val NO_LONGER_SENDABLE = app.lumio.send.NO_LONGER_SENDABLE
 
     /**
+     * The page's line for a cancel past its last valid round, which is the send's: true whether the send, the cancel or neither confirmed, and whether or
+     * not an earlier try reached the network (Decision 2026-12-10, #3157).
+     */
+    internal const val ROUND_PASSED = "Your send's last valid round has passed, so neither your send nor this cancel can confirm from now on."
+
+    /** What the owner can do after a cancel past its last valid round: the send may or may not have confirmed (Decision 2026-12-10, #3157). */
+    internal const val CHECK_ACTIVITY = "Check the account's activity to see whether your send confirmed before you send again."
+
+    /**
      * The cancel of the send whose broadcasts are [attempts], from [account], with the network at [funds]. [reads] says where one transaction ID
      * stands. Throws IllegalArgumentException with the words why when an attempt has confirmed, which is checked first, or when [AlgorandSlot.cancelOf]
      * refuses it. The landing is read with no claim that every broadcast was stored, so it never marks the send as expired (#3135).
@@ -38,7 +47,8 @@ object AlgorandCancel {
         // The landing is read first: a send that confirmed has often left too little ALGO, or its window has passed, and the owner is told it confirmed.
         val landing = AlgorandSlot.landingOf(attempts, funds.params.lastRound, everyBroadcastStored = false, reads)
         require(AttemptLanding.CONFIRMED !in landing.values) { CONFIRMED }
-        return AlgorandSlot.cancelOf(attempts, account, funds, ReplacementFee.algorandCancelFee(funds.params.minFee, attempts))
+        val start = ReplacementFee.algorandCancelFee(funds.params.minFee, attempts)
+        return AlgorandSlot.cancelOf(attempts, account, funds, AlgorandSlot.cancelFeeOf(attempts, account, funds, start))
     }
 
     /**

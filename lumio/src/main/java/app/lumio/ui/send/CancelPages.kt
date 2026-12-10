@@ -147,8 +147,15 @@ internal class EvmCancelCopy(
         const val CLOSE_LINE = "You can close this screen. Lumio keeps watching and will tell you which one confirmed."
         const val PENDING_DETAIL = "Your send and the cancel, and which one confirms"
 
-        /** The failure page's line when the network did not take the cancel (decision 2026-12-09, #2805): the send's "still in" line would name 0. */
-        const val NOT_SENT = "The cancel was not sent. Your pending send is unchanged."
+        /**
+         * The failure page's heading and line when the network did not take the cancel. The send may have confirmed while the cancel was signed, so
+         * they never say that nothing left the account or that the send is unchanged (Decision 2026-12-10, #3153).
+         */
+        const val NOT_SENT_HEADING = "The Cancel Was Not Sent"
+        const val NOT_SENT = "The network's answer does not show whether your send is still pending. Check the account's activity before you try again."
+
+        /** The heading of a cancel's page when the send can no longer be pending (Decision 2026-12-10, approved with #3172). */
+        const val NO_LONGER_PENDING = "Your Send Is No Longer Pending"
     }
 }
 
@@ -277,6 +284,36 @@ internal fun CancelReviewPage(
         CancelOutcomes(cancelWins = copy.cancelWins, sendWins = sentenceWithAddress(copy.sendWins, copy.recipient), fact = copy.fact)
         Spacer(Modifier.height(20.dp))
     }
+}
+
+/**
+ * The page of a cancel that can no longer be sent when the send can no longer be pending either: [body] says why, [whatHappened] and [whatYouCanDo]
+ * fill the notes, and [detail] is the failure's detail. It offers no Try Again: nothing is left to cancel. [fromName] names the sending account.
+ */
+@Composable
+internal fun CancelNoLongerPendingPage(
+    body: String,
+    whatHappened: String,
+    whatYouCanDo: String,
+    detail: String?,
+    fromName: String,
+    onDone: () -> Unit,
+    backLabel: String,
+    onLock: () -> Unit,
+) {
+    SendOutcomePage(
+        heading = EvmCancelCopy.NO_LONGER_PENDING,
+        body = body,
+        notes = listOf("What Happened" to whatHappened, "What You Can Do" to whatYouCanDo),
+        detail = detail,
+        primary = "Back to ${isolated(fromName)}",
+        onPrimary = onDone,
+        secondary = null,
+        onSecondary = null,
+        backLabel = backLabel,
+        onBack = onDone,
+        onLock = onLock,
+    )
 }
 
 /** One fact of the cancel review: its [label] at the start, and its [value] with a [detail] under it at the end, then a hairline unless it is [last]. */

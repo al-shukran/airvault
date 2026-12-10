@@ -45,6 +45,7 @@ import app.lumio.ui.send.AlgorandCancelCopy
 import app.lumio.ui.send.CANCEL_SCAN_BODY
 import app.lumio.ui.send.CANCEL_STEPS
 import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.CancelNoLongerPendingPage
 import app.lumio.ui.send.CancelReviewPage
 import app.lumio.ui.send.CancelSentPage
 import app.lumio.ui.send.EvmCancelCopy
@@ -328,17 +329,32 @@ internal fun AlgorandCancelFlow(
                     backLabel = backLabel,
                     onLock = onLock,
                 )
-                // A cancel the network can no longer take is not reviewed again: its slot has passed, so the flow leaves.
-                is SubmitState.Failed -> SendFailedPage(
-                    failed = sent,
-                    amount = copy.cancelValue,
-                    fromName = copy.ownName,
-                    onTryAgain = { if (sent.retryable) scope.launch { now.machine.submit() } else onLeave() },
-                    onDone = onLeave,
-                    backLabel = backLabel,
-                    onLock = onLock,
-                    notTaken = EvmCancelCopy.NOT_SENT,
-                )
+                is SubmitState.Failed -> if (sent.retryable) {
+                    SendFailedPage(
+                        failed = sent,
+                        amount = copy.cancelValue,
+                        fromName = copy.ownName,
+                        onTryAgain = { scope.launch { now.machine.submit() } },
+                        onDone = onLeave,
+                        backLabel = backLabel,
+                        onLock = onLock,
+                        notTaken = EvmCancelCopy.NOT_SENT,
+                        notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
+                    )
+                } else {
+                    // Only a cancel past its last valid round is final ([AlgorandCancel.failure]). The send has the same last round, so it has
+                    // confirmed or can no longer confirm: the page offers no new try and no send again (#3157).
+                    CancelNoLongerPendingPage(
+                        body = AlgorandCancel.ROUND_PASSED,
+                        whatHappened = sent.message,
+                        whatYouCanDo = AlgorandCancel.CHECK_ACTIVITY,
+                        detail = sent.detail,
+                        fromName = copy.ownName,
+                        onDone = onLeave,
+                        backLabel = backLabel,
+                        onLock = onLock,
+                    )
+                }
             }
         }
     }

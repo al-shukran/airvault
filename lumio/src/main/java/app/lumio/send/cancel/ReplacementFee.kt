@@ -23,7 +23,8 @@ data class EvmFee(val maxFeePerGas: BigInteger, val maxPriorityFeePerGas: BigInt
  * Solana: no minimum. The first transaction a leader processes lands; the fee does not decide it. A cancel turns the Priority Fee switch on.
  *
  * Algorand: no replacement minimum; a transaction in a pending send's lease is placed only above the fee of every attempt (AlgorandSlot). A cancel starts at
- * [ALGORAND_CANCEL_MULTIPLE] times the network's minimum fee (Decision 2026-12-09, #2797: the approved frames draw 0.01 ALGO).
+ * [ALGORAND_CANCEL_MULTIPLE] times the network's minimum fee (Decision 2026-12-09, #2797: the approved frames draw 0.01 ALGO), raised to the network's
+ * fee per byte of the cancel's signed size when that is higher (Decision 2026-12-10, #3154; AlgorandSlot.cancelFeeOf).
  */
 object ReplacementFee {
     /**

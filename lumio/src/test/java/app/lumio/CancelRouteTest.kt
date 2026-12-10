@@ -37,6 +37,7 @@ import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
 import app.lumio.send.cancel.EvmFee
+import app.lumio.ui.send.EvmCancelCopy
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
@@ -243,9 +244,12 @@ class CancelRouteTest {
         assertEquals(0, broadcasts.get())
     }
 
-    /** A cancel the network did not take says so, and that the send is unchanged: never "Your 0 ETH is still in" (decision 2026-12-09). */
+    /**
+     * A cancel the network did not take says so, never "Your 0 ETH is still in" (decision 2026-12-09). The send may have confirmed while the cancel was
+     * signed, so the page never says that nothing left the account or that the send is unchanged (#3153).
+     */
     @Test
-    fun aCancelTheNetworkDidNotTakeSaysTheSendIsUnchanged() {
+    fun aCancelTheNetworkDidNotTakeNeverSaysTheSendIsUnchanged() {
         val (cancel, first) = cancelOfStoredSend()
         val broadcasts = AtomicInteger()
         showFlow(cancel, first, broadcasts, network = { throw IllegalArgumentException("replacement transaction underpriced") })
@@ -254,9 +258,11 @@ class CancelRouteTest {
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(cancel)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
 
-        compose.waitUntil(timeoutMillis = 10_000) { shown("Nothing Left Your Account") }
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
         assertEquals(1, broadcasts.get())
-        compose.onNodeWithText("The cancel was not sent. Your pending send is unchanged.").assertExists()
+        compose.onNodeWithText(EvmCancelCopy.NOT_SENT).assertExists()
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
         compose.onAllNodesWithText("is still in", substring = true).assertCountEquals(0)
         assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }

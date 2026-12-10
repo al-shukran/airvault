@@ -405,6 +405,7 @@ internal fun EvmCancelFlow(
                     backLabel = backLabel,
                     onLock = onLock,
                     notTaken = EvmCancelCopy.NOT_SENT,
+                    notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
                 )
             }
         }

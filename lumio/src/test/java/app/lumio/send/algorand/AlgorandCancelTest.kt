@@ -3,6 +3,7 @@ package app.lumio.send.algorand
 import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
@@ -108,6 +109,40 @@ class AlgorandCancelTest {
         assertEquals(0UL, txn.amount)
         assertEquals(10_000UL, txn.fee, "ten times the network's minimum fee of 1,000 microAlgos")
         assertEquals(send.sendId, cancel.sendId, "the cancel is stored under the send's ID")
+    }
+
+    /**
+     * A network whose fee per byte rose since the send: the cancel pays at least that fee for its signed size, and stays above every attempt's fee
+     * (Decision 2026-12-10, #3154). It was refused with "The fee is below the network's fee for this transaction.".
+     */
+    @Test
+    fun theFeeCoversTheNetworksFeePerByte() {
+        val dear = AlgorandFunds(funds.balance, params.copy(feePerByte = 60L), funds.holdings)
+        val cancel = build(at = dear)
+        val txn = assertIs<Payment>(AlgoTxnDecoder.decode(cancel.txnBytes))
+        val size = AlgoSignedTxn.assemble(cancel.txnBytes, ByteArray(AlgoSignedTxn.SIGNATURE_BYTES)).size
+        assertEquals(cancel.fee.toLong().toULong(), txn.fee)
+        assertTrue(cancel.fee >= BigInteger.valueOf(60L * size), "fee ${cancel.fee} for $size bytes")
+        assertTrue(cancel.fee > BigInteger.valueOf(10_000L), "raised above ten times the minimum fee")
+        assertTrue(cancel.fee > send.fee)
+        assertEquals(cancel.fee, build(listOf(attempt(), attempt(index = 1, plannedFee = BigInteger.valueOf(10_000L))), at = dear).fee)
+    }
+
+    /** Only a cancel past its last valid round is final: its page offers no new try (#3157). Every other failure keeps Try Again. */
+    @Test
+    fun onlyACancelPastItsLastRoundIsFinal() {
+        val errors = listOf(
+            AlgorandSendExpired(),
+            ProviderError.Fatal("transaction rejected"),
+            ProviderError.Unreadable("The answer does not have the documented shape."),
+            IllegalArgumentException("bad"),
+            java.io.IOException("down"),
+        )
+        for (error in errors) {
+            for (unknown in listOf(false, true)) {
+                assertEquals(error !is AlgorandSendExpired, AlgorandCancel.failure(error, unknown).retryable, "$error, unknown $unknown")
+            }
+        }
     }
 
     @Test

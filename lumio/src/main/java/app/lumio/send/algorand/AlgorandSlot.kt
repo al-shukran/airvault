@@ -50,8 +50,7 @@ object AlgorandSlot {
      */
     fun cancelOf(attempts: List<SendAttempt>, account: Account, funds: AlgorandFunds, fee: BigInteger): AlgorandPaymentPlan {
         val slot = slotOf(attempts, account, funds, fee)
-        val txn = AlgorandSend.template(funds.params, account.signer, account.signer, BigInteger.ZERO, fee.toLong().toULong(), slot.lease)
-            .copy(firstValid = slot.firstValid, lastValid = slot.lastValid)
+        val txn = cancelTxnOf(slot, account, funds, fee)
         val bytes = AlgoTxnEncoder.encodePayment(txn)
         requireNetworkFee(bytes, funds, fee)
         require(funds.balance >= fee + funds.minimum) { AsaSend.NOT_ENOUGH_ALGO }
@@ -205,10 +204,38 @@ object AlgorandSlot {
         return Slot(sendId, lease.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), slot.firstValid.toULong(), slot.lastValid.toULong())
     }
 
-    /** Refuses [fee] when it is below what the network asks for the transaction [bytes]: the minimum fee, or the fee per byte of its signed size. */
-    private fun requireNetworkFee(bytes: ByteArray, funds: AlgorandFunds, fee: BigInteger) {
+    /**
+     * The fee of the cancel ([cancelOf]) of the send whose broadcasts are [attempts]: [start], raised when it is lower to the network's fee for the
+     * cancel's signed size at that fee, the fee per byte times the size (#3154). A higher fee never lowers the size, so the fee only rises. Throws
+     * IllegalArgumentException as [cancelOf] does when the slot is not the send's or [start] is not above every attempt's fee.
+     */
+    fun cancelFeeOf(attempts: List<SendAttempt>, account: Account, funds: AlgorandFunds, start: BigInteger): BigInteger {
+        val slot = slotOf(attempts, account, funds, start)
+        var fee = start
+        repeat(FEE_ROUNDS) {
+            val floor = BigInteger.valueOf(networkFeeOf(AlgoTxnEncoder.encodePayment(cancelTxnOf(slot, account, funds, fee)), funds))
+            if (fee >= floor) return fee
+            fee = floor
+        }
+        // Still below after the last round: cancelOf refuses it with words.
+        return fee
+    }
+
+    private const val FEE_ROUNDS = 4
+
+    /** The cancel's payment: 0 ALGO from [account] to itself, with no close-to and no rekey, in [slot], at [fee] in microAlgos. */
+    private fun cancelTxnOf(slot: Slot, account: Account, funds: AlgorandFunds, fee: BigInteger) =
+        AlgorandSend.template(funds.params, account.signer, account.signer, BigInteger.ZERO, fee.toLong().toULong(), slot.lease)
+            .copy(firstValid = slot.firstValid, lastValid = slot.lastValid)
+
+    /** What the network asks for the transaction [bytes]: the minimum fee, or the fee per byte of its signed size, in microAlgos. */
+    private fun networkFeeOf(bytes: ByteArray, funds: AlgorandFunds): Long {
         val size = AlgoSignedTxn.assemble(bytes, ByteArray(AlgoSignedTxn.SIGNATURE_BYTES)).size.toLong()
-        val floor = maxOf(funds.params.minFee, Math.multiplyExact(funds.params.feePerByte, size))
-        require(fee >= BigInteger.valueOf(floor)) { "The fee is below the network's fee for this transaction." }
+        return maxOf(funds.params.minFee, Math.multiplyExact(funds.params.feePerByte, size))
+    }
+
+    /** Refuses [fee] when it is below what the network asks for the transaction [bytes] ([networkFeeOf]). */
+    private fun requireNetworkFee(bytes: ByteArray, funds: AlgorandFunds, fee: BigInteger) {
+        require(fee >= BigInteger.valueOf(networkFeeOf(bytes, funds))) { "The fee is below the network's fee for this transaction." }
     }
 }
