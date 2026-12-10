@@ -1,0 +1,1 @@
+Pending Send of a BTC send lists every attempt of the send with its fee and rate, says when its fee is below what blocks take now, and shows the outcome once an attempt confirms: the cancel confirmed, or the send confirmed before its cancel. Replace Send replaces a pending BTC send with a transaction that spends the same coins at a higher fee.

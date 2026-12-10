@@ -532,6 +532,33 @@ class BtcSendRouteTest {
         assertTrue(shown("Go Back"), "The replacement's way out is not Go Back.")
     }
 
+    @Test
+    fun aReplacementWhoseSendNoLongerHoldsItsCoinsIsNoLongerShownAsOne() {
+        // The send's coin is read again at Review and is no longer pending (the send confirmed), while new coins could pay a plain send of the same
+        // amount. Review refuses, and the page never shows that plain send as a replacement of the send's coins ("Same Coins").
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held).copy(amount = BigInteger.valueOf(20_000L), recipient = account.receiveAddress(1)))
+        estimates.complete(mapOf(3 to 4.0))
+        showSend(openVaultWithBitcoinWallet(), replaceSendId = "pending-send")
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Fast · 8 sat/vB · was 2 sat/vB") }
+        assertTrue(shown("Same Coins"))
+
+        coins = poolOf(100_000L)
+        compose.onNodeWithText("Review Replacement").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(PREPARE_FAILED) }
+        // The page plans again from the new read off the main thread: let it settle before reading it.
+        repeat(5) {
+            Thread.sleep(200)
+            compose.waitForIdle()
+        }
+
+        assertFalse(shownPart("Replace Your Send with"), "A replacement of coins that are no longer pending reached its review.")
+        assertFalse(shown("Same Coins"), "A send of new coins is shown as a replacement of the send's coins.")
+        assertFalse(shown("Review Replacement"), "A send of new coins can still be reviewed as a replacement.")
+        assertTrue(shownPart(PREPARE_FAILED), "The page does not say why the replacement stopped.")
+    }
+
     private fun showSend(wallet: OpenWallet, restoration: StateRestorationTester? = null, replaceSendId: String? = null) {
         goOnline()
         val content: @Composable () -> Unit = {

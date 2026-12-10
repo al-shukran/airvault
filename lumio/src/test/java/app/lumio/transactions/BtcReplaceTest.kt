@@ -58,8 +58,11 @@ class BtcReplaceTest {
         assertEquals("Changed · attempt 1 sends 0.73 BTC", edit.amountDetail)
         assertEquals("Set by you · 18 sat/vB · was 3 sat/vB", edit.feeDetail)
         assertEquals("3 Coins", edit.nonce)
+        // The replacement spends a coin the send does not: the row never calls them the same coins.
+        assertEquals("Coins", edit.slotLabel, "The edit page calls 3 coins the same as the send's 2.")
         val review = BtcReplace.viewOf(attempts, more, "Bitcoin Mainnet", fast = false, review = true, null, null, emptyList())
         assertEquals("Changed · attempt 1 spends 2 coins", review.nonceDetail)
+        assertEquals("Coins", review.slotLabel, "The review calls 3 coins the same as the send's 2.")
         assertNull(review.changedLine, "The review says the recipient changed when it did not.")
     }
 

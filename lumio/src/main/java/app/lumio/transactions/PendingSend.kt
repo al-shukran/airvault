@@ -310,18 +310,20 @@ object EvmPendingSend {
         }
 
     /**
-     * The note of a fee below what blocks take now, [blocksTake] per gas: shown only when it is above the fee cap of every attempt, so the sentence holds
-     * for the highest one. Null when it is not, when [blocksTake] could not be read, or when an attempt holds no fee cap.
+     * The note of a fee below what blocks take now, [blocksTake] per gas: shown only when it is above the fee cap of every attempt as the note prints it
+     * ([aboutGwei]), so the sentence holds for the highest one and never names two fees that read the same. Null when it is not, when [blocksTake]
+     * could not be read, or when an attempt holds no fee cap.
      */
     internal fun feeNote(attempts: List<SendAttempt>, blocksTake: BigInteger?): PendingNote? {
         val take = blocksTake ?: return null
         val caps = attempts.map { it.maxFeePerGas ?: return null }
         val highest = caps.maxOrNull() ?: return null
-        if (highest >= take) return null
+        val about = aboutGwei(take)
+        if (BigDecimal(highest).movePointLeft(GWEI_DECIMALS) >= BigDecimal(about)) return null
         val its = if (attempts.size == 1) "Its max fee" else "Its highest max fee"
         return PendingNote(
             PendingNoteMark.CLOCK,
-            "$its, ${EvmAdvanced.gwei(highest)} gwei, is below what blocks take now, about ${aboutGwei(take)} gwei, so it can wait for a long time.",
+            "$its, ${EvmAdvanced.gwei(highest)} gwei, is below what blocks take now, about $about gwei, so it can wait for a long time.",
         )
     }
 

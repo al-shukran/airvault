@@ -16,6 +16,9 @@ import app.lumio.data.tx.SendAttempt
 object BtcReplace {
     const val SAME_COINS = "Same Coins"
 
+    /** The coins row's label when the replacement spends more coins than the attempt it starts from: the review's "Coins" row. */
+    const val COINS = "Coins"
+
     /**
      * The place among [attempts], a send's broadcasts oldest first, of the attempt a replacement starts from: its last attempt that is not a cancel.
      * Throws IllegalArgumentException when the attempts are not one Bitcoin send's, or when that attempt does not hold what it moved and its coins.
@@ -86,7 +89,8 @@ object BtcReplace {
             },
             noteAddress = if (review && alone) baseRecipient else null,
             attempts = attemptRows,
-            slotLabel = SAME_COINS,
+            // A replacement whose fee needs more coins spends the send's coins and others ([app.lumio.btc.BtcSend.plan]): they are not the same coins.
+            slotLabel = if (plan.coins == baseCoins) SAME_COINS else COINS,
         )
     }
 

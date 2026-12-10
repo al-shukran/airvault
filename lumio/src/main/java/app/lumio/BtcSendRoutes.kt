@@ -368,7 +368,13 @@ internal fun BtcSendRoute(
     var replaceStart by rememberSaveable { mutableStateOf(false) }
     var replaceGone by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(spendable, attempts) {
-        if (replaceSendId == null || replaceStart || spendable == null) return@LaunchedEffect
+        if (replaceSendId == null || spendable == null) return@LaunchedEffect
+        // A later read (Review, or the Amount page) in which the send's attempt no longer holds its coins ends the replacement: the form is never shown
+        // as one again, since its plan would be a send of new coins.
+        if (replaceStart) {
+            replaceGone = if (replacing == null) PREPARE_FAILED else null
+            return@LaunchedEffect
+        }
         val own = offered(attempts)
         val place = runCatching { BtcReplace.baseOf(own) }.getOrNull()
         val pending = replaceable
@@ -737,7 +743,8 @@ internal fun BtcSendRoute(
             val plan = preview
             val sendAttempts = offered(attempts)
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
-            val view = plan?.takeIf { replaceStart }?.let { runCatching { btcReplaceViewOf(sendAttempts, it, fast = !feeEdited, review = false, notes) }.getOrNull() }
+            // Only a plan that replaces the send is shown as its replacement; a plan of new coins (the send's coins read again as no longer pending) is not.
+            val view = plan?.takeIf { replaceStart && it.replacing != null }?.let { runCatching { btcReplaceViewOf(sendAttempts, it, fast = !feeEdited, review = false, notes) }.getOrNull() }
             if (plan == null || view == null) {
                 SendReadingPage(
                     title = EvmReplace.TITLE,

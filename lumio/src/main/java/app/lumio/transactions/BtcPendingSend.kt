@@ -199,16 +199,18 @@ object BtcPendingSend {
 
     /**
      * The note of a fee below what blocks take now, [blocksRate] in sat/vB (frame pend-btc): shown only when the highest rate of the attempts, as the note
-     * prints it, is below it, so the sentence holds for each. Null when it is not, when [blocksRate] could not be read, or when an attempt holds no size.
+     * prints it, is below [blocksRate] as the note prints it ([aboutRate]), so the sentence holds for each and never names two rates that read the
+     * same. Null when it is not, when [blocksRate] could not be read, or when an attempt holds no size.
      */
     internal fun feeNote(attempts: List<SendAttempt>, blocksRate: Double?): PendingNote? {
         val take = blocksRate?.takeIf { it > 0 } ?: return null
         val tenths = attempts.map { attempt -> rateTenthsOf(attempt) ?: return null }
         val highest = tenths.maxOrNull() ?: return null
-        if (highest >= take * 10) return null
+        val about = aboutRate(take)
+        if (BigDecimal.valueOf(highest) >= BigDecimal(about).movePointRight(1)) return null
         val its = if (attempts.size == 1) "Its fee" else "Its highest fee"
         val rate = attempts.first { rateTenthsOf(it) == highest }.let { BtcCancel.rateText(it.plannedFee.longValueExact(), vsizeOf(it)!!) }
-        return PendingNote(PendingNoteMark.CLOCK, "$its, $rate sat/vB, is below what blocks take now, about ${aboutRate(take)} sat/vB, so it can wait for hours or days.")
+        return PendingNote(PendingNoteMark.CLOCK, "$its, $rate sat/vB, is below what blocks take now, about $about sat/vB, so it can wait for hours or days.")
     }
 
     /** [satPerVb] to two significant digits, as "about" reads it: "18", "6.8", "1.2". */

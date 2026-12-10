@@ -59,6 +59,17 @@ class BtcPendingSendTest {
     }
 
     @Test
+    fun theFeeNoteNeverNamesTwoRatesThatReadTheSame() {
+        // 3.04 sat/vB reads "about 3 sat/vB": a note would say the send's 3 sat/vB is below about 3 sat/vB.
+        assertNull(BtcPendingSend.feeNote(listOf(send()), 3.04), "A note says 3 sat/vB is below about 3 sat/vB.")
+        assertNull(view(listOf(send()), blocksRate = 3.04).note, "Pending Send says 3 sat/vB is below about 3 sat/vB.")
+        assertEquals(
+            "Its fee, 3 sat/vB, is below what blocks take now, about 3.1 sat/vB, so it can wait for hours or days.",
+            BtcPendingSend.feeNote(listOf(send()), 3.05)?.text,
+        )
+    }
+
+    @Test
     fun aSendWithItsCancelOutSaysTheCoinsComeBackLessTheCancelsFee() {
         val view = view(listOf(send(), lateCancel()))
         assertEquals("Cancelling Your Send", view.heading)
