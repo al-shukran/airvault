@@ -116,8 +116,10 @@ internal object ApprovalsFixture {
     val ONE: Map<Long, ApprovalCheck> = done(LIST.filter { it.chainId == BASE.chainId && it.owner == PULSAR.address.lowercase() && it.spender == AAVE_BASE })
 
     /** The page of [checks], with the frames' check time. */
-    fun page(checks: Map<Long, ApprovalCheck>, revoking: Set<ApprovalKey> = emptySet()): ApprovalsPage =
-        ApprovalsPages.pageOf(NETWORKS, ACCOUNTS, checks, ::tokenOf, { _, spender -> NAMES[spender] }, revoking, checkedAt = "12:41")
+    fun page(checks: Map<Long, ApprovalCheck>, revoking: Set<ApprovalKey> = emptySet(), marks: Map<ApprovalKey, RevokeMark> = emptyMap()): ApprovalsPage =
+        ApprovalsPages.pageOf(
+            NETWORKS, ACCOUNTS, checks, ::tokenOf, { _, spender -> NAMES[spender] }, revoking.associateWith { RevokeMark.CONFIRMING } + marks, checkedAt = "12:41",
+        )
 
     /** Frame t-list's row being revoked: PulsarNova's USDT approval for the unknown spender. */
     val REVOKING: Set<ApprovalKey> = setOf(LIST.first().key())

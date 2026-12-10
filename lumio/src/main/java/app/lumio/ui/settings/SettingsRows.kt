@@ -22,6 +22,9 @@ data class SettingsFacts(
     val finish: FinishSetup,
 )
 
+/** The summary of the Token Approvals row (frame t-settings, #2762): what the page lists, with no count, since the list is read when it opens. */
+internal const val APPROVALS_SUMMARY = "What apps can spend from your addresses"
+
 /** The rows of the top-level list, in order, each with the summary of [facts]. [gesture] and [version] complete the Security and About rows. */
 fun settingsRows(facts: SettingsFacts, gesture: EntryGesture, version: String): List<SettingsRowState> = listOf(
     SettingsRowState(SettingsPage.DISPLAY, displaySummary(facts.display)),
@@ -30,6 +33,7 @@ fun settingsRows(facts: SettingsFacts, gesture: EntryGesture, version: String): 
     SettingsRowState(SettingsPage.NETWORKS, networksSummary(facts.chainsOn, facts.customBitcoin)),
     SettingsRowState(SettingsPage.PROVIDERS, providersSummary(facts.providersOn, facts.providersTotal)),
     SettingsRowState(SettingsPage.ADDRESS_BOOK, addressBookSummary(facts.wallets, facts.addresses)),
+    SettingsRowState(SettingsPage.APPROVALS, APPROVALS_SUMMARY),
     SettingsRowState(SettingsPage.SECURITY, securitySummary(gesture)),
     SettingsRowState(SettingsPage.ABOUT, aboutSummary(version)),
 )

@@ -1,0 +1,310 @@
+package app.lumio
+
+import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmSigned
+import app.airvault.chains.evm.signer.signedFields
+import app.lensly.DebugBtcFixture
+import app.lensly.app.export.partsOf
+import app.lensly.core.evm.EvmFixtures
+import app.lensly.core.evm.TxSigner
+import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.core.wallet.AccountAddresses
+import app.lensly.core.wallet.HdWallet
+import app.lensly.core.wallet.Mnemonic
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.approvals.ApprovalKey
+import app.lumio.approvals.RevokeCopy
+import app.lumio.approvals.RevokeReads
+import app.lumio.approvals.RevokeReview
+import app.lumio.approvals.RevokeState
+import app.lumio.approvals.RevokeWatches
+import app.lumio.approvals.SpenderSource
+import app.lumio.approvals.mark
+import app.lumio.approvals.reviewOf
+import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
+import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.ProviderError
+import app.lumio.evm.EvmChain
+import app.lumio.evm.PreparedSend
+import app.lumio.evm.SendKind
+import app.lumio.send.NoArrivalNotice
+import app.lumio.send.SendArrivals
+import app.lumio.tokens.Erc20
+import app.lumio.tokens.Token
+import com.sparrowwallet.hummingbird.URDecoder
+import java.io.IOException
+import java.math.BigInteger
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.web3j.utils.Numeric
+
+/**
+ * The revoke flow of a token approval (#2762 T6), with fake network reads and Lensly's reply signed here by the test key of the "abandon ... art"
+ * mnemonic: the review leads to Show to Lensly, whose request carries the revoke's own payload, and reading the whole reply sends the revoke at once,
+ * once, with nothing to tap. The sent page says "Revoked" only after an allowance read of 0 after the receipt, never on the receipt alone. A reply that
+ * signs anything else is never sent, and an account that cannot pay the fee gets no Show to Lensly.
+ */
+@RunWith(CborRobolectricRunner::class)
+@Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+class RevokeFlowTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val chain = EvmChain(11_155_111L, "Sepolia", "ETH", 18, true, "https://sepolia.etherscan.io")
+    private val usdc = Token(11_155_111L, "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238", "USDC", "USD Coin", 6)
+    private val from = AccountAddresses.addressAt(HdWallet(Mnemonic.toSeed(EvmFixtures.artMnemonic)).accountXpub(), 0)
+    private val spender = "0x9c2B7a41E0d83F5a61c7D4b0e2A9F13c58E6d70B".let(org.web3j.crypto.Keys::toChecksumAddress)
+    private val key = ApprovalKey(chain.chainId, usdc.contract, from.lowercase(), spender.lowercase())
+    private val requestId = ByteArray(16) { 7 }
+    private val fingerprint = 0x12345678L
+    private val txid = "0x" + "ab".repeat(32)
+    private val unlimited = BigInteger.TWO.pow(256) - BigInteger.ONE
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun revoke(balance: BigInteger = BigInteger.TEN.pow(18)) = PreparedSend(
+        chain = chain, index = 0, from = from, to = spender, valueWei = BigInteger.ZERO, nonce = 12, gasLimit = BigInteger.valueOf(69_000),
+        maxFeePerGas = BigInteger.valueOf(3_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(1_000_000_000L), balanceWei = balance, token = usdc,
+        kind = SendKind.REVOKE,
+    )
+
+    private val copy = RevokeCopy(
+        symbol = "USDC", tokenName = "USD Coin", decimals = 6, network = "Sepolia", chainId = chain.chainId, coin = "ETH", coinDecimals = 18,
+        spender = "Unknown Spender", source = SpenderSource.UNKNOWN, spenderAddress = spender, account = "PulsarNova", index = 0, walletName = "Air 1",
+        owner = from,
+    )
+
+    /** The chain after the broadcast: a receipt once [receipt] is set, and the allowance [allowance] gives, from the block it is asked for. */
+    private class Chain : RevokeReads {
+        val receipt = AtomicReference<EvmReceipt?>(null)
+        val allowance = AtomicReference<() -> BigInteger> { throw IOException("down") }
+        val minBlocks = CopyOnWriteArrayList<Long>()
+
+        override suspend fun confirmedNonce(chain: EvmChain, owner: String): Long = 12
+
+        override suspend fun receipt(chain: EvmChain, hash: String): EvmReceipt? = receipt.get()
+
+        override suspend fun head(chain: EvmChain): Long = 4_200
+
+        override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger {
+            minBlocks += minBlock
+            return allowance.get()()
+        }
+    }
+
+    private val network = Chain()
+    private val watches = RevokeWatches(SendArrivals(scope, NoArrivalNotice) { true })
+
+    @Before
+    fun clear() {
+        DebugBtcFixture.take()
+    }
+
+    @After
+    fun stop() {
+        DebugBtcFixture.take()
+        scope.cancel()
+    }
+
+    /** Lensly's signature of [signed] under the request ID, as the frames of its code. */
+    private fun replySigning(signed: PreparedSend): String = partsOf(
+        EthSignatureEncoder.encode(requestId, TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))),
+    ).joinToString(" ")
+
+    private fun showFlow(
+        send: PreparedSend,
+        broadcasts: AtomicInteger,
+        sent: MutableList<PreparedSend> = mutableListOf(),
+        review: suspend () -> RevokeReview = { reviewOf({ unlimited }) { send } },
+        failure: (Int) -> Exception? = { null },
+    ) {
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    RevokeFlow(
+                        copy = copy,
+                        key = key,
+                        load = review,
+                        fingerprint = fingerprint,
+                        broadcast = { signed ->
+                            failure(broadcasts.incrementAndGet())?.let { throw it }
+                            sent += signed.value.send
+                            txid
+                        },
+                        watches = watches,
+                        watch = { revoke, id -> watches.watch(key, NetworkId(Networks.evm(chain.chainId), chain.testnet), id, network, revoke) },
+                        explorerUrl = { null },
+                        onExplorer = {},
+                        onLeave = {},
+                        backLabel = "Back",
+                        offline = null,
+                        onLock = {},
+                        newRequestId = { requestId.copyOf() },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun theSignRequestCarriesTheRevokesOwnPayload() {
+        val send = revoke()
+        val decoder = URDecoder()
+        revokeRequestParts(send, fingerprint, requestId).forEach { decoder.receivePart(it) }
+        val request = (EthSignRequest.decode(decoder.result.ur) as EthSignRequest.Result.Ok).request
+
+        assertContentEquals(send.payload, request.signData)
+        assertContentEquals(requestId, request.requestId)
+        // The payload is approve(spender, 0) to the token contract, of 0 in the coin, and nothing else.
+        assertEquals(Erc20.approve(spender, BigInteger.ZERO), send.tx.data)
+        assertEquals(BigInteger.ZERO, send.tx.value)
+    }
+
+    @Test
+    fun fromReviewToBroadcastTheRevokeIsSentAtOnceOnceAndOnlyAReadOfZeroSaysRevoked() {
+        val send = revoke()
+        val broadcasts = AtomicInteger()
+        val sent = mutableListOf<PreparedSend>()
+        showFlow(send, broadcasts, sent)
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Revoke This USDC Approval?") }
+        compose.onNodeWithText("Unlimited → 0 USDC").assertExists()
+        compose.onNodeWithText(RevokeCopy.NEXT).assertExists()
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        compose.onNodeWithText("Show This to Lensly").assertExists()
+        compose.onNodeWithText(RevokeCopy.CANCEL_REVOKE).assertExists()
+        compose.onAllNodesWithText("Cancel Send").assertCountEquals(0)
+
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SENT_HEADING) }
+        assertEquals(1, broadcasts.get())
+        assertContentEquals(send.payload, sent.single().payload)
+        compose.onNodeWithText(RevokeCopy.BECOMES_ZERO).assertExists()
+
+        // The receipt alone: the allowance read fails, so the page says it is not checked yet, and never Revoked.
+        network.receipt.set(EvmReceipt(success = true, blockNumber = 4_200))
+        compose.waitUntil(timeoutMillis = 15_000) { shown(RevokeCopy.UNREAD_HEADING) }
+        compose.onAllNodesWithText(copy.revokedHeading).assertCountEquals(0)
+        compose.onAllNodesWithText(RevokeCopy.IS_ZERO).assertCountEquals(0)
+        assertEquals(RevokeState.Unread, watches.states.value[key])
+
+        network.allowance.set { BigInteger.ZERO }
+        compose.waitUntil(timeoutMillis = 15_000) { shown(copy.revokedHeading) }
+        compose.onNodeWithText(RevokeCopy.IS_ZERO).assertExists()
+        assertTrue(network.minBlocks.all { it == 4_200L })
+        assertEquals(1, broadcasts.get())
+    }
+
+    /**
+     * Decision 2026-12-10: a broadcast whose outcome is unknown is recorded, and the row says "Revoke not confirmed", also after an earlier try the
+     * network did not take (lane a and lane b of the #3332 review): the row never says nothing, or "Revoke failed", for a revoke that may be on its way.
+     */
+    @Test
+    fun aBroadcastWithAnUnknownOutcomeMarksItsRowNotConfirmed() {
+        val send = revoke()
+        val broadcasts = AtomicInteger()
+        // The first try is not taken (a known failure); the second fails with an answer that does not read, so it may have reached the network.
+        showFlow(send, broadcasts, failure = { n -> if (n == 1) IOException("refused") else ProviderError.Unreadable("no answer that reads") })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.NOT_TAKEN_HEADING) }
+        compose.waitUntil(timeoutMillis = 5_000) { watches.states.value[key] == RevokeState.NotTaken }
+        compose.onNodeWithText(RevokeCopy.TRY_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.UNKNOWN_HEADING) }
+        compose.waitUntil(timeoutMillis = 5_000) { watches.states.value[key]?.mark()?.words == "Revoke not confirmed" }
+        assertEquals(2, broadcasts.get())
+    }
+
+    @Test
+    fun anAllowanceAboveZeroAfterTheReceiptOffersRevokeAgainFirst() {
+        val send = revoke()
+        network.receipt.set(EvmReceipt(success = true, blockNumber = 4_200))
+        network.allowance.set { unlimited }
+        showFlow(send, AtomicInteger())
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 15_000) { shown(RevokeCopy.STILL_OPEN_HEADING) }
+        compose.onNodeWithText("It reads Unlimited, so the spender can still move your USDC.").assertExists()
+        compose.onNodeWithText(RevokeCopy.REVOKE_AGAIN).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Revoke This USDC Approval?") }
+    }
+
+    @Test
+    fun aReplyThatSignsAnythingElseIsNeverSent() {
+        val send = revoke()
+        val other = PreparedSend(chain, 0, from, spender, BigInteger.ZERO, 12, BigInteger.valueOf(69_000), BigInteger.valueOf(3_000_000_000L), BigInteger.valueOf(1_000_000_000L), BigInteger.TEN.pow(18), usdc)
+        val broadcasts = AtomicInteger()
+        showFlow(send, broadcasts)
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(other)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.MISMATCH_HEADING) }
+        compose.onNodeWithText(RevokeCopy.MISMATCH_BODY).assertExists()
+        assertEquals(0, broadcasts.get())
+    }
+
+    @Test
+    fun anAccountThatCannotPayTheFeeIsToldSoAndGetsNoShowToLensly() {
+        val send = revoke(balance = BigInteger.valueOf(10_000_000_000_000L))
+        showFlow(send, AtomicInteger())
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(copy.noFundsTitle) }
+        compose.onNodeWithText(copy.noFundsBody(send)).assertExists()
+        compose.onAllNodesWithText(RevokeCopy.SHOW).assertCountEquals(0)
+        compose.onNodeWithText(RevokeCopy.TRY_AGAIN).assertExists()
+    }
+
+    @Test
+    fun aRefusedEstimateIsRefusedAndAnAllowanceOfZeroHasNothingToRevoke() {
+        showFlow(revoke(), AtomicInteger(), review = { RevokeReview.NoEstimate(null, unlimited) })
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.NO_ESTIMATE_TITLE) }
+        compose.onAllNodesWithText(RevokeCopy.SHOW).assertCountEquals(0)
+    }
+
+    @Test
+    fun anAllowanceOfZeroHasNothingToRevoke() {
+        showFlow(revoke(), AtomicInteger(), review = { reviewOf({ BigInteger.ZERO }) { error("No revoke is built for an allowance of 0.") } })
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.ZERO_TITLE) }
+        compose.onAllNodesWithText(RevokeCopy.SHOW).assertCountEquals(0)
+        compose.onNodeWithText(RevokeCopy.BACK).assertExists()
+    }
+}

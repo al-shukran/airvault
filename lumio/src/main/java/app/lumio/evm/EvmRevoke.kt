@@ -18,7 +18,7 @@ object EvmRevoke {
     private val MAX_ESTIMATE = BigInteger.valueOf(EvmSend.MAX_TRANSFER_ESTIMATE)
 
     /** The words of the refusal when the endpoint estimates the revoke above [EvmSend.MAX_TRANSFER_ESTIMATE], as a cancel's (#3069). */
-    private val ESTIMATE_TOO_HIGH = "The endpoint estimated more than %,d gas for this revoke, far more than an approval costs. Lumio did not build the revoke."
+    internal val ESTIMATE_TOO_HIGH = "The endpoint estimated more than %,d gas for this revoke, far more than an approval costs. Lumio did not build the revoke."
         .format(Locale.US, EvmSend.MAX_TRANSFER_ESTIMATE)
 
     /**
@@ -36,8 +36,10 @@ object EvmRevoke {
      * Reads what the revoke of [spender]'s allowance on [token] from [from], the account [index] of its wallet, needs on [chain] and builds it: the
      * balance, the pending nonce, the fees as a send takes them (twice the next base fee plus the priority fee) and the gas of the approve call
      * itself, times 1.5 ([EvmSend.gasLimitOf]). Throws IllegalArgumentException before any read for a [token] of another chain or an address
-     * [requireRevocable] refuses. An estimate the endpoint refuses, or one above [EvmSend.MAX_TRANSFER_ESTIMATE], builds no revoke: it throws
-     * [RpcFailure]. It reads through the RPC scheduler, so the caller runs it off the main thread.
+     * [requireRevocable] refuses. An estimate the endpoint refuses (an error or an answer that does not read, as [EvmSend] takes it), or one above
+     * [EvmSend.MAX_TRANSFER_ESTIMATE], builds no revoke: it throws [NoEstimate] (Decision 2026-12-10, #2762 D5(a): a revoke whose gas estimate fails
+     * is refused). Any other failed estimate, such as a rate limit or no answer, and a failed read of the balance, the nonce or the fees throw
+     * [RpcFailure] (Decision 2026-12-10). It reads through the RPC scheduler, so the caller runs it off the main thread.
      */
     suspend fun prepare(reads: EvmReads, chain: EvmChain, from: String, index: Int, token: Token, spender: String): PreparedSend {
         require(token.chainId == chain.chainId) { "This token is on another network." }
@@ -52,8 +54,18 @@ object EvmRevoke {
         )
         // The estimate is of the very call the revoke signs.
         val tx = draft.tx
-        val estimate = reads.estimateGas(chain, from, checkNotNull(tx.to), tx.value, tx.data, Priority.FOREGROUND)
-        if (estimate > MAX_ESTIMATE) throw RpcFailure(RpcFailure.Reason.ERROR, ESTIMATE_TOO_HIGH)
+        val estimate = try {
+            reads.estimateGas(chain, from, checkNotNull(tx.to), tx.value, tx.data, Priority.FOREGROUND)
+        } catch (e: RpcFailure) {
+            if (e.reason == RpcFailure.Reason.ERROR || e.reason == RpcFailure.Reason.MALFORMED) throw NoEstimate(null, e) else throw e
+        }
+        if (estimate > MAX_ESTIMATE) throw NoEstimate(ESTIMATE_TOO_HIGH)
         return draft.withFees(draft.nonce, EvmSend.gasLimitOf(estimate), draft.maxFeePerGas, draft.maxPriorityFeePerGas)
     }
+
+    /**
+     * No revoke was built because its gas was not estimated: the endpoint refused the estimate, or [words] say it estimated more than an approval
+     * costs ([ESTIMATE_TOO_HIGH]). A failed estimate most likely means the call reverts, so it could fail and still cost a fee.
+     */
+    class NoEstimate(val words: String?, cause: Throwable? = null) : Exception(words ?: "The endpoint gave no gas estimate for this revoke.", cause)
 }

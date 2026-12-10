@@ -30,6 +30,7 @@ class TokenApprovalsScreenTest {
     private var revoked: ApprovalKey? = null
     private var retried: Long? = null
     private var checkedAgain = 0
+    private var opened: app.lumio.approvals.UncheckedReason? = null
 
     private fun show(page: ApprovalsPage) {
         compose.setContent { Screen(page) }
@@ -49,6 +50,7 @@ class TokenApprovalsScreenTest {
                 onRetry = { retried = it },
                 onBack = {},
                 onLock = {},
+                onOpen = { opened = it },
             )
         }
     }
@@ -91,6 +93,16 @@ class TokenApprovalsScreenTest {
         assertEquals(1, checkedAgain)
     }
 
+    /** Frames no-network and no-address: the note says why nothing was checked, and its action opens the page that fixes it. */
+    @Test
+    fun nothingToCheckSaysWhyAndOpensThePageThatFixesIt() {
+        show(ApprovalsPage.Unchecked(app.lumio.approvals.UncheckedReason.NO_NETWORK))
+        compose.onNodeWithText("Approvals Were Not Checked").assertExists()
+        compose.onNodeWithText(app.lumio.approvals.UncheckedReason.NO_NETWORK.body).assertExists()
+        compose.onNodeWithText("Open Networks").performClick()
+        assertEquals(app.lumio.approvals.UncheckedReason.NO_NETWORK, opened)
+    }
+
     @Test
     fun clearShowsNoOpenApprovalsAndChecksAgain() {
         show(ApprovalsFixture.page(ApprovalsFixture.done(emptyList())))
@@ -107,5 +119,17 @@ class TokenApprovalsScreenTest {
         compose.onNodeWithText("Confirming").assertExists()
         compose.onNodeWithText("Base · Aave v3 Pool").performScrollTo().performClick()
         assertEquals(ApprovalsFixture.LIST[2].key(), revoked)
+    }
+
+    /**
+     * Decision 2026-12-10: a row whose revoke is confirming ignores taps. A second revoke of the same approval would be signed and sent at the next
+     * nonce, and cost a second fee for nothing (lane a of the #3332 review).
+     */
+    @Test
+    fun aRowBeingRevokedIgnoresTaps() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), ApprovalsFixture.REVOKING))
+        compose.onNodeWithText("Revoking").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(null, revoked)
     }
 }

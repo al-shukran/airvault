@@ -115,11 +115,15 @@ class SettingsSummariesTest {
                 SettingsPage.NETWORKS,
                 SettingsPage.PROVIDERS,
                 SettingsPage.ADDRESS_BOOK,
+                SettingsPage.APPROVALS,
                 SettingsPage.SECURITY,
                 SettingsPage.ABOUT,
             ),
             rows.map { it.page },
         )
+        // Frame t-settings (#2762): the row after Address Book, with what the page lists.
+        assertEquals("Token Approvals", SettingsPage.APPROVALS.title)
+        assertEquals("What apps can spend from your addresses", rows.single { it.page == SettingsPage.APPROVALS }.summary)
     }
 
     @Test
