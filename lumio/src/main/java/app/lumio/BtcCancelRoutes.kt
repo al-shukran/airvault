@@ -37,6 +37,7 @@ import app.lumio.btc.networkId
 import app.lumio.btc.settlement
 import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.sched.Priority
+import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.evm.SignatureScan
@@ -118,6 +119,7 @@ internal fun BtcCancelRoute(
     mode: NetworkMode,
     sendId: String,
     onLock: () -> Unit,
+    readScheduler: Scheduler? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val context = LocalContext.current
@@ -130,7 +132,9 @@ internal fun BtcCancelRoute(
     if (session == null) return
     val backLabel = navController.backLabel()
     // The vault this cancel began under, so a lock and a decoy unlock during it cannot move its reads or its address reservation to the decoy's memo.
-    val vault = remember(session) { app.lumioVault()?.takeIf { it.session === session } }
+    val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
+    // The load reads through readScheduler when a test gives one, else the app's scheduler.
+    val scheduler = readScheduler ?: app.scheduler
     val load by produceState<BtcCancelLoad?>(initialValue = null, session, walletId, account, mode, sendId) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -141,13 +145,13 @@ internal fun BtcCancelRoute(
                 val selected = bitcoinAccountRef(session, walletId, index, mode)?.account ?: error("No such account.")
                 val net = selected.network.networkId()
                 val attempts = open.attempts.attempts(sendId)
-                val confirmed: suspend () -> Boolean = { attempts.any { app.scheduler.settlement(net, it.txid, Priority.FOREGROUND) == Landing.LANDED } }
-                val spendable = BtcSend.spendable(selected, app.scheduler, open.addressStatsOf(net), indexer = indexerOf(open.configs(), app.http))
+                val confirmed: suspend () -> Boolean = { attempts.any { scheduler.settlement(net, it.txid, Priority.FOREGROUND) == Landing.LANDED } }
+                val spendable = BtcSend.spendable(selected, scheduler, open.addressStatsOf(net), indexer = indexerOf(open.configs(), app.http))
                 // No attempt's coins pending: the send confirmed, or it left the pool. Only the first is said, and only when the network shows it.
                 if (BtcCancel.pendingAttempt(spendable, attempts) == null) {
                     throw IllegalArgumentException(BtcCancel.notPendingWords(confirmed, CANCEL_PREPARE_FAILED))
                 }
-                val estimates = runCatching { app.scheduler.run(FeeEstimates(net), Priority.FOREGROUND) }.getOrNull()
+                val estimates = runCatching { scheduler.run(FeeEstimates(net), Priority.FOREGROUND) }.getOrNull()
                 val suggested = BtcSend.feeSuggestion(estimates).satPerVb
                 val planAt = { rate: Double -> BtcCancel.plan(selected, spendable, attempts, rate) }
                 // The cancel's size does not change with its rate, so one plan gives the least rate and the size the Fast stop is raised for.
