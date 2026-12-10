@@ -2,6 +2,7 @@ package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -150,5 +151,18 @@ class FeeRateSheetCoinsTest {
         compose.onNode(hasSetTextAction() and hasText("3")).assertExists()
         close()
         assertEquals(listOf("3"), applied)
+    }
+
+    @Test
+    fun aSliderStopBelowThePendingSendsMinimumIsRefusedAndNotAppliedWhileItsCoinsArePicked() {
+        show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0))
+        pick("Coins of Your Pending Send")
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.waitForIdle()
+        compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
+        close()
+        assertEquals(emptyList<String>(), applied)
+        assertEquals(listOf(true), replaced)
     }
 }
