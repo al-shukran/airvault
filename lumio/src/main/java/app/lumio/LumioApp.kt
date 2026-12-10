@@ -261,6 +261,7 @@ class LumioApp : Application(), VaultApplication {
             clock = WallClock,
             pendingReads = evmPendingReads(vault, chains),
             dropNoticed = vault.evmDropNoticed,
+            algorandLastValid = { hash -> (vault.attempts.attemptOf(hash)?.attempt?.slot as? AttemptSlot.Algorand)?.lastValid },
         )
     }
 

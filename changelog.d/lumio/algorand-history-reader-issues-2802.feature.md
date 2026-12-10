@@ -1,0 +1,1 @@
+Lumio reads an Algorand account's confirmed history from the Algonode indexer, page by page, with the decimals of every asset it moves; a read that cannot be completed fails as a whole, and a pending Algorand send ends as Not Sent only once the indexer has read past its last valid round.
