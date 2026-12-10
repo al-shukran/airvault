@@ -6,7 +6,11 @@ import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptOfTx
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxDirection
+import app.lumio.data.tx.TxStatus
 import app.lumio.evm.EvmChain
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -48,11 +52,41 @@ class PendingAttemptTest {
         assertEquals(PendingAttempt(number = 3, attempts = 3, maxFee = "0.0000504 ETH", gwei = null), page)
     }
 
+    private fun tx(network: NetworkId, direction: TxDirection = TxDirection.OUT, status: TxStatus = TxStatus.PENDING) = LumioTx(
+        id = "pending",
+        network = network,
+        account = "account",
+        hash = "0x" + "01".repeat(32),
+        timestampMs = 0L,
+        asset = TxAsset(contract = null, symbol = "X", name = "X", decimals = 18),
+        amount = BigInteger.ONE,
+        direction = direction,
+        fee = null,
+        counterparty = null,
+        status = status,
+        confirmations = 0L,
+        inputData = null,
+        memo = null,
+    )
+
+    private val found = AttemptOfTx(attempt(0, BigInteger.valueOf(2_400_000_000L)), attempts = 1)
+
     @Test
-    fun theAttemptShowsOnEvmAndBitcoinPagesOnly() {
-        assertEquals("ETH", attemptSymbolOf(network, chain))
-        assertEquals("BTC", attemptSymbolOf(NetworkId(Networks.BTC_MAINNET, testnet = false), null))
-        assertNull(attemptSymbolOf(NetworkId(Networks.ALGO_MAINNET, testnet = false), null))
+    fun theAttemptShowsOnASentOrSelfPendingEvmOrBitcoinPage() {
+        val btc = NetworkId(Networks.BTC_MAINNET, testnet = false)
+        assertEquals("0.0000504 ETH", pageAttemptOf(tx(network), chain, found)?.maxFee)
+        assertEquals("0.0000504 ETH", pageAttemptOf(tx(network, TxDirection.SELF), chain, found)?.maxFee)
+        assertEquals("BTC", pageAttemptOf(tx(btc), null, found)?.maxFee?.substringAfter(' '))
+    }
+
+    @Test
+    fun noAttemptShowsOnAnotherChainAConfirmedPageAReceivedPageOrACancelsOwnPage() {
+        assertNull(pageAttemptOf(tx(NetworkId(Networks.ALGO_MAINNET, testnet = false)), null, found))
+        assertNull(pageAttemptOf(tx(network, status = TxStatus.CONFIRMED), chain, found))
+        // A send from another account, maybe of another wallet: its cancel is not this page's to open.
+        assertNull(pageAttemptOf(tx(network, TxDirection.IN), chain, found))
+        // The cancel's own page: nothing is left to cancel.
+        assertNull(pageAttemptOf(tx(network), chain, found.copy(attempt = found.attempt.copy(kind = AttemptKind.CANCEL))))
     }
 
     @Test

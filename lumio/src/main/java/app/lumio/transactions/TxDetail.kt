@@ -6,9 +6,11 @@ import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.btc.BtcPortfolio
 import app.lumio.data.net.NetworkId
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptOfTx
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SpamReason
+import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxSpam
 import app.lumio.data.tx.TxStatus
 import app.lumio.data.tx.TxStore
@@ -55,8 +57,7 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
         isCustomToken = { network, contract -> CustomTokenStore.holds(owned, network, contract) },
     )
     val reasons = spam.reasons(tx, vault.txs.counterparties(account))
-    val symbol = attemptSymbolOf(tx.network, chain)
-    val attempt = if (tx.status == TxStatus.PENDING && symbol != null) vault.attempts.attemptOf(tx.hash)?.let { pendingAttemptOf(it, tx.network, symbol) } else null
+    val attempt = if (tx.status == TxStatus.PENDING) vault.attempts.attemptOf(tx.hash)?.let { pageAttemptOf(tx, chain, it) } else null
     return TxDetail(
         tx = tx,
         usd = price?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
@@ -77,10 +78,15 @@ internal fun feeText(tx: LumioTx, chain: EvmChain?): String? {
 }
 
 /**
- * The fee coin of a pending transaction on [network] whose page shows its stored attempt, with its Pending Send card: BTC on Bitcoin, and the coin of
- * [chain] on an EVM chain. Null on other chains, whose page shows no attempt.
+ * The attempt that the page of [tx] shows with its Pending Send card, from the stored attempt [found] of the same txid, on [chain] when [tx] is on an EVM
+ * chain. Null when the page shows none: [tx] is not pending; it is on a chain other than EVM and Bitcoin; it is received, so the send is another
+ * account's, which may be of another wallet; or it is a cancel, which leaves nothing to cancel.
  */
-internal fun attemptSymbolOf(network: NetworkId, chain: EvmChain?): String? = if (network.isBtc) "BTC" else chain?.symbol
+internal fun pageAttemptOf(tx: LumioTx, chain: EvmChain?, found: AttemptOfTx): PendingAttempt? {
+    if (tx.status != TxStatus.PENDING || tx.direction == TxDirection.IN || found.attempt.kind == AttemptKind.CANCEL) return null
+    val symbol = (if (tx.network.isBtc) "BTC" else chain?.symbol) ?: return null
+    return pendingAttemptOf(found, tx.network, symbol)
+}
 
 /**
  * The pending attempt [found] names, on [network], whose fee coin is [symbol]. Its max fee is the planned fee: on an EVM chain the gas limit times the max
