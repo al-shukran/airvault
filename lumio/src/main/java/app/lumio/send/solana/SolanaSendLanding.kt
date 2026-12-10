@@ -23,8 +23,8 @@ import fr.acinq.bitcoin.Base58
  * A send that names a nonce is dropped only once another transaction took its nonce: a moved nonce with no status is not enough, since the send's own
  * landing moves the nonce too and a status read can miss a send that landed (Decision 2026-12-10). [attempts] are the broadcasts Lumio stored for the
  * account; one that names the same nonce value and reads as confirmed took the nonce, so the send can no longer land. Otherwise the chain decides
- * (#3359): a transaction other than the send that touched the nonce account and names the send's nonce value as its recent blockhash took the nonce,
- * and the send is [Landing.TAKEN]. Only one transaction can use a nonce value, so the send's own signature there means it landed. Until one of
+ * (#3359): a transaction other than the send that touched the nonce account and names the send's nonce value as its recent blockhash took the nonce.
+ * The send is dropped when Lumio stored that transaction, even while its status read lags, and is [Landing.TAKEN] when it did not. Only one transaction can use a nonce value, so the send's own signature there means it landed. Until one of
  * these shows, the send stays pending, and a read that fails throws, which the watch counts as pending. A one-time setup is dropped once the block
  * height passes its window.
  */
@@ -47,11 +47,7 @@ class SolanaSendLanding(
             return Landing.PENDING
         }
         status(signature)?.let { return solanaLanding(it, dropped = true) }
-        return when {
-            plan.window != null || takenByAnother(signature) -> Landing.DROPPED
-            takenOnChain(signature) -> Landing.TAKEN
-            else -> Landing.PENDING
-        }
+        return if (plan.window != null || takenByAnother(signature)) Landing.DROPPED else fromNonceHistory(signature)
     }
 
     /** True when a stored broadcast other than [signature] names this send's nonce value and reads as confirmed: it took the nonce. */
@@ -61,14 +57,19 @@ class SolanaSendLanding(
     }
 
     /**
-     * True when a transaction other than [signature], among the latest that touched the nonce account, names this send's nonce value as its recent
-     * blockhash: it used the nonce. The history is read at the finalized level, so that transaction is final.
+     * A transaction other than [signature], among the latest that touched the nonce account, that names this send's nonce value as its recent
+     * blockhash used the nonce. The history is read at the finalized level, so that transaction is final. One that Lumio stored for the account drops
+     * the send as a confirmed stored broadcast does, whatever its own status read says; one it did not store took the nonce, and the send is
+     * [Landing.TAKEN]. With neither, the send stays pending.
      */
-    private suspend fun takenOnChain(signature: String): Boolean {
+    private suspend fun fromNonceHistory(signature: String): Landing {
         val nonce = Base58.encode(plan.blockhash)
         val nonceAccount = Base58.encode(SolanaNonce.accountOf(plan.account.key))
         val history = scheduler.run(SolanaAddressHistory(plan.network, nonceAccount, MAX_SOLANA_HISTORY), Priority.BACKGROUND)
-        return history.any { it.signature != signature && it.recentBlockhash == nonce }
+        val takers = history.filter { it.signature != signature && it.recentBlockhash == nonce }.map { it.signature }
+        if (takers.isEmpty()) return Landing.PENDING
+        val stored = attempts().map { it.txid }
+        return if (takers.any { it in stored }) Landing.DROPPED else Landing.TAKEN
     }
 
     private suspend fun status(signature: String): SolanaStatus? =

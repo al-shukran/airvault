@@ -21,6 +21,7 @@ import app.lumio.acceptedSignature
 import app.lumio.data.MonotonicClock
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.MAX_SOLANA_HISTORY
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.SolanaAccountState
 import app.lumio.data.provider.solana.CustomSolanaRpc
@@ -757,6 +758,30 @@ class SolanaSendTest {
         server.enqueue(noStatus)
         enqueueNonceHistory(THIRD_SIGNATURE to moved, OTHER_SIGNATURE to blockhash)
         assertEquals(Landing.TAKEN, watch.landing(SIGNATURE))
+
+        // The history read is of the account's nonce account, not of the account itself.
+        val history = List(server.requestCount) { server.takeRequest().body?.utf8().orEmpty() }.single { it.contains("\"method\":\"getSignaturesForAddress\"") }
+        assertTrue(history.contains("\"params\":[\"${Base58.encode(SolanaNonce.accountOf(sender))}\",{\"limit\":$MAX_SOLANA_HISTORY}]"), history)
+    }
+
+    /**
+     * A transaction Lumio stored for the account (here a cancel) that the chain shows used the send's nonce drops the send as a confirmed stored
+     * broadcast does, even while its own status read lags: Lumio sent it, so the send is not "No Longer Pending" because of another transaction.
+     */
+    @Test
+    fun aStoredBroadcastTheChainShowsUsedTheNonceDropsTheSendWhileItsStatusLags() = runBlocking {
+        val moved = ByteArray(32) { 9 }
+        val watch = SolanaSendLanding(scheduler(), plan()) { listOf(storedSend(OTHER_SIGNATURE, blockhash)) }
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        assertEquals(Landing.PENDING, watch.landing(SIGNATURE))
+
+        server.enqueue(nonceAnswer(moved))
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        server.enqueue(noStatus)
+        enqueueNonceHistory(OTHER_SIGNATURE to blockhash)
+        assertEquals(Landing.DROPPED, watch.landing(SIGNATURE))
     }
 
     /**
