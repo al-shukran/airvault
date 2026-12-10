@@ -84,7 +84,7 @@
 - fs-655-vault-fail-closed-wipe.md P2.4 2026-12-05 No unlock path names a raw stretch outside `unlockSoftKey`.
 - fs-655-vault-fail-closed-wipe.md P3.3 2026-12-05 The callers of the vault entry points are a fixed list, none in a QR, UR or network package.
 - fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
-- superseded 2026-12-07, new text waits for acceptance: fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
+- superseded 2026-12-10, reworded and accepted in the 2026-12-10 section below: fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
 - fs-656-shown-equals-signed.md P3.3 2026-12-05 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request.
 - superseded 2026-12-05, reworded and accepted in Round 6 below: fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
 - fs-657-key-scope-boundaries.md P1.5 2026-12-05 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken.
@@ -213,3 +213,9 @@ The owner's decision of 2026-12-07 on issue #2391 accepts this line.
 Decision (2026-12-07) on #1955: the Algorand review warns when the fee is above 0.1 ALGO, and FS-658 P3 says so. The line below replaces the P3 line of Round 4 and 5.
 
 - fs-658-fee-and-amount-arithmetic.md P3 2026-12-07 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. Algorand warns above 0.1 ALGO. Ethereum and Solana have no fee warning. (NOT)
+
+## FS-656 P1.7 wording, 2026-12-10
+
+Decision (2026-12-10, question tool): FS-656 P1.7 takes the new text below and is accepted as TESTED only. Its old line is marked superseded in Question 5 above.
+
+- fs-656-shown-equals-signed.md P1.7 2026-12-10 The Bitcoin exclusions (previous output, sighash, spent script) are made only for the stated reasons. (TESTED)
