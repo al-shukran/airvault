@@ -66,7 +66,7 @@ class EvmCancelTest {
     )
 
     private fun cancelOf(vararg attempts: SendAttempt): PreparedSend =
-        EvmCancel.build(sepolia, 0, from, SEND, attempts.toList(), fast, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18))
+        EvmCancel.build(sepolia, 0, from, SEND, attempts.toList(), emptyList(), fast, BigInteger.valueOf(21_000), BigInteger.TEN.pow(18))
 
     /** The transaction the cancel asks Lensly to sign, read back from its payload. */
     private fun signed(cancel: PreparedSend): UnsignedTx = assertIs<UnsignedTx.Result.Ok>(UnsignedTx.decode(cancel.payload, DataType.TYPED_TRANSACTION)).tx
@@ -132,7 +132,8 @@ class EvmCancelTest {
     @Test
     fun aCancelTheBalanceCannotPayHasARefusal() {
         val cost = cancelOf(attempt()).maxCostWei
-        fun at(balance: BigInteger) = EvmCancel.refusal(EvmCancel.build(sepolia, 0, from, SEND, listOf(attempt()), fast, BigInteger.valueOf(21_000), balance))
+        fun at(balance: BigInteger) =
+            EvmCancel.refusal(EvmCancel.build(sepolia, 0, from, SEND, listOf(attempt()), emptyList(), fast, BigInteger.valueOf(21_000), balance))
 
         assertEquals(BigInteger.valueOf(294_000_000_000_000L), cost)
         assertEquals(null, at(cost))
@@ -159,7 +160,7 @@ class EvmCancelTest {
             val attempts = listOf(attempt(chain = MAINNET_KEY))
             fun prepareAt(gas: Long): PreparedSend {
                 estimate.set(gas)
-                return runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, attempts).fresh }
+                return runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, attempts, emptyList()).fresh }
             }
 
             assertEquals(BigInteger.valueOf(1_500_000L), prepareAt(1_000_000L).gasLimit)
@@ -189,11 +190,43 @@ class EvmCancelTest {
         )
         val server = mainnetServer { 21_000L }
         try {
-            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send, earlierCancel)) }
+            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send, earlierCancel), emptyList()) }
 
             assertEquals(EvmFee(BigInteger.valueOf(15_400_000_000L), BigInteger.valueOf(2_200_000_000L)), loaded.least)
             assertEquals(loaded.least.maxFeePerGas, loaded.fresh.maxFeePerGas)
             assertEquals(loaded.least.maxPriorityFeePerGas, loaded.fresh.maxPriorityFeePerGas)
+        } finally {
+            server.close()
+        }
+    }
+
+    /**
+     * #3398: the cancel's least fee covers every pending attempt of the account at the send's nonce, as Replace Send takes them (Decision 2026-12-10).
+     * Another send placed in nonce 41 at 20 gwei (priority fee 3 gwei) sets it at 22 gwei (3.3 gwei), above the send's own 2.64 gwei; attempts at
+     * another nonce or on another network do not count.
+     */
+    @Test
+    fun theCancelsMinimumCoversAnotherSendAtTheNonce() {
+        val send = attempt(chain = MAINNET_KEY)
+        val otherSend = send.copy(
+            txid = "0x" + "7".repeat(64),
+            sendId = "another-send",
+            maxFeePerGas = BigInteger.valueOf(20_000_000_000L),
+            feeDetail = AttemptFeeDetail.Evm(BigInteger.valueOf(3_000_000_000L), BigInteger.valueOf(21_000), legacy = false),
+        )
+        val elsewhere = listOf(
+            otherSend.copy(txid = "0x" + "6".repeat(64), slot = AttemptSlot.Evm(42), maxFeePerGas = BigInteger.valueOf(90_000_000_000L)),
+            otherSend.copy(txid = "0x" + "5".repeat(64), chain = TxStore.networkKey(NetworkId(Networks.evm(sepolia.chainId), testnet = true)),
+                maxFeePerGas = BigInteger.valueOf(90_000_000_000L)),
+        )
+        val server = mainnetServer { 21_000L }
+        try {
+            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send), listOf(send, otherSend) + elsewhere) }
+
+            assertEquals(EvmFee(BigInteger.valueOf(22_000_000_000L), BigInteger.valueOf(3_300_000_000L)), loaded.least)
+            assertEquals(loaded.least, EvmFee(loaded.fresh.maxFeePerGas, loaded.fresh.maxPriorityFeePerGas))
+            assertEquals(SEND, loaded.fresh.sendId)
+            assertEquals(listOf(send, otherSend), EvmCancel.atNonce(listOf(send), listOf(send, otherSend) + elsewhere))
         } finally {
             server.close()
         }
@@ -209,11 +242,11 @@ class EvmCancelTest {
         val server = mainnetServer { 21_000L }
         try {
             val send = attempt(chain = MAINNET_KEY)
-            val first = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send)) }.fresh
+            val first = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send), emptyList()) }.fresh
             val signature = TxSigner.signatureOf(first.payload, EvmSigned(first.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
             val refused = checkNotNull(first.tx.encodeSigned(signature))
 
-            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex())))) }
+            val loaded = runBlocking { EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex()))), emptyList()) }
             assertContentEquals(refused, loaded.refused.single())
             // The review opens with the cancel unlike every refused one (EvmCancelFlow).
             val shown = EvmCancel.unlike(loaded.fresh, loaded.refused)
@@ -227,7 +260,7 @@ class EvmCancelTest {
             val secondSignature = TxSigner.signatureOf(shown.payload, EvmSigned(shown.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
             val second = checkNotNull(shown.tx.encodeSigned(secondSignature))
             val twice = runBlocking {
-                EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex(), second.toHex()))))
+                EvmCancel.load(readsOf(server), mainnet, from, 0, SEND, listOf(send.copy(refusedCancels = listOf(refused.toHex(), second.toHex()))), emptyList())
             }
             assertEquals(first.maxFeePerGas + BigInteger.TWO, EvmCancel.unlike(twice.fresh, twice.refused).maxFeePerGas)
         } finally {

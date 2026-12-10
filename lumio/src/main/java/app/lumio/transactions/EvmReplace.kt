@@ -6,6 +6,7 @@ import app.lensly.ui.components.groupAddress
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.evm.EvmAdvanced
+import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
@@ -82,8 +83,7 @@ object EvmReplace {
         val place = attempts.indexOfLast { it.kind != AttemptKind.CANCEL }
         val base = attempts[place]
         require(base.asset != null && base.amount != null && base.recipient != null) { "The send does not hold what it moved." }
-        val others = account.filter { it.chain == base.chain && (it.slot as? AttemptSlot.Evm)?.nonce == nonce }
-        return ReplaceBase(attempts, place, nonce, (attempts + others).distinctBy { it.txid })
+        return ReplaceBase(attempts, place, nonce, EvmCancel.atNonce(attempts, account))
     }
 
     /**

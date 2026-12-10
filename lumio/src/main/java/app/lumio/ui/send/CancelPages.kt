@@ -121,6 +121,8 @@ internal interface CancelCopy {
  * [cancelGwei] are the cancel's, and [above] says its fee
  * cap per gas is above the send's. [signedAt] is the clock time at which Lensly signed the cancel with the send (#2806, frames presign-cancel and
  * presign-low), null for a cancel Lensly signs now; [blocksGwei] is what blocks take per gas now, set only when that is above the stored cancel's fee cap.
+ * [pending] is the number of transactions already sent at the nonce (the send's attempts, an earlier cancel, another send placed there): above 1, the
+ * lines on which one can confirm speak of the attempts, as Replace Send does, since the cancel is then one of more than two (#3389).
  */
 internal class EvmCancelCopy(
     override val amount: String,
@@ -141,16 +143,19 @@ internal class EvmCancelCopy(
     override val network: String,
     val signedAt: String? = null,
     val blocksGwei: String? = null,
+    val pending: Int = 1,
 ) : CancelCopy {
     override val presigned: Boolean get() = signedAt != null
 
     override val low: Boolean get() = presigned && blocksGwei != null
 
+    override val confirming: String get() = if (pending > 1) ONE_OF_THE_ATTEMPTS else CONFIRMING
+
     override val heading: String get() = "Cancel Your ${amount} Send?"
     /** The review's first line. It says the fee is higher only while the cancel's fee cap is above the send's, as [feeDetail] does. */
     override val intro: String
         get() = "Lumio sends 0 ${native} to your own address with your send's nonce, ${nonce}" + (if (above) ", and a higher fee" else "") +
-            ". Only one of the two can confirm."
+            (if (pending > 1) ". $ONE_OF_THE_ATTEMPTS" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Max fee ${sendMaxFee} · ${sendGwei} gwei"
     override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
@@ -206,6 +211,7 @@ internal class EvmCancelCopy(
         const val QR_HEADING = "Show This Cancel to Lensly"
         const val SENT_HEADING = "Your Cancel Is on Its Way"
         const val CONFIRMING = "Only one can confirm: your send or this cancel."
+        const val ONE_OF_THE_ATTEMPTS = "Only one of the attempts can confirm."
         const val STAYS_DETAIL = "If the cancel confirms first"
         const val CLOSE_LINE = "You can close this screen. Lumio keeps watching and will tell you which one confirmed."
         const val PENDING_DETAIL = "Your send and the cancel, and which one confirms"
