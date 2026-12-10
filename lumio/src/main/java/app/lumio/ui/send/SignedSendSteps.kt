@@ -33,7 +33,8 @@ private const val COUNT_STEP_MS = 1_000L
  * Null watches nothing, and the page stays on its way.
  * [onStop] ends the send before anything is sent, [onDone] leaves the sent or failed transaction, and [onReview] is where a failure that cannot be
  * retried goes, so the owner can start the send again. [onCancel] opens the cancel of the send from its Pending Send card; null, for a transfer with
- * nothing to cancel such as the Solana one-time setup, leaves the card with no Cancel This Send row (#2805).
+ * nothing to cancel such as the Solana one-time setup, leaves the card with no Cancel This Send row (#2805). [onPendingSend] opens Pending Send from
+ * the card; null leaves its first row with no action (#2764).
  */
 @Composable
 internal fun SignedSendSteps(
@@ -58,6 +59,7 @@ internal fun SignedSendSteps(
     onLock: () -> Unit,
     summary: String = "$amount to $recipient",
     onCancel: (() -> Unit)?,
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val state by machine.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -131,6 +133,7 @@ internal fun SignedSendSteps(
                     backLabel = backLabel,
                     onBack = onDone,
                     onLock = onLock,
+                    onPendingSend = onPendingSend,
                 )
             }
         }

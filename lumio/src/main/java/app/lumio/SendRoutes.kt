@@ -730,6 +730,7 @@ internal fun SendRoute(
             onDone = { navController.popBackStack() },
             onReview = { step = SendStep.Review(now.send) },
             onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, now.send.chain.chainId, now.send.sendId)) },
+            onPendingSend = { navController.navigate(LumioRoute.pendingSend(walletId, account, now.send.chain.chainId, now.send.sendId)) },
             lastChanceSeconds = DebugDemoData.lastChanceSeconds(transactions.lastChanceSeconds, demoStage),
             backLabel = backLabel,
             offline = offline,

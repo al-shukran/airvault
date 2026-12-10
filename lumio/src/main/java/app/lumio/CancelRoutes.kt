@@ -259,6 +259,13 @@ internal fun CancelRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            onPendingSend = {
+                // Pending Send in place of the cancel: the one under it, when the cancel was opened from there, takes the new attempt on its next read.
+                navController.navigate(LumioRoute.pendingSend(walletId, account, chainId, sendId)) {
+                    popUpTo(LumioRoute.CANCEL) { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
         )
     }
 }
@@ -347,6 +354,7 @@ private sealed interface CancelStep {
  * No cancel the review shows is the transaction of [refused], the signed bytes of every cancel of the send the node refused, or of the stored cancel
  * once the node refused it in this flow: the cancel the review opens with, a fee the sheet applies, or the cancel Try Again opens, that would be one of
  * them has a higher fee cap, 1 wei per step ([EvmCancel.unlike], #3294). The node's refusal of a cancel signed on Lensly here keeps its bytes with the send.
+ * [onPendingSend] opens Pending Send from the sent page's Pending Send row (#2764).
  */
 @Composable
 internal fun EvmCancelFlow(
@@ -368,6 +376,7 @@ internal fun EvmCancelFlow(
     storedCopy: EvmCancelCopy? = null,
     broadcastStored: suspend (StoredCancel) -> String = { error("No cancel was stored with this send.") },
     refused: List<ByteArray> = emptyList(),
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(EvmCancel.unlike(start, refused)) }
@@ -621,6 +630,7 @@ internal fun EvmCancelFlow(
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,
+                    onPendingSend = onPendingSend,
                 )
                 is SubmitState.Failed -> SendFailedPage(
                     failed = sent,
