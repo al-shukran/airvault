@@ -1,0 +1,179 @@
+package app.lumio
+
+import android.text.format.DateFormat
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavHostController
+import app.lensly.app.VaultGate
+import app.lensly.app.autoAccountName
+import app.lensly.app.plainNameOrNull
+import app.lensly.core.registry.Registry
+import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
+import app.lumio.approvals.ApprovalAccount
+import app.lumio.approvals.ApprovalCache
+import app.lumio.approvals.ApprovalCheck
+import app.lumio.approvals.ApprovalNetwork
+import app.lumio.approvals.ApprovalScan
+import app.lumio.approvals.ApprovalTarget
+import app.lumio.approvals.ApprovalTokens
+import app.lumio.approvals.ApprovalsPage
+import app.lumio.approvals.ApprovalsPages
+import app.lumio.approvals.checkedAtAfter
+import app.lumio.approvals.EvmApprovalReads
+import app.lumio.evm.EvmCatalog
+import app.lumio.evm.EvmSettingsStore
+import app.lumio.network.NetworkMode
+import app.lumio.pair.PairedWallet
+import app.lumio.pair.PairedWallets
+import app.lumio.pair.ownAccountsOf
+import app.lumio.pair.plainNames
+import app.lumio.pair.sharedAddressBook
+import app.lumio.tokens.CustomTokenStore
+import app.lumio.tokens.Token
+import app.lumio.ui.approvals.TokenApprovalsScreen
+import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.home.chainIconOf
+import app.lumio.ui.home.tokenIcon
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * What the approvals check reads before it starts: the EVM networks that are on in the current mode, each with its [targets] entry and its token
+ * counts, every EVM account of every paired wallet, the tokens by chain and lower-case contract, and the names Lumio holds for addresses (the
+ * address book and the wallets' own accounts). Spenders are named from those only (plan decision 7 of #2762).
+ */
+internal class ApprovalsSetup(
+    val networks: List<ApprovalNetwork>,
+    val targets: List<ApprovalTarget>,
+    val accounts: List<ApprovalAccount>,
+    val tokens: Map<Pair<Long, String>, Token>,
+    val names: Map<String, String>,
+    val icons: Map<Pair<Long, String>, AssetIconSpec>,
+    val networkIcons: Map<Long, AssetIconSpec>,
+)
+
+/** Reads [ApprovalsSetup] from the vault. It reads the vault, so the caller runs it off the main thread. */
+internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, session: VaultSession, mode: NetworkMode): ApprovalsSetup {
+    val settings = EvmSettingsStore.read(session)
+    val chains = EvmCatalog.chains(registry, settings).filter { it.chainId in settings.enabled && mode.holds(it) }
+    val custom = CustomTokenStore.read(session)
+    val wallets = PairedWallets.list(session)
+    val targets = chains.map { ApprovalTarget(it, ApprovalTokens.onChain(registry, defaults, custom, it.chainId)) }
+    val networks = chains.zip(targets) { chain, target ->
+        ApprovalNetwork(chain.chainId, chain.name, target.tokens.size, ApprovalTokens.onChain(registry, defaults, emptyList(), chain.chainId).size)
+    }
+    val accounts = approvalAccountsOf(wallets)
+    // A token Lumio lists twice keeps the first: the registry's, then the bundled defaults, then the owner's.
+    val tokens = LinkedHashMap<Pair<Long, String>, Token>()
+    registry.tokens().forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), Token(it.chainId, it.contract, it.symbol, it.name, it.decimals)) }
+    (defaults + custom).forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), it) }
+    val icons = tokens.mapValues { (key, token) -> tokenIcon(registry.token(key.first, key.second), null, token.symbol) }
+    return ApprovalsSetup(networks, targets, accounts, tokens, approvalNamesOf(wallets), icons, chains.associate { it.chainId to chainIconOf(registry, it.chainId, it.name) })
+}
+
+/**
+ * The EVM accounts of [wallets] as their headers show them. A name goes through [plainNameOrNull], as on Send: one with nothing visible left, or one
+ * that reads as an address, gives way to the account's Auto-Name, and direction characters are removed.
+ */
+internal fun approvalAccountsOf(wallets: List<PairedWallet>): List<ApprovalAccount> = wallets.flatMap { wallet ->
+    wallet.evmAccounts.map { ApprovalAccount(wallet.id, wallet.name, plainNameOrNull(it.name) ?: autoAccountName(wallet.autoNameBase, it.index), it.index, it.address) }
+}
+
+/**
+ * The names of spenders by lower-case address: the address book's and the wallets' own accounts', as plain text ([plainNameOrNull]). A name with
+ * nothing visible left, or one that reads as an address, is left out, so its row reads "Unknown Spender" above the spender's address.
+ */
+internal fun approvalNamesOf(wallets: List<PairedWallet>): Map<String, String> =
+    sharedAddressBook(wallets).mapNotNull { entry -> plainNameOrNull(entry.name)?.let { entry.address.lowercase() to it } }.toMap() +
+        ownAccountsOf(wallets).plainNames().mapKeys { it.key.lowercase() }
+
+/**
+ * The Token Approvals screen (#2762 T5). Opening it checks every network that is on; [ApprovalsPages] decides what it shows from each network's
+ * state, so "No Open Approvals" shows only once every network was read in full. Check Again checks them all again, and a network's note checks that
+ * network again. Not linked from Settings yet: the revoke flow and its Settings row come with T6, so [onRevoke] does nothing here.
+ */
+@Composable
+internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, onLock: () -> Unit) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    val vault = app.lumioVault()
+    val mode = selection.mode
+    // A read that fails is kept as a failure, so the page says the check did not start and Check Again reads it again (`reads`).
+    var reads by remember { mutableIntStateOf(0) }
+    val setup by produceState<Result<ApprovalsSetup>?>(initialValue = null, session, mode, reads) {
+        value = if (session == null) null else withContext(Dispatchers.IO) { runCatching { approvalsSetupOf(app.registry, app.defaultTokens, session, mode) } }
+    }
+    val scope = rememberCoroutineScope()
+    var checks by remember { mutableStateOf<Map<Long, ApprovalCheck>>(emptyMap()) }
+    var checkedAt by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    val read = setup ?: return
+    if (session == null || vault == null) return
+    val current = read.getOrNull()
+    if (current == null) {
+        TokenApprovalsScreen(
+            page = ApprovalsPage.NotStarted,
+            iconOf = { AssetIconSpec.Letter("?") },
+            networkIconOf = { AssetIconSpec.Letter("?") },
+            backLabel = navController.backLabel(),
+            offline = rememberSettingsOffline(),
+            onRevoke = {},
+            onCheckAgain = { reads++ },
+            onRetry = {},
+            onBack = { navController.popBackStack() },
+            onLock = onLock,
+        )
+        return
+    }
+    val scan = remember(session, vault) { ApprovalScan(EvmApprovalReads(app.evmReadsFor(session)), ApprovalCache(vault.cache)) }
+    val owners = current.accounts.map { it.address }
+    // Checks [targets], one network or all of them: their states start again as waiting, and the clock time is set when the last one ends
+    // (checkedAtAfter: a check of one network again keeps the time of the check before it).
+    fun start(targets: List<ApprovalTarget>) {
+        job?.cancel()
+        val before = checkedAt
+        val everyNetwork = targets.size == current.targets.size
+        checkedAt = null
+        checks = checks + targets.associate { it.chain.chainId to ApprovalCheck.Waiting }
+        job = scope.launch {
+            scan.check(targets, owners).collect { states -> checks = checks + states }
+            checkedAt = checkedAtAfter(before, everyNetwork, DateFormat.format("HH:mm", Date()).toString())
+        }
+    }
+    LaunchedEffect(current) { start(current.targets) }
+    TokenApprovalsScreen(
+        page = ApprovalsPages.pageOf(
+            networks = current.networks,
+            accounts = current.accounts,
+            checks = checks,
+            tokenOf = { chainId, contract -> current.tokens[chainId to contract] },
+            spenderName = { current.names[it] },
+            checkedAt = checkedAt,
+        ),
+        iconOf = { line -> current.icons[line.chainId to line.token] ?: AssetIconSpec.Letter(line.symbol.take(1).uppercase()) },
+        networkIconOf = { chainId -> current.networkIcons[chainId] ?: AssetIconSpec.Letter("?") },
+        backLabel = navController.backLabel(),
+        offline = rememberSettingsOffline(),
+        onRevoke = {},
+        onCheckAgain = { start(current.targets) },
+        onRetry = { chainId -> start(current.targets.filter { it.chain.chainId == chainId }) },
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+    )
+}

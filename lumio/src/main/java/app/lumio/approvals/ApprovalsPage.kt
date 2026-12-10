@@ -1,0 +1,253 @@
+package app.lumio.approvals
+
+import app.airvault.chains.evm.signer.ContractCall
+import app.airvault.core.model.AddressGroups
+import app.lumio.groupedAmount
+import app.lumio.tokens.Token
+
+/** A network the approvals check covers: the number of token contracts read on it ([tokens]), and how many of them are tokens Lumio knows rather than added ones ([knownTokens]). */
+data class ApprovalNetwork(val chainId: Long, val name: String, val tokens: Int, val knownTokens: Int)
+
+/** One EVM account whose approvals are checked, as its header shows it: its wallet, its [name], its account number [index] (null for none) and its [address]. */
+data class ApprovalAccount(val walletId: String, val walletName: String, val name: String, val index: Int?, val address: String)
+
+/** What names a row: an approval by its network, token, owner and spender, in lower case, whatever its allowance. A revoke being watched is kept by it. */
+data class ApprovalKey(val chainId: Long, val token: String, val owner: String, val spender: String)
+
+/** The key of this row. */
+fun ApprovalRow.key(): ApprovalKey = ApprovalKey(chainId, token.lowercase(), owner.lowercase(), spender.lowercase())
+
+/**
+ * One approval as a row draws it: the token's [symbol], "[network] · [spender]" as its [description], the spender's [spenderAddress], and its [value],
+ * "Unlimited" for an [unlimited] allowance and the amount with its symbol otherwise. A row whose revoke is being watched is [revoking].
+ */
+data class ApprovalLine(
+    val key: ApprovalKey,
+    val chainId: Long,
+    val token: String,
+    val symbol: String,
+    val description: String,
+    val spenderAddress: String,
+    val value: String,
+    val unlimited: Boolean,
+    val revoking: Boolean,
+)
+
+/** The rows of one account, under its header. */
+data class ApprovalAccountGroup(val account: ApprovalAccount, val lines: List<ApprovalLine>)
+
+/** The accounts of one wallet with open approvals, under the wallet's [eyebrow] ("Air 1 · 14 Open"). */
+data class ApprovalWalletGroup(val eyebrow: String, val accounts: List<ApprovalAccountGroup>)
+
+/** One network row of the check in progress: its name, "59 tokens" as its [description], and where its check stands. */
+data class ApprovalNetworkLine(val network: ApprovalNetwork, val description: String, val check: ApprovalCheck, val status: String)
+
+/** The note of a network that was not fully checked, with the action that checks it again. */
+data class ApprovalFailedNote(val chainId: Long, val title: String, val body: String, val action: String)
+
+/** What the Token Approvals screen shows (frames t-scanning, t-list, t-one, t-none and t-failed of #2762). */
+sealed interface ApprovalsPage {
+    /** At least one network is still waiting or being read: the progress card, the networks and the rows found so far (t-scanning). */
+    data class Checking(
+        val title: String,
+        val progress: String,
+        val finished: Int,
+        val total: Int,
+        val summary: String,
+        val networks: List<ApprovalNetworkLine>,
+        val foundEyebrow: String,
+        val found: List<ApprovalAccountGroup>,
+    ) : ApprovalsPage
+
+    /** Every network was read in full and none has an open approval (t-none). It never shows while a network is waiting, being read or not fully checked. */
+    data class Clear(val body: String, val checkedAt: String?, val footnote: List<String>) : ApprovalsPage
+
+    /** Every network finished: the notes of the networks not fully checked (t-failed), then the open approvals (t-list, t-one). */
+    data class Listed(
+        val notes: List<ApprovalFailedNote>,
+        val eyebrow: String,
+        val count: String,
+        val summary: String,
+        val checkedAt: String?,
+        val wallets: List<ApprovalWalletGroup>,
+        val footnote: List<String>,
+    ) : ApprovalsPage
+
+    /** Lumio could not read what the check needs (the wallets, the networks or the tokens), so nothing was checked: a note says so, and Check Again reads them again. */
+    data object NotStarted : ApprovalsPage
+
+    /** There is nothing to check: no EVM network is on, or no paired wallet has an EVM address. It says only what Lumio does not check. */
+    data class Unchecked(val footnote: List<String>) : ApprovalsPage
+}
+
+/** The screen's words that do not change. */
+internal const val APPROVALS_TITLE = "Token Approvals"
+internal const val APPROVALS_LEAD = "An approval lets a spender move up to that amount of a token from your address, until you revoke it. Tap one to revoke it."
+internal const val NO_OPEN_APPROVALS = "No Open Approvals"
+internal const val CHECK_AGAIN = "Check Again"
+internal const val WHAT_LUMIO_CHECKED = "What Lumio Checked"
+internal const val NETWORKS_EYEBROW = "Networks"
+internal const val UNLIMITED = "Unlimited"
+internal const val UNKNOWN_SPENDER = "Unknown Spender"
+internal const val REVOKING = "Revoking"
+internal const val CONFIRMING = "Confirming"
+internal const val WAITING = "Waiting"
+internal const val CHECKING = "Checking"
+internal const val NOT_CHECKED = "Not checked"
+internal const val NOT_STARTED_TITLE = "Approvals Were Not Checked"
+internal const val NOT_STARTED_BODY = "Lumio could not start the check, so no approval is shown."
+internal const val NOT_LISTED = "Networks turned off in Networks are not checked. Lumio does not list allowances that apps hold inside Uniswap Permit2."
+
+/** "Checked 12:41", from the time the check ended. */
+internal fun checkedLine(time: String): String = "Checked $time"
+
+/**
+ * The clock time the page shows once a check that ended at [now] is over. A check of every network shows [now]. A check of some networks again
+ * (a note's "Try X Again") keeps [before], the time of the check before it: the other networks were last read then, so every row and every
+ * network not fully checked is at least that old, and a later time would show older results as newer than they are.
+ */
+internal fun checkedAtAfter(before: String?, everyNetwork: Boolean, now: String): String = if (everyNetwork || before == null) now else before
+
+/** The pages of the Token Approvals screen, from the check's state. No screen state is decided anywhere else, so the tests cover every page here. */
+object ApprovalsPages {
+    /**
+     * The page for the check of [networks] over [accounts]. [checks] holds each network's state by chain ID; a network missing from it is waiting.
+     * [tokenOf] names a token by chain ID and lower-case contract, [spenderName] names a spender by lower-case address (null for an unknown one),
+     * [revoking] holds the rows whose revoke is being watched, and [checkedAt] is the clock time the check ended.
+     */
+    fun pageOf(
+        networks: List<ApprovalNetwork>,
+        accounts: List<ApprovalAccount>,
+        checks: Map<Long, ApprovalCheck>,
+        tokenOf: (Long, String) -> Token?,
+        spenderName: (String) -> String?,
+        revoking: Set<ApprovalKey> = emptySet(),
+        checkedAt: String? = null,
+    ): ApprovalsPage {
+        if (networks.isEmpty() || accounts.isEmpty()) return ApprovalsPage.Unchecked(listOf(NOT_LISTED))
+        val states = networks.associate { it.chainId to (checks[it.chainId] ?: ApprovalCheck.Waiting) }
+        val order = networks.mapIndexed { index, network -> network.chainId to index }.toMap()
+        val names = networks.associate { it.chainId to it.name }
+        val rows = states.values.filterIsInstance<ApprovalCheck.Done>().flatMap { it.rows }
+        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revoking) }
+        val wallets = accounts.map { it.walletId }.distinct().size
+        val running = networks.filter { states[it.chainId] == ApprovalCheck.Waiting || states[it.chainId] == ApprovalCheck.Checking }
+        if (running.isNotEmpty()) return checking(networks, accounts, states, lines, order, wallets)
+        val failed = networks.filter { states[it.chainId] == ApprovalCheck.Incomplete }
+        val checked = networks - failed.toSet()
+        // With no network read in full, the line naming what was checked is left out: it would name 0 tokens on no network.
+        val footnote = listOfNotNull(checked.takeIf { it.isNotEmpty() }?.let { checkedNote(it, wallets) }) + failed.map { "${it.name}: not checked${checkedAt?.let { " at $it" } ?: ""}." } + NOT_LISTED
+        if (failed.isEmpty() && lines.isEmpty()) {
+            val body = "None of your ${count(wallets, "wallet", "wallets")} has an open approval for the ${count(checked.sumOf { it.knownTokens }, "token", "tokens")} Lumio knows on your ${count(checked.size, "network", "networks")}."
+            return ApprovalsPage.Clear(body, checkedAt, footnote)
+        }
+        val groups = groupsOf(lines, accounts, order)
+        val walletGroups = groups.groupBy { it.account.walletId }.values.map { inWallet ->
+            val open = "${inWallet.sumOf { it.lines.size }} Open"
+            ApprovalWalletGroup(inWallet.first().account.walletName.takeIf { it.isNotEmpty() }?.let { "$it · $open" } ?: open, inWallet)
+        }
+        val summary = if (failed.isEmpty() && lines.size == 1) {
+            val line = lines.single()
+            "${line.value} · ${groups.single().account.walletName} · ${names.getValue(line.chainId)}"
+        } else {
+            val networkPart = if (failed.isEmpty()) count(networks.size, "network", "networks") else "${checked.size} of ${count(networks.size, "network", "networks")}"
+            "${lines.count { it.unlimited }} unlimited · ${count(wallets, "wallet", "wallets")} · $networkPart"
+        }
+        val notes = failed.map { network ->
+            val others = networks.size - failed.size
+            val listed = when (others) {
+                0 -> ""
+                1 -> " The other network is listed below."
+                else -> " The other $others networks are listed below."
+            }
+            ApprovalFailedNote(
+                chainId = network.chainId,
+                title = "${network.name} Was Not Checked",
+                body = "Lumio could not check all of ${network.name}, so approvals there are not shown.$listed",
+                action = "Try ${network.name} Again",
+            )
+        }
+        return ApprovalsPage.Listed(
+            notes = notes,
+            eyebrow = if (lines.size == 1) "Open Approval" else "Open Approvals",
+            count = lines.size.toString(),
+            summary = summary,
+            checkedAt = checkedAt,
+            wallets = walletGroups,
+            footnote = footnote,
+        )
+    }
+
+    private fun checking(
+        networks: List<ApprovalNetwork>,
+        accounts: List<ApprovalAccount>,
+        states: Map<Long, ApprovalCheck>,
+        lines: List<ApprovalLine>,
+        order: Map<Long, Int>,
+        wallets: Int,
+    ): ApprovalsPage.Checking {
+        val finished = networks.count { states[it.chainId] is ApprovalCheck.Done || states[it.chainId] == ApprovalCheck.Incomplete }
+        val tokens = networks.sumOf { it.tokens }
+        return ApprovalsPage.Checking(
+            title = "Checking ${count(networks.size, "Network", "Networks")}",
+            progress = "$finished of ${networks.size}",
+            finished = finished,
+            total = networks.size,
+            summary = "${count(tokens, "token", "tokens")} · ${count(accounts.size, "address", "addresses")} in ${count(wallets, "wallet", "wallets")}",
+            networks = networks.map { network ->
+                val check = states.getValue(network.chainId)
+                val status = when (check) {
+                    is ApprovalCheck.Done -> "${check.rows.size} open"
+                    ApprovalCheck.Checking -> CHECKING
+                    ApprovalCheck.Waiting -> WAITING
+                    ApprovalCheck.Incomplete -> NOT_CHECKED
+                }
+                ApprovalNetworkLine(network, count(network.tokens, "token", "tokens"), check, status)
+            },
+            foundEyebrow = "Found So Far · ${lines.size}",
+            found = groupsOf(lines, accounts, order),
+        )
+    }
+
+    /** "ERC-20 approvals of the 172 tokens Lumio knows on Ethereum, Base and Optimism, ...": the networks read in full and their known tokens. */
+    private fun checkedNote(checked: List<ApprovalNetwork>, wallets: Int): String =
+        "ERC-20 approvals of the ${checked.sumOf { it.knownTokens }} tokens Lumio knows on ${listed(checked.map { it.name })}, and of the tokens you added, " +
+            "for every address of your ${count(wallets, "wallet", "wallets")}. Lumio reads each one from the network's RPC."
+
+    /**
+     * The rows under their accounts, in the order of [accounts]. Inside an account, unlimited approvals come first, then the rest, each by network in
+     * the order of the networks, then by token symbol and spender. A row whose owner no account holds is never dropped: it gets a header of its own.
+     */
+    private fun groupsOf(lines: List<ApprovalLine>, accounts: List<ApprovalAccount>, order: Map<Long, Int>): List<ApprovalAccountGroup> {
+        val byOwner = lines.groupBy { it.key.owner }
+        val known = accounts.distinctBy { it.address.lowercase() }
+        val strays = byOwner.keys.filter { owner -> known.none { it.address.lowercase() == owner } }.map { ApprovalAccount("", "", AddressGroups.compact(it), null, it) }
+        val sorted = compareBy<ApprovalLine>({ if (it.unlimited) 0 else 1 }, { order[it.chainId] ?: Int.MAX_VALUE }, { it.symbol.lowercase() }, { it.key.spender })
+        return (known + strays).mapNotNull { account -> byOwner[account.address.lowercase()]?.let { ApprovalAccountGroup(account, it.sortedWith(sorted)) } }
+    }
+
+    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (String) -> String?, revoking: Set<ApprovalKey>): ApprovalLine {
+        val key = row.key()
+        val token = tokenOf(row.chainId, key.token)
+        val symbol = token?.symbol ?: AddressGroups.compact(key.token)
+        // The rule of Lensly's review, so both apps call the same allowance unlimited.
+        val unlimited = ContractCall.isUnlimited(row.allowance)
+        return ApprovalLine(
+            key = key,
+            chainId = row.chainId,
+            token = key.token,
+            symbol = symbol,
+            description = "$network · ${spenderName(key.spender) ?: UNKNOWN_SPENDER}",
+            spenderAddress = key.spender,
+            value = if (unlimited) UNLIMITED else "${groupedAmount(row.allowance, token?.decimals ?: 0)} $symbol",
+            unlimited = unlimited,
+            revoking = key in revoking,
+        )
+    }
+
+    /** [n] and the noun that goes with it: "1 wallet", "3 wallets". */
+    private fun count(n: Int, one: String, many: String): String = "$n ${if (n == 1) one else many}"
+
+    /** Names joined as a sentence lists them: "Ethereum", "Ethereum and Base", "Ethereum, Base and Optimism". */
+    private fun listed(names: List<String>): String = if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
+}
