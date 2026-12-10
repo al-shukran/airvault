@@ -1,7 +1,9 @@
 package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -27,7 +29,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Both Pending Send cards open the cancel (#2805): the sent screen's through its route, and the transaction page's with the send's ID. */
+/**
+ * Both Pending Send cards open the cancel (#2805): the sent screen's through its route, and the transaction page's with the send's ID, on an EVM chain and on
+ * Bitcoin (#2802). A confirmed page has no card.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
 class CancelEntryTest {
@@ -118,5 +123,72 @@ class CancelEntryTest {
         }
         compose.onNodeWithText("Cancel This Send").performScrollTo().performClick()
         assertEquals(listOf("the-send"), opened)
+    }
+
+    /** A Bitcoin send of 0.0042 BTC whose third attempt pays 0.00001974 BTC (frame p-txdetail). */
+    private fun bitcoinDetail(status: TxStatus) = TxDetail(
+        tx = LumioTx(
+            id = "BTC:pending",
+            network = NetworkId(Networks.BTC_MAINNET, testnet = false),
+            account = "bc1qk3m0b5hc4lw5uhs4qgp2v6tyl3tq9f9n7k2m",
+            hash = "53ab6592" + "0".repeat(48) + "6015ba4c",
+            timestampMs = 0L,
+            asset = TxAsset(contract = null, symbol = "BTC", name = "Bitcoin", decimals = 8),
+            amount = BigInteger("420000"),
+            direction = TxDirection.OUT,
+            fee = null,
+            counterparty = "bc1q5nvh3pwxgxu24erzjqlyf4x067r4yz3umy38l0",
+            status = status,
+            confirmations = 0L,
+            inputData = null,
+            memo = null,
+        ),
+        usd = null,
+        comment = null,
+        chain = "Bitcoin",
+        feeText = null,
+        explorerUrl = null,
+        flags = emptyList(),
+        attempt = PendingAttempt(number = 3, attempts = 3, maxFee = "0.00001974 BTC", gwei = null, sendId = "the-btc-send", account = "bc1qreceive0"),
+    )
+
+    private fun showPage(detail: TxDetail, onCancelSend: (String) -> Unit) = compose.setContent {
+        LumenTheme {
+            ClearAirTheme {
+                TransactionDetailScreen(
+                    detail = detail,
+                    accountNames = emptyMap(),
+                    book = emptyList(),
+                    backLabel = "Activity",
+                    showBalance = true,
+                    onAddress = {},
+                    onExplorer = {},
+                    onBack = {},
+                    onLock = {},
+                    onCancelSend = onCancelSend,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun aPendingBitcoinTransactionPageShowsItsFeeAndOpensTheCancelOfItsSend() {
+        val opened = mutableListOf<String>()
+        showPage(bitcoinDetail(TxStatus.PENDING)) { opened += it }
+
+        compose.onNodeWithText("3 attempts · not confirmed yet").assertExists()
+        compose.onNodeWithText("Fee").assertExists()
+        compose.onAllNodesWithText("Max Fee").assertCountEquals(0)
+        compose.onNodeWithText("Attempt 3, if it confirms").assertExists()
+        compose.onNodeWithText("Cancel This Send").performScrollTo().performClick()
+        assertEquals(listOf("the-btc-send"), opened)
+    }
+
+    @Test
+    fun aConfirmedBitcoinTransactionPageShowsNoCancel() {
+        showPage(bitcoinDetail(TxStatus.CONFIRMED)) {}
+
+        compose.onAllNodesWithText("Pending Send").assertCountEquals(0)
+        compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
     }
 }
