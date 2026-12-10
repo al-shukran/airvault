@@ -88,6 +88,18 @@ internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFail
     return SubmitFailure(cancelFailure(error, unknown).message, retryable = !refused)
 }
 
+/** Drops the refused cancel Lensly signed with the send [sendId] from its attempt (#3174). A failure to write is not raised: the refusal still shows. */
+private suspend fun TxAttemptStore?.dropStoredCancel(sendId: String) {
+    val store = this ?: return
+    try {
+        store.dropPresignedCancel(sendId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The page still shows the refusal, and an endpoint refuses the same bytes again if Cancel offers them.
+    }
+}
+
 /** True when the account's confirmed transaction count, read by [confirmedNonce], is above [nonce]; false when it cannot be read. */
 private suspend fun nonceUsed(nonce: Long, confirmedNonce: suspend () -> Long): Boolean = try {
     confirmedNonce() > nonce
@@ -388,13 +400,26 @@ internal fun EvmCancelFlow(
         }
     }
 
-    /** Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. */
+    /**
+     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. A refusal that is final for these bytes
+     * ([storedCancelFailure]) drops them from the send's attempt, so Cancel never offers them again (#3174).
+     */
     fun sendStored(kept: StoredCancel, copy: EvmCancelCopy) {
         val send = checkingNonce(kept.cancel.nonce, copy, broadcastStored)
+        var mayHaveLeft = false
         val machine = SubmitMachine(
             signed = kept,
             broadcast = { signed: StoredCancel ->
-                send(signed).also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
+                val txid = try {
+                    send(signed)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mayHaveLeft = mayHaveLeft || outcomeUnknown(e)
+                    if (!storedCancelFailure(e, mayHaveLeft).retryable) withContext(Dispatchers.IO) { attempts.dropStoredCancel(signed.cancel.sendId) }
+                    throw e
+                }
+                txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
             },
             describe = ::storedCancelFailure,
         )
@@ -552,6 +577,7 @@ internal fun EvmCancelFlow(
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,
+                    notTakenHeading = EvmCancelCopy.NOT_SENT_HEADING,
                     notTaken = EvmCancelCopy.NOT_SENT,
                     startAgain = EvmCancelCopy.START_NEW,
                 )

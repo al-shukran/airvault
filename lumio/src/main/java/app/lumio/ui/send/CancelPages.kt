@@ -145,8 +145,12 @@ internal class EvmCancelCopy(
         const val CLOSE_LINE = "You can close this screen. Lumio keeps watching and will tell you which one confirmed."
         const val PENDING_DETAIL = "Your send and the cancel, and which one confirms"
 
-        /** The failure page's line when the network did not take the cancel (decision 2026-12-09, #2805): the send's "still in" line would name 0. */
-        const val NOT_SENT = "The cancel was not sent. Your pending send is unchanged."
+        /**
+         * The failure page's heading and line when the network did not take the cancel (#2805, #3175): the send's "still in" line would name 0, and
+         * the send itself may have confirmed meanwhile, so neither says that nothing left the account or that the send is still pending.
+         */
+        const val NOT_SENT_HEADING = "Your Cancel Was Not Sent"
+        const val NOT_SENT = "The cancel changed nothing about your send."
     }
 }
 
