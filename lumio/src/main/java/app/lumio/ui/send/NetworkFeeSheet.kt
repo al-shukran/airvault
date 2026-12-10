@@ -70,7 +70,8 @@ internal const val NO_ESTIMATE_SHEET_NOTE =
  * (#2988): Next Nonce, then each pending send, highest nonce first. A tap on a row puts its nonce in the field, and the row whose nonce the field holds is
  * selected. The nonce's warning then sits under the list instead of with the fee warnings. [least] gives the replacement minimum of a nonce: a cancel's
  * (#2805) or that of a pending send whose nonce the field holds (#3220). While the field holds a nonce with one (Decision 2026-12-10), a fee below it
- * is refused under its field and no stop below it is offered.
+ * is refused under its field and no stop below it is offered. With [nonceFixed] the nonce is [current]'s, shown and not editable, and its minimum is the
+ * one checked (Replace Send, Decision 2026-12-10).
  */
 @Composable
 fun SendFeeSheet(
@@ -82,13 +83,14 @@ fun SendFeeSheet(
     noEstimate: Boolean = false,
     inUse: NoncesInUse? = null,
     least: (nonce: Long) -> EvmFee? = { null },
+    nonceFixed: Boolean = false,
     onApply: (PreparedSend) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
     var fields by remember(visible, current) { mutableStateOf(EvmAdvanced.fieldsOf(current)) }
     var advanced by remember(visible, current) { mutableStateOf(initiallyAdvanced) }
-    val replacing = fields.nonce.trim().toLongOrNull()?.let(least)
+    val replacing = (if (nonceFixed) current.nonce else fields.nonce.trim().toLongOrNull())?.let(least)
     val check = EvmAdvanced.check(suggested, fields, replacing)
     val valid = check as? EvmAdvancedCheck.Valid
     val errors = (check as? EvmAdvancedCheck.Invalid)?.errors.orEmpty()
@@ -146,6 +148,7 @@ fun SendFeeSheet(
                     onValueChange = { fields = fields.copy(nonce = it) },
                     error = errors[EvmField.NONCE],
                     keyboard = KeyboardType.Number,
+                    readOnly = nonceFixed,
                     modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
                 )
                 listed?.let { list ->

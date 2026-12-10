@@ -310,7 +310,10 @@ internal fun SendRoute(
     val replace by produceState<Result<ReplaceBase>?>(null, replaceSendId) {
         val id = replaceSendId ?: return@produceState
         value = withContext(Dispatchers.IO) {
-            runCatching { EvmReplace.baseOf(checkNotNull(vault).attempts.attempts(id).filter { it.account.equals(ready.from, ignoreCase = true) }) }
+            runCatching {
+                val stored = checkNotNull(vault).attempts
+                EvmReplace.baseOf(stored.attempts(id).filter { it.account.equals(ready.from, ignoreCase = true) }, stored.attemptsOf(ready.from))
+            }
         }
     }
     val replaceBase = replace?.getOrNull()
@@ -321,6 +324,20 @@ internal fun SendRoute(
         recipient = base.recipient
         amount = Amounts.format(base.amount, asset.decimals)
         contract = asset.contract
+    }
+    // What the form held when a Change on Replace Send left it, so Back from the Recipient or Amount step leaves the replacement as it was (PR #3392 review).
+    var replaceKept by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
+    fun leaveReplace(next: SendStep) {
+        replaceKept = Triple(recipient, amount, contract)
+        step = next
+    }
+    fun backToReplace() {
+        replaceKept?.let { (keptRecipient, keptAmount, keptContract) ->
+            recipient = keptRecipient
+            amount = keptAmount
+            contract = keptContract
+        }
+        step = SendStep.ReplaceEdit
     }
     val kind = if (replaceSendId != null) AttemptKind.REPLACE else AttemptKind.SEND
     val editing = step is SendStep.Amount || (step is SendStep.ReplaceEdit && replaceBase != null)
@@ -518,9 +535,9 @@ internal fun SendRoute(
     val backLabel = navController.backLabel()
     BackHandler {
         when (val now = step) {
-            SendStep.Recipient -> if (replaceSendId != null) step = SendStep.ReplaceEdit else navController.popBackStack()
+            SendStep.Recipient -> if (replaceSendId != null) backToReplace() else navController.popBackStack()
             SendStep.ScanRecipient -> step = SendStep.Recipient
-            SendStep.Amount -> step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Recipient
+            SendStep.Amount -> if (replaceSendId != null) backToReplace() else step = SendStep.Recipient
             SendStep.ReplaceEdit -> navController.popBackStack()
             is SendStep.Review -> step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Amount
             is SendStep.Show -> step = SendStep.Review(now.send)
@@ -563,7 +580,7 @@ internal fun SendRoute(
                 onContinue = { step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Amount },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { if (replaceSendId != null) step = SendStep.ReplaceEdit else navController.popBackStack() },
+                onBack = { if (replaceSendId != null) backToReplace() else navController.popBackStack() },
                 onLock = onLock,
             )
         }
@@ -611,7 +628,7 @@ internal fun SendRoute(
                 onChangeRecipient = { changeRecipient = true },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { step = if (replaceSendId != null) SendStep.ReplaceEdit else SendStep.Recipient },
+                onBack = { if (replaceSendId != null) backToReplace() else step = SendStep.Recipient },
                 onLock = onLock,
             )
             if (assets.size > 1) {
@@ -650,7 +667,8 @@ internal fun SendRoute(
         }
         SendStep.ReplaceEdit -> {
             val base = replaceBase
-            val send = fee.edited
+            // With no gas estimate the page shows the suggested send, Review stays off and the fee sheet asks for the gas limit, as the Amount step does.
+            val send = fee.edited ?: fee.suggested
             val chain = selectedChain
             if (base == null || send == null || chain == null) {
                 SendReadingPage(
@@ -661,13 +679,14 @@ internal fun SendRoute(
                     onLock = onLock,
                 )
             } else {
+                val view = replaceViewOf(base, send, chain, fee.fast, review = false, ready, fromName)
                 ReplaceEditPage(
-                    view = replaceViewOf(base, send, chain, fee.fast, review = false, ready, fromName),
+                    view = fee.feeText?.takeIf { fee.edited == null }?.let { view.copy(fee = it) } ?: view,
                     onChangeRecipient = { changeRecipient = true },
-                    onChangeAmount = { step = SendStep.Amount },
+                    onChangeAmount = { leaveReplace(SendStep.Amount) },
                     onChangeFee = { fee.sheetOpen = true },
-                    onReview = { step = SendStep.Review(send) },
-                    canReview = !preparing && amountError == null,
+                    onReview = { fee.edited?.let { step = SendStep.Review(it) } },
+                    canReview = fee.edited != null && !preparing && amountError == null,
                     onExplorer = explorerOf(chain, ::openExplorer),
                     backLabel = backLabel,
                     offline = offline,
@@ -682,8 +701,8 @@ internal fun SendRoute(
                     keepLabel = nameOrAddress(notesFor(recipient, ready.accounts, ready.wallet.addressBook), recipient),
                     onChange = {
                         changeRecipient = false
+                        leaveReplace(SendStep.Recipient)
                         recipient = ""
-                        step = SendStep.Recipient
                     },
                     onKeep = { changeRecipient = false },
                 )
@@ -1272,7 +1291,7 @@ internal class EvmAmountFee {
 
     /** [send] in the slot of the send it replaces at the fee a replacement starts with ([EvmReplace.prefill]). */
     private fun prefilled(send: PreparedSend): PreparedSend =
-        replacing?.let { (_, base) -> slotted(send, EvmReplace.prefill(EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), base.attempts)) } ?: send
+        replacing?.let { (_, base) -> slotted(send, EvmReplace.prefill(EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), base.atNonce)) } ?: send
 
     /** Drops the prepared send while the amount is read again. */
     fun clear() {
@@ -1317,12 +1336,20 @@ internal class EvmAmountFee {
 /**
  * The fee sheet of [fee], once the network has been read. With no gas estimate it opens on Advanced, with its note. [attempts], the account's stored
  * attempts, give the replacement minimum of each nonce they hold (#3220, [replacementMinimums]): the sheet refuses a fee below the one of the nonce in
- * its field. [attempts] has no default, so a caller cannot leave the minimum out by omission.
+ * its field. [attempts] has no default, so a caller cannot leave the minimum out by omission. In Replace Send the nonce is the send's and not editable,
+ * and its minimum is over every attempt of the account at that nonce ([ReplaceBase.atNonce], Decision 2026-12-10), as the fee started from.
  */
 @Composable
 internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String, attempts: List<SendAttempt>, inUse: NoncesInUse? = null) {
     val base = fee.suggested ?: return
-    val least = remember(attempts, base) { replacementMinimums(attempts, evmNetwork(base.chain), base.confirmedNonce) }
+    val replacing = fee.replacing?.second
+    val least = remember(attempts, base, replacing) {
+        if (replacing == null) {
+            replacementMinimums(attempts, evmNetwork(base.chain), base.confirmedNonce)
+        } else {
+            listOfNotNull(runCatching { ReplacementFee.evmMinimum(replacing.atNonce) }.getOrNull()?.let { replacing.nonce to it }).toMap()
+        }
+    }
     SendFeeSheet(
         visible = fee.sheetOpen,
         suggested = base,
@@ -1332,6 +1359,7 @@ internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String, attempts: List<SendA
         noEstimate = fee.needsGas != null,
         inUse = inUse,
         least = least::get,
+        nonceFixed = replacing != null,
         onApply = fee::apply,
         onClose = { fee.sheetOpen = false },
     )

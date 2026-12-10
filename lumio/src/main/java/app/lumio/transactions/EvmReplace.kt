@@ -15,9 +15,10 @@ import java.math.BigInteger
 
 /**
  * The attempt a replacement of a pending EVM send starts from (#2764 T3): the send's last attempt that is not a cancel, at [place] among [attempts]
- * (the send's broadcasts, oldest first), and the send's [nonce], which the replacement keeps.
+ * (the send's broadcasts, oldest first), and the send's [nonce], which the replacement keeps. [atNonce] are every attempt of the account at that nonce
+ * on the send's network, the send's and any other send's, which a replacement must all pay more than (Decision 2026-12-10).
  */
-class ReplaceBase(val attempts: List<SendAttempt>, val place: Int, val nonce: Long) {
+class ReplaceBase(val attempts: List<SendAttempt>, val place: Int, val nonce: Long, val atNonce: List<SendAttempt> = attempts) {
     val attempt: SendAttempt get() = attempts[place]
 
     /** The asset, the amount and the recipient of [attempt]. */
@@ -70,22 +71,24 @@ object EvmReplace {
     fun eyebrow(count: Int): String = "Already Sent · $count"
 
     /**
-     * The attempt a replacement of the send whose broadcasts are [attempts] starts from: its last attempt that is not a cancel. Throws
-     * IllegalArgumentException when the attempts are not one EVM send's in one nonce, or when that attempt does not hold its asset, amount and recipient.
+     * The attempt a replacement of the send whose broadcasts are [attempts] starts from: its last attempt that is not a cancel. [account] are the
+     * account's attempts; those on the send's network at its nonce join the send's in [ReplaceBase.atNonce]. Throws IllegalArgumentException when the
+     * attempts are not one EVM send's in one nonce, or when that attempt does not hold its asset, amount and recipient.
      */
-    fun baseOf(attempts: List<SendAttempt>): ReplaceBase {
+    fun baseOf(attempts: List<SendAttempt>, account: List<SendAttempt> = emptyList()): ReplaceBase {
         require(attempts.isNotEmpty() && attempts.first().kind == AttemptKind.SEND) { "This send has no attempt." }
         require(attempts.all { it.sendId == attempts.first().sendId }) { "These attempts are not one send's." }
         val nonce = requireNotNull(attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet().singleOrNull()) { "The attempts do not share one nonce." }
         val place = attempts.indexOfLast { it.kind != AttemptKind.CANCEL }
         val base = attempts[place]
         require(base.asset != null && base.amount != null && base.recipient != null) { "The send does not hold what it moved." }
-        return ReplaceBase(attempts, place, nonce)
+        val others = account.filter { it.chain == base.chain && (it.slot as? AttemptSlot.Evm)?.nonce == nonce }
+        return ReplaceBase(attempts, place, nonce, (attempts + others).distinctBy { it.txid })
     }
 
     /**
      * The fee a replacement starts with: the network's Fast fee for [suggested], what it suggests now, raised where needed to the least a replacement of
-     * the pending [attempts] pays, as the cancel takes it (Decision 2026-12-07, [ReplacementFee.evmCancelFee]).
+     * the pending [attempts] pays (a send's [ReplaceBase.atNonce]), as the cancel takes it (Decision 2026-12-07, [ReplacementFee.evmCancelFee]).
      */
     fun prefill(suggested: EvmFee, attempts: List<SendAttempt>): EvmFee = ReplacementFee.evmCancelFee(ReplacementFee.evmFast(suggested), attempts)
 

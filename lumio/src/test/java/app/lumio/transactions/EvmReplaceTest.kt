@@ -87,6 +87,18 @@ class EvmReplaceTest {
         assertFailsWith<IllegalArgumentException> { EvmReplace.baseOf(listOf(PendingSendFrames.send(), other)) }
     }
 
+    /** PR #3392 review (lane A): a replacement pays more than every attempt of the account at the send's nonce on its network, and no other. */
+    @Test
+    fun aReplacementPaysMoreThanEveryAttemptOfTheAccountAtTheSendsNonce() {
+        val own = PendingSendFrames.send()
+        val other = own.copy(txid = "0x" + "cd".repeat(32), sendId = "other-send", maxFeePerGas = gwei * BigInteger.valueOf(30))
+        val later = other.copy(txid = "0x" + "ce".repeat(32), slot = app.lumio.data.tx.AttemptSlot.Evm(42), maxFeePerGas = gwei * BigInteger.valueOf(90))
+        val elsewhere = other.copy(txid = "0x" + "cf".repeat(32), chain = own.chain + "-other", maxFeePerGas = gwei * BigInteger.valueOf(90))
+        val base = EvmReplace.baseOf(listOf(own), listOf(own, other, later, elsewhere))
+        assertEquals(listOf(own, other), base.atNonce)
+        assertEquals(BigInteger.valueOf(33_000_000_000L), EvmReplace.prefill(EvmFee(gwei, gwei), base.atNonce).maxFeePerGas)
+    }
+
     @Test
     fun theFeeStartsAtFastRaisedToWhatAReplacementMustPay() {
         val attempts = listOf(PendingSendFrames.send())

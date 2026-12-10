@@ -114,6 +114,7 @@ fun ClearAirField(
     onCommit: (() -> Unit)? = null,
     inputTag: String? = null,
     trailingHeight: Dp = TRAILING_HEIGHT,
+    readOnly: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val focus = LocalFocusManager.current
@@ -182,6 +183,7 @@ fun ClearAirField(
                     BasicTextField(
                         value = value,
                         onValueChange = onValueChange,
+                        readOnly = readOnly,
                         modifier = Modifier
                             .weight(1f)
                             .padding(vertical = ClearAirSpacing.xs)
