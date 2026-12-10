@@ -74,25 +74,26 @@ object BtcCancelShape {
     }
 
     /**
-     * [review] with [cancel] shown: one more banner sentence (a caution, with no check to tick) and the section [HEADING] with the coins it
-     * spends, where it pays, its amount, its fee rate and its fee. [accountName] names the account that signs, which the cancel pays.
+     * [review] with [cancel] shown: one more banner sentence (a caution, with no check to tick), the cancel's own cautions ([cautionsOf]), and the
+     * section [HEADING] with the coins it spends, where it pays, its amount, its fee rate and its fee. [accountName] names the account that signs,
+     * which the cancel pays.
      */
     fun shownIn(review: Review, cancel: BtcReview, accountName: String): Review = review.copy(
-        warnings = review.warnings + Warning(Danger.CAUTION, WARNING_CODE, sentenceOf(cancel)),
+        warnings = review.warnings + warningsOf(cancel),
         sections = review.sections + ReviewSection(HEADING, rowsOf(cancel, accountName)),
     )
 
     /**
-     * Whether [review] shows [cancel]: its banner sentence once, and its section with the rows [shownIn] gives it. The To row names the account,
-     * which the signer does not know, so only its label is compared.
+     * Whether [review] shows [cancel]: its banner sentence and its cautions, each once, and its section with the rows [shownIn] gives it. The To row
+     * names the account, which the signer does not know, so only its label is compared.
      */
     fun isShownIn(review: Review, cancel: BtcReview): Boolean {
         val section = review.sections.singleOrNull { it.heading == HEADING } ?: return false
         val expected = rowsOf(cancel, accountName = "")
         val sameRows = section.rows.size == expected.size &&
             section.rows.zip(expected).all { (shown, row) -> shown.label == row.label && (row.label == "To" || shown.value == row.value) }
-        return sameRows && review.warnings.count { it.code == WARNING_CODE } == 1 &&
-            review.warnings.single { it.code == WARNING_CODE }.message == sentenceOf(cancel)
+        val shown = review.warnings.filter { it.code == WARNING_CODE || it.code.startsWith("$WARNING_CODE.") }
+        return sameRows && shown.map { it.code to it.message } == warningsOf(cancel).map { it.code to it.message }
     }
 
     /**
@@ -132,6 +133,31 @@ object BtcCancelShape {
 
     private fun <K, V> onlySignature(signatures: Map<K, V>): Pair<K, V> =
         signatures.entries.singleOrNull()?.toPair() ?: throw BtcRefusedException(BtcRefusal.NotItsCancel)
+
+    /** The banner warnings of [cancel]: its sentence, then its own cautions. */
+    private fun warningsOf(cancel: BtcReview): List<Warning> = listOf(Warning(Danger.CAUTION, WARNING_CODE, sentenceOf(cancel))) + cautionsOf(cancel)
+
+    /**
+     * The cautions of [cancel]'s own review that the send's review does not already show (#3233 review): its fee above the owner's limits, an
+     * output below the dust limit, and its locks, each one as the send's review shows it for the send. The others need nothing more: the inputs'
+     * marks are the send's, shown with it; [of] refuses a cancel with another signer's input, an unknown fee or an output that is not its change;
+     * and the banner sentence takes the place of the cancel-shape warning.
+     */
+    private fun cautionsOf(cancel: BtcReview): List<Warning> = cancel.warnings().mapNotNull { warning ->
+        when (warning) {
+            is BtcWarning.HighFeeRate ->
+                "high-fee-rate" to "The cancel's fee rate is ${tenthsText(warning.satPerVbTenths)} sat/vB, above your limit of ${warning.thresholdSatPerVb} sat/vB."
+            is BtcWarning.HighFeeShare ->
+                "high-fee-share" to "The cancel's fee is ${tenthsText(warning.percentTenths)}% of the amount sent to others, above your limit of ${warning.thresholdPercent}%."
+            is BtcWarning.DustOutputs -> "dust" to "The cancel pays less than $DUST_LIMIT_SATS sats, the dust limit. The network may not relay it."
+            is BtcWarning.LockTime -> "lock-time" to "The cancel cannot confirm before ${lockTimePoint(warning.lockTime)}."
+            is BtcWarning.RelativeLock ->
+                "relative-lock" to "The cancel has a relative lock: it cannot confirm until ${relativeLockText(warning.kind)} after the coin of input " +
+                    "${warning.input} confirmed."
+            is BtcWarning.RiskMarkedInput, BtcWarning.RiskUnchecked, is BtcWarning.ExternalInputs, is BtcWarning.UnverifiedAmounts,
+            is BtcWarning.UnknownChange, is BtcWarning.Cancel -> null
+        }?.let { (code, text) -> Warning(Danger.CAUTION, "$WARNING_CODE.$code", text) }
+    }
 
     /** The banner sentence of [cancel], in the words of the approved frame presign-btc. */
     private fun sentenceOf(cancel: BtcReview): String =

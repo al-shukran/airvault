@@ -7,6 +7,7 @@ import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.airvault.core.model.Approval
+import app.airvault.core.model.Danger
 import app.airvault.core.model.checkLabels
 import app.airvault.core.model.text
 import app.airvault.core.signer.AppRequest
@@ -145,6 +146,26 @@ class BitcoinPresignedCancelTest {
         assertTrue(BtcFixtures.verifies(signedCancel, BtcFixtures.prevouts(spends)), "The cancel verifies")
     }
 
+    /** Each script type's cancel is put together with its own signature form (#3233 review): legacy, nested segwit and taproot pairs verify too. */
+    @Test
+    fun aValidPairOfEachOtherScriptTypeIsSignedAndBothVerify() {
+        for (type in listOf(ScriptType.LEGACY, ScriptType.NESTED_SEGWIT, ScriptType.TAPROOT)) {
+            WalletStore(session).addBitcoinAccounts(walletId, type, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, type, 0)
+            spends = listOf(
+                BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L, salt = 1), account, 0, 0),
+                BtcFixtures.Spend(BtcFixtures.funding(account, 0, 1, 50_000L, salt = 2), account, 0, 1),
+            )
+            val ready = ready(request(cancel(CHANGE_0 to 130_000L)))
+
+            val psbt = BtcPsbt.parse((Cbor.decode(answerOf(ready, approvalOf(ready)).cbor) as Cbor.Bytes).value)
+
+            assertTrue(BtcFixtures.verifies(BtcFixtures.finalize(psbt, spends), BtcFixtures.prevouts(spends)), "$type: the send verifies")
+            val signedCancel = Transaction.read(psbt.global.unknown.single { it.key == BtcCancelShape.KEY }.value.toByteArray())
+            assertTrue(BtcFixtures.verifies(signedCancel, BtcFixtures.prevouts(spends)), "$type: the cancel verifies")
+        }
+    }
+
     @Test
     fun aSendWithoutACancelIsReviewedAndAnsweredAsBefore() {
         val ready = ready(request(send()))
@@ -207,6 +228,57 @@ class BitcoinPresignedCancelTest {
         assertEquals(READER_FALLBACK, refused.message)
     }
 
+    /**
+     * A cancel whose own review warns shows those cautions beside its sentence (#3233 review): its fee rate above the owner's limit (here 130,000 sats
+     * of fee, the default limit of 200 sat/vB) and an output below the dust limit, as the send's review would show them for the send.
+     */
+    @Test
+    fun aCancelWithAHighFeeAndADustOutputShowsItsOwnCautions() {
+        val ready = ready(request(cancel(CHANGE_0 to 500L)))
+
+        assertEquals(
+            listOf(
+                "bitcoin.presigned-cancel.dust" to "The cancel pays less than 546 sats, the dust limit. The network may not relay it.",
+                "bitcoin.presigned-cancel.high-fee-rate" to "The cancel's fee rate is 839.9 sat/vB, above your limit of 200 sat/vB.",
+            ),
+            ready.review.warnings.filter { it.code.startsWith("bitcoin.presigned-cancel.") }.map { it.code to it.message },
+        )
+        assertTrue(ready.review.warnings.filter { it.code.startsWith(BtcCancelShape.WARNING_CODE) }.all { it.level == Danger.CAUTION && it.acknowledge == null })
+    }
+
+    /** A cancel with a locktime and a relative lock shows both as its own cautions: it cannot confirm before them (#3233 review). */
+    @Test
+    fun aCancelWithLocksShowsThemAsItsOwnCautions() {
+        val ready = ready(request(cancel(CHANGE_0 to 130_000L, lockTime = 4_000_000_000L, sequence = 144L)))
+
+        assertEquals(
+            listOf(
+                "bitcoin.presigned-cancel.lock-time" to "The cancel cannot confirm before 2 Oct 2096 07:06:40 UTC.",
+                "bitcoin.presigned-cancel.relative-lock" to "The cancel has a relative lock: it cannot confirm until 144 blocks after the coin of input 0 confirmed.",
+            ),
+            ready.review.warnings.filter { it.code.startsWith("bitcoin.presigned-cancel.") }.map { it.code to it.message },
+        )
+    }
+
+    /** A cancel's cautions are part of what the signer checks the approved review shows: without them it signs nothing (#3233 review). */
+    @Test
+    fun theSignerRefusesACancelWhoseCautionsTheApprovedReviewDoesNotShow() {
+        val ready = ready(request(cancel(CHANGE_0 to 500L)))
+        val hidden = ready.review.copy(warnings = ready.review.warnings.filterNot { it.code.startsWith("bitcoin.presigned-cancel.") })
+        val approval = assertNotNull(Approval.of(hidden, hidden.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+        val refused = assertFailsWith<BtcRefusedException> { answerOf(ready, approval) }
+
+        assertEquals(READER_FALLBACK, refused.message)
+        answerOf(ready, approvalOf(ready))
+    }
+
+    /** A receive address of the signing account is not a cancel's address: only its change is (decision 1 of the PR). */
+    @Test
+    fun aCancelToAReceiveAddressOfTheAccountRefusesTheWholeRequest() {
+        assertRefused(request(cancel(scriptOf(account, 0, 0) to 130_000L)))
+    }
+
     private fun assertRefused(request: AppRequest, case: String = "") {
         val prepared = runBlocking { ports.appPrepare(walletId, request) }
         assertEquals(READER_FALLBACK, assertIs<AppPrepared.Refused>(prepared, case).reason, case)
@@ -224,12 +296,12 @@ class BitcoinPresignedCancelTest {
     private fun send(): Psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(account, paid = 30_000L, change = 110_000L))
 
     /** The send carrying, under the cancel's key, the unsigned transaction that spends its first [inputs] coins and pays [outputs]. */
-    private fun cancel(vararg outputs: Pair<ByteVector, Long>, inputs: Int = spends.size): Psbt {
+    private fun cancel(vararg outputs: Pair<ByteVector, Long>, inputs: Int = spends.size, lockTime: Long = 0L, sequence: Long = 0xFFFFFFFDL): Psbt {
         val tx = Transaction(
             version = 2,
-            txIn = spends.take(inputs).map { TxIn(OutPoint(it.funding.hash, 0L), ByteVector.empty, 0xFFFFFFFDL) },
+            txIn = spends.take(inputs).map { TxIn(OutPoint(it.funding.hash, 0L), ByteVector.empty, sequence) },
             txOut = outputs.map { (script, sats) -> TxOut(Satoshi(sats), script) },
-            lockTime = 0L,
+            lockTime = lockTime,
         )
         return send().withCancelBytes(Transaction.write(tx))
     }
@@ -242,11 +314,18 @@ class BitcoinPresignedCancelTest {
             app = bitcoinManifest.id,
             chain = bitcoinManifest.networks.single { it.testnet }.chainId,
             kind = RequestKind.TRANSACTION,
-            signers = listOf(SignerRef(account.masterFingerprint.toInt(), listOf(PathStep(84, true), PathStep(1, true), PathStep(0, true)))),
+            signers = listOf(SignerRef(account.masterFingerprint.toInt(), listOf(PathStep(purposeOf(account.scriptType), true), PathStep(1, true), PathStep(0, true)))),
             requestId = null,
         ),
         BtcPsbt.requestBody("crypto-psbt", Psbt.write(psbt).toByteArray()),
     )
+
+    private fun purposeOf(type: ScriptType): Int = when (type) {
+        ScriptType.LEGACY -> 44
+        ScriptType.NESTED_SEGWIT -> 49
+        ScriptType.NATIVE_SEGWIT -> 84
+        ScriptType.TAPROOT -> 86
+    }
 
     private fun seed(): ByteArray = Mnemonic.of(words).use { it.deriveSeed("") }
 

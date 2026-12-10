@@ -4,6 +4,7 @@ import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
 import fr.acinq.bitcoin.OutPoint
 import fr.acinq.bitcoin.Satoshi
+import fr.acinq.bitcoin.ScriptWitness
 import fr.acinq.bitcoin.Transaction
 import fr.acinq.bitcoin.TxHash
 import fr.acinq.bitcoin.TxIn
@@ -62,6 +63,15 @@ class BtcCancelShapeTest {
     @Test
     fun aCancelWithAnInputScriptDoesNotRead() {
         assertNull(BtcCancelShape.read(carrying(Transaction.write(tx(listOf(coin(1), coin(2)), 900L, signed = true)))))
+    }
+
+    /** A witness on an input is a signed input too, so the cancel does not read (#3233 review: the witness half of the unsigned rule). */
+    @Test
+    fun aCancelWithAnInputWitnessDoesNotRead() {
+        val cancel = tx(listOf(coin(1), coin(2)), 900L)
+        val witnessed = cancel.copy(txIn = cancel.txIn.mapIndexed { i, txIn -> if (i == 1) txIn.copy(witness = ScriptWitness(listOf(ByteVector(byteArrayOf(1))))) else txIn })
+
+        assertNull(BtcCancelShape.read(carrying(Transaction.write(witnessed))))
     }
 
     @Test
