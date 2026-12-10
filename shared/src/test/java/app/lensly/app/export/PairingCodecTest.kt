@@ -107,10 +107,10 @@ class PairingCodecTest {
 
     @Test
     fun theReleasedLenslyCodeReadsAsBeforeWithNoFeatureAndIsWrittenAgainByteForByte() {
-        val read = PairingCodec.fromUr(scanned(LabelledPairingGolden.FRAMES), null)
+        val read = PairingCodec.fromUr(scanned(LabelledPairingGolden.LENSLY_1_3_0_FRAMES), null)
         assertEquals(VERSION, versionOf(PairingCodec.encode(read, null)))
         assertFalse(read.signsCancel)
-        assertEquals(LabelledPairingGolden.FRAMES, PairingCodec.urParts(read, null))
+        assertEquals(LabelledPairingGolden.LENSLY_1_3_0_FRAMES, PairingCodec.urParts(read, null))
     }
 
     @Test
