@@ -4,6 +4,7 @@ import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.AlgoSignRequestEncoder
 import app.airvault.chains.algorand.AlgoSignType
 import app.airvault.core.signer.UNKNOWN_REQUEST
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.app.export.partsOf
 import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
@@ -148,12 +149,33 @@ class AlgoSignRequestTest {
     fun aKeyLenslyDoesNotReadIsRefusedNotIgnored() {
         assertEquals(
             "This request uses something this Lensly does not know. It may come from a newer Lumio. Nothing was signed.",
-            rejectedReason(payload(7L to Cbor.Uint(0))),
+            rejectedReason(payload(8L to Cbor.Uint(0))),
         )
     }
 
+    /** Key 7 is the cancel Lensly signs with a transaction (#2806): it reads up to its cap, and a request without it reads as before. */
     @Test
-    fun aKeyOutsideTheSixFieldsIsRefusedIncludingOneFromTheFormerReservedRange() {
+    fun aTransactionReadsItsCancelUpToTheCap() {
+        val atCap = ByteArray(AlgoSignRequest.MAX_CANCEL_SIGN_DATA_BYTES) { 1 }
+
+        assertContentEquals(atCap, okOf(AlgoSignRequest.decode(payload(7L to Cbor.Bytes(atCap)))).cancelSignData)
+        assertNull(okOf(AlgoSignRequest.decode(payload())).cancelSignData)
+    }
+
+    /** Any other key 7 refuses the whole request with the reader's fallback sentence, so the cancel adds no refusal text (#2806). */
+    @Test
+    fun aCancelThatIsNotBytesWithinTheCapOfATransactionIsRefusedWithTheFallbackSentence() {
+        val cases = listOf(
+            "a cancel with a message to sign" to payload(6L to Cbor.Uint(2), 7L to Cbor.Bytes(ByteArray(32) { 1 })),
+            "a cancel that is not bytes" to payload(7L to Cbor.Uint(1L)),
+            "an empty cancel" to payload(7L to Cbor.Bytes(ByteArray(0))),
+            "a cancel one byte over the cap" to payload(7L to Cbor.Bytes(ByteArray(AlgoSignRequest.MAX_CANCEL_SIGN_DATA_BYTES + 1))),
+        )
+        for ((case, bytes) in cases) assertEquals(READER_FALLBACK, rejectedReason(bytes), case)
+    }
+
+    @Test
+    fun aKeyOutsideTheSevenFieldsIsRefusedIncludingOneFromTheFormerReservedRange() {
         assertEquals(UNKNOWN_REQUEST, rejectedReason(payload(999L to Cbor.Uint(0))))
         assertEquals(UNKNOWN_REQUEST, rejectedReason(payload(1000L to Cbor.Uint(0))))
     }

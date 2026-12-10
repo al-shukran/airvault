@@ -7,6 +7,7 @@ package app.airvault.chains.algorand
 import app.airvault.core.model.isSingleLinePrintable
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.MalformedPayloadException
 import app.lensly.core.ur.PathStep
@@ -29,8 +30,8 @@ enum class AlgoSignType(val wire: Int) {
 }
 
 /**
- * A parsed ur:algo-sign-request. Every key is required. The derivation path must be the Ledger Algorand shape
- * m/44'/283'/N'/0/0 (O3), so the caller only checks that N' is the account it holds.
+ * A parsed ur:algo-sign-request. Keys 1 to 6 are required; key 7, the cancel (#2806), is optional. The derivation path must be the Ledger
+ * Algorand shape m/44'/283'/N'/0/0 (O3), so the caller only checks that N' is the account it holds.
  */
 class AlgoSignRequest(
     /** 16-byte UUID that the response must echo. */
@@ -46,6 +47,11 @@ class AlgoSignRequest(
     /** The origin the wallet names, such as "Lumio". */
     val origin: String,
     val signType: AlgoSignType,
+    /**
+     * Key 7: the canonical msgpack of the cancel the wallet asks Lensly to sign with this transaction (#2806), for the same key path. Null when the
+     * wallet sent none, as every request before #2806 does. At most [MAX_CANCEL_SIGN_DATA_BYTES], and only for a transaction.
+     */
+    val cancelSignData: ByteArray? = null,
 ) {
     /** Outcome of [decode]. Decoding never throws, so every failure comes back as [Rejected]. */
     sealed interface Result {
@@ -66,8 +72,11 @@ class AlgoSignRequest(
         /** Largest signData accepted: 64 KiB. */
         const val MAX_SIGN_DATA_BYTES = ParserLimits.MAX_SIGN_DATA_BYTES
 
-        // The other fields are small, so the whole payload has the same fixed headroom as a sol-sign-request.
-        const val MAX_PAYLOAD_BYTES = MAX_SIGN_DATA_BYTES + 4096
+        /** Largest cancel (key 7) accepted: 1 KiB. An Algorand cancel (0 ALGO to itself with a lease) is about 250 bytes. */
+        const val MAX_CANCEL_SIGN_DATA_BYTES = ParserLimits.MAX_CANCEL_SIGN_DATA_BYTES
+
+        // The other fields are small, so the whole payload has the same fixed headroom above the sign data and the cancel as a sol-sign-request.
+        const val MAX_PAYLOAD_BYTES = ParserLimits.MAX_APP_PAYLOAD_BYTES
         private const val REQUEST_ID_BYTES = 16
         private const val PURPOSE_HARDENED = 44
         private const val ALGORAND_COIN_TYPE_HARDENED = 283
@@ -118,7 +127,20 @@ class AlgoSignRequest(
             val typeValue = uintOf(fields[6L] ?: malformed("signType is missing"), "signType")
             val signType = AlgoSignType.fromWire(typeValue) ?: malformed("This request names a signing type Lensly does not read.")
 
-            return AlgoSignRequest(requestId, signData, path, sourceFingerprint, address, origin, signType)
+            val cancelSignData = fields[7L]?.let { cancelSignDataOf(it, signType) }
+
+            return AlgoSignRequest(requestId, signData, path, sourceFingerprint, address, origin, signType, cancelSignData)
+        }
+
+        /**
+         * Key 7, the cancel to sign with the request. Only a transaction has a cancel, and the cancel must hold bytes within its cap; any other
+         * key 7 refuses the whole request with the reader fallback sentence, so the cancel adds no refusal text (#2806).
+         */
+        private fun cancelSignDataOf(item: Cbor, signType: AlgoSignType): ByteArray {
+            if (signType != AlgoSignType.TRANSACTION) malformed(READER_FALLBACK)
+            val bytes = (item as? Cbor.Bytes)?.value ?: malformed(READER_FALLBACK)
+            if (bytes.isEmpty() || bytes.size > MAX_CANCEL_SIGN_DATA_BYTES) malformed(READER_FALLBACK)
+            return bytes
         }
 
         /** m/44'/283'/N'/0/0, the Ledger Algorand app's scheme. Lensly signs with no other path. */
@@ -137,7 +159,7 @@ class AlgoSignRequest(
             for ((key, value) in dict.entries) {
                 val number = uintOf(key, "map key")
                 // Refused, not ignored: the owner must not sign a request with a field the review does not show.
-                if (number !in 1L..6L) malformed(UNKNOWN_REQUEST)
+                if (number !in 1L..7L) malformed(UNKNOWN_REQUEST)
                 if (fields.put(number, value) != null) malformed("duplicate map key")
             }
             return fields
