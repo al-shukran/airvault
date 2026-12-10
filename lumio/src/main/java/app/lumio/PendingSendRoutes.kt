@@ -38,6 +38,8 @@ import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSend
 import app.lumio.network.NetworkMode
 import app.lumio.transactions.EvmPendingSend
+import app.lumio.transactions.PendingOutcome
+import app.lumio.transactions.assetIdOf
 import app.lumio.transactions.PendingSendView
 import app.lumio.transactions.evmNetwork
 import app.lumio.ui.send.PendingNonceUsedPage
@@ -89,7 +91,8 @@ private sealed interface PendingLoad {
 /**
  * Pending Send of the EVM send [sendId] from [account] of the wallet [walletId], on the network [chainId] (#2764 T1): every attempt of the send while
  * they are all pending, with Cancel This Send, which opens the cancel of the send, until a cancel is out. It reads again each time it comes back into
- * view, as after a cancel. Once an attempt of the send is in a block, the page of that transaction opens in its place; once a confirmed transaction
+ * view, as after a cancel; while it stays open it does not read again (#3385). Once an attempt of the send is in a block, it shows the outcome
+ * ([outcomeOrNull], #2764 T2), or the page of that transaction opens in its place where no frame draws the outcome; once a confirmed transaction
  * uses the send's nonce before the history holds it, the page says the send is no longer pending, and shows no attempt as pending.
  */
 @Composable
@@ -112,11 +115,13 @@ internal fun PendingSendRoute(
     }
     if (session == null) return
     val backLabel = navController.backLabel()
+    val display = rememberDisplay(app)
     val reads by lazy { evmReads ?: app.evmReadsFor(session) }
     var reading by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { reading++ } }
-    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, mode, chainId, sendId, reading) {
+    val hidden = !display.showAssets
+    val load by produceState<PendingLoad?>(initialValue = null, session, walletId, account, mode, chainId, sendId, reading, hidden) {
         if (reading == 0) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -124,13 +129,17 @@ internal fun PendingSendRoute(
                 val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId).filter { it.account.equals(ready.from, ignoreCase = true) }
-                endedRow(vault, ready.from, chain, attempts)?.let { return@runCatching PendingLoad.Ended(it) }
+                val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
+                endedRow(vault, ready.from, chain, attempts)?.let { row ->
+                    return@runCatching outcomeOrNull(attempts, row, chain, fromNameOf(ready), name, line, hidden)
+                        ?.let { PendingLoad.Ready(it.copy(usd = usdOrNull(app, chain, row, it)), chain) }
+                        ?: PendingLoad.Ended(row)
+                }
                 val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
                 if (nonce != null && nonceUsed(reads, chain, ready.from, nonce)) return@runCatching PendingLoad.Used(nonce)
-                val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
                 val blocksTake = blocksTakeOrNull(reads, chain)
                 val view = try {
-                    EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis())
+                    EvmPendingSend.viewOf(attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis(), hidden = hidden)
                 } catch (e: IllegalArgumentException) {
                     return@runCatching PendingLoad.Failed(PENDING_UNREADABLE)
                 }
@@ -180,7 +189,42 @@ internal fun PendingSendRoute(
             backLabel = backLabel,
             onBack = { navController.popBackStack() },
             onLock = onLock,
+            shown = display.showAssets,
         )
+    }
+}
+
+/**
+ * The outcome of the send whose broadcasts are [attempts] once [row], one of them, is in a block ([EvmPendingSend.outcomeOf]), or null when no frame
+ * draws it or the attempts do not hold what the page shows: the page of [row] then opens in its place, as before #2764 T2.
+ */
+internal fun outcomeOrNull(
+    attempts: List<SendAttempt>,
+    row: LumioTx,
+    chain: EvmChain,
+    ownName: String,
+    name: String?,
+    line: String?,
+    hidden: Boolean,
+): PendingSendView? = try {
+    EvmPendingSend.outcomeOf(attempts, row, chain, ownName, name, line, hidden = hidden)
+} catch (e: IllegalArgumentException) {
+    null
+}
+
+/**
+ * The value in dollars of the send of [view] that confirmed before its cancel, [row], as the transaction page counts it (frame late-eth), or null on a
+ * testnet, for any other outcome, or when no price can be read.
+ */
+private suspend fun usdOrNull(app: LumioApp, chain: EvmChain, row: LumioTx, view: PendingSendView): Double? {
+    if (view.outcome != PendingOutcome.LATE || chain.testnet) return null
+    return try {
+        val asset = assetIdOf(row)
+        EvmPendingSend.usdOf(view, row, chain.testnet, app.prices.assetPrices(listOf(asset))[asset]?.usd)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }
 

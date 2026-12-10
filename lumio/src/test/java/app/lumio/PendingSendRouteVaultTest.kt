@@ -171,6 +171,39 @@ class PendingSendRouteVaultTest {
     }
 
     @Test
+    fun aConfirmedCancelInTheHistoryShowsTheSendCancelledOnPendingSend() {
+        val opened = openVaultWithPendingSend()
+        recordCancel(opened)
+        runBlocking { opened.vault.txs.put(listOf(row(sendTxid, TxStatus.PENDING), row(cancelTxid, TxStatus.CONFIRMED))) }
+        showRoute(opened)
+
+        awaitText("Send Cancelled")
+        awaitText("Replaced")
+        assertEquals(0, compose.onAllNodesWithText("Cancel This Send").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aSendThatConfirmedBeforeItsCancelShowsTheCancelCameTooLate() {
+        val opened = openVaultWithPendingSend()
+        recordCancel(opened)
+        runBlocking { opened.vault.txs.put(listOf(row(sendTxid, TxStatus.CONFIRMED))) }
+        showRoute(opened)
+
+        awaitText("The Cancel Came Too Late")
+        awaitText("Copy Transaction ID")
+        awaitText("Dropped")
+    }
+
+    private fun recordCancel(opened: Opened) {
+        val cancel = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(14_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
+            sendId = send.sendId,
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(cancel, cancelTxid, AttemptKind.CANCEL) }
+    }
+
+    @Test
     fun aSendOnANetworkThatIsOffSaysLumioCouldNotOpenItNotThatItsAttemptsAreUnreadable() {
         val opened = openVaultWithPendingSend()
         runBlocking { EvmSettingsStore.write(opened.vault.session, settings().copy(enabled = emptySet())) }

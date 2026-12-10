@@ -1,5 +1,6 @@
 package app.lumio.ui.send
 
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -130,5 +131,34 @@ class PendingSendPageTest {
         compose.waitForIdle()
         compose.onNodeWithText("Pending Send").performClick()
         assertEquals(1, opens)
+    }
+
+    @Test
+    fun aConfirmedCancelLeadsWithCloseOffersNoCancelAndTheExplorerOpensTheCancel() {
+        val view = PendingSendFrames.cancelledEth()
+        show(view)
+        compose.onNodeWithText("Send Cancelled").assertExists()
+        compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
+        compose.onAllNodesWithText("Copy Transaction ID").assertCountEquals(0)
+        compose.onNodeWithText("View on Explorer").performClick()
+        compose.onNodeWithText("Close").performClick()
+        assertEquals(listOf(view.attempts[1].txid), opened)
+        assertEquals(1, closes)
+        assertEquals(0, cancels)
+    }
+
+    @Test
+    fun aSendThatConfirmedFirstLeadsWithCopyTransactionIdOfTheSend() {
+        val view = PendingSendFrames.lateEth()
+        show(view)
+        compose.onNodeWithText("Confirmed · 14:11 · $20,785.65").assertExists()
+        compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
+        compose.onNodeWithText("Copy Transaction ID").performClick()
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        assertEquals(view.attempts[0].txid, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        compose.onNodeWithText("View on Explorer").performClick()
+        compose.onNodeWithText("Close").performClick()
+        assertEquals(listOf(view.attempts[0].txid), opened)
+        assertEquals(1, closes)
     }
 }

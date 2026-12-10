@@ -4,14 +4,20 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
+import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxDirection
+import app.lumio.data.tx.TxStatus
 import app.lumio.evm.EvmChain
 import java.math.BigInteger
 import java.time.Instant
 import java.time.ZoneId
 
-/** The approved frames' sample data of Pending Send (pend-eth, pend-usdc, cancelling-eth; design/approved/2764-2762-pending-send-and-approvals). */
+/**
+ * The approved frames' sample data of Pending Send (pend-eth, pend-usdc, cancelling-eth, cancelled-eth, late-eth;
+ * design/approved/2764-2762-pending-send-and-approvals).
+ */
 internal object PendingSendFrames {
     val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
     val utc: ZoneId = ZoneId.of("UTC")
@@ -79,4 +85,36 @@ internal object PendingSendFrames {
     fun pendUsdc(): PendingSendView = view(listOf(send(USDC, gas = 65_000L, txid = "0x5432a4af" + "0".repeat(48) + "ca932845")))
 
     fun cancellingEth(): PendingSendView = view(listOf(send(), cancel()))
+
+    /** The history's row of [attempt] in block 21,404,117 at [atMs], with the [fee] it paid, in [status]. */
+    fun rowOf(attempt: SendAttempt, atMs: Long, fee: BigInteger? = null, status: TxStatus = TxStatus.CONFIRMED, block: Long? = 21_404_117L): LumioTx = LumioTx(
+        id = attempt.txid,
+        network = evmNetwork(ethereum),
+        account = ME,
+        hash = attempt.txid,
+        timestampMs = atMs,
+        asset = attempt.asset ?: ETH,
+        amount = attempt.amount ?: BigInteger.ZERO,
+        direction = TxDirection.OUT,
+        fee = fee,
+        counterparty = attempt.recipient,
+        status = status,
+        confirmations = 1L,
+        blockNumber = block,
+        inputData = null,
+        memo = null,
+    )
+
+    /** The outcome of [attempts] once [row] is in a block, in the frames' account PulsarNova. */
+    fun outcome(attempts: List<SendAttempt>, row: LumioTx): PendingSendView? =
+        EvmPendingSend.outcomeOf(attempts, row, ethereum, ownName = "PulsarNova", recipientName = null, recipientLine = null, zone = utc)
+
+    /** What the cancel paid in the frame cancelled-eth: 0.000189 ETH. */
+    val CANCEL_COST: BigInteger = BigInteger.valueOf(189_000_000_000_000L)
+
+    /** The cancel confirmed at 14:12 (frame cancelled-eth). */
+    fun cancelledEth(): PendingSendView = requireNotNull(outcome(listOf(send(), cancel()), rowOf(cancel(), CANCEL_MS + 60_000L, CANCEL_COST)))
+
+    /** The send confirmed at 14:11, before its cancel, worth $20,785.65 (frame late-eth). */
+    fun lateEth(): PendingSendView = requireNotNull(outcome(listOf(send(), cancel()), rowOf(send(), CANCEL_MS))).copy(usd = 20_785.65)
 }
