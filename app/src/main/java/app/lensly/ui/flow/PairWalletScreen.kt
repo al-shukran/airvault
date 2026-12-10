@@ -58,6 +58,7 @@ import app.lensly.R
 import app.lensly.app.AppNotInstalled
 import app.lensly.app.NoAppsInstalled
 import app.lensly.app.UnreadableSecret
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.RegistryHolder
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
@@ -224,7 +225,10 @@ internal fun PairWizard(
     onUnavailable: () -> Unit = {},
     /** The check was the last wrong try the Failure Limits allow and erased the vault, so the wizard leaves as after every erase. */
     onErased: () -> Unit = {},
-    /** The wallet's stored secret cannot be read, so the wizard leaves for the notice that the wallet could not be read. */
+    /**
+     * The wallet's stored secret, or another record a code needs, cannot be read, so the wizard leaves for the notice that the wallet could
+     * not be read.
+     */
     onUnreadable: () -> Unit = {},
     /** Opens the Apps of the wallet with the id it is given, where the owner installs an App that a code needs. */
     onOpenApps: (walletId: String) -> Unit = {},
@@ -260,6 +264,10 @@ internal fun PairWizard(
                 }
             }
         } catch (e: UnreadableSecret) {
+            onUnreadable()
+            null
+        } catch (e: UnreadableWallet) {
+            // A record such as an account profile that cannot be read is not paired with a default in its place (#3187).
             onUnreadable()
             null
         }

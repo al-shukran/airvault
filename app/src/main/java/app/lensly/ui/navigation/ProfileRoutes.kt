@@ -16,6 +16,7 @@ import app.lensly.app.AccountDraft
 import app.lensly.app.AccountProfile
 import app.lensly.app.StyleChange
 import app.lensly.app.StyleEdits
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.VaultGate
 import app.lensly.app.VisualIdentity
 import app.lensly.app.WalletProfileDraft
@@ -187,6 +188,9 @@ private fun AccountProfileRoute(
                         try {
                             withContext(Dispatchers.IO) { save(WalletStore(session), profile) }
                             navController.popBackStack()
+                        } catch (e: UnreadableWallet) {
+                            // A record that cannot be read leads to the notice that the wallet could not be read, as on other screens (#3187).
+                            throw e
                         } catch (e: IllegalArgumentException) {
                             refusal = e.message
                             saving = false
@@ -260,6 +264,9 @@ private fun EditWalletRoute(navController: NavHostController, gate: VaultGate, w
                                 store.saveWalletProfile(walletId, profile)
                             }
                             navController.popBackStack()
+                        } catch (e: UnreadableWallet) {
+                            // A record that cannot be read leads to the notice that the wallet could not be read, as on other screens (#3187).
+                            throw e
                         } catch (e: IllegalArgumentException) {
                             refusal = e.message
                             saving = false
