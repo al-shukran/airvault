@@ -91,7 +91,8 @@ private sealed interface PendingLoad {
 /**
  * Pending Send of the EVM send [sendId] from [account] of the wallet [walletId], on the network [chainId] (#2764 T1): every attempt of the send while
  * they are all pending, with Cancel This Send, which opens the cancel of the send, until a cancel is out. It reads again each time it comes back into
- * view, as after a cancel. Once an attempt of the send is in a block, the page of that transaction opens in its place; once a confirmed transaction
+ * view, as after a cancel; while it stays open it does not read again (#3385). Once an attempt of the send is in a block, it shows the outcome
+ * ([outcomeOrNull], #2764 T2), or the page of that transaction opens in its place where no frame draws the outcome; once a confirmed transaction
  * uses the send's nonce before the history holds it, the page says the send is no longer pending, and shows no attempt as pending.
  */
 @Composable
