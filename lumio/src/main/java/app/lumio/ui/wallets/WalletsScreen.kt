@@ -22,7 +22,6 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.Clock
 import app.lumio.data.WallClock
-import app.lumio.ui.kit.ClearAirAmount
 import app.lumio.ui.kit.LocalValueStacked
 import app.lumio.ui.kit.ClearAirEyebrowTotal
 import app.lumio.ui.kit.HIDDEN_AMOUNT
@@ -35,7 +34,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
-import app.lumio.ui.kit.ClearAirChangePercent
+import app.lumio.ui.kit.spokenMint
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPrimaryButton
@@ -198,11 +197,22 @@ private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, ref
 private fun walletValueLines(usd: Double, changePct: Double?, shown: Boolean, amountOf: (Double) -> String): List<Pair<String, TextStyle>> =
     listOfNotNull((if (shown) amountOf(usd) else HIDDEN_AMOUNT) to ClearAirType.rowValue, changePct?.let { PortfolioFormat.change(it) to ClearAirType.body })
 
-/** A wallet's value at the end of its row: its dollars, and under them its change over 24 hours. */
+/**
+ * A wallet's value at the end of its row: its dollars, and under them its change over 24 hours. Frame p2-02 sets the dollars as one plain run in ink and
+ * the change in ink2 at either sign, so this screen draws them so; the shared [ClearAirAmount] and [ClearAirChangePercent] keep their look elsewhere.
+ */
 @Composable
 private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean) {
+    val palette = LocalClearAirPalette.current
+    val dollars = LocalFiat.current.amount(usd)
     Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
-        ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !shown, style = ClearAirType.rowValue)
-        changePct?.let { ClearAirChangePercent(percent = it) }
+        Text(
+            text = if (shown) dollars else HIDDEN_AMOUNT,
+            modifier = if (shown) Modifier.spokenMint(dollars) else Modifier,
+            style = ClearAirType.rowValue,
+            color = palette.ink,
+            maxLines = 1,
+        )
+        changePct?.let { Text(text = PortfolioFormat.change(it), style = ClearAirType.body, color = palette.ink2) }
     }
 }
