@@ -8,6 +8,8 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.config.ProviderConfigStore
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.provider.ApprovalLog
+import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.DataPlugins
@@ -16,6 +18,7 @@ import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.GasFees
 import app.lumio.data.provider.GasQuote
+import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.Nonce
@@ -79,6 +82,19 @@ class EvmReads(
     suspend fun transaction(chain: EvmChain, hash: String, priority: Priority = Priority.BACKGROUND): EvmTx? =
         run(chain, priority, TxByHash(net(chain), hash))
 
+    /** The number of the newest block that the endpoint answering on [chain] holds. */
+    suspend fun head(chain: EvmChain, priority: Priority = Priority.VISIBLE): Long = run(chain, priority, HeadBlock(net(chain)))
+
+    /** The Approval events of [owners] on the token contracts [tokens] of [chain], from [fromBlock] to [toBlock] (both included). See [ApprovalLogs]. */
+    suspend fun approvalLogs(
+        chain: EvmChain,
+        tokens: List<String>,
+        owners: List<String>,
+        fromBlock: Long,
+        toBlock: Long,
+        priority: Priority = Priority.VISIBLE,
+    ): List<ApprovalLog> = run(chain, priority, ApprovalLogs(net(chain), tokens, owners, fromBlock, toBlock))
+
     suspend fun fees(chain: EvmChain, priority: Priority = Priority.VISIBLE): GasQuote = run(chain, priority, GasFees(net(chain)))
 
     suspend fun estimateGas(
@@ -95,6 +111,10 @@ class EvmReads(
     /** The return data of a read-only call of [to] with [data] on [chain], in hex. Token balances and metadata are read this way. */
     override suspend fun call(chain: EvmChain, to: String, data: String): String =
         run(chain, Priority.VISIBLE, ContractCall(net(chain), to, data))
+
+    /** The return data of a read-only call of [to] with [data] on [chain], in hex, from an endpoint that holds block [minBlock] (#3179). */
+    suspend fun heldCall(chain: EvmChain, to: String, data: String, minBlock: Long): String =
+        run(chain, Priority.VISIBLE, ContractCall(net(chain), to, data, minBlock))
 
     /**
      * What the pool knows about [providerId] now, or null when it does not hold that provider. The owner's own RPC is not in the pool: its status is

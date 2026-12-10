@@ -21,6 +21,7 @@ import app.lensly.app.VaultGate
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
+import app.lumio.approvals.ApprovalCache
 import app.lumio.btc.BtcAccountRef
 import app.lumio.data.asset.AssetId
 import app.lumio.data.config.DisplaySettings
@@ -567,7 +568,8 @@ internal fun pairedWallets(navController: NavHostController, gate: VaultGate, li
 
 /**
  * Removes the cached transactions, comments and send attempts of [wallet]: those of its Ethereum accounts, of the Bitcoin addresses its last scans found, and
- * the attempts of its Bitcoin, Solana and Algorand accounts. The watchlist belongs to the app and stays.
+ * the attempts of its Bitcoin, Solana and Algorand accounts, and the approvals scan's entries of its Ethereum accounts. The watchlist belongs to the app and
+ * stays.
  */
 internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet) {
     // The addresses are read even from a stored scan whose amounts fail the checks, so its rows go too.
@@ -578,6 +580,7 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
         wallet.solana.map { SolanaWallet.addresses.fromPublicKey(Networks.SOL_MAINNET, it) } +
         wallet.algorand.map { AlgorandWallet.addresses.fromPublicKey(Networks.ALGO_MAINNET, it) }
     vault.attempts.removeAccounts(sending)
+    ApprovalCache(vault.cache).removeOwners(wallet.evmAddresses)
 }
 
 /** The Wallets page of Settings: the paired wallets, each opening its own settings, and the pairing of one more. [selection] says which wallet is the active one. */

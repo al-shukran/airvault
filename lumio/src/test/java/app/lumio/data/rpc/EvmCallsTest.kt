@@ -5,6 +5,7 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EvmLog
 import app.lumio.data.provider.HeadBlock
 import app.lumio.data.provider.Broadcast
@@ -49,7 +50,7 @@ class EvmCallsTest {
                 val method = Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1).orEmpty()
                 // The latest count is answered under its own key when a test sets one, so the pending and latest counts can differ.
                 val key = if (method == "eth_getTransactionCount" && body.contains("\"latest\"")) LATEST_COUNT else method
-                val result = answers[key] ?: answers[method] ?: return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nope"}}""").build()
+                val result = (if (method == "eth_blockNumber") heads.poll() else null) ?: answers[key] ?: answers[method] ?: return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nope"}}""").build()
                 return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
             }
         }
@@ -57,6 +58,9 @@ class EvmCallsTest {
     }
 
     private val answers = HashMap<String, String>()
+
+    /** eth_blockNumber answers taken in turn before [answers] is asked, so a head can change between two reads. */
+    private val heads = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
     private companion object {
         const val LATEST_COUNT = "eth_getTransactionCount latest"
@@ -353,6 +357,9 @@ class EvmCallsTest {
     private fun word(address: String) = "0x" + "0".repeat(24) + address.removePrefix("0x")
     private val approvals = ApprovalLogs(ETH, listOf(usdc, dai), listOf(owner, otherOwner), fromBlock = 0x10, toBlock = 1_234_567L)
 
+    /** The head of an endpoint that holds every asked block. */
+    private val heldHead = "\"0x12d687\""
+
     /** One eth_getLogs entry as an endpoint writes it. */
     private fun logJson(
         address: String = usdc,
@@ -373,6 +380,7 @@ class EvmCallsTest {
     /** #2762 T2: the Approval events of the asked owners on the asked tokens are read with one eth_getLogs, in lower case; a removed log is left out. */
     @Test
     fun approvalEventsAreReadWithEthGetLogsForTheAskedTokensAndOwners() {
+        answers["eth_blockNumber"] = heldHead
         answers["eth_getLogs"] = "[" + listOf(
             logJson(address = usdc.uppercase().replace("0X", "0x"), topics = listOf(approvalTopic.uppercase().replace("0X", "0x"), word(owner), word(permit2).uppercase().replace("0X", "0x"))),
             logJson(address = dai, topics = listOf(approvalTopic, word(owner), word(spender)), removed = "true"),
@@ -389,7 +397,10 @@ class EvmCallsTest {
         val filter = "{\"fromBlock\":\"0x10\",\"toBlock\":\"0x12d687\"," +
             "\"address\":[\"${usdc.lowercase()}\",\"${dai.lowercase()}\"]," +
             "\"topics\":[\"$approvalTopic\",[\"${word(owner.lowercase())}\",\"${word(otherOwner)}\"]]}"
-        assertTrue(bodies.single(), bodies.single().contains("\"method\":\"eth_getLogs\",\"params\":[$filter]"))
+        val logsBody = bodies.single { it.contains("eth_getLogs") }
+        assertTrue(logsBody, logsBody.contains("\"method\":\"eth_getLogs\",\"params\":[$filter]"))
+        // The endpoint's head is read before and after the events (#3168).
+        assertEquals(listOf("eth_blockNumber", "eth_getLogs", "eth_blockNumber"), bodies.map { Regex("\"method\":\"([^\"]+)\"").find(it)!!.groupValues[1] })
 
         // No event at all is an empty list.
         answers["eth_getLogs"] = "[]"
@@ -402,6 +413,7 @@ class EvmCallsTest {
      */
     @Test
     fun anApprovalAnswerThatIsNotOnlyApprovalsOfTheAskedTokensAndOwnersIsMalformed() {
+        answers["eth_blockNumber"] = heldHead
         val malformed = mapOf(
             "not a list" to "{}",
             "an event that is not an object" to "[1]",
@@ -430,10 +442,69 @@ class EvmCallsTest {
     /** #2762 T2: an answer over the 64 KiB cap is refused, not cut to the events that fit. */
     @Test
     fun anApprovalAnswerTooLargeToReadIsRefused() {
+        answers["eth_blockNumber"] = heldHead
         answers["eth_getLogs"] = "[" + List(200) { logJson() }.joinToString(",") + "]"
         assertTrue(answers.getValue("eth_getLogs").length > 64 * 1024)
 
         assertThrows(ProviderError.Fatal::class.java) { run(approvals) }
+    }
+
+    /**
+     * #3168: an endpoint whose head is below the asked last block holds only part of the range, so its answer could lack events. Its read fails, as does
+     * one whose head went back during the read (another node behind the same address), so a lagging node never reads as fewer approvals.
+     */
+    @Test
+    fun anApprovalReadFromAnEndpointBehindTheAskedBlocksFails() {
+        answers["eth_getLogs"] = "[" + logJson() + "]"
+
+        // One block behind before the read.
+        answers["eth_blockNumber"] = "\"0x12d686\""
+        assertThrows(ProviderError.Fatal::class.java) { run(approvals) }
+
+        // At the asked block before the read, one block lower after it.
+        heads.addAll(listOf(heldHead, "\"0x12d686\""))
+        assertThrows(ProviderError.Fatal::class.java) { run(approvals) }
+
+        // Ahead before the read and not lower after it: read.
+        heads.addAll(listOf("\"0x12d690\"", "\"0x12d690\""))
+        assertEquals(1, run(approvals).size)
+        heads.addAll(listOf(heldHead, "\"0x12d690\""))
+        assertEquals(1, run(approvals).size)
+    }
+
+    /**
+     * #3179: a call with a minimum block, as the approvals scan reads an allowance, is answered only by an endpoint that holds that block, its head read
+     * before and after the call, as for the events (#3168). A call without one reads the latest block alone, as before.
+     */
+    @Test
+    fun aContractCallWithAMinimumBlockFailsOnAnEndpointBehindIt() {
+        fun methods() = bodies.map { Regex("\"method\":\"([^\"]+)\"").find(it)!!.groupValues[1] }
+        val word = "0x" + "00".repeat(31) + "07"
+        answers["eth_call"] = "\"$word\""
+        // Any head read past the queued ones is well ahead.
+        answers["eth_blockNumber"] = "\"0x12d690\""
+        val held = ContractCall(ETH, usdc, "0xdd62ed3e", minBlock = 1_234_567L)
+
+        // One block behind before the call.
+        heads.add("\"0x12d686\"")
+        assertThrows(ProviderError.Fatal::class.java) { run(held) }
+
+        // At the block before the call, one block lower after it.
+        heads.addAll(listOf(heldHead, "\"0x12d686\""))
+        assertThrows(ProviderError.Fatal::class.java) { run(held) }
+
+        // At the block before the call and not lower after it: read at the latest block.
+        bodies.clear()
+        heads.addAll(listOf(heldHead, heldHead))
+        assertEquals(word, run(held))
+        assertEquals(listOf("eth_blockNumber", "eth_call", "eth_blockNumber"), methods())
+        assertTrue(bodies[1], bodies[1].contains("\"latest\""))
+
+        bodies.clear()
+        assertEquals(word, run(ContractCall(ETH, usdc, "0xdd62ed3e")))
+        assertEquals(listOf("eth_call"), methods())
+
+        assertThrows(IllegalArgumentException::class.java) { ContractCall(ETH, usdc, "0x", minBlock = -1L) }
     }
 
     /** #2762 T2: the read names at least one token and one owner, each an address, and a block range that is not reversed. */
