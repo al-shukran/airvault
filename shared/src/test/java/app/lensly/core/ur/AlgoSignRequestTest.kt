@@ -162,6 +162,27 @@ class AlgoSignRequestTest {
         assertNull(okOf(AlgoSignRequest.decode(payload())).cancelSignData)
     }
 
+    /**
+     * Lumio writes the cancel as key 7 (#2806): a transaction with a cancel reads back the same bytes, a message with a cancel is never encoded, since
+     * Lensly refuses it, and a request without a cancel encodes byte for byte as before, with no key 7.
+     */
+    @Test
+    fun theEncoderWritesTheCancelAsKey7() {
+        val cancel = ByteArray(250) { (it * 7 + 1).toByte() }
+        val withCancel = AlgoSignRequest(requestId, signData, ledgerPath(), 0x73c5da0a, address, "Lumio", AlgoSignType.TRANSACTION, cancel)
+
+        val parsed = okOf(AlgoSignRequest.decode(scanned(partsOf(AlgoSignRequestEncoder.encode(withCancel)))))
+        assertContentEquals(cancel, parsed.cancelSignData)
+        assertContentEquals(signData, parsed.signData)
+
+        val message = AlgoSignRequest(requestId, signData, ledgerPath(), 0x73c5da0a, address, "Lumio", AlgoSignType.MESSAGE, cancel)
+        assertFailsWith<IllegalArgumentException> { AlgoSignRequestEncoder.encode(message) }
+
+        val plain = scanned(partsOf(AlgoSignRequestEncoder.encode(requestOf()))).cborBytes
+        assertNull(okOf(AlgoSignRequest.decode(plain)).cancelSignData)
+        assertFalse(assertIs<Cbor.Dict>(Cbor.decode(plain)).entries.any { (key, _) -> (key as? Cbor.Uint)?.value == 7L }, "no key 7 without a cancel")
+    }
+
     /** Any other key 7 refuses the whole request with the reader's fallback sentence, so the cancel adds no refusal text (#2806). */
     @Test
     fun aCancelThatIsNotBytesWithinTheCapOfATransactionIsRefusedWithTheFallbackSentence() {
