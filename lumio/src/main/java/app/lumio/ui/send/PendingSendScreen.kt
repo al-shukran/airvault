@@ -30,7 +30,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.NonceUsed
@@ -103,9 +106,10 @@ internal fun PendingSendPage(
                 } else {
                     ClearAirPrimaryButton(text = EvmPendingSend.CLOSE, onClick = onClose)
                 }
-                // The frames set the text actions on one row that wraps, 18 dp apart, each padded 14 dp on either side of its label (pend-eth, cancelling-eth).
+                // The frames set the text actions on one row that wraps, 18 dp apart, each padded 14 dp on either side of its label, across the whole
+                // width of the screen, past the footer's gutters (pend-eth, cancelling-eth).
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp).acrossGutters(ClearAirSpacing.gutter),
                     horizontalArrangement = Arrangement.spacedBy(46.dp, Alignment.CenterHorizontally),
                 ) {
                     if (replace != null) ClearAirTextAction(text = EvmPendingSend.REPLACE, onClick = replace, style = ClearAirType.button)
@@ -131,6 +135,14 @@ internal fun PendingSendPage(
         AttemptsCard(attempts = view.attempts, onExplorer = onExplorer)
         Spacer(Modifier.size(20.dp))
     }
+}
+
+/** This element measured [gutter] wider on either side than its slot, and centred on it, so it spans the screen's width inside a padded footer. */
+private fun Modifier.acrossGutters(gutter: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (gutter * 2).roundToPx()
+    val width = constraints.maxWidth + extra
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
 /**
