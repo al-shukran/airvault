@@ -1,6 +1,8 @@
 package app.lumio.send.algorand
 
 import app.airvault.chains.algorand.AlgoAddress
+import app.airvault.chains.algorand.AssetTransfer
+import app.airvault.chains.algorand.Payment
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lumio.data.net.NetworkId
@@ -53,7 +55,7 @@ object AlgorandSlot {
      */
     fun cancelOf(attempts: List<SendAttempt>, account: Account, funds: AlgorandFunds, fee: BigInteger): AlgorandPaymentPlan {
         val slot = slotOf(attempts, account, funds, fee)
-        val txn = cancelTxnOf(slot, account, funds, fee)
+        val txn = paymentIn(slot, account, funds, account.signer, BigInteger.ZERO, fee)
         val bytes = AlgoTxnEncoder.encodePayment(txn)
         requireNetworkFee(bytes, funds, fee)
         require(funds.balance >= fee + funds.minimum) { AsaSend.NOT_ENOUGH_ALGO }
@@ -88,10 +90,8 @@ object AlgorandSlot {
     ): AlgorandSendPlan {
         require(amount.signum() > 0 && amount.bitLength() < Long.SIZE_BITS) { "Enter an amount above 0" }
         val slot = slotOf(attempts, account, funds, fee)
-        val feeUnits = fee.toLong().toULong()
         if (asset == null) {
-            val txn = AlgorandSend.template(funds.params, account.signer, to, amount, feeUnits, slot.lease)
-                .copy(firstValid = slot.firstValid, lastValid = slot.lastValid)
+            val txn = paymentIn(slot, account, funds, to, amount, fee)
             val bytes = AlgoTxnEncoder.encodePayment(txn)
             requireNetworkFee(bytes, funds, fee)
             require(amount + fee <= funds.balance - funds.minimum) { AlgorandSend.NOT_ENOUGH }
@@ -112,8 +112,7 @@ object AlgorandSlot {
         require(asset.id > 0UL) { "An asset ID is more than 0." }
         require(asset.held >= amount) { AsaSend.NOT_HELD }
         require(asset.recipientOptedIn) { AsaSend.NOT_OPTED_IN }
-        val txn = AsaSend.template(funds.params, account.signer, to, asset.id, amount, feeUnits, slot.lease)
-            .copy(firstValid = slot.firstValid, lastValid = slot.lastValid)
+        val txn = transferIn(slot, account, funds, to, asset.id, amount, fee)
         val bytes = AlgoTxnEncoder.encodeAssetTransfer(txn)
         requireNetworkFee(bytes, funds, fee)
         require(funds.balance >= fee + funds.minimum) { AsaSend.NOT_ENOUGH_ALGO }
@@ -212,21 +211,79 @@ object AlgorandSlot {
      */
     fun cancelFeeOf(attempts: List<SendAttempt>, account: Account, funds: AlgorandFunds, start: BigInteger): BigInteger {
         val slot = slotOf(attempts, account, funds, start)
+        return raisedFee(start, funds) { fee -> AlgoTxnEncoder.encodePayment(paymentIn(slot, account, funds, account.signer, BigInteger.ZERO, fee)) }
+    }
+
+    /**
+     * The fee of the replacement ([replaceOf]) of [amount] to [to], or of [amount] units of [asset], in the slot of the send whose broadcasts are
+     * [attempts]: [start], the cancel's fee (Decision 2026-12-10, #2797: ReplacementFee.algorandCancelFee), raised when it is lower to the network's fee
+     * for the replacement's signed size at that fee, as [cancelFeeOf] raises the cancel's. Throws IllegalArgumentException as [replaceOf] does when the
+     * slot is not the send's or [start] is not above every attempt's fee.
+     */
+    fun replaceFeeOf(
+        attempts: List<SendAttempt>,
+        account: Account,
+        funds: AlgorandFunds,
+        to: ByteArray,
+        amount: BigInteger,
+        asset: Asset?,
+        start: BigInteger,
+    ): BigInteger {
+        val slot = slotOf(attempts, account, funds, start)
+        return raisedFee(start, funds) { fee ->
+            if (asset == null) {
+                AlgoTxnEncoder.encodePayment(paymentIn(slot, account, funds, to, amount, fee))
+            } else {
+                AlgoTxnEncoder.encodeAssetTransfer(transferIn(slot, account, funds, to, asset.id, amount, fee))
+            }
+        }
+    }
+
+    /**
+     * The sends of the account [address] on [network] whose slot a new transaction can take (Decision 2026-12-07, #2797), each as its attempts in the
+     * order they were sent, from [attempts], the account's stored attempts: every attempt of the send holds one lease of [AlgorandSend.LEASE_BYTES]
+     * bytes and one pair of valid rounds, and the network at [lastRound] has not passed the last valid round. Oldest send first.
+     */
+    fun leaseSendsOf(attempts: List<SendAttempt>, network: NetworkId, address: String, lastRound: Long): List<List<SendAttempt>> {
+        val chain = TxStore.networkKey(network)
+        return attempts
+            .filter { it.chain == chain && it.account == address && it.sendId != null }
+            .groupBy { it.sendId }
+            .values
+            .filter { send ->
+                val slot = send.map { it.slot as? AttemptSlot.Algorand }.toSet().singleOrNull()
+                slot != null && slot.lease?.let(LEASE_HEX::matches) == true && slot.firstValid in 0..slot.lastValid &&
+                    !AlgorandSend.expired(lastRound, slot.lastValid.toULong())
+            }
+            .map { send -> send.sortedBy { it.index } }
+            .sortedBy { it.first().sentAtMs }
+    }
+
+    /**
+     * [start], raised when it is lower to the network's fee for the transaction that [bytesAt] encodes at a fee ([networkFeeOf]). A higher fee never
+     * lowers the size, so the fee only rises.
+     */
+    private fun raisedFee(start: BigInteger, funds: AlgorandFunds, bytesAt: (BigInteger) -> ByteArray): BigInteger {
         var fee = start
         repeat(FEE_ROUNDS) {
-            val floor = BigInteger.valueOf(networkFeeOf(AlgoTxnEncoder.encodePayment(cancelTxnOf(slot, account, funds, fee)), funds))
+            val floor = BigInteger.valueOf(networkFeeOf(bytesAt(fee), funds))
             if (fee >= floor) return fee
             fee = floor
         }
-        // Still below after the last round: cancelOf refuses it with words.
+        // Still below after the last round: the builder refuses it with words.
         return fee
     }
 
     private const val FEE_ROUNDS = 4
 
-    /** The cancel's payment: 0 ALGO from [account] to itself, with no close-to and no rekey, in [slot], at [fee] in microAlgos. */
-    private fun cancelTxnOf(slot: Slot, account: Account, funds: AlgorandFunds, fee: BigInteger) =
-        AlgorandSend.template(funds.params, account.signer, account.signer, BigInteger.ZERO, fee.toLong().toULong(), slot.lease)
+    /** A payment of [amount] microAlgos from [account] to [to], with no close-to and no rekey, in [slot], at [fee] in microAlgos. */
+    private fun paymentIn(slot: Slot, account: Account, funds: AlgorandFunds, to: ByteArray, amount: BigInteger, fee: BigInteger): Payment =
+        AlgorandSend.template(funds.params, account.signer, to, amount, fee.toLong().toULong(), slot.lease)
+            .copy(firstValid = slot.firstValid, lastValid = slot.lastValid)
+
+    /** A transfer of [amount] units of the asset [assetId] from [account] to [to], in [slot], at [fee] in microAlgos. */
+    private fun transferIn(slot: Slot, account: Account, funds: AlgorandFunds, to: ByteArray, assetId: ULong, amount: BigInteger, fee: BigInteger): AssetTransfer =
+        AsaSend.template(funds.params, account.signer, to, assetId, amount, fee.toLong().toULong(), slot.lease)
             .copy(firstValid = slot.firstValid, lastValid = slot.lastValid)
 
     /** What the network asks for the transaction [bytes]: the minimum fee, or the fee per byte of its signed size, in microAlgos. */

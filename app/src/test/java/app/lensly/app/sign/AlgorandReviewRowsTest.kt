@@ -118,18 +118,29 @@ class AlgorandReviewRowsTest {
         assertEquals("0x" + "22".repeat(32), algorandRows(review).single { it.first == "Group ID" }.second)
     }
 
+    /** A lease on a window longer than 1,000 rounds (#2798): `pay_basic` runs from round 50000000 to 50001001 here. */
     @Test
     fun aLeaseIsCautionedAndNamesTheRoundItHoldsTheTransactionTo() {
-        val review = reviewOf(withLease(PAY_BASIC))
+        val review = reviewOf(withLease(PAY_BASIC).replaceFirst(LAST_VALID_50001000, "a26c76ce02faf469"))
 
         assertEquals(listOf(AlgorandWarning.LEASE), review.warnings)
         assertEquals(
-            "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round 50001000.",
+            "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round 50001001.",
             algorandWarningText(review, AlgorandWarning.LEASE),
         )
         val warning = review.toReview().warnings.single()
         assertEquals(Danger.CAUTION, warning.level)
         assertEquals("algorand.lease", warning.code)
+    }
+
+    /** A lease on `pay_basic`'s window of exactly 1,000 rounds, the window Lumio gives every send, shows no caution, and its Lease row stays (#2798). */
+    @Test
+    fun aLeaseOnA1000RoundWindowIsNotCautioned() {
+        val review = reviewOf(withLease(PAY_BASIC))
+
+        assertEquals(emptyList(), review.warnings)
+        assertEquals(emptyList(), review.toReview().warnings)
+        assertEquals("0x" + "33".repeat(32), algorandRows(review).single { it.first == "Lease" }.second)
     }
 
     @Test
@@ -334,6 +345,9 @@ class AlgorandReviewRowsTest {
 
     private companion object {
         const val SENDER_PUB = "7491ae7345271b581e36e46aba59dd0179b9bd1467c72e3c660fc8c2bd2c6538"
+
+        /** The `lv` key and value of `pay_basic`: last valid round 50001000, 1,000 rounds after its first. */
+        const val LAST_VALID_50001000 = "a26c76ce02faf468"
         const val SENDER_ADDRESS = "OSI2442FE4NVQHRW4RVLUWO5AF43TPIUM7DS4PDGB7EMFPJMMU4KNIN3GQ"
         const val RECEIVER_ADDRESS = "YEO767URJECB5BKVVIH4ZOBCN5EHGHLU5RCQPRBSCPQ3OBPVMFOYGSM47U"
         const val CLOSE_ADDRESS = "RU7NDDFYFPLS5K42DPBBU57OWCL3P7LI7FZ7OBQDNUQZUFS5ABWULNOFFM"
