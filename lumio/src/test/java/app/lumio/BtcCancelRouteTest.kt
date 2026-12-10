@@ -1,0 +1,244 @@
+package app.lumio
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import app.lensly.core.btc.BtcAccount
+import app.lensly.core.btc.BtcCoin
+import app.lensly.core.btc.BtcFixtures
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.btc.BtcCancel
+import app.lumio.btc.BtcReadException
+import app.lumio.btc.BtcReadStep
+import app.lumio.btc.BtcSend
+import app.lumio.btc.BtcSendPlan
+import app.lumio.btc.BtcSpendable
+import app.lumio.data.db.LumioDatabase
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.TxKeys
+import app.lumio.pair.PairFixtures
+import app.lumio.send.SendAccountName
+import app.lumio.send.algorand.AlgorandCancel
+import app.lumio.ui.send.EvmCancelCopy
+import app.lumio.ui.send.SendFeeRateSheet
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * The cancel flow of a pending Bitcoin send (#2805 T4) with a fake network: the review names the send's coins and the cancel's fee, Show This Cancel to
+ * Lensly names what Lensly shows, and the signed cancel, once sent, is stored as the send's CANCEL attempt over the same coins. A cancel the network
+ * refuses after an attempt of the send confirmed shows that the send is no longer pending, with no Try Again; any other refusal never says the send is
+ * unchanged. The cancel's fee sheet offers no rate below the replacement minimum. Lensly's signed answer is checked against the cancel in
+ * [app.lumio.btc.BtcCancelTest]: under Robolectric the platform's own CBOR classes shadow the ones the UR reader needs, so the scan is not driven here.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+class BtcCancelRouteTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val testnet4 = BtcNetwork.TESTNET4
+    private val account = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT)
+    private val watch = account.watchOnly()
+    private val other = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+    private val sendTxid = "b".repeat(64)
+    private val cancelTxid = "c".repeat(64)
+    private val first = BtcCoin(BtcFixtures.funding(account, 0, 0, 40_000_000, 1), 0, 0, 0)
+    private val second = BtcCoin(BtcFixtures.funding(account, 0, 1, 35_000_000, 2), 0, 0, 1)
+    private lateinit var database: LumioDatabase
+    private lateinit var store: TxAttemptStore
+
+    /** The pending send: 0.73 BTC from both coins at 3 sat/vB. */
+    private val send: BtcSendPlan = BtcSend.plan(watch, BtcSpendable(listOf(first, second), nextChangeIndex = 0), other, 73_000_000, 3.0)
+
+    @Before
+    fun open() {
+        database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "tx.db"))
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + 1).toByte() })
+        store = TxAttemptStore(database.attempts(), TxKeys.from(session))
+    }
+
+    @After
+    fun close() {
+        database.close()
+    }
+
+    /** The send stored as its first attempt, its coins pending under its txid, and its cancel at 22 sat/vB. */
+    private fun cancelOfStoredSend(): Pair<BtcSendPlan, List<SendAttempt>> {
+        runBlocking { store.recordBtcBroadcast(send, sendTxid) }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        val pool = BtcSpendable(emptyList(), nextChangeIndex = 1, heldByPendingSend = true, pendingCoins = mapOf(sendTxid to send.coins))
+        return BtcCancel.plan(watch, pool, attempts, 22.0) to attempts
+    }
+
+    private fun copyOf(plan: BtcSendPlan, attempts: List<SendAttempt>) = BtcCancel.copyOf(plan, attempts, SendAccountName("Savings", null), null, "Bitcoin Testnet4")
+
+    private fun shown(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** The pages of [cancel] being sent through [network], which reads an attempt as confirmed when [confirmed] says so. */
+    private fun sendCancel(cancel: BtcSendPlan, attempts: List<SendAttempt>, broadcasts: AtomicInteger, network: () -> String, confirmed: () -> Boolean = { false }) {
+        val machine = btcCancelMachine(Unit, cancel, { broadcasts.incrementAndGet(); network() }, { confirmed() }, store)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BtcCancelSending(machine, copyOf(cancel, attempts), null, onTryAgain = {}, onExplorer = {}, onLeave = {}, backLabel = "Back", onLock = {})
+                }
+            }
+        }
+        runBlocking { machine.submit() }
+    }
+
+    @Test
+    fun theReviewNamesTheSendsCoinsAndShowThisCancelNamesWhatLenslyShows() {
+        val (cancel, attempts) = cancelOfStoredSend()
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BtcCancelFlow(
+                        start = cancel,
+                        planAt = { cancel },
+                        leastRate = 1.0,
+                        suggestedRate = 11.0,
+                        copyOf = { copyOf(it, attempts) },
+                        broadcast = { cancelTxid },
+                        attempts = store,
+                        sendConfirmed = { false },
+                        onExplorer = {},
+                        onLeave = {},
+                        backLabel = "Back",
+                        offline = null,
+                        onLock = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Cancel Your 0.73 BTC Send?").assertExists()
+        compose.onNodeWithText("Same Coins").assertExists()
+        compose.onNodeWithText("2 Coins").assertExists()
+        compose.onNodeWithText("0.00003916 BTC").assertExists()
+        compose.onNodeWithText("Change Fee").assertExists()
+        compose.onNodeWithText("Cancel This Send").performClick()
+
+        compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
+        compose.onNodeWithText("Lensly shows: send 0.74996084 BTC back to your account, fee 0.00003916 BTC.").assertExists()
+        compose.onNodeWithText("Go Back").assertExists()
+        compose.onAllNodesWithText("Cancel Send").assertCountEquals(0)
+    }
+
+    @Test
+    fun aSentCancelIsStoredAsTheSendsCancelOverTheSameCoins() {
+        val (cancel, attempts) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        sendCancel(cancel, attempts, broadcasts, network = { cancelTxid })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(1, broadcasts.get())
+        val stored = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+        val stop = stored.last()
+        assertEquals(cancelTxid, stop.txid)
+        assertEquals(stored.first().slot, stop.slot, "the cancel spends the send's coins, in its order")
+        assertEquals(watch.changeAddress(1), stop.recipient)
+        assertEquals(cancel.feeSats, stop.plannedFee.toLong())
+    }
+
+    /** The send confirmed while the cancel was signed, so the node refuses the cancel: the page says an attempt confirmed and offers no Try Again. */
+    @Test
+    fun aRefusalAfterTheSendConfirmedShowsTheSendIsNoLongerPending() {
+        val (cancel, attempts) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        val reads = AtomicInteger()
+        sendCancel(
+            cancel,
+            attempts,
+            broadcasts,
+            network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.Fatal("bad-txns-inputs-missingorspent")) },
+            confirmed = { reads.incrementAndGet() > 0 },
+        )
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.USED_HEADING) }
+        compose.onNodeWithText(BtcCancel.CONFIRMED).assertExists()
+        compose.onNodeWithText(AlgorandCancel.NO_LONGER_SENDABLE).assertExists()
+        compose.onNodeWithText(AlgorandCancel.CHECK_ACTIVITY).assertExists()
+        compose.onAllNodesWithText("Try Again").assertCountEquals(0)
+        compose.onAllNodesWithText(EvmCancelCopy.NOT_SENT_HEADING).assertCountEquals(0)
+        assertEquals(1, broadcasts.get())
+        assertEquals(1, reads.get())
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** A refusal while no attempt reads as confirmed keeps Try Again, and the page never says the send is unchanged or that nothing left the account. */
+    @Test
+    fun aRefusalWhileTheSendIsPendingKeepsTryAgainAndNeverSaysTheSendIsUnchanged() {
+        val (cancel, attempts) = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        sendCancel(cancel, attempts, broadcasts, network = { throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.Fatal("insufficient fee, rejecting replacement")) })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmCancelCopy.NOT_SENT_HEADING) }
+        compose.onNodeWithText(EvmCancelCopy.NOT_SENT).assertExists()
+        compose.onNodeWithText("Try Again").assertExists()
+        compose.onAllNodesWithText("unchanged", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Nothing Left Your Account").assertCountEquals(0)
+        compose.onAllNodesWithText(EvmCancelCopy.USED_HEADING).assertCountEquals(0)
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** Decision 2026-12-10 (#2805 OPEN-2): the cancel's fee sheet starts its range at the replacement minimum and offers no stop below it. */
+    @Test
+    fun theCancelFeeSheetOffersNoRateBelowTheReplacementMinimum() {
+        val applied = mutableListOf<String>()
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    SendFeeRateSheet(
+                        visible = true,
+                        suggestedRate = 9.0,
+                        rate = 3.0,
+                        networkFee = "0.00003916 BTC",
+                        timing = BTC_TIMING,
+                        onApply = { applied += it },
+                        onClose = {},
+                        minimum = 18.0,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Any whole number from 18 to 1,000").assertExists()
+        // Slow (4) and Normal (9) are below the minimum; Fast (18) is not.
+        compose.onAllNodesWithText("Slow").assertCountEquals(0)
+        compose.onAllNodesWithText("Normal").assertCountEquals(0)
+        compose.onNodeWithText("Fast").assertExists()
+        // The sheet opens at no less than the minimum, and refuses a rate below it.
+        compose.onNode(hasSetTextAction()).performTextReplacement("17")
+        compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
+    }
+}

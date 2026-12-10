@@ -62,7 +62,8 @@ data class PendingCoinsRow(val line: AnnotatedString, val minRate: Double?)
  * While the account has a [pending] send whose coins this send may spend, a Coins section under the slider offers New Coins or the Coins of Your Pending
  * Send, with [replace] the current choice. Picking the pending send's coins raises the field to its [PendingCoinsRow.minRate] when it holds less, the sheet
  * opens at no less than it while they are picked, and while they are picked, a rate below that minimum is refused. The choice is passed to [onReplace]
- * when the sheet closes, only with a rate the field holds validly, as the rate is.
+ * when the sheet closes, only with a rate the field holds validly, as the rate is. With [minimum], the replacement minimum of a cancel (#2805, Decision
+ * 2026-12-10), the range starts at it, the sheet opens at no less than it, and no stop below it is offered.
  */
 @Composable
 fun SendFeeRateSheet(
@@ -76,19 +77,21 @@ fun SendFeeRateSheet(
     pending: PendingCoinsRow? = null,
     replace: Boolean = false,
     onReplace: (Boolean) -> Unit = {},
+    minimum: Double? = null,
 ) {
     val palette = LocalClearAirPalette.current
     // While the pending send's coins are picked, the sheet opens at no less than their minimum, as a pick raises the field to it: the minimum rises when
     // the send grows, so the page's rate can be under it.
-    val least = pending?.minRate?.takeIf { replace }
+    val least = pending?.minRate?.takeIf { replace } ?: minimum
     var text by remember(visible, rate) { mutableStateOf(BtcSend.formatFeeRate(if (least != null) maxOf(rate, least) else rate)) }
     var useCoins by remember(visible, replace, pending != null) { mutableStateOf(replace && pending != null) }
     // Decision (2026-12-10): while the pending send's coins are picked, the range starts at the replacement minimum; with none, at 1.
-    val minRate = if (useCoins) (pending?.minRate ?: MIN_FEE_RATE) else MIN_FEE_RATE
+    val minRate = if (useCoins) (pending?.minRate ?: MIN_FEE_RATE) else (minimum ?: MIN_FEE_RATE)
+    val offered = FeeStop.entries.filter { minimum == null || stopRate(suggestedRate, it) >= minimum }
     val parsed = runCatching { BtcSendInput.feeRate(text, minRate) }
     val value = parsed.getOrNull()
     val error = parsed.exceptionOrNull()?.message?.takeIf { text.isNotBlank() }
-    val selected = FeeStop.entries.indexOf(feeRateStop(suggestedRate, value ?: rate))
+    val selected = offered.indexOf(feeRateStop(suggestedRate, value ?: rate)).coerceAtLeast(0)
     val warnings = value?.let { BtcAdvanced.warnings(suggestedRate, it) }.orEmpty()
     ClearAirSheet(
         visible = visible,
@@ -117,11 +120,13 @@ fun SendFeeRateSheet(
             }
             Text(text = timing, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
             Spacer(Modifier.height(ClearAirSpacing.md))
-            ClearAirStopSlider(
-                labels = FeeStop.entries.map { it.label },
-                selected = selected,
-                onSelect = { index -> text = BtcSend.formatFeeRate(stopRate(suggestedRate, FeeStop.entries[index])) },
-            )
+            if (offered.isNotEmpty()) {
+                ClearAirStopSlider(
+                    labels = offered.map { it.label },
+                    selected = selected,
+                    onSelect = { index -> text = BtcSend.formatFeeRate(stopRate(suggestedRate, offered[index])) },
+                )
+            }
             if (pending != null) {
                 CoinsSection(pending, useCoins) { pick ->
                     useCoins = pick

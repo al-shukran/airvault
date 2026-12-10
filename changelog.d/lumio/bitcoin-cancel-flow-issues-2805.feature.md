@@ -1,0 +1,1 @@
+Cancel This Send on the sent screen of a pending BTC send opens the cancel: a review of a transaction that spends the send's coins back to the account's own change address at a higher fee, Show This Cancel to Lensly, and a scan of Lensly's reply that sends the cancel the moment it is read. Change Fee offers no rate below the replacement minimum.
