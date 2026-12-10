@@ -62,6 +62,9 @@ class AlgoSignedBytesFromRowTextTest {
                 continue
             }
             val reviewed = reviewOf(raw)
+            val cancel = name.startsWith("a cancel")
+            assertEquals(cancel, reviewed.review.warnings.any { it.code == "algorand.cancel" }, "$name: only a cancel shows the cancel caution")
+            assertEquals(if (cancel) listOf("Fee", "Valid Rounds", "Lease") else emptyList(), reviewed.review.facts.map { it.label }, "$name: facts")
             val values = readRows(reviewed)
             assertEquals(reviewed.signed.map { it.path() }.toSet(), values.keys, "$name: the rebuilt fields are not the signed fields")
             assertContentEquals(toBeSigned(raw), toBeSigned(rebuild(values)), "$name: rebuilt from the displayed rows differs")
