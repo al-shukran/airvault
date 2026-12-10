@@ -150,6 +150,7 @@ fun SendDeclinedPage(amount: String, fromName: String, backLabel: String, onBack
     SendOutcomePage(
         heading = "Lensly Didn't Sign, and That's Fine",
         failed = false,
+        glyph = ClearAirGlyph.PHONE,
         body = "Nothing was sent. Your $amount is still in ${isolated(fromName)}.",
         notes = listOf(
             "What Happened" to "You cancelled before Lensly's reply was scanned, so no signature reached Lumio.",
@@ -371,6 +372,8 @@ fun SendOutcomePage(
     failed: Boolean = true,
     bodyMinHeight: Dp = 0.dp,
     noteMinHeights: List<Dp> = emptyList(),
+    glyph: ClearAirGlyph? = null,
+    primaryIcon: ClearAirGlyph? = null,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -381,7 +384,7 @@ fun SendOutcomePage(
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
-            ClearAirPrimaryButton(text = primary, onClick = onPrimary)
+            ClearAirPrimaryButton(text = primary, onClick = onPrimary, icon = primaryIcon)
             if (secondary != null && onSecondary != null) {
                 Box(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp), contentAlignment = Alignment.Center) {
                     ClearAirTextAction(text = secondary, onClick = onSecondary)
@@ -399,7 +402,7 @@ fun SendOutcomePage(
                 .then(if (failed) Modifier.border(2.dp, palette.rose, CircleShape) else Modifier.background(palette.raised, CircleShape)),
             contentAlignment = Alignment.Center,
         ) {
-            ClearAirIcon(glyph = if (failed) ClearAirGlyph.ALERT else ClearAirGlyph.INFO, color = if (failed) palette.rose else palette.ink, size = 30.dp)
+            ClearAirIcon(glyph = glyph ?: if (failed) ClearAirGlyph.ALERT else ClearAirGlyph.INFO, color = if (failed) palette.rose else palette.ink, size = 30.dp)
         }
         SendHeading(
             text = heading,
