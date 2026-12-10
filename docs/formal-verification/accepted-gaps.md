@@ -219,3 +219,14 @@ Decision (2026-12-07) on #1955: the Algorand review warns when the fee is above 
 Decision (2026-12-10, question tool): FS-656 P1.7 takes the new text below and is accepted as TESTED only. Its old line is marked superseded in Question 5 above.
 
 - fs-656-shown-equals-signed.md P1.7 2026-12-10 The Bitcoin exclusions (previous output, sighash, spent script) are made only for the stated reasons. (TESTED)
+
+## Open lines reworded to their evidence, 2026-12-10
+
+Decision (2026-12-10): every open line states only what its named evidence checks, with its word unchanged, or is deleted when no tool checks it. The reworded lines below are accepted with their word. FS-656 P3.5b (ARGUED, no named evidence) is deleted; its fact, that `WalletStore.bitcoinReview` runs `seedOf` before an approval exists, stays in the FS-656 notes and in issue text 656.
+
+- fs-657-key-scope-boundaries.md P1.9 2026-12-10 For the three apps of `rejectsACoinTypeItsNamespaceDoesNotAllow`, each with a coin type `COIN_TYPES_BY_NAMESPACE` does not list for its namespace, `ChainRegistry` refuses the manifest by rule 9. (TESTED)
+- fs-657-key-scope-boundaries.md P2.6 2026-12-10 The keys of `bitcoinReviewKeys` refuse the named test's keys outside the Bitcoin key scopes, and a text rule finds `val keys = bitcoinReviewKeys(` in `bitcoinReview` and no unscoped key holder. (GUARDED)
+- fs-660-registry-step-coverage.md P2.12b 2026-12-10 In the named tests, a Multicall3 batch with two unread router commands and one unread Bulker action, and a Bulker call with two unread actions of one name, get a check that counts 3 and 2. (TESTED)
+- fs-656-shown-equals-signed.md P3.5a 2026-12-10 The object `bitcoinReviewKeys` returns is not a `KeyAccess`, and a text rule finds `val keys = bitcoinReviewKeys(` in `WalletStore.bitcoinReview` and no unscoped key holder. (GUARDED)
+- fs-656-shown-equals-signed.md P3.6 2026-12-10 In the named test, the review of an EVM request of a Single Key wallet reads no secret record, and signing the approved request reads it once. (TESTED)
+- fs-656-shown-equals-signed.md P3.6a 2026-12-10 In the app's non-test sources, a text search finds `WalletStore.secret` called only by `withKeys`, `mnemonicSecret` and `VaultRevealPorts.loadSecret`, and the secret record read only in `secret`. (GUARDED)
