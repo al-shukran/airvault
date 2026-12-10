@@ -166,7 +166,7 @@ class SendRouteVaultTest {
         typeAmount()
         compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
         compose.onNodeWithText("Review").performClick()
-        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Next: Scan Lensly's Reply") }
         // A signature that answers another request: the send's own request ID is random, so this one is never it.
@@ -234,6 +234,9 @@ class SendRouteVaultTest {
     }
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** Show to Lensly is on the page before it is enabled: a send's own pending check finishes after the page is shown (#1894). */
+    private fun showEnabled(): Boolean = compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
 
     private fun reviewEnabled(): Boolean = compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
 
