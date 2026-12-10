@@ -106,6 +106,9 @@ internal interface CancelCopy {
     /** The note of a stored cancel whose fee is low now; shown only when [low]. */
     val lowBody: String get() = ""
 
+    /** The line under [intro] when the cancel also stops other attempts of the send (#3382), else null. */
+    val alsoStops: String? get() = null
+
     /** The review's two outcome titles and the sent page's lines on which one can confirm. Solana's say "land" (frames cancel-sol, csent-sol). */
     val cancelFirst: String get() = EvmCancelCopy.CANCEL_FIRST
     val sendFirst: String get() = EvmCancelCopy.SEND_FIRST
@@ -230,7 +233,8 @@ internal class EvmCancelCopy(
  * amount with its symbol, and [token] the symbol of the asset it moves, null for ALGO. [attempt] is the number of the send's attempt shown, with its
  * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on
  * Lumio's own lines (`SendAccountName.label`, #3159). [leaseStart] is the start of the send's lease in base64, as the frame groups it ("K7f2 Qm9x"), and [lastValid] its last valid round. [cancelFee] is the cancel's fee, and [above] says it is above the
- * send's. [signedAt] is the time Lensly signed the cancel with the send (#2806), null for a cancel signed on Lensly now.
+ * send's. [signedAt] is the time Lensly signed the cancel with the send (#2806), null for a cancel signed on Lensly now. [othersStopped] says the send
+ * has more attempts than the one shown that are not cancels: they share its lease and rounds, so the cancel stops them too (#3382).
  */
 internal class AlgorandCancelCopy(
     override val amount: String,
@@ -246,7 +250,10 @@ internal class AlgorandCancelCopy(
     val above: Boolean,
     override val network: String,
     val signedAt: String? = null,
+    val othersStopped: Boolean = false,
 ) : CancelCopy {
+    override val alsoStops: String? get() = if (othersStopped) ALSO_STOPS else null
+
     /** The cancel Lensly signed with the send (#2806). Algorand makes no claim about the higher fee (design decision 5.4), so its fee is never low. */
     override val presigned: Boolean get() = signedAt != null
     override val next: String get() = presignedNext(signedAt, low = false)
@@ -282,6 +289,9 @@ internal class AlgorandCancelCopy(
     override val staysTitle: String get() = "${amount} Stays With You"
 
     companion object {
+        /** The line under the review's first line when the send has other attempts than the one shown (Decision 2026-12-10, #3382). */
+        const val ALSO_STOPS = "This cancel also stops the other attempts of this send."
+
         /**
          * The failure page's heading and line when the network did not take the Algorand cancel. The send may have confirmed while the cancel was
          * signed, so they never say that nothing left the account or that the send is unchanged (Decision 2026-12-10, #3153).
@@ -490,6 +500,7 @@ internal fun CancelReviewPage(
     ) {
         Text(text = copy.heading, style = ClearAirType.titleL, color = palette.ink)
         Text(text = copy.intro, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 6.dp))
+        copy.alsoStops?.let { Text(text = it, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 6.dp)) }
         Column(
             modifier = Modifier
                 .padding(top = 14.dp)
