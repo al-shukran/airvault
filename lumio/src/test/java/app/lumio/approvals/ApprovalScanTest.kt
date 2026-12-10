@@ -9,7 +9,9 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmChain
 import java.math.BigInteger
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,6 +48,7 @@ class ApprovalScanTest {
         /** What the outside indexer holds (#2762 D1), apart from [events], and the owners it was asked for. */
         val indexerEvents = ArrayList<ApprovalLog>()
         var indexerFails = false
+        var indexerHangs = false
         val indexerReads = ArrayList<String>()
 
         override suspend fun head(chain: EvmChain): Long = head
@@ -77,6 +80,7 @@ class ApprovalScanTest {
         override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog> {
             indexerReads += owner
             if (indexerFails) throw ProviderError.Transient()
+            if (indexerHangs) awaitCancellation()
             return indexerEvents.filter { it.owner == owner && it.blockNumber <= toBlock }
         }
     }
@@ -344,5 +348,17 @@ class ApprovalScanTest {
         val states = states(chain)
         assertEquals(ApprovalCheck.Checking(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), states[2])
         assertEquals(ApprovalCheck.Incomplete, states.last())
+    }
+
+    /** #2762 D1: an indexer read still running when the RPC read ends is cancelled; it never holds the check back. */
+    @Test
+    fun aSlowIndexerNeverHoldsTheCheckBack() {
+        val chain = FakeChain(head = 1_000L)
+        chain.approve(10L, usdc, permit2, unlimited)
+        chain.indexerHangs = true
+
+        val states = runBlocking { withTimeout(5_000L) { ApprovalScan(chain, cache).check(listOf(ApprovalTarget(ethereum, listOf(usdc, dai))), listOf(owner)).toList() } }
+        assertEquals(ApprovalCheck.Done(listOf(ApprovalRow(1L, usdc, owner, permit2, unlimited))), states.last().getValue(1L))
+        assertEquals(listOf(owner), chain.indexerReads)
     }
 }
