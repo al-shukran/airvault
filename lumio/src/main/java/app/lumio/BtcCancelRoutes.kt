@@ -168,7 +168,7 @@ internal fun BtcCancelRoute(
                     runCatching { BtcCancel.copyOf(it.plan, attempts, own, recipientName, network, it.signedAtMs, stopRate(suggested, FeeStop.Normal)) }.getOrNull()
                 }
                 BtcCancelLoad.Ready(cancel, planAt, least, suggested, copyOf, open.attempts, confirmed, stored.takeIf { storedCopy != null }, storedCopy)
-            }.getOrElse { error -> BtcCancelLoad.Failed(if (error is IllegalArgumentException) error.message ?: CANCEL_PREPARE_FAILED else CANCEL_PREPARE_FAILED) }
+            }.getOrElse { error -> BtcCancelLoad.Failed(BtcCancel.notice(error, CANCEL_PREPARE_FAILED)) }
         }
     }
     fun openExplorer(url: String) {
@@ -381,12 +381,17 @@ internal fun BtcCancelFlow(
                 networkFee = btcText(cancel.feeSats),
                 timing = BTC_TIMING,
                 onApply = { text ->
-                    runCatching { planAt(BtcSendInput.feeRate(text, leastRate)) }
-                        .onSuccess {
-                            cancel = it
-                            refusal = null
-                        }
-                        .onFailure { error -> refusal = error.message ?: CANCEL_PREPARE_FAILED }
+                    // The rate's own refusal is the sheet's words (BtcSendInput.feeRate); a refusal of the plan at that rate goes through BtcCancel.notice.
+                    val typed = runCatching { BtcSendInput.feeRate(text, leastRate) }
+                    typed.onFailure { error -> refusal = error.message ?: CANCEL_PREPARE_FAILED }
+                    typed.onSuccess { rate ->
+                        runCatching { planAt(rate) }
+                            .onSuccess {
+                                cancel = it
+                                refusal = null
+                            }
+                            .onFailure { error -> refusal = BtcCancel.notice(error, CANCEL_PREPARE_FAILED) }
+                    }
                 },
                 onClose = { sheetOpen = false },
                 minimum = leastRate,

@@ -118,6 +118,16 @@ object BtcCancel {
         if (readsConfirmed(confirmed)) CONFIRMED else notPending
 
     /**
+     * What the cancel's page shows for [error], a cancel that could not be planned: the owner's words of a refusal the cancel's own checks give
+     * ([CONFIRMED], [BELOW_DUST_WORDS]), else [fallback]. No other message reaches the owner, such as that of a stored attempt that lacks a part the
+     * cancel needs.
+     */
+    internal fun notice(error: Throwable, fallback: String): String =
+        error.message?.takeIf { error is IllegalArgumentException && it in OWNER_WORDS } ?: fallback
+
+    private val OWNER_WORDS = setOf(CONFIRMED, BELOW_DUST_WORDS)
+
+    /**
      * The attempt the review of [cancel] shows as the send: the attempt whose coins it spends ([BtcSendPlan.replacing]), unless that is a cancel sent
      * before; then the last of [attempts] that is not a cancel. Null when there is none.
      */

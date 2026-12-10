@@ -114,6 +114,16 @@ object AlgorandCancel {
     }
 
     /**
+     * What the cancel's page shows for [error], a cancel that could not be prepared: the owner's words of a refusal the cancel's own checks give
+     * ([CONFIRMED], [AsaSend.NOT_ENOUGH_ALGO], [AlgorandSlot.SEND_EXPIRED_WORDS]), else [fallback]. No other message reaches the owner, such as that of a
+     * stored attempt that lacks a part the cancel needs.
+     */
+    internal fun notice(error: Throwable, fallback: String): String =
+        error.message?.takeIf { error is IllegalArgumentException && it in OWNER_WORDS } ?: fallback
+
+    private val OWNER_WORDS = setOf(CONFIRMED, AsaSend.NOT_ENOUGH_ALGO, AlgorandSlot.SEND_EXPIRED_WORDS)
+
+    /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the send's first attempt, its amount, recipient and fee, and the
      * cancel's fee against the highest fee of the attempts. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientName] the recipient, null when nothing names it,
      * and [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
