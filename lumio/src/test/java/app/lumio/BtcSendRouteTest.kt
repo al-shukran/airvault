@@ -313,9 +313,9 @@ class BtcSendRouteTest {
     }
 
     @Test
-    fun useMaxWhileReplacingAtARateUnderTheMinimumPaysTheMinimumAtReview() {
-        // #3127: the pending send paid 10,000 sat over 100 vB. After its coins are picked, the sheet refuses 2 sat/vB, under the least
-        // replacement rate; Use Max and Review still pay the replacement minimum, with no change, and Review shows the effective rate.
+    fun aRateRefusedUnderTheMinimumAppliesNeitherTheRateNorThePendingSendsCoins() {
+        // The pending send paid 10,000 sat over 100 vB. After its coins are picked, the sheet refuses 2 sat/vB, under the least replacement rate.
+        // Closing it applies nothing, so the send is not planned to replace the pending send at a rate the sheet refused.
         val held = pendingCoin(40_000L)
         coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
         stored = listOf(attemptSpending(held, feeSats = 10_000, vsize = 100))
@@ -324,12 +324,37 @@ class BtcSendRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Not covered") }
         compose.onAllNodesWithText("Not covered")[0].performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+        val before = sheetRate()
         compose.onNodeWithText("Coins of Your Pending Send", useUnmergedTree = true).performScrollTo()
         compose.onNodeWithText("Coins of Your Pending Send").performSemanticsAction(SemanticsActions.OnClick)
         rateField().performTextClearance()
         rateField().performTextInput("2")
         compose.waitForIdle()
         assertTrue(shownPart("The fee rate must be from "), "The sheet accepts 2 sat/vB under the replacement minimum.")
+        closeFeeSheet()
+        compose.waitForIdle()
+
+        assertTrue(shown("${btcText(700L)} available"), "Closing a sheet that refused its rate applied the pick of the pending send's coins.")
+        compose.onAllNodesWithText("Not covered")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+        assertEquals(before, sheetRate(), "Closing a sheet that refused its rate changed the rate.")
+    }
+
+    @Test
+    fun useMaxWhileReplacingAtARateUnderTheMinimumPaysTheMinimumAtReview() {
+        // #3127: the pending send paid 10,000 sat over 1,000 vB, so its replacement minimum is that fee plus one sat per vB of the new send. Its coins
+        // are picked at the least replacement rate for a send with change; Use Max leaves no change, so the send is smaller and that rate is under
+        // its minimum. Use Max and Review still pay the replacement minimum, with no change, and Review shows the effective rate.
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held, feeSats = 10_000, vsize = 1_000))
+        openAmountPage("${btcText(700L)} available")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0001")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Not covered") }
+        compose.onAllNodesWithText("Not covered")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(SHEET_LINE) }
+        compose.onNodeWithText("Coins of Your Pending Send", useUnmergedTree = true).performScrollTo()
+        compose.onNodeWithText("Coins of Your Pending Send").performSemanticsAction(SemanticsActions.OnClick)
         closeFeeSheet()
         compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(40_700L)} available") }
 

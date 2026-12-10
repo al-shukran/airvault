@@ -139,8 +139,9 @@ class FeeRateSheetCoinsTest {
         compose.onNodeWithText("Any whole number from 18 to 1,000").assertExists()
         compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
         close()
+        // A refused rate applies nothing, the pick included, so the send is never planned to replace the pending send at a rate the sheet refused.
         assertEquals(emptyList<String>(), applied)
-        assertEquals(listOf(true), replaced)
+        assertEquals(emptyList<Boolean>(), replaced)
     }
 
     @Test
@@ -163,6 +164,18 @@ class FeeRateSheetCoinsTest {
         compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
         close()
         assertEquals(emptyList<String>(), applied)
+        assertEquals(emptyList<Boolean>(), replaced)
+    }
+
+    @Test
+    fun aSheetThatOpensWithThePendingCoinsPickedRaisesARateBelowTheMinimumToIt() {
+        // The page's rate can be under the pending send's minimum while its coins are picked: the minimum rises when the send grows. The sheet then opens
+        // at the minimum, as a pick does, and not at a rate it would refuse.
+        show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0), rate = 3.0, replace = true)
+        compose.onNode(hasSetTextAction() and hasText("18")).assertExists()
+        compose.onAllNodesWithText("The fee rate must be from", substring = true).assertCountEquals(0)
+        close()
+        assertEquals(listOf("18"), applied)
         assertEquals(listOf(true), replaced)
     }
 
