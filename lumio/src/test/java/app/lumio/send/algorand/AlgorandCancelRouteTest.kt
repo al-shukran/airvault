@@ -388,6 +388,38 @@ class AlgorandCancelRouteTest {
         assertEquals(stored.plan.fee + BigInteger.ONE, runBlocking { store.attempts(send.sendId) }.last().plannedFee)
     }
 
+    /**
+     * A timeout, then the pool's answer to the same bytes on Try Again, never drops the stored cancel (PR #3303 review, lane B): after an unknown outcome no
+     * later answer is read as the node's refusal of these bytes, so Try Again stays on them. algod answers a transaction its pool already holds with
+     * "TransactionPool.Remember: transaction already in ledger: …", which is a success
+     * ([app.lumio.data.provider.algorand.AlgorandAlgodSendTest.aBroadcastThatIsAlreadyInTheLedgerAnswersWithTheTransactionIdOfTheSignedBytes]); here the
+     * second answer is even read as the node's refusal.
+     */
+    @Test
+    fun aTimeoutThenThePoolsAnswerOnTryAgainKeepsTheStoredCancel() {
+        val broadcasts = AtomicInteger()
+        val storedBroadcasts = AtomicInteger()
+        showStored(broadcasts, storedBroadcasts, network = {
+            when (storedBroadcasts.get()) {
+                1 -> throw ProviderError.Transient()
+                2 -> throw ProviderError.BroadcastRefused()
+                else -> txid
+            }
+        })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { storedBroadcasts.get() == 2 && shown("Try Again") }
+        assertNotNull(runBlocking { store.attempts(send.sendId) }.single().presignedCancel, "the stored cancel is kept after the pool's answer")
+        compose.onAllNodesWithText(EvmCancelCopy.START_NEW, substring = true).assertCountEquals(0)
+
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(3, storedBroadcasts.get())
+        assertEquals(0, broadcasts.get())
+    }
+
     /** Any failure but the node's own refusal keeps the stored bytes: Try Again sends the same signed cancel again, with no trip to Lensly. */
     @Test
     fun aFailureThatIsNotTheNodesRefusalKeepsTheStoredCancel() {
