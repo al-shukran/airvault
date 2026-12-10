@@ -3,6 +3,7 @@ package app.lumio
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -237,8 +238,50 @@ class BtcCancelRouteTest {
         compose.onAllNodesWithText("Slow").assertCountEquals(0)
         compose.onAllNodesWithText("Normal").assertCountEquals(0)
         compose.onNodeWithText("Fast").assertExists()
-        // The sheet opens at no less than the minimum, and refuses a rate below it.
+        // The sheet opens at no less than the minimum, with no refusal (PR #3244 review, lane A finding 1), and refuses a rate below it.
+        compose.onNode(hasSetTextAction() and hasText("18")).assertExists()
+        compose.onAllNodesWithText("The fee rate must be from", substring = true).assertCountEquals(0)
         compose.onNode(hasSetTextAction()).performTextReplacement("17")
         compose.onNodeWithText("The fee rate must be from 18 to 1,000 sat/vB.").assertExists()
+    }
+
+    /**
+     * PR #3244 review (lane B, finding 3; Decision 2026-12-10): a cancel of a send that spent a held coin shows the send review's Coins row for it, and
+     * Cancel This Send needs no tick: the owner confirmed those coins for the send.
+     */
+    @Test
+    fun aCancelOfHeldCoinsShowsTheirCoinsRowWithNoTick() {
+        val marked = BtcCoin(BtcFixtures.funding(account, 0, 4, 40_000_000, 6), 0, 0, 4, riskMarked = true)
+        val held = BtcSend.plan(watch, BtcSpendable(listOf(marked, second), nextChangeIndex = 0), other, 50_000_000, 3.0)
+        runBlocking { store.recordBtcBroadcast(held, sendTxid) }
+        val attempts = runBlocking { store.attempts(held.sendId) }
+        val pool = BtcSpendable(emptyList(), nextChangeIndex = 1, heldByPendingSend = true, pendingCoins = mapOf(sendTxid to held.coins))
+        val cancel = BtcCancel.plan(watch, pool, attempts, 22.0)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BtcCancelFlow(
+                        start = cancel,
+                        planAt = { cancel },
+                        leastRate = 1.0,
+                        suggestedRate = 11.0,
+                        copyOf = { copyOf(it, attempts) },
+                        broadcast = { cancelTxid },
+                        attempts = store,
+                        sendConfirmed = { false },
+                        onExplorer = {},
+                        onLeave = {},
+                        backLabel = "Back",
+                        offline = null,
+                        onLock = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Coins").assertExists()
+        compose.onNodeWithText("1 Marked, 1 Unchecked").assertExists()
+        compose.onAllNodesWithText(COINS_TICK).assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
     }
 }

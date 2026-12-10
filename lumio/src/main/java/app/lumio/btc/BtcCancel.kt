@@ -5,6 +5,7 @@ import app.lensly.core.btc.BtcFeeRate
 import app.lensly.core.btc.BtcUnsignedPsbt
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lumio.btcFailure
+import app.lumio.coinsRowText
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -23,7 +24,7 @@ import app.airvault.chains.bitcoin.signer.btcText as lenslyBtcText
 
 /**
  * The cancel of a pending Bitcoin send (#2805 T4): a transaction that spends every coin of the send's attempt that is pending now, in its order, to one
- * output, the account's next unused change address, for the coins' total less the fee. Its fee is at least the replacement minimum over every attempt
+ * output, the account's next unused change address, for the coins' total less the fee. Its fee is at least the replacement minimum over the attempts
  * of the send ([ReplacementFee.bitcoinMinimumFee], BIP125 rules 3 and 4), so only one of the send and its cancel can confirm. Lensly signs only this
  * shape as a cancel: exactly one output, to a change address of the signing account, all the send's inputs, and a higher fee. The cancel is planned
  * under the send's ID, so its broadcast is stored as the next attempt of the send, of kind CANCEL.
@@ -87,8 +88,25 @@ object BtcCancel {
             vsize = BtcFeeRate.estimatedVsize(psbt.global.tx, account.scriptType),
             psbt = psbt,
             sendId = sendId,
+            // The coins the send spent, which the owner confirmed for it: the review shows their Coins row, with no new tick (Decision 2026-12-10).
+            heldSpent = HeldCoins.of(coins, spendable::stateOf),
+            replacing = attempt,
         )
     }
+
+    /**
+     * The words of a cancel whose send has no attempt pending ([pendingAttempt] null): [CONFIRMED] when [confirmed] reads that an attempt of the send
+     * confirmed, else [notPending], since the send may only have left the pool. A read of [confirmed] that fails says [notPending].
+     */
+    internal suspend fun notPendingWords(confirmed: suspend () -> Boolean, notPending: String): String =
+        if (readsConfirmed(confirmed)) CONFIRMED else notPending
+
+    /**
+     * The attempt the review of [cancel] shows as the send: the attempt whose coins it spends ([BtcSendPlan.replacing]), unless that is a cancel sent
+     * before; then the last of [attempts] that is not a cancel. Null when there is none.
+     */
+    internal fun sendOf(cancel: BtcSendPlan, attempts: List<SendAttempt>): SendAttempt? =
+        cancel.replacing?.takeIf { it.kind != AttemptKind.CANCEL } ?: attempts.filter { it.kind != AttemptKind.CANCEL }.maxByOrNull { it.sentAtMs }
 
     /**
      * Broadcasts [signed], a signed cancel, through [broadcast], and marks its output address used in [memo] when the network took it or may have, so
@@ -138,12 +156,12 @@ object BtcCancel {
         if (error is SendConfirmed) SubmitFailure(CONFIRMED, retryable = false) else btcFailure(error, unknown)
 
     /**
-     * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the send's first attempt, its amount, recipient and fee, and the
-     * cancel's amount, coins and fee against the send's. [own] names the sending account, [recipientName] the recipient, null when nothing names it, and
+     * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient
+     * and fee, the cancel's amount, coins and fee against the send's, and the Coins row of its held coins. [own] names the sending account, [recipientName] the recipient, null when nothing names it, and
      * [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
     internal fun copyOf(cancel: BtcSendPlan, attempts: List<SendAttempt>, own: SendAccountName, recipientName: String?, network: String): BtcCancelCopy {
-        val send = requireNotNull(attempts.firstOrNull { it.kind == AttemptKind.SEND }) { "The send does not hold its first attempt." }
+        val send = requireNotNull(sendOf(cancel, attempts)) { "The send does not hold its attempt." }
         val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
         val sendVsize = requireNotNull((send.feeDetail as? AttemptFeeDetail.Bitcoin)?.vsize) { "The send does not hold its size." }
         val sendFee = send.plannedFee.longValueExact()
@@ -164,6 +182,7 @@ object BtcCancel {
             lenslyAmount = lenslyBtcText(cancel.amountSats),
             lenslyFee = lenslyBtcText(cancel.feeSats),
             network = network,
+            coinsRow = coinsRowText(cancel.heldSpent),
         )
     }
 

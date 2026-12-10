@@ -254,7 +254,7 @@ internal class AlgorandCancelCopy(
  * recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines, and [lenslyName] is the
  * name Lensly's review shows for it, null when the pairing does not show it. The cancel spends the send's [coins] and pays [cancelAmount] back to the
  * account at [cancelFee], [cancelRate] sat/vB; [above] says its fee is above every attempt's. [lenslyAmount] and [lenslyFee] are the cancel's amount
- * and fee as Lensly's review prints them.
+ * and fee as Lensly's review prints them. [coinsRow] is the send review's Coins row value for the held coins among them, null when it spends none.
  */
 internal class BtcCancelCopy(
     override val amount: String,
@@ -273,6 +273,7 @@ internal class BtcCancelCopy(
     val lenslyAmount: String,
     val lenslyFee: String,
     override val network: String,
+    val coinsRow: String? = null,
 ) : CancelCopy {
     /** The coins as a count: "1 coin" or "2 coins". */
     private val coinCount: String get() = if (coins == 1) "1 coin" else "${coins} coins"
@@ -393,6 +394,8 @@ internal fun CancelReviewPage(
         if (evm?.low == true) LowFeeNote(body = evm.lowBody)
         CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo)
         CancelFact(label = copy.slotLabel, value = copy.slotValue, detail = copy.slotDetail)
+        // The held coins the send spent, which the owner confirmed for it: the send review's Coins row, with no tick (Decision 2026-12-10).
+        (copy as? BtcCancelCopy)?.coinsRow?.let { CancelFact(label = "Coins", value = it, detail = null, mono = false) }
         CancelFact(label = EvmCancelCopy.FEE, value = copy.cancelFee, detail = copy.feeDetail) {
             if (evm?.presigned == true) return@CancelFact
             onChangeFee?.let { change ->

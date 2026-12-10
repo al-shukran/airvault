@@ -140,7 +140,7 @@ internal fun BtcCancelRoute(
                 val spendable = BtcSend.spendable(selected, app.scheduler, open.addressStatsOf(net), indexer = indexerOf(open.configs(), app.http))
                 // No attempt's coins pending: the send confirmed, or it left the pool. Only the first is said, and only when the network shows it.
                 if (BtcCancel.pendingAttempt(spendable, attempts) == null) {
-                    throw IllegalArgumentException(if (runCatching { confirmed() }.getOrDefault(false)) BtcCancel.CONFIRMED else CANCEL_PREPARE_FAILED)
+                    throw IllegalArgumentException(BtcCancel.notPendingWords(confirmed, CANCEL_PREPARE_FAILED))
                 }
                 val estimates = runCatching { app.scheduler.run(FeeEstimates(net), Priority.FOREGROUND) }.getOrNull()
                 val suggested = BtcSend.feeSuggestion(estimates).satPerVb
@@ -150,12 +150,12 @@ internal fun BtcCancelRoute(
                 val least = BtcCancel.leastRate(probe, attempts)
                 val start = ReplacementFee.bitcoinCancelRate(stopRate(suggested, FeeStop.Fast), attempts, probe.vsize) ?: error("No rate replaces the send.")
                 val own = sendAccountNameOf(wallet, wallet.bitcoinNames, index, wallet.bitcoinPlaceAt(index))
-                val recipient = attempts.firstOrNull { it.kind == AttemptKind.SEND }?.recipient.orEmpty()
+                val cancel = planAt(start)
+                val recipient = BtcCancel.sendOf(cancel, attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, BITCOIN_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
                 val network = btcNetworkName(selected.network)
                 val copyOf = { plan: BtcSendPlan -> BtcCancel.copyOf(plan, attempts, own, recipientName, network) }
-                val cancel = planAt(start)
                 copyOf(cancel)
                 BtcCancelLoad.Ready(cancel, planAt, least, suggested, copyOf, open.attempts, confirmed)
             }.getOrElse { error -> BtcCancelLoad.Failed(if (error is IllegalArgumentException) error.message ?: CANCEL_PREPARE_FAILED else CANCEL_PREPARE_FAILED) }
