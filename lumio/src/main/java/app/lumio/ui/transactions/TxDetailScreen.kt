@@ -396,7 +396,10 @@ private fun AddressText(line: PartyLine, modifier: Modifier = Modifier, wrapName
     }
 }
 
-/** The details: the network, the fee, and the hash, which copies on tap and says so for a moment. */
+/**
+ * The details: the network, the fee, and the hash, which copies on tap and says so for a moment. The fee of a pending attempt is its Max Fee on an EVM chain,
+ * whose fee is a cap, and its Fee elsewhere, as on Bitcoin, where the attempt pays exactly its planned fee (frame p-txdetail).
+ */
 @Composable
 private fun Details(detail: TxDetail) {
     val palette = LocalClearAirPalette.current
@@ -406,7 +409,7 @@ private fun Details(detail: TxDetail) {
     if (attempt == null) {
         KeyValue(label = "Fee", value = detail.feeText ?: "None")
     } else {
-        KeyValue(label = "Max Fee", value = attempt.maxFee, note = "Attempt ${attempt.number}, if it confirms")
+        KeyValue(label = if (detail.tx.network.isEvm) "Max Fee" else "Fee", value = attempt.maxFee, note = "Attempt ${attempt.number}, if it confirms")
     }
     detail.tx.blockNumber?.let { KeyValue(label = "Block", value = String.format(Locale.ROOT, "%,d", it)) }
     Row(
