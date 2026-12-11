@@ -316,6 +316,38 @@ class AlgorandPendingSendRouteTest {
         compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
     }
 
+    /**
+     * #3422: Send Again sends the bytes of the newest attempt, the one its note names, never an older attempt's: here attempt 1 and attempt 2 both
+     * hold bytes, and they differ.
+     */
+    @Test
+    fun sendAgainSendsTheNewestAttemptsBytesTheNoteNames() {
+        val opened = openVaultWithPendingSend(withBytes = true)
+        val newest = AlgorandSend.plan(TESTNET, funds, opened.fingerprint, 0, signer, recipient, BigInteger.valueOf(6_000_000L))
+        val newestRaw = AlgoSignedTxn.assemble(newest.txnBytes, sign(bytesToSign(newest.txnBytes)))
+        runBlocking {
+            opened.vault.attempts.recordBroadcast(
+                opened.sendId, newest.fromAddress, newest.network, AlgoSignedTxn.txid(newest.txnBytes), BigInteger.valueOf(10_000L), slotOf(opened),
+                AttemptKind.REPLACE, amount = newest.amount, asset = ALGO, recipient = newest.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+                raw = newestRaw,
+            )
+        }
+        unseen = true
+        showPending(opened)
+
+        val lastValid = AlgorandPendingSend.roundText(slotOf(opened).lastValid)
+        awaitText(
+            "None of your providers sees any of the 2 attempts now, and one of them can still confirm until round $lastValid. " +
+                "Send Again sends attempt 2 again.",
+        )
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posted.isNotEmpty() }
+        val attempts = runBlocking { opened.vault.attempts.attempts(opened.sendId) }
+        assertEquals(newestRaw.toHex(), attempts.last().raw)
+        assertEquals(newestRaw.toHex(), posted.single().toHex(), "Send Again sends the bytes of attempt 2, the newest")
+    }
+
     /** Decision (2026-12-11, #3422): a send past its last valid round is never offered Send Again, even when no provider holds it. */
     @Test
     fun aSendPastItsLastValidRoundIsNeverOfferedSendAgain() {
@@ -404,6 +436,36 @@ class AlgorandPendingSendRouteTest {
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), attempts.map { it.kind })
         assertEquals(attempts.first().slot, attempts.last().slot, "the replacement holds the send's lease and rounds")
         assertEquals(BigInteger.valueOf(10_000L), attempts.last().plannedFee)
+    }
+
+    /**
+     * #3422: a replacement whose broadcast is answered with a reply that cannot be read may be on the network, so Replace Send stores it as the send's
+     * REPLACE attempt, under the ID of its own bytes and with them; the history gets no pending row, since the network did not say it took it.
+     */
+    @Test
+    fun aReplacementWithAnUnknownOutcomeIsStoredWithItsBytes() {
+        val opened = openVaultWithPendingSend()
+        reportedTxid = "not a transaction ID"
+        showReplace(opened)
+
+        awaitText("Review Replacement")
+        compose.onNodeWithText("Review Replacement").performClick()
+        awaitText("Show to Lensly")
+        compose.onNodeWithText("Show to Lensly").performClick()
+        awaitText("Next: Scan Lensly's Reply")
+        val plan = replacementOf(opened)
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(plan)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        awaitText("Send Now")
+        compose.onNodeWithText("Send Now").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posts.get() > 0 && runBlocking { opened.vault.attempts.attempts(opened.sendId) }.size == 2 }
+
+        val replacement = runBlocking { opened.vault.attempts.attempts(opened.sendId) }.last()
+        val txid = AlgoSignedTxn.txid(plan.txnBytes)
+        assertEquals(AttemptKind.REPLACE, replacement.kind)
+        assertEquals(txid, replacement.txid)
+        assertEquals(AlgoSignedTxn.assemble(plan.txnBytes, sign(bytesToSign(plan.txnBytes))).toHex(), replacement.raw)
+        assertEquals(null, runBlocking { opened.vault.txs.tx(address, txid) }, "no pending history row without the network's answer")
     }
 
     /** A replacement of a send that confirmed is never offered: the page says why, never "Reading the network" with no end. */
