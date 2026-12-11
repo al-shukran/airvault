@@ -87,7 +87,8 @@ object VaultRecordNames {
     /**
      * The records that the claim of a promoted vault keeps as they are when they do not authenticate, instead of resetting them to no
      * value: the settings. Their store reads a record that cannot be read as its strictest values and no value as its defaults, so a
-     * reset would relax a saved value (#3554).
+     * reset would relax a saved value (#3554). One that has no file keeps the random bytes of the spare it gets, so it reads as one that
+     * cannot be read as well (#3561).
      */
     val KEPT_WHEN_UNREADABLE: Set<String> = setOf("settings")
 

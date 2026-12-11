@@ -234,8 +234,9 @@ class VaultDuressSetupTest {
             assertNotNull(promoted.getVaultRecord(VaultRecordNames.PHOTO_KEY), "step $step: the photo key reads")
             val others = names - VaultRecordNames.PHOTO_KEY
             // Random bytes under the decoy's name fail authentication. A settings record that holds them is kept, so it reads as one that
-            // cannot be read and its store applies the strictest settings (#3554); every other record reads as no value.
-            val kept = names.filterIndexed { i, name -> i in (step - names.size) until step && name in VaultRecordNames.KEPT_WHEN_UNREADABLE }
+            // cannot be read and its store applies the strictest settings (#3554). A settings record not claimed yet gets a spare and keeps
+            // its random bytes as well (#3561); every other record reads as no value.
+            val kept = names.filterIndexed { i, name -> i >= step - names.size && name in VaultRecordNames.KEPT_WHEN_UNREADABLE }
             (others - kept.toSet()).forEach { assertNull(promoted.getVaultRecord(it), "step $step: $it reads as no value") }
             kept.forEach { assertTrue(runCatching { promoted.getVaultRecord(it) }.exceptionOrNull() is VaultException, "step $step: $it is kept") }
             others.forEach { promoted.putVaultRecord(it, byteArrayOf(1)) }

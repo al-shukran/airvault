@@ -2161,7 +2161,8 @@ class Vault constructor(
      * written. A kill between the claim and the reset leaves the spare's random bytes under the decoy's name, which would fail
      * authentication on every read, so such a file is reset in place: its value is lost, as that of any record the vault cannot verify.
      * A record of [VaultRecordNames.KEPT_WHEN_UNREADABLE] is kept instead, so it still reads as one that cannot be read, never as one
-     * that was never saved (#3554).
+     * that was never saved (#3554). Such a record that has no file gets a spare and keeps the spare's random bytes, so it reads as one
+     * that cannot be read too: its file was deleted, or a kill left the decoy without it (#3561).
      * Only the vault that a promotion made takes files, since the other files of a vault with a Decoy Vault are the decoy's.
      */
     private fun claimMissingRecords(key: ByteArray) = VaultRecordNames.underFolderLock {
@@ -2169,7 +2170,7 @@ class Vault constructor(
         val broken = (VaultRecordNames.KNOWN - absent.toSet() - VaultRecordNames.KEPT_WHEN_UNREADABLE).filter { !opensRecord(key, it) }
         if (absent.isEmpty() && broken.isEmpty()) return@underFolderLock
         if (absent.isNotEmpty()) claimSpares(spareRecordFiles(listOf(key)), key, absent)
-        resetRecords(key, absent + broken)
+        resetRecords(key, (absent - VaultRecordNames.KEPT_WHEN_UNREADABLE) + broken)
     }
 
     /** Whether the record file of [name] under [key] authenticates. Only a bad tag or a damaged blob says no, an I/O error is thrown. */
