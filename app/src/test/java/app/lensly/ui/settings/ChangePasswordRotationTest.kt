@@ -139,6 +139,27 @@ class ChangePasswordRotationTest {
     }
 
     @Test
+    fun aRotationOnTheConfirmationKeepsTheFirstNewPassword() {
+        val received = CompletableDeferred<String>()
+        show(change = { password ->
+            received.complete(String(password))
+            password.fill(Char(0))
+            ChangeOutcome.Changed
+        })
+        reachConfirm()
+
+        rotate()
+        assertEquals(true, onStep(3), "the recreated screen stays on the confirmation of the new password")
+
+        type(NEW)
+        compose.onNodeWithContentDescription("Done").performClick()
+        awaitUntil { showing(COMPLETE) }
+        assertEquals(true, showing(COMPLETE), "the new password typed before the rotation is confirmed after it")
+        assertEquals(NEW, runBlocking { received.await() }, "the change gets the new password typed before the rotation")
+        assertEquals(emptyList(), routed)
+    }
+
+    @Test
     fun aRotationDuringTheCheckStillOpensTheNextStep() {
         show(change = { error("no change runs") })
         val latch = CountDownLatch(1)
