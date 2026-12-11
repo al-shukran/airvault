@@ -2,13 +2,18 @@ package app.lensly.ui.screenshot
 
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.lensly.app.AccountProfile
 import app.lensly.app.BitcoinAccountRecord
@@ -48,6 +53,7 @@ import app.lensly.ui.home.WalletHomeScreen
 import app.lensly.ui.home.WalletsScreen
 import app.lensly.ui.home.refusalReason
 import app.lensly.ui.settings.FailureCapChoice
+import app.lensly.ui.theme.LenslyClearTheme
 import fr.acinq.bitcoin.ByteVector
 import java.util.TimeZone
 import org.junit.After
@@ -66,6 +72,33 @@ private const val SETTLE_MS = 1_000L
 /** The night theme of the same window: the system in its dark mode, for the screens the Lumen accounts shell and dock changed. */
 private const val NIGHT_QUALIFIERS = "w720dp-h1600dp-port-night-mdpi"
 
+/** The catalog import and unreadable-App goldens are drawn in the Lensly look approved on 2026-12-11. */
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
+
+/** The stress frame of the approved designs: a 360 by 800 dp phone at 200% text. */
+private val STRESS_FRAME = DpSize(360.dp, 800.dp)
+
+private fun ComposeContentTestRule.clearSnapshot(
+    name: String,
+    settleMs: Long = 0L,
+    stress: Boolean = false,
+    beforeCapture: ComposeContentTestRule.() -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    if (stress) {
+        snapshot(name, settleMs, beforeCapture, CLEAR_THEME, STRESS_FRAME, fontScale = 2f, density = 2f, content = content)
+    } else {
+        snapshot(name, settleMs, beforeCapture, CLEAR_THEME, content = content)
+    }
+}
+
+/** Scrolls the page's one scrolling column to its end. */
+private fun ComposeContentTestRule.scrollToTheEnd() {
+    onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+    mainClock.advanceTimeBy(SCROLL_SETTLE_MS)
+    waitForIdle()
+}
+
 /** The moment every Home golden is read against, so the relative times on the goldens never change. */
 private const val FIXED_NOW_MS = 1_800_000_000_000L
 private const val MINUTE_MS = 60_000L
@@ -75,6 +108,9 @@ private const val DAY_MS = 86_400_000L
 /** The swipes that bring the Home content to its end, and the fling each one is given to settle. */
 private const val SCROLL_SWIPES = 10
 private const val FLING_MS = 1_000L
+
+/** The time the paused clock is advanced for a scroll to the end of a page to land. */
+private const val SCROLL_SETTLE_MS = 1_000L
 
 /**
  * The home screens, one snapshot per state: Home (no wallets, two, five, with the debug notice, with the signing chart empty, by status,
@@ -225,31 +261,55 @@ class HomeScreensScreenshotTest {
         )
     }
 
-    /** The Wallets list with the Bitcoin record of the first wallet unreadable: its row names the App under its count line (#3045). */
+    /**
+     * The Wallets list with the Bitcoin record of the first wallet unreadable: its row names the App under its count line (#3045). The
+     * unreadable-App goldens are drawn under LenslyClearTheme (#3507); the rest of each page keeps its look until its own phase.
+     */
     @Test
-    fun walletsListWithAnUnreadableApp() = compose.snapshot("wallets_unreadable_app", settleMs = SETTLE_MS) { walletsWithAnUnreadableApp() }
+    fun walletsListWithAnUnreadableApp() = compose.clearSnapshot("wallets_unreadable_app", settleMs = SETTLE_MS) { walletsWithAnUnreadableApp() }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun walletsListWithAnUnreadableAppNight() = compose.snapshot("wallets_unreadable_app_night", settleMs = SETTLE_MS) {
+    fun walletsListWithAnUnreadableAppNight() = compose.clearSnapshot("wallets_unreadable_app_night", settleMs = SETTLE_MS) {
         walletsWithAnUnreadableApp()
     }
 
     /** The wallet page with its Bitcoin record unreadable: the Bitcoin row keeps its place, with "Could not be read" (#3045). */
     @Test
-    fun walletDetailWithAnUnreadableApp() = compose.snapshot("wallet_detail_unreadable_app") { detailWithAnUnreadableApp() }
+    fun walletDetailWithAnUnreadableApp() = compose.clearSnapshot("wallet_detail_unreadable_app") { detailWithAnUnreadableApp() }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun walletDetailWithAnUnreadableAppNight() = compose.snapshot("wallet_detail_unreadable_app_night") { detailWithAnUnreadableApp() }
+    fun walletDetailWithAnUnreadableAppNight() = compose.clearSnapshot("wallet_detail_unreadable_app_night") { detailWithAnUnreadableApp() }
 
     /** The page of the Bitcoin App whose record cannot be read: what happened, Set Up Bitcoin Again and Delete Wallet (#3045). */
     @Test
-    fun appUnreadable() = compose.snapshot("app_unreadable") { appUnreadablePage() }
+    fun appUnreadable() = compose.clearSnapshot("app_unreadable") { appUnreadablePage() }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun appUnreadableNight() = compose.snapshot("app_unreadable_night") { appUnreadablePage() }
+    fun appUnreadableNight() = compose.clearSnapshot("app_unreadable_night") { appUnreadablePage() }
+
+    /** The same page at 200% text on a 360 dp phone, at its top and scrolled to its end. */
+    @Test
+    fun appUnreadableAtLargeText() = compose.clearSnapshot("app_unreadable_stress", stress = true) { appUnreadablePage() }
+
+    @Test
+    fun appUnreadableAtLargeTextEnd() = compose.clearSnapshot("app_unreadable_stress_end", stress = true, beforeCapture = { scrollToTheEnd() }) {
+        appUnreadablePage()
+    }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun appUnreadableAtLargeTextNight() = compose.clearSnapshot("app_unreadable_night_stress", stress = true) { appUnreadablePage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun appUnreadableAtLargeTextNightEnd() = compose.clearSnapshot(
+        "app_unreadable_night_stress_end",
+        stress = true,
+        beforeCapture = { scrollToTheEnd() },
+    ) { appUnreadablePage() }
 
     @Test
     fun walletDetailWithApps() = compose.snapshot("wallet_detail_apps") {
@@ -365,48 +425,100 @@ class HomeScreensScreenshotTest {
         bulk(digits = "1", chain = DEFAULT_BITCOIN, bitcoinAllowed = false)
     }
 
-    @Test
-    fun registryImportIdle() = compose.snapshot("registry_import_idle") {
-        registry(ImportState.Idle)
-    }
+    // The catalog import goldens (#3507): day and night, each also at 200% text on a 360 dp phone, under LenslyClearTheme.
 
     @Test
-    fun registryImportChecking() = compose.snapshot("registry_import_checking") {
-        registry(ImportState.Checking)
-    }
-
-    @Test
-    fun registryImportInstalled() = compose.snapshot("registry_import_installed") {
-        registry(
-            ImportState.Installed(
-                sequence = 7,
-                networks = listOf(linea),
-                tokens = listOf(usdc),
-                chains = listOf(linea),
-            ),
-        )
-    }
-
-    @Test
-    fun registryImportRefused() = compose.snapshot("registry_import_refused") {
-        registry(
-            ImportState.Refused(
-                "Signature check failed. The file was altered, or it was not signed with the release key.",
-            ),
-        )
-    }
-
-    /** A package that needs a newer schema, refused with the reason the import flow shows for it. */
-    @Test
-    fun registryImportRefusedForANewerLensly() = compose.snapshot("registry_import_refused_newer_lensly") {
-        registry(ImportState.Refused(refusalReason(RegistryUpdateException.Incompatible(required = 4, supported = 3))))
-    }
+    fun registryImportIdle() = compose.clearSnapshot("registry_import_idle") { registry(ImportState.Idle) }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun registryImportRefusedForANewerLenslyNight() = compose.snapshot("registry_import_refused_newer_lensly_night") {
-        registry(ImportState.Refused(refusalReason(RegistryUpdateException.Incompatible(required = 4, supported = 3))))
-    }
+    fun registryImportIdleNight() = compose.clearSnapshot("registry_import_idle_night") { registry(ImportState.Idle) }
+
+    @Test
+    fun registryImportIdleAtLargeText() = compose.clearSnapshot("registry_import_idle_stress", stress = true) { registry(ImportState.Idle) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportIdleAtLargeTextNight() = compose.clearSnapshot("registry_import_idle_night_stress", stress = true) { registry(ImportState.Idle) }
+
+    @Test
+    fun registryImportChecking() = compose.clearSnapshot("registry_import_checking") { registry(ImportState.Checking) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportCheckingNight() = compose.clearSnapshot("registry_import_checking_night") { registry(ImportState.Checking) }
+
+    @Test
+    fun registryImportCheckingAtLargeText() = compose.clearSnapshot("registry_import_checking_stress", stress = true) { registry(ImportState.Checking) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportCheckingAtLargeTextNight() = compose.clearSnapshot("registry_import_checking_night_stress", stress = true) { registry(ImportState.Checking) }
+
+    @Test
+    fun registryImportInstalled() = compose.clearSnapshot("registry_import_installed") { registry(installedPackage()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportInstalledNight() = compose.clearSnapshot("registry_import_installed_night") { registry(installedPackage()) }
+
+    @Test
+    fun registryImportInstalledAtLargeText() = compose.clearSnapshot("registry_import_installed_stress", stress = true) { registry(installedPackage()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportInstalledAtLargeTextNight() = compose.clearSnapshot("registry_import_installed_night_stress", stress = true) { registry(installedPackage()) }
+
+    @Test
+    fun registryImportRefused() = compose.clearSnapshot("registry_import_refused") { registry(refusedBadSignature()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportRefusedNight() = compose.clearSnapshot("registry_import_refused_night") { registry(refusedBadSignature()) }
+
+    @Test
+    fun registryImportRefusedAtLargeText() = compose.clearSnapshot("registry_import_refused_stress", stress = true) { registry(refusedBadSignature()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportRefusedAtLargeTextNight() = compose.clearSnapshot("registry_import_refused_night_stress", stress = true) { registry(refusedBadSignature()) }
+
+    @Test
+    fun registryImportRefusedForANewerLensly() = compose.clearSnapshot("registry_import_refused_newer_lensly") { registry(refusedNewerLensly()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportRefusedForANewerLenslyNight() = compose.clearSnapshot("registry_import_refused_newer_lensly_night") { registry(refusedNewerLensly()) }
+
+    @Test
+    fun registryImportRefusedForANewerLenslyAtLargeText() = compose.clearSnapshot("registry_import_refused_newer_lensly_stress", stress = true) { registry(refusedNewerLensly()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportRefusedForANewerLenslyAtLargeTextNight() = compose.clearSnapshot("registry_import_refused_newer_lensly_night_stress", stress = true) { registry(refusedNewerLensly()) }
+
+    @Test
+    fun registryImportInstalledAtLargeTextEnd() = compose.clearSnapshot(
+        "registry_import_installed_stress_end",
+        stress = true,
+        beforeCapture = { scrollToTheEnd() },
+    ) { registry(installedPackage()) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun registryImportInstalledAtLargeTextNightEnd() = compose.clearSnapshot(
+        "registry_import_installed_night_stress_end",
+        stress = true,
+        beforeCapture = { scrollToTheEnd() },
+    ) { registry(installedPackage()) }
+
+    private fun installedPackage() = ImportState.Installed(sequence = 7, networks = listOf(linea), tokens = listOf(usdc), chains = listOf(linea))
+
+    private fun refusedBadSignature() =
+        ImportState.Refused("Signature check failed. The file was altered, or it was not signed with the release key.")
+
+    /** A package that needs a newer schema, refused with the reason the import flow shows for it. */
+    private fun refusedNewerLensly() = ImportState.Refused(refusalReason(RegistryUpdateException.Incompatible(required = 4, supported = 3)))
 
     @Composable
     private fun home(
