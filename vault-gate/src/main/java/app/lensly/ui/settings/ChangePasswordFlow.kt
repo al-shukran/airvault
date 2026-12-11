@@ -2,6 +2,7 @@ package app.lensly.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,6 +17,7 @@ import app.lensly.core.vault.PasswordPolicy
 import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
 import app.lensly.core.vault.VaultException
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
 import app.lensly.ui.gate.PasswordBuffer
@@ -82,7 +84,7 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
  * Change a password of the open vault in three steps: the current password, then the new one twice. The current password goes through the
  * vault's unlock, so the Failure Delay applies, and a wrong one clears the field and shows nothing, as the gate does. The new password must
  * pass [PasswordPolicy]. [change] makes the change once the new password is confirmed: [changeAppPassword] for the App Password, or the app's
- * own change such as the Duress Password. [onLeave] is Back and Done; Back does nothing while the check or the change runs. [onLocked] runs when the vault was locked before the change could run,
+ * own change such as the Duress Password. [onLeave] is Back and Done; Back and the lock icon do nothing while the check or the change runs. [onLocked] runs when the vault was locked before the change could run,
  * [onUnavailable] when the vault cannot be checked or changed, and [onErased] when the change or the current-password check erased the vault.
  * The app decides where each of them goes.
  */
@@ -106,10 +108,12 @@ fun ChangePasswordFlow(
     // The first new password, held only between the New and Confirm steps.
     var first by remember { mutableStateOf<CharArray?>(null) }
 
-    // Back does not leave while the check or the change runs: only this flow reads its outcome, so leaving would drop it (#3590).
-    // busy is read at the press, not from the last composition, so a Back in the frame the work starts is held too.
+    // Back and the lock icon do not leave while the check or the change runs: only this flow reads its outcome, so leaving would drop it
+    // (#3590, #3595). busy is read at the press, not from the last composition, so a press in the frame the work starts is held too.
     val back: () -> Unit = { if (!busy) onLeave() }
     BackHandler(onBack = back)
+    val vaultLock = LocalVaultLock.current
+    val lock: (() -> Unit)? = remember(vaultLock) { vaultLock?.let { leave -> { if (!busy) leave() } } }
     DisposableEffect(Unit) {
         onDispose {
             buffer.clear()
@@ -122,99 +126,101 @@ fun ChangePasswordFlow(
         length = 0
     }
 
-    ChangePasswordScreen(
-        state = ChangePasswordState(step = step, length = length, error = error, busy = busy, changed = changed),
-        onKey = { c ->
-            if (!busy && !changed && buffer.append(c)) {
-                length = buffer.length
-                error = null
-            }
-        },
-        onBackspace = {
-            if (!busy && !changed) {
-                buffer.backspace()
-                length = buffer.length
-                error = null
-            }
-        },
-        onSubmit = submit@{
-            if (busy || changed || buffer.isEmpty()) return@submit
-            when (step) {
-                ChangeStep.Current -> {
-                    val current = buffer.toCharArray()
-                    clearEntry()
-                    busy = true
-                    scope.launch {
-                        val outcome = verifyCurrent(gate, current)
-                        busy = false
-                        when (outcome) {
-                            ChangeOutcome.Verified -> {
-                                step = ChangeStep.New
-                            }
-                            // A wrong password, or a running delay, is silent, as it is at the gate.
-                            ChangeOutcome.Rejected -> Unit
-                            ChangeOutcome.Erased -> onErased()
-                            else -> onUnavailable()
-                        }
-                    }
+    CompositionLocalProvider(LocalVaultLock provides lock) {
+        ChangePasswordScreen(
+            state = ChangePasswordState(step = step, length = length, error = error, busy = busy, changed = changed),
+            onKey = { c ->
+                if (!busy && !changed && buffer.append(c)) {
+                    length = buffer.length
+                    error = null
                 }
-                ChangeStep.New -> {
-                    val entered = buffer.toCharArray()
-                    clearEntry()
-                    when (val policy = PasswordPolicy.check(entered)) {
-                        is PolicyResult.Refused -> {
-                            entered.fill('\u0000')
-                            error = policy.reason.toPolicyError()
-                        }
-                        PolicyResult.Accepted -> {
-                            first?.fill('\u0000')
-                            first = entered
-                            step = ChangeStep.Confirm
-                        }
-                    }
+            },
+            onBackspace = {
+                if (!busy && !changed) {
+                    buffer.backspace()
+                    length = buffer.length
+                    error = null
                 }
-                ChangeStep.Confirm -> {
-                    val second = buffer.toCharArray()
-                    val expected = first
-                    val matches = expected != null && PasswordForm.sameText(expected, second)
-                    second.fill('\u0000')
-                    clearEntry()
-                    if (expected == null || !matches) {
-                        error = PolicyError.Mismatch
-                    } else {
-                        // The vault zeroes the array it is given, so the change gets a copy.
-                        val next = expected.copyOf()
-                        expected.fill('\u0000')
-                        first = null
+            },
+            onSubmit = submit@{
+                if (busy || changed || buffer.isEmpty()) return@submit
+                when (step) {
+                    ChangeStep.Current -> {
+                        val current = buffer.toCharArray()
+                        clearEntry()
                         busy = true
                         scope.launch {
-                            val outcome = change(next)
+                            val outcome = verifyCurrent(gate, current)
                             busy = false
                             when (outcome) {
-                                ChangeOutcome.Changed -> {
-                                    changed = true
-                                }
-                                is ChangeOutcome.Refused -> {
+                                ChangeOutcome.Verified -> {
                                     step = ChangeStep.New
-                                    error = outcome.reason.toPolicyError()
                                 }
-                                ChangeOutcome.SameAsApp -> {
-                                    step = ChangeStep.New
-                                    error = PolicyError.SameAsApp
-                                }
-                                ChangeOutcome.Locked -> onLocked()
+                                // A wrong password, or a running delay, is silent, as it is at the gate.
+                                ChangeOutcome.Rejected -> Unit
                                 ChangeOutcome.Erased -> onErased()
                                 else -> onUnavailable()
                             }
                         }
                     }
+                    ChangeStep.New -> {
+                        val entered = buffer.toCharArray()
+                        clearEntry()
+                        when (val policy = PasswordPolicy.check(entered)) {
+                            is PolicyResult.Refused -> {
+                                entered.fill('\u0000')
+                                error = policy.reason.toPolicyError()
+                            }
+                            PolicyResult.Accepted -> {
+                                first?.fill('\u0000')
+                                first = entered
+                                step = ChangeStep.Confirm
+                            }
+                        }
+                    }
+                    ChangeStep.Confirm -> {
+                        val second = buffer.toCharArray()
+                        val expected = first
+                        val matches = expected != null && PasswordForm.sameText(expected, second)
+                        second.fill('\u0000')
+                        clearEntry()
+                        if (expected == null || !matches) {
+                            error = PolicyError.Mismatch
+                        } else {
+                            // The vault zeroes the array it is given, so the change gets a copy.
+                            val next = expected.copyOf()
+                            expected.fill('\u0000')
+                            first = null
+                            busy = true
+                            scope.launch {
+                                val outcome = change(next)
+                                busy = false
+                                when (outcome) {
+                                    ChangeOutcome.Changed -> {
+                                        changed = true
+                                    }
+                                    is ChangeOutcome.Refused -> {
+                                        step = ChangeStep.New
+                                        error = outcome.reason.toPolicyError()
+                                    }
+                                    ChangeOutcome.SameAsApp -> {
+                                        step = ChangeStep.New
+                                        error = PolicyError.SameAsApp
+                                    }
+                                    ChangeOutcome.Locked -> onLocked()
+                                    ChangeOutcome.Erased -> onErased()
+                                    else -> onUnavailable()
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-        },
-        onBack = back,
-        onDone = onLeave,
-        copy = copy,
-    )
+            },
+            onBack = back,
+            onDone = onLeave,
+            copy = copy,
+        )
+    }
 }
 
 /**

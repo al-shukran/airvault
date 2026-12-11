@@ -1,6 +1,7 @@
 package app.lensly.ui.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
@@ -24,6 +25,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.theme.LumenTheme
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -47,7 +49,7 @@ private const val CHANGE = "test-change"
 
 /**
  * Back while the current-password check or the password change runs does not leave the screen, and the outcome is shown or routed
- * when it ends (#3590). Back works as before once the outcome is in.
+ * when it ends (#3590). The lock icon is held the same way (#3595). Back and the lock icon work as before once the outcome is in.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w720dp-h1600dp-port-mdpi")
@@ -86,7 +88,7 @@ class ChangePasswordBackTest {
     fun backInTheFrameTheCheckStartsDoesNotLeave() {
         show(change = { error("no change runs") })
         type(APP)
-        pressDoneThenBackInOneFrame()
+        pressDoneThenInOneFrame("Back")
 
         awaitUntil { onStep(2) }
         assertEquals(CHANGE, route(), "Back pressed as the check started does not leave")
@@ -168,30 +170,111 @@ class ChangePasswordBackTest {
         })
         reachConfirm()
         type(NEW)
-        pressDoneThenBackInOneFrame()
+        pressDoneThenInOneFrame("Back")
 
         awaitUntil { routed.isNotEmpty() }
         assertEquals(listOf("locked"), routed, "the outcome of the change is routed, not dropped by Back")
     }
 
-    /** Opens the flow above a settings screen. Each exit records its name and returns to that screen. */
+    @Test
+    fun lockDuringTheCheckDoesNotLeaveAndTheNextStepOpens() {
+        show(change = { error("no change runs") })
+        val latch = CountDownLatch(1)
+        hold = latch
+        type(APP)
+        compose.onNodeWithContentDescription("Done").performClick()
+        settle()
+        assertEquals(true, showing(CHECKING), "the current password is being checked")
+
+        compose.onNodeWithContentDescription(LOCK).performClick()
+        settle()
+        assertEquals(CHANGE, route(), "the lock icon does not leave during the check")
+
+        latch.countDown()
+        awaitUntil { onStep(2) }
+        assertEquals(true, onStep(2), "the accepted password still opens step 2")
+        assertEquals(emptyList(), routed)
+    }
+
+    @Test
+    fun lockDuringTheChangeStillShowsItsConfirmationAndLocksAfterIt() {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        show(change = { password ->
+            withContext(NonCancellable) {
+                password.fill(Char(0))
+                started.complete(Unit)
+                release.await()
+                ChangeOutcome.Changed
+            }
+        })
+        reachConfirm()
+        type(NEW)
+        compose.onNodeWithContentDescription("Done").performClick()
+        awaitUntil { started.isCompleted }
+        settle()
+
+        compose.onNodeWithContentDescription(LOCK).performClick()
+        settle()
+        assertEquals(CHANGE, route(), "the lock icon does not leave during the change")
+
+        release.complete(Unit)
+        awaitUntil { showing(COMPLETE) }
+        assertEquals(true, showing(COMPLETE), "the confirmation of the change is shown")
+        assertEquals(emptyList(), routed)
+
+        compose.onNodeWithContentDescription(LOCK).performClick()
+        settle()
+        assertEquals(listOf("lock"), routed, "the lock icon locks once the change has ended")
+    }
+
+    @Test
+    fun lockInTheFrameTheChangeStartsStillRoutesItsOutcome() {
+        show(change = { password ->
+            withContext(NonCancellable) {
+                password.fill(Char(0))
+                ChangeOutcome.Locked
+            }
+        })
+        reachConfirm()
+        type(NEW)
+        pressDoneThenInOneFrame(LOCK)
+
+        awaitUntil { routed.isNotEmpty() }
+        assertEquals(listOf("locked"), routed, "the outcome of the change is routed, not dropped by the lock icon")
+    }
+
+    @Test
+    fun backLeavesTheFirstStepWhenNothingRuns() {
+        show(change = { error("no change runs") })
+        repeat(2) {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+        }
+        assertEquals(HOME, route(), "system Back leaves once the keyboard is hidden")
+        assertEquals(listOf("leave"), routed)
+    }
+
+    /** Opens the flow above a settings screen. Each exit, the lock icon too, records its name and returns to that screen. */
     private fun show(change: suspend (CharArray) -> ChangeOutcome) {
         compose.setContent {
             LumenTheme {
                 nav = rememberNavController()
                 val controller = remember { nav }
-                NavHost(navController = controller, startDestination = HOME) {
-                    composable(HOME) {}
-                    composable(CHANGE) {
-                        ChangePasswordFlow(
-                            gate = gate,
-                            copy = ChangeCopy.APP_PASSWORD,
-                            change = change,
-                            onLeave = { leave("leave") },
-                            onLocked = { leave("locked") },
-                            onUnavailable = { leave("unavailable") },
-                            onErased = { leave("erased") },
-                        )
+                CompositionLocalProvider(LocalVaultLock provides { leave("lock") }) {
+                    NavHost(navController = controller, startDestination = HOME) {
+                        composable(HOME) {}
+                        composable(CHANGE) {
+                            ChangePasswordFlow(
+                                gate = gate,
+                                copy = ChangeCopy.APP_PASSWORD,
+                                change = change,
+                                onLeave = { leave("leave") },
+                                onLocked = { leave("locked") },
+                                onUnavailable = { leave("unavailable") },
+                                onErased = { leave("erased") },
+                            )
+                        }
                     }
                 }
             }
@@ -217,14 +300,15 @@ class ChangePasswordBackTest {
     }
 
     /**
-     * Presses Done and then the top-bar Back on the main thread before any recomposition, so Back comes in the frame the work starts.
-     * A system Back in that frame goes to the in-app keyboard, which is up whenever Done can be pressed, and only hides it.
+     * Presses Done and then the top-bar button named [description] (Back or the lock icon) on the main thread before any recomposition,
+     * so the press comes in the frame the work starts. A system Back in that frame goes to the in-app keyboard, which is up whenever Done
+     * can be pressed, and only hides it.
      */
-    private fun pressDoneThenBackInOneFrame() {
+    private fun pressDoneThenInOneFrame(description: String) {
         val done = clickOf("Done")
-        val back = clickOf("Back")
+        val press = clickOf(description)
         done()
-        back()
+        press()
         settle()
     }
 
@@ -274,6 +358,7 @@ class ChangePasswordBackTest {
         const val WRONG = "wrong"
         const val CHECKING = "Checking the Password"
         const val COMPLETE = "Complete"
+        const val LOCK = "Lock the vault"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
