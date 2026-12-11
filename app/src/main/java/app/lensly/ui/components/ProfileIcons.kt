@@ -378,9 +378,9 @@ internal object ProfileIcons {
     val Coffee: ImageVector by lazy {
         outline(
             "Coffee",
-            "M6 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z",
-            "M17 9.5h1.5a2.5 2.5 0 0 1 0 5H17",
-            "M8 20h9",
+            "M4.5 6h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z",
+            "M15.5 7.5h1.5a2.5 2.5 0 0 1 0 5H15.5",
+            "M6.5 18h9",
         )
     }
 
@@ -408,10 +408,10 @@ internal object ProfileIcons {
     val Bed: ImageVector by lazy {
         outline(
             "Bed",
-            "M3 18v-8",
-            "M3 14h18v4",
-            "M21 18v-3",
-            "M6.5 11.5V9h4.5v2.5",
+            "M3 16.5v-8",
+            "M3 12.5h18v4",
+            "M21 16.5v-3",
+            "M6.5 10V7.5h4.5v2.5",
         )
     }
 
@@ -462,11 +462,11 @@ internal object ProfileIcons {
     val Gift: ImageVector by lazy {
         outline(
             "Gift",
-            "M4 9h16v4H4z",
-            "M6 13h12v8H6z",
-            "M12 9v12",
-            "M12 9C12 6 9 5 8 6.5S9 9 12 9z",
-            "M12 9c0-3 3-4 4-2.5S15 9 12 9z",
+            "M4 7.5h16v4H4z",
+            "M6 11.5h12v8H6z",
+            "M12 7.5v12",
+            "M12 7.5C12 4.5 9 3.5 8 5S9 7.5 12 7.5z",
+            "M12 7.5c0-3 3-4 4-2.5S15 7.5 12 7.5z",
         )
     }
 
@@ -496,11 +496,11 @@ internal object ProfileIcons {
     val Bicycle: ImageVector by lazy {
         outline(
             "Bicycle",
-            "M2.5 16a3.5 3.5 0 0 1 7 0a3.5 3.5 0 0 1 -7 0z",
-            "M14.5 16a3.5 3.5 0 0 1 7 0a3.5 3.5 0 0 1 -7 0z",
-            "M6 16 9.5 9.5h5.5l3 6.5",
-            "M12.5 9.5 10 16h3",
-            "M15 9.5l1-1.5h2.5",
+            "M2.5 14.25a3.5 3.5 0 0 1 7 0a3.5 3.5 0 0 1 -7 0z",
+            "M14.5 14.25a3.5 3.5 0 0 1 7 0a3.5 3.5 0 0 1 -7 0z",
+            "M6 14.25 9.5 7.75h5.5l3 6.5",
+            "M12.5 7.75 10 14.25h3",
+            "M15 7.75l1-1.5h2.5",
         )
     }
 
