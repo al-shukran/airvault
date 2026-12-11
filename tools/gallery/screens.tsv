@@ -16,6 +16,7 @@ app	bitcoin_policy	Bitcoin policy	bitcoin_policy_*
 app	bitcoin_review	Bitcoin review	bitcoin_review_*
 app	bulk_generate	Bulk generate	bulk_generate_*
 app	components	Shared components	feedback_states inline_banners screen_frame_with_buttons
+app	lensly_kit	Lensly kit (2026-12-11 look)	lensly_kit_*
 app	setting_controls	Setting controls	setting_controls_*
 app	camera	Camera	camera_*
 app	ceremony_choice	Ceremony choice	ceremony_choice*

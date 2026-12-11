@@ -7,9 +7,12 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -38,16 +44,19 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.theme.LenslyPillShape
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -93,6 +102,9 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * pause during the fill cancels it, as a covering window cancels a touch hold. A window that covers Lensly without pausing it or
  * taking its focus (another app's picture-in-picture window, a bubble or a floating window can do that) is not seen by the
  * long-press action (#3089).
+ *
+ * Under LenslyClearTheme it takes the 2026-12-11 Lensly look: a capsule at least 52 dp high in the primary colour (the raised fill with
+ * secondary text while disabled), and the bar fills in amber with the label dark over it. Its timing is unchanged, and it has no press scale.
  */
 @Composable
 internal fun HoldToSignButton(
@@ -102,6 +114,7 @@ internal fun HoldToSignButton(
     label: String = HOLD_TO_SIGN,
 ) {
     val colors = MaterialTheme.colorScheme
+    val clear = LocalLenslyClearPalette.current
     val tick = rememberKeyHaptics()
     val haptics = LocalHapticFeedback.current
     val fill = remember { Animatable(0f) }
@@ -148,9 +161,16 @@ internal fun HoldToSignButton(
     Box(
         modifier = modifier
             .testTag(HOLD_TO_SIGN_TAG)
-            .height(56.dp)
+            // The fill takes the control's height, so under LenslyClearTheme the control is as high as its label, and 52 dp at least.
+            .then(if (clear != null) Modifier.heightIn(min = 52.dp).height(IntrinsicSize.Min) else Modifier.height(56.dp))
             .clip(LenslyPillShape)
-            .background(if (enabled) MaterialTheme.colorScheme.onSurface else colors.surfaceVariant)
+            .background(
+                when {
+                    clear == null -> if (enabled) MaterialTheme.colorScheme.onSurface else colors.surfaceVariant
+                    enabled -> clear.primary
+                    else -> clear.raised
+                },
+            )
             .semantics {
                 role = Role.Button
                 if (enabled) {
@@ -205,15 +225,44 @@ internal fun HoldToSignButton(
                 .testTag(HOLD_TO_SIGN_FILL_TAG)
                 .fillMaxHeight()
                 .fillMaxWidth(fill.value)
-                .background(MaterialTheme.colorScheme.primary),
+                .background(clear?.spark ?: MaterialTheme.colorScheme.primary),
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-            color = if (enabled) MaterialTheme.colorScheme.background else colors.onSurfaceVariant,
-        )
+        if (clear == null) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (enabled) MaterialTheme.colorScheme.background else colors.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (enabled) clear.onPrimary else clear.ink2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+            // The same label in dark ink, drawn only over the filled part of the bar, so it reads on the amber.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clearAndSetSemantics {}
+                    .drawWithContent { clipRect(right = size.width * fill.value) { this@drawWithContent.drawContent() } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = HOLD_FILL_LABEL,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+            }
+        }
     }
 }
+
+/** The label over the amber fill: the dark ink of the light theme in both themes. */
+private val HOLD_FILL_LABEL = Color(0xFF2B2530)
 
 /** True when the press reached the window through another window that covers it. */
 internal fun PointerEvent.isObscured(): Boolean = ((motionEvent?.flags ?: 0) and OBSCURED_WINDOW_FLAGS) != 0

@@ -20,12 +20,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.ClearAirPalette
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalUppercaseLabels
 
@@ -35,6 +39,9 @@ enum class BannerTone { Info, Warning, Error }
 /**
  * Inline message for a form or section: a tinted strip with a tone icon, an optional [title] and the [message]. It is a
  * polite live region, so TalkBack announces it when it appears.
+ *
+ * Under LenslyClearTheme it is the note of the 2026-12-11 Lensly look: no edge, 16 dp corners, 12 and 14 dp of padding, an outline icon, and a
+ * fill of the tone at 16% over the page (amber for a warning, the refusal colour for an error) or the raised fill for information.
  */
 @Composable
 fun InlineBanner(
@@ -43,6 +50,11 @@ fun InlineBanner(
     modifier: Modifier = Modifier,
     title: String? = null,
 ) {
+    val clear = LocalLenslyClearPalette.current
+    if (clear != null) {
+        ClearNote(message, tone, modifier, title, clear)
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val color = when (tone) {
         BannerTone.Info -> colors.onSurface
@@ -82,6 +94,44 @@ fun InlineBanner(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+    }
+}
+
+/** The share of a note's tone in its fill, over the page colour. */
+private const val NOTE_WASH = 0.16f
+
+@Composable
+private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, title: String?, palette: ClearAirPalette) {
+    val accent = when (tone) {
+        BannerTone.Info -> palette.ink2
+        BannerTone.Warning -> palette.sparkText
+        BannerTone.Error -> palette.rose
+    }
+    val wash = when (tone) {
+        BannerTone.Info -> palette.raised
+        BannerTone.Warning -> palette.spark.copy(alpha = NOTE_WASH).compositeOver(palette.background)
+        BannerTone.Error -> palette.rose.copy(alpha = NOTE_WASH).compositeOver(palette.background)
+    }
+    val icon = when (tone) {
+        BannerTone.Info -> KitIcons.Info
+        BannerTone.Warning -> KitIcons.Warning
+        BannerTone.Error -> KitIcons.Cross
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(wash)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
+            if (title != null) Text(text = title, style = ClearAirType.label, color = if (tone == BannerTone.Info) palette.ink else accent)
+            Text(text = message, style = ClearAirType.small, color = palette.ink)
         }
     }
 }
