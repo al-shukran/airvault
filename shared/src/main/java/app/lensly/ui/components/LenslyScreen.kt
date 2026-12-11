@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -21,7 +22,7 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
 /**
  * Standard screen frame: the [DetailTopBar] with Back and the [title], then the content with the page gutter. The content scrolls when it
  * is taller than the space left, unless [scrollable] is false. [bottomAction] is pinned under the content. Safe insets apply on every edge.
- * Under LenslyClearTheme the page gutter is 20 dp and the pinned action has 8 dp above it and 16 dp below.
+ * Under LenslyClearTheme the page gutter is 20 dp (or [gutter]) and the pinned action has 8 dp above it and 16 dp below.
  */
 @Composable
 fun LenslyScreen(
@@ -30,10 +31,10 @@ fun LenslyScreen(
     onBack: (() -> Unit)? = null,
     scrollable: Boolean = true,
     bottomAction: (@Composable ColumnScope.() -> Unit)? = null,
+    gutter: Dp = if (LocalLenslyClearPalette.current != null) ClearAirSpacing.gutter else LenslySpacing.md,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val clear = LocalLenslyClearPalette.current != null
-    val gutter = if (clear) ClearAirSpacing.gutter else LenslySpacing.md
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -55,7 +56,7 @@ fun LenslyScreen(
                     .fillMaxWidth()
                     .then(
                         if (clear) Modifier.padding(start = gutter, end = gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
-                        else Modifier.padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.md),
+                        else Modifier.padding(horizontal = gutter, vertical = LenslySpacing.md),
                     ),
                 content = bottomAction,
             )

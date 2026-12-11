@@ -76,8 +76,8 @@ private val CheckboxShape = RoundedCornerShape(5.dp)
 
 /** The kit's outline icons: a 24 dp view box, a 1.6 stroke and round caps, so they tint like any icon. */
 object KitIcons {
-    private fun outline(name: String, path: String, stroke: Float = 1.6f): ImageVector =
-        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun outline(name: String, path: String, stroke: Float = 1.6f, mirror: Boolean = false): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = mirror)
             .addPath(
                 pathData = addPathNodes(path),
                 stroke = SolidColor(Color.Black),
@@ -91,6 +91,7 @@ object KitIcons {
     val Warning: ImageVector by lazy { outline("KitWarning", "M12 4l9 16H3zM12 10v4M12 17.2v.1") }
     val Cross: ImageVector by lazy { outline("KitCross", "M7 7l10 10M17 7L7 17") }
     val Check: ImageVector by lazy { outline("KitCheck", "M5 12.5l4.5 4.5L19 7.5", stroke = 2.4f) }
+    val Arrow: ImageVector by lazy { outline("KitArrow", "M5 12h14M13 6l6 6-6 6", mirror = true) }
 }
 
 /**
