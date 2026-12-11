@@ -1700,6 +1700,32 @@ class VaultSignPortsTest {
     }
 
     /**
+     * A settings record that cannot be read signs only Bitcoin requests that carry Lumio's mark, so a saved Companion only is never silently lifted
+     * to Any (#3542).
+     */
+    @Test
+    fun aDamagedSettingsRecordRefusesABitcoinRequestWithoutLumiosMark() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
+            SettingsStore(session).save(AppSettings().withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY))
+            val file = session.vaultRecordFileForTesting("settings")
+            val bytes = file.readBytes()
+            bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+            file.writeBytes(bytes)
+
+            val prepared = runBlocking { VaultSignPorts(context, holderOf(session)).appPrepare(id, bitcoinRequest(psbt, account.masterFingerprint.toInt())) }
+
+            assertEquals(BtcRefusal.SourceExcluded.reason, assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * A settings record that cannot be read reaches the Solana check as Refuse, not as the default Warn, so a saved Refuse is never silently
      * lifted (#3542).
      */

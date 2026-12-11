@@ -24,7 +24,8 @@ data class AppSettings(
     val bitcoinInputPolicy: InputVerificationPolicy = InputVerificationPolicy.STRICT,
     /**
      * The settings that chain apps declare, by the key each app names them with, as the code the owner chose. A key that is absent reads as
-     * the app's default: Bitcoin's signing source is [SIGNING_SOURCE_SETTING], and reads as ANY when it is absent.
+     * the app's default: Bitcoin's signing source is [SIGNING_SOURCE_SETTING], and reads as ANY when it is absent. A code this build does not
+     * know reads as COMPANION_ONLY, the stricter choice.
      */
     val appSettings: Map<String, Int> = emptyMap(),
     /** The fee limits that make a Bitcoin review show a WARN notice. The default is the core default, 200 sat/vB and 10 per cent. */
@@ -37,15 +38,20 @@ data class AppSettings(
 ) {
     companion object {
         /**
-         * The settings in force when the saved record cannot be read: the defaults, except that a call Lensly cannot read is refused. The
-         * owner may have chosen Refuse, and a review must not read as if Warn was chosen when it was not (#3542).
+         * The settings in force when the saved record cannot be read: the defaults, except that a call Lensly cannot read is refused and only
+         * Bitcoin requests that carry Lumio's mark are signed. The owner may have chosen Refuse or Companion only, and a review must not read as
+         * if Warn or Any was chosen when it was not (#3542).
          */
-        val UNREADABLE: AppSettings = AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE)
+        val UNREADABLE: AppSettings =
+            AppSettings(appSettings = mapOf(SIGNING_SOURCE_SETTING to SigningSourcePolicy.COMPANION_ONLY.wire), unknownCallPolicy = UnknownCallPolicy.REFUSE)
     }
 
-    /** Which online side may ask for a Bitcoin signature: the owner's choice, or the core default, ANY. */
+    /**
+     * Which online side may ask for a Bitcoin signature: the owner's choice, the core default ANY when none was saved, or COMPANION_ONLY, the
+     * stricter choice, for a code this build does not know.
+     */
     fun bitcoinSigningSource(): SigningSourcePolicy =
-        appSettings[SIGNING_SOURCE_SETTING]?.let { SigningSourcePolicy.ofWire(it) } ?: SigningSourcePolicy.ANY
+        appSettings[SIGNING_SOURCE_SETTING]?.let { SigningSourcePolicy.ofWire(it) ?: SigningSourcePolicy.COMPANION_ONLY } ?: SigningSourcePolicy.ANY
 
     /** These settings with the Bitcoin signing source set to [source]. */
     fun withBitcoinSigningSource(source: SigningSourcePolicy): AppSettings = copy(appSettings = appSettings + (SIGNING_SOURCE_SETTING to source.wire))
@@ -59,7 +65,8 @@ data class AppSettings(
  * same DataOutputStream style as the wallet records.
  *
  * A missing record reads as the defaults. A damaged record or an unknown version reads as [AppSettings.UNREADABLE]: the defaults, except that
- * a call Lensly cannot read is refused, so a bad setting never blocks the vault and never turns a saved Refuse into Warn.
+ * a call Lensly cannot read is refused and only Bitcoin requests that carry Lumio's mark are signed, so a bad setting never blocks the vault and
+ * never turns a saved Refuse into Warn or a saved Companion only into Any.
  * A cap the app does not offer reads as 100, the largest cap offered. A hide delay outside
  * [HideDelay] reads as the default delay. A Bitcoin policy code this version does not know reads as its core default. Fee
  * limits outside the range [BtcFeeThresholds.of] accepts read as the core defaults.

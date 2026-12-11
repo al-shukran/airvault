@@ -29,6 +29,10 @@ class SettingsStoreTest {
     private val words = List(23) { "abandon" } + "art"
 
     // A session zeroes the key array it is given when it closes, so each session gets its own copy.
+    /** What a record that cannot be read reads as (#3542): the defaults, with unknown calls refused and Bitcoin signing kept to Lumio's mark. */
+    private val UNREADABLE_SETTINGS =
+        AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE).withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY)
+
     private fun open(): VaultSession = VaultSession(VaultLayout(tmp.root), keys, vaultKey.copyOf())
 
     /** The settings record the store writes now, with the fields given and the others at their defaults. */
@@ -206,7 +210,7 @@ class SettingsStoreTest {
         val session = open()
         session.putVaultRecord("settings", record(version = 8, accounts = 1_000))
 
-        assertEquals(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE), SettingsStore(session).load())
+        assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
         session.close()
     }
 
@@ -249,7 +253,7 @@ class SettingsStoreTest {
         // The current version, then one byte of the account count.
         session.putVaultRecord("settings", byteArrayOf(7, 0))
 
-        assertEquals(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE), SettingsStore(session).load())
+        assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
         session.close()
     }
 
@@ -278,9 +282,42 @@ class SettingsStoreTest {
                 bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
                 file.writeBytes(bytes)
 
-                assertEquals(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE), SettingsStore(session).load(), "saved $saved")
+                assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load(), "saved $saved")
             }
         }
+    }
+
+    @Test
+    fun aDamagedSettingsRecordSignsOnlyBitcoinRequestsWithLumiosMark() {
+        // A saved Companion only that cannot be read back must not turn into Any (#3542).
+        for (saved in SigningSourcePolicy.entries) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings().withBitcoinSigningSource(saved))
+                val file = session.vaultRecordFileForTesting("settings")
+                val bytes = file.readBytes()
+                bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+                file.writeBytes(bytes)
+
+                assertEquals(SigningSourcePolicy.COMPANION_ONLY, SettingsStore(session).load().bitcoinSigningSource(), "saved $saved")
+            }
+        }
+    }
+
+    @Test
+    fun anUnknownSigningSourceCodeReadsAsCompanionOnlyAndKeepsTheRest() {
+        withVault { session ->
+            session.putVaultRecord("settings", currentRecord(accounts = BulkCap.TWENTY.accounts, shortestMs = 250, longestMs = 4_000, sourceCode = 9))
+
+            val loaded = SettingsStore(session).load()
+            assertEquals(SigningSourcePolicy.COMPANION_ONLY, loaded.bitcoinSigningSource())
+            assertEquals(BulkCap.TWENTY, loaded.bulkCap)
+            assertEquals(UnknownCallPolicy.DEFAULT, loaded.unknownCallPolicy)
+        }
+    }
+
+    @Test
+    fun aVaultWithNoSavedSettingsSignsFromAnySource() {
+        assertEquals(SigningSourcePolicy.ANY, withVault { SettingsStore(it).load().bitcoinSigningSource() })
     }
 
     @Test
