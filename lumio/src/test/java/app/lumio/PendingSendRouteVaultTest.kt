@@ -1,5 +1,9 @@
 package app.lumio
 
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performScrollTo
+import app.lumio.pair.PairAddressBooks
+import kotlin.test.assertFalse
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -273,6 +277,26 @@ class PendingSendRouteVaultTest {
         awaitText("Nonce 41")
         awaitText("Fast · ", substring = true)
         awaitText("Review Replacement")
+    }
+
+    /** #3581, #3591: a replacement whose Address Book cannot be read warns on its review, and Show to Lensly stays off until the tick. */
+    @Test
+    fun aReplacementWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        // The words of #3581, written out so the test reads the screen, not the constants it checks.
+        val unread = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+        val tick = "I checked this address myself."
+        val opened = openVaultWithPendingSend()
+        // A books record that does not parse: its version byte is one no Lumio writes.
+        opened.vault.session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
+        goOnline()
+        showReplaceRoute(opened)
+        awaitText("Review Replacement")
+        compose.onNodeWithText("Review Replacement").performClick()
+        awaitText("Show to Lensly")
+        awaitText(unread)
+        assertFalse(compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty(), "Show to Lensly is on before the tick.")
+        compose.onNodeWithText(tick).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** #2805: in Replace Send the way out of the scan of Lensly's reply is Go Back, to the review, never "Cancel Send". */

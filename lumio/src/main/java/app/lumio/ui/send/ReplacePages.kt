@@ -88,7 +88,8 @@ internal fun ReplaceEditPage(
 /**
  * The review of a replacement (#2764 T3, frame rreview-eth): [heading] names what it sends and to whom; the recipient, with the address the attempt it
  * replaces goes to when that differs; the amount, the most the fee can be, the nonce and the network; the note on which one confirms; the [warnings] and
- * [confirms] the send review shows for the same send; and the attempts already sent. [onShow] goes on to Lensly once [canShow]; Go Back leaves. [next]
+ * [confirms] the send review shows for the same send; and the attempts already sent. [onShow] goes on to Lensly once [canShow] and every confirm is ticked
+ * (#3591); Go Back leaves. [next]
  * says what Lensly shows next (a Solana token replacement shows the recipient's token account, #3280).
  */
 @Composable
@@ -108,6 +109,7 @@ internal fun ReplaceReviewPage(
     next: String = EvmReplace.NEXT,
 ) {
     val palette = LocalClearAirPalette.current
+    val waitsFor = confirms.firstOrNull { !it.ticked }
     SendPage(
         title = EvmReplace.REVIEW_TITLE,
         backLabel = backLabel,
@@ -122,7 +124,7 @@ internal fun ReplaceReviewPage(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
             )
-            ClearAirPrimaryButton(text = EvmReplace.SHOW, onClick = onShow, enabled = canShow && offline == null)
+            ClearAirPrimaryButton(text = EvmReplace.SHOW, onClick = onShow, enabled = canShow && waitsFor == null && offline == null)
             Box(modifier = Modifier.padding(top = 2.dp)) { ClearAirTextAction(text = GO_BACK, onClick = onBack, style = ClearAirType.button) }
         },
     ) {

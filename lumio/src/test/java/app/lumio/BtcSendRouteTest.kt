@@ -534,6 +534,27 @@ class BtcSendRouteTest {
         assertTrue(shown("Go Back"), "The replacement's way out is not Go Back.")
     }
 
+    /** #3581, #3591: a replacement whose Address Book cannot be read warns on its review, and Show to Lensly stays off until the tick. */
+    @Test
+    fun aReplacementWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held).copy(amount = BigInteger.valueOf(20_000L), recipient = account.receiveAddress(1)))
+        estimates.complete(mapOf(3 to 4.0))
+        showSend(openVaultWithBitcoinWallet(bookUnread = true), replaceSendId = "pending-send")
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Fast · 8 sat/vB · was 2 sat/vB") }
+        compose.onNodeWithText("Review Replacement").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Replace Your Send with ${btcText(20_000L)} to") }
+
+        assertTrue(shown(BOOK_UNREAD), "The replacement's review does not say the Address Book could not be read.")
+        // The replacement spends the send's held coin, so its own tick comes first; the Address Book tick is the one left.
+        compose.onNodeWithText(COINS_TICK).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().size, "Show to Lensly is on before the tick.")
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     /**
      * #3462: a send no provider holds any more (#3422): its coin is an unspent coin of the account that no pending transaction holds. Replace Send is
      * built only from the coins a pending attempt holds, so it says the send could not be prepared; Pending Send offers no Replace Send then.
