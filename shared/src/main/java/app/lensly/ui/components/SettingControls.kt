@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 private const val DISABLED_CONTROL_ALPHA = 0.4f
 
 /** The most digits a number field takes, so a typed number always fits an Int. */
-private const val MAX_NUMBER_DIGITS = 9
+const val MAX_NUMBER_DIGITS = 9
 
 /**
  * One choice of a list: its [title], one line of [description] under it, and a radio on the right. The whole row is the choice. A tap

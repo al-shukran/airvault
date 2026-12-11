@@ -51,7 +51,8 @@ enum class BannerTone { Info, Warning, Error }
  * polite live region, so TalkBack announces it when it appears.
  *
  * Under LenslyClearTheme it is the note of the 2026-12-11 Lensly look: no edge, 16 dp corners, 12 and 14 dp of padding, an outline icon, and a
- * fill of the tone at 16% over the page (amber for a warning, the refusal colour for an error) or the raised fill for information.
+ * fill of the tone at 16% over the page (amber for a warning, the refusal colour for an error) or the raised fill for information. [large] sets
+ * the message in the body size instead of the small one, as the refusal note does.
  */
 @Composable
 fun InlineBanner(
@@ -59,10 +60,11 @@ fun InlineBanner(
     tone: BannerTone,
     modifier: Modifier = Modifier,
     title: String? = null,
+    large: Boolean = false,
 ) {
     val clear = LocalLenslyClearPalette.current
     if (clear != null) {
-        ClearNote(message, tone, modifier, title, clear)
+        ClearNote(message, tone, modifier, title, clear, large)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -115,7 +117,7 @@ private const val NOTE_WASH = 0.16f
 private val ICON_SIZE = 18.dp
 
 @Composable
-private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, title: String?, palette: ClearAirPalette) {
+private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, title: String?, palette: ClearAirPalette, large: Boolean) {
     val accent = when (tone) {
         BannerTone.Info -> palette.ink2
         BannerTone.Warning -> palette.sparkText
@@ -155,7 +157,7 @@ private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, tit
             if (title != null) {
                 Text(text = title, style = ClearAirType.rowTitle.fullLine(), color = if (tone == BannerTone.Info) palette.ink else accent, onTextLayout = reportFirstLine)
             }
-            Text(text = message, style = ClearAirType.small.fullLine(), color = palette.ink, onTextLayout = if (title == null) reportFirstLine else { _ -> })
+            Text(text = message, style = (if (large) ClearAirType.body else ClearAirType.small).fullLine(), color = palette.ink, onTextLayout = if (title == null) reportFirstLine else { _ -> })
         }
     }
 }
