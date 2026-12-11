@@ -969,8 +969,17 @@ internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
  * Name with no entry name before it, or the account's Auto-Name with neither before it (#3441). A name after the one shown is not counted. A page
  * that names the recipient through [nameWithAddress] or [sendSummary], a cancel review and a fee sheet's line of a pending send say why when it is (#3437).
  */
-internal fun nameDropped(notes: AddressNotes?): Boolean =
-    listOf(notes?.entry?.name, notes?.internal?.displayName, notes?.internal?.autoName).takeWhile { plainNameOrNull(it) == null }.any(::isAddressLikeName)
+internal fun nameDropped(notes: AddressNotes?): Boolean = droppedBefore(notes?.entry?.name, notes?.internal?.displayName, notes?.internal?.autoName)
+
+/**
+ * Whether a name of this account tried before the one it shows looks like part of an address and is dropped (#3442): its Display Name, or its Auto-Name
+ * with no Display Name before it. Its label and wallet name are not counted. A place that names an own account by [InternalAccount.plainName] says why
+ * when it is, even when the Auto-Name stands in.
+ */
+internal fun InternalAccount.nameDropped(): Boolean = droppedBefore(displayName, autoName)
+
+/** Whether one of [names], tried in order up to the first plain one ([plainNameOrNull]), looks like part of an address ([isAddressLikeName]). */
+internal fun droppedBefore(vararg names: String?): Boolean = names.asList().takeWhile { plainNameOrNull(it) == null }.any(::isAddressLikeName)
 
 /** [address] in a sentence: "Name (address in groups)" when [notes] name it, else the address in groups. A name never stands for it alone. */
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
@@ -1105,7 +1114,7 @@ internal fun reviewRows(
  */
 internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String, index: Int, walletName: String): SummaryRow {
     if (account?.let { plainNameOrNull(it.displayName) } == null) {
-        return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})", note = ADDRESS_LIKE_NAME_REASON.takeIf { isAddressLikeName(account?.displayName) })
+        return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})", note = ADDRESS_LIKE_NAME_REASON.takeIf { account?.nameDropped() == true })
     }
     val line = "${isolated(fromName)} #$index · ${isolated(walletName)}"
     val address = groupAddress(from)

@@ -3,9 +3,11 @@ package app.lumio.ui.receive
 import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
 import app.lensly.app.isAddressLikeName
+import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.droppedBefore
 import app.lumio.pair.PairedWallet
 import app.lumio.pair.ownAccountsOf
 import app.lumio.receive.ReceiveAccount
@@ -13,6 +15,7 @@ import app.lumio.receive.ReceiveAnswers
 import app.lumio.receive.ReceiveCoin
 import app.lumio.receive.ReceiveNetwork
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.transactions.AccountFace
 import app.lumio.ui.wallets.AssetRowModel
 import app.lumio.wallets.AccountCoin
 import app.lumio.wallets.WalletAccount
@@ -104,15 +107,20 @@ internal fun receiveCoinsOf(accounts: List<WalletAccount>, wallets: List<PairedW
     }
 }
 
-/** The account as Lensly names it, with the label and group that its pairing sent. [own] is [ownAccountsOf] of [wallets]. */
+/**
+ * The account as Lensly names it, with the label and group that its pairing sent. [own] is [ownAccountsOf] of [wallets]. With no plain Display Name, the
+ * wallet's Auto-Name base names it, through [plainNameOrNull] as every other place; a base that looks like part of an address (a wallet named before the
+ * check) is dropped for "Account" ([AccountFace.UNKNOWN]), and the line says why (#3442).
+ */
 internal fun receiveAccountOf(account: WalletAccount, wallets: List<PairedWallet>, own: Map<String, InternalAccount>): ReceiveAccount {
     val wallet = wallets.firstOrNull { it.id == account.walletId }
     val key = addressKeyOf(account.address)
     val named = own[key]
+    val base = wallet?.autoNameBase.orEmpty()
     return ReceiveAccount(
-        name = plainNameOrNull(named?.displayName) ?: wallet?.autoNameBase.orEmpty(),
+        name = plainNameOrNull(named?.displayName) ?: if (isAddressLikeName(base)) AccountFace.UNKNOWN.title else plainNameOf(base),
         label = plainNameOrNull(named?.label),
-        addressLikeName = isAddressLikeName(named?.displayName) || isAddressLikeName(named?.label),
+        addressLikeName = droppedBefore(named?.displayName, base) || isAddressLikeName(named?.label),
         group = wallet?.evmAccounts?.firstOrNull { addressKeyOf(it.address) == key }?.group,
         address = account.address,
         index = account.index,

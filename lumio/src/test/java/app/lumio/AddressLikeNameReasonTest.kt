@@ -5,7 +5,9 @@ import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.InternalAccount
+import app.lensly.app.YOUR_ACCOUNT
 import app.lensly.app.addressKeyOf
+import app.lensly.ui.components.groupAddress
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.LumioTx
@@ -217,6 +219,51 @@ class AddressLikeNameReasonTest {
         // A plain entry name is shown in its place, so no name is dropped.
         assertFalse(nameDropped(AddressNotes(unnamed, plain)))
         assertEquals("Your account", notesDetail(AddressNotes(unnamed, plain)))
+    }
+
+    /**
+     * #3442: an unnamed account of a wallet named before the check (Lensly 1.3.0, "0x71C7656E") has an address-like Auto-Name, "0x71C7656E 0". Every
+     * place that names an own account says why, as for a dropped Display Name, and Receive does not show the wallet name.
+     */
+    @Test
+    fun anAddressLikeAutoNameSaysWhyWhereverAnOwnAccountIsNamed() {
+        val unnamed = account.copy(displayName = null, autoName = "0x71C7656E 0", walletName = "0x71C7656E")
+        val key = addressKeyOf(address)
+        // Send, own-account recipient choice.
+        assertEquals(reasoned("Your account"), ownAccountDetail(unnamed))
+        assertEquals("Your account", ownAccountDetail(account.copy(displayName = null)))
+        // Review, From row.
+        assertEquals(ADDRESS_LIKE_NAME_REASON, fromRowOf(address, unnamed, "Account 1", 0, "0x71C7656E").note)
+        // Pending Send: no name left; with an Address Book entry, its name (or the address in groups) is the title, never "Not in address book".
+        assertEquals(null to reasoned(YOUR_ACCOUNT), recipientOf(AddressNotes(unnamed, null)))
+        assertEquals("Alice" to reasoned(YOUR_ACCOUNT), recipientOf(AddressNotes(unnamed, plain)))
+        assertEquals(groupAddress(address) to reasoned(YOUR_ACCOUNT), recipientOf(AddressNotes(unnamed, entry)))
+        assertEquals("Air 1 0" to YOUR_ACCOUNT, recipientOf(AddressNotes(account.copy(displayName = null), plain)))
+        // Transaction page.
+        assertEquals(setOf(key), addressLikeNamedOf(mapOf(key to unnamed)))
+        assertEquals(setOf(key), addressLikeNamedOf(mapOf(key to account)))
+        assertEquals(emptySet(), addressLikeNamedOf(mapOf(key to named.copy(autoName = "0x71C7656E 0"))))
+        // Activity rows.
+        val own = PairedAccount(index = 0, address = address, name = null, label = null, group = null)
+        val wallet = PairedWallet(id = "a", name = "0x71C7656E", fingerprint = 1L, createdAtMs = 1L, bitcoin = emptyList(), evmAccounts = listOf(own))
+        assertEquals(setOf(key), PortfolioReads.addressLikeParties(listOf(wallet)))
+        assertNull(PortfolioReads.partyNames(listOf(wallet))[key])
+        assertEquals(emptySet(), PortfolioReads.addressLikeParties(listOf(wallet.copy(name = "Air 1", autoNameBase = "Air 1"))))
+        // Receive: the wallet name is dropped for "Account", and the line says why.
+        val receiving = WalletAccount(
+            walletId = "a",
+            id = AccountId.of(Networks.evm(1), address),
+            index = 0,
+            networkName = "Ethereum",
+            coin = AccountCoin(symbol = "ETH", name = "Ether", network = NetworkId(Networks.evm(1), testnet = false)),
+            balance = null,
+        )
+        val shown = receiveAccountOf(receiving, listOf(wallet), mapOf(key to unnamed))
+        assertEquals(AccountFace.UNKNOWN.title, shown.name)
+        assertEquals(reasoned("No label"), accountDetail(shown))
+        val plainWallet = receiveAccountOf(receiving, listOf(wallet.copy(name = "Air 1", autoNameBase = "Air 1")), mapOf(key to account.copy(displayName = null)))
+        assertEquals("Air 1", plainWallet.name)
+        assertEquals("No label", accountDetail(plainWallet))
     }
 
     private companion object {

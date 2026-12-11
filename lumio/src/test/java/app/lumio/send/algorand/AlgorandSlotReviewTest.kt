@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lensly.app.isolated
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -50,7 +52,7 @@ class AlgorandSlotReviewTest {
 
     private val lena = "Lena Park"
     private val bob = "Bob"
-    private val review = algorandSlotReview(listOf(SLOT_SEND), mapOf(0 to AlgorandSlot.AttemptLanding.PENDING), ZoneOffset.UTC) { lena.takeIf { _ -> it == LENA } }
+    private val review = algorandSlotReview(listOf(SLOT_SEND), mapOf(0 to AlgorandSlot.AttemptLanding.PENDING), ZoneOffset.UTC, ::nameOf)
 
     @Test
     fun theCardNamesThePendingSendAndWhichCanConfirm() {
@@ -128,11 +130,11 @@ class AlgorandSlotReviewTest {
         assertEquals(review.card.title, algorandSlotReviewOf(reviewed, SLOT_SEND.sendId!!, ZoneOffset.UTC, ::nameOf)?.card?.title)
     }
 
-    private fun nameOf(address: String): String? = when (address) {
+    private fun nameOf(address: String): AddressNotes? = when (address) {
         LENA -> lena
         BOB -> bob
         else -> null
-    }
+    }?.let { AddressNotes(null, AddressBookEntry("entry-$it", address, it, null)) }
 
     private fun algorandPlan(): AlgorandSendPlan {
         val params = AlgorandSuggestedParams(genesisId = "testnet-v1.0", genesisHash = ByteArray(32) { 1 }, lastRound = 50_000_000L, feePerByte = 0L, minFee = 1_000L)
