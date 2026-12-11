@@ -161,14 +161,22 @@ internal fun PendingNonceUsedPage(nonce: Long, onClose: () -> Unit, backLabel: S
 
 /**
  * Pending Send once an attempt of the send is known to have confirmed, before the history holds which one: the send is no longer pending, so the page
- * shows no attempt as pending and offers no cancel. [whatHappened] says how Lumio knows. Close leaves.
+ * shows no attempt as pending and offers no cancel. [whatHappened] says how Lumio knows. Close leaves. An Algorand send whose last valid round has passed
+ * with no attempt known to have confirmed passes its own [body] and [whatYouCanDo] (#2764 T6).
  */
 @Composable
-internal fun PendingNoLongerPage(whatHappened: String, onClose: () -> Unit, backLabel: String, onLock: () -> Unit) {
+internal fun PendingNoLongerPage(
+    whatHappened: String,
+    onClose: () -> Unit,
+    backLabel: String,
+    onLock: () -> Unit,
+    body: String = EvmPendingSend.USED_BODY,
+    whatYouCanDo: String = EvmCancelCopy.USED_NEXT,
+) {
     SendOutcomePage(
         heading = EvmCancelCopy.USED_HEADING,
-        body = EvmPendingSend.USED_BODY,
-        notes = listOf("What Happened" to whatHappened, "What You Can Do" to EvmCancelCopy.USED_NEXT),
+        body = body,
+        notes = listOf("What Happened" to whatHappened, "What You Can Do" to whatYouCanDo),
         detail = null,
         primary = EvmPendingSend.CLOSE,
         onPrimary = onClose,

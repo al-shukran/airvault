@@ -38,7 +38,17 @@ import app.lumio.LocalSendStartKey
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.LumioVault
+import app.lumio.FIRST_TIME
+import app.lumio.PENDING_UNREADABLE
 import app.lumio.backLabel
+import app.lumio.headingWithRecipient
+import app.lumio.recipientOf
+import app.lumio.transactions.AlgorandPendingSend
+import app.lumio.transactions.AlgorandReplace
+import app.lumio.transactions.EvmReplace
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.ReplaceEditPage
+import app.lumio.ui.send.ReplaceReviewPage
 import app.lumio.chains.ChainHoldings
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AsaHolding
@@ -147,6 +157,9 @@ internal sealed interface AlgorandSendStep {
     data object ScanRecipient : AlgorandSendStep
 
     data object Amount : AlgorandSendStep
+
+    /** Replace Send (#2764 T6): the replacement of a pending send, prefilled from it, with its recipient and amount to change. */
+    data object ReplaceEdit : AlgorandSendStep
 
     class Review(val plan: AlgorandSendPlan) : AlgorandSendStep
 
@@ -271,6 +284,10 @@ private const val COIN_NOT_OFFERED = "This asset cannot be sent from here."
  * The Amount page's Network Fee row opens the Lease sheet (Decision 2026-12-10, #2797 OPEN-3) while a send of the account holds a lease it can take.
  * A send placed in a pending send's lease takes that send's lease and valid rounds, pays the cancel's fee (Decision 2026-12-10) and is stored as the
  * pending send's next attempt, of the kind REPLACE.
+ *
+ * With [replaceSendId] it is Replace Send of that pending send (#2764 T6; frames redit-algo, rreview-algo): it starts on Replace Send, prefilled from the
+ * send's last attempt that is not a cancel, and the replacement is always placed in that send's lease, at the cancel's fee. A send that confirmed, or
+ * whose last valid round has passed, is offered no replacement.
  */
 @Composable
 internal fun AlgorandSendRoute(
@@ -284,6 +301,7 @@ internal fun AlgorandSendRoute(
     startKey: String = AlgorandAssets.ALGO_KEY,
     readScheduler: Scheduler? = null,
     newRequestId: () -> ByteArray = ::newSendRequestId,
+    replaceSendId: String? = null,
 ) {
     LocalSendStartKey.current?.invoke("algorand", startKey)
     val app = LocalContext.current.applicationContext as LumioApp
@@ -310,7 +328,15 @@ internal fun AlgorandSendRoute(
     val fromName = accountName.label
     val scheduler = readScheduler ?: app.nativeSchedulerFor(session)
 
-    var step by remember { mutableStateOf<AlgorandSendStep>(if (optInAssetId == null) AlgorandSendStep.Recipient else AlgorandSendStep.Reading) }
+    var step by remember {
+        mutableStateOf(
+            when {
+                replaceSendId != null -> AlgorandSendStep.ReplaceEdit
+                optInAssetId == null -> AlgorandSendStep.Recipient
+                else -> AlgorandSendStep.Reading
+            },
+        )
+    }
     var recipient by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     // The coin the send moves, by its key: ALGO, or the ID of an asset. It is saved, so that a rotation keeps the owner's choice.
@@ -338,6 +364,11 @@ internal fun AlgorandSendRoute(
     var leaseSheet by remember { mutableStateOf(false) }
     // The attempts of the pending send the last review placed this send in, and where each stood at that review's read (#3320).
     var reviewedSlot by remember { mutableStateOf<Pair<List<SendAttempt>, Map<Int, AlgorandSlot.AttemptLanding>>?>(null) }
+    // Replace Send (#2764 T6): the attempts of the send it replaces, oldest first, why no replacement of it is offered once that is known, and whether
+    // the form has started from the send.
+    var replaceAttempts by remember { mutableStateOf<List<SendAttempt>?>(null) }
+    var replaceGone by remember { mutableStateOf<String?>(null) }
+    var replaceStart by rememberSaveable { mutableStateOf(false) }
     val slotAccount = AlgorandSlot.Account(network, address, signer, wallet.fingerprint, accountIndex)
 
     /**
@@ -356,7 +387,11 @@ internal fun AlgorandSendRoute(
     val to: ByteArray? = runCatching { AlgorandSend.recipientKey(recipient) }.getOrNull()
     val isAlgo = selected.assetId == null
     val leaseSend = leaseSends.firstOrNull { it.first().sendId == leaseSendId }
-    val values = algorandAmountValues(loaded, signer, to, amount, selected, leaseSend?.let { send -> loaded?.let { read -> to?.let { algorandSlotFee(send, slotAccount, read, it) } } })
+    // The pending send whose lease this send takes: the one Replace Send replaces, else the one chosen in the Lease sheet.
+    val slotSend = if (replaceSendId != null) replaceAttempts else leaseSend
+    // The send ID a plan in a pending send's lease is planned under: only such a plan is stored as that send's REPLACE attempt.
+    val slotSendId = replaceSendId ?: leaseSendId
+    val values = algorandAmountValues(loaded, signer, to, amount, selected, slotSend?.let { send -> loaded?.let { read -> to?.let { algorandSlotFee(send, slotAccount, read, it) } } })
     val feeEstimate = values.fee
     val maxUnits = values.max
     val amountError = amountError(amount, selected, maxUnits)
@@ -421,6 +456,71 @@ internal fun AlgorandSendRoute(
             .onFailure { notice = AlgorandSend.ownerWords(it, PREPARE_FAILED) }
     }
 
+    // Replace Send reads the send's attempts, the funds and the coins each time it opens, and where each attempt stands: a send that confirmed, or whose
+    // last valid round has passed, is offered no replacement. The form starts from the send's last attempt that is not a cancel. A failed read keeps
+    // the page, with the words why, so it never stays on "Reading the network".
+    LaunchedEffect(step == AlgorandSendStep.ReplaceEdit) {
+        val sendId = replaceSendId ?: return@LaunchedEffect
+        if (step != AlgorandSendStep.ReplaceEdit || replaceGone != null) return@LaunchedEffect
+        val read = withContext(Dispatchers.IO) {
+            runCatching { vault?.attempts?.attempts(sendId) }.getOrNull()?.filter { it.account == address && it.chain == TxStore.networkKey(network) }
+        }
+        val place = read?.let { runCatching { AlgorandReplace.baseOf(it) }.getOrNull() }
+        // An opt-in moves no amount, so nothing replaces it (its cancel is not offered either, #2797).
+        if (read == null || place == null || read[place].amount?.signum() != 1) {
+            replaceGone = PENDING_UNREADABLE
+            return@LaunchedEffect
+        }
+        replaceAttempts = read
+        if (!replaceStart) {
+            val base = read[place]
+            val asset = base.asset!!
+            recipient = base.recipient!!
+            selectedKey = asset.contract ?: AlgorandAssets.ALGO_KEY
+            amount = AlgorandAssets.text(base.amount!!, asset.decimals)
+            replaceStart = true
+        }
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val now = AlgorandSend.funds(scheduler, network, address)
+                val infos = AlgorandAssets.infoIds(now.holdings).associateWith { ChainHoldings.info(scheduler, network, it) }
+                // More than one attempt read as confirmed, which one lease cannot hold, is read as confirmed: no replacement is offered.
+                val confirmed = try {
+                    AlgorandCancel.anyConfirmed(read, AlgorandCancel.landingReads(scheduler, network, read))
+                } catch (e: IllegalStateException) {
+                    true
+                }
+                Triple(now, AlgorandAssets.choices(now.holdings, infos), confirmed)
+            }
+        }.onSuccess { (now, choices, confirmed) ->
+            when {
+                confirmed -> replaceGone = AlgorandCancel.CONFIRMED
+                AlgorandSend.expired(now.params.lastRound, AlgorandPendingSend.slotOf(read).lastValid.toULong()) -> replaceGone = AlgorandPendingSend.ROUND_PASSED
+                else -> {
+                    funds = now
+                    assets = choices
+                    notice = null
+                }
+            }
+        }.onFailure { if (it !is CancellationException) notice = AlgorandSend.ownerWords(it, READ_FAILED) }
+    }
+    // What the form held when a Change on Replace Send left it, so Back from the Recipient or Amount step leaves the replacement as it was.
+    var replaceKept by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun leaveReplace(next: AlgorandSendStep) {
+        replaceKept = recipient to amount
+        notice = null
+        if (next == AlgorandSendStep.Amount) amountOpens++
+        step = next
+    }
+    fun backToReplace() {
+        replaceKept?.let { (keptRecipient, keptAmount) ->
+            recipient = keptRecipient
+            amount = keptAmount
+        }
+        notice = null
+        step = AlgorandSendStep.ReplaceEdit
+    }
+
     /** Back to the start of the flow: the recipient of a send, or the Add asset page that an opt-in opened from. */
     fun backToStart() {
         notice = null
@@ -443,7 +543,7 @@ internal fun AlgorandSendRoute(
         val reviewed = amount
         // The send the page shows as chosen, so the plan pays the fee the page shows. A choice restored after the activity was recreated, that a failed
         // read of the stored attempts left unshown, plans a new lease.
-        val replaced = leaseSend?.first()?.sendId
+        val replaced = replaceSendId ?: leaseSend?.first()?.sendId
         busy = true
         notice = null
         reviewedSlot = null
@@ -453,13 +553,14 @@ internal fun AlgorandSendRoute(
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     // The chosen send's attempts are read from the store now, not from the Amount page's read.
-                    replacing = replaced?.let { vault.attempts.attempts(it) }
+                    replacing = replaced?.let { id -> vault.attempts.attempts(id).filter { it.account == address && it.chain == TxStore.networkKey(network) } }
                     reviewPlan(scheduler, network, address, asset, recipient, amount, wallet.fingerprint, accountIndex, signer, name, replacing)
                 }
             }
             busy = false
             outcome.onSuccess { read ->
                 reviewedSlot = replacing?.let { attempts -> read.slot?.let { attempts to it } }
+                if (replaceSendId != null) replacing?.let { replaceAttempts = it }
                 funds = read.funds
                 // The page's lease sends follow the same read, so a send the review found past its last valid round is no longer offered or chosen.
                 offerLeaseSends(leaseSends.flatten(), read.funds.params.lastRound)
@@ -472,6 +573,8 @@ internal fun AlgorandSendRoute(
                 onFailure = { error ->
                     notice = AlgorandSend.ownerWords(error, PREPARE_FAILED)
                     refusedAmount = reviewed
+                    // A replaced send with an attempt that confirmed is no longer pending: Replace Send shows why, and offers no replacement of it again.
+                    if (replaceSendId != null && error.message == AlgorandCancel.CONFIRMED) replaceGone = AlgorandCancel.CONFIRMED
                 },
             )
         }
@@ -492,7 +595,7 @@ internal fun AlgorandSendRoute(
         val requestId = newRequestId()
         // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. It is
         // planned from the read the send's plan used.
-        val cancel = algorandRequestCancel(plan, loaded, wallet.signsCancel, replaces = plan.sendId == leaseSendId)
+        val cancel = algorandRequestCancel(plan, loaded, wallet.signsCancel, replaces = plan.sendId == slotSendId)
         runCatching { AlgorandSend.requestParts(plan, requestId, cancel) }
             .onSuccess { parts ->
                 notice = null
@@ -546,7 +649,7 @@ internal fun AlgorandSendRoute(
                 onSuccess = { (paired, cancel) ->
                     val attempts = store.attempts
                     // A plan in a pending send's lease is planned under that send's ID, which a new send's random ID never is.
-                    val kind = if (current.plan.sendId == leaseSendId) AttemptKind.REPLACE else AttemptKind.SEND
+                    val kind = if (current.plan.sendId == slotSendId) AttemptKind.REPLACE else AttemptKind.SEND
                     val machine = algorandSubmit(scheduler, paired) { txid ->
                         attempts.recordAlgorandBroadcast(current.plan, selected, txid, kind, presigned = cancel)
                         store.txs.recordAlgorandPending(current.plan, selected, txid)
@@ -590,10 +693,17 @@ internal fun AlgorandSendRoute(
 
     BackHandler {
         when (val current = step) {
-            AlgorandSendStep.Recipient, AlgorandSendStep.Reading -> navController.popBackStack()
+            AlgorandSendStep.Recipient -> if (replaceSendId != null) backToReplace() else navController.popBackStack()
+            AlgorandSendStep.Reading -> navController.popBackStack()
             AlgorandSendStep.ScanRecipient -> step = AlgorandSendStep.Recipient
-            AlgorandSendStep.Amount -> step = AlgorandSendStep.Recipient
-            is AlgorandSendStep.Review -> backToStart()
+            AlgorandSendStep.Amount -> if (replaceSendId != null) backToReplace() else step = AlgorandSendStep.Recipient
+            AlgorandSendStep.ReplaceEdit -> navController.popBackStack()
+            is AlgorandSendStep.Review -> if (replaceSendId != null) {
+                notice = null
+                step = AlgorandSendStep.ReplaceEdit
+            } else {
+                backToStart()
+            }
             is AlgorandSendStep.Request -> {
                 notice = null
                 step = AlgorandSendStep.Review(current.plan)
@@ -644,12 +754,16 @@ internal fun AlgorandSendRoute(
                     step = AlgorandSendStep.ScanRecipient
                 },
                 onContinue = {
-                    amountOpens++
-                    step = AlgorandSendStep.Amount
+                    if (replaceSendId != null) {
+                        step = AlgorandSendStep.ReplaceEdit
+                    } else {
+                        amountOpens++
+                        step = AlgorandSendStep.Amount
+                    }
                 },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { navController.popBackStack() },
+                onBack = { if (replaceSendId != null) backToReplace() else navController.popBackStack() },
                 onLock = onLock,
             )
         }
@@ -684,14 +798,23 @@ internal fun AlgorandSendRoute(
                 },
                 networkName = networkLabel,
                 feeText = if (isAlgo) fee?.let { AlgorandFormat.amount(it) } ?: "Reading the network" else "Shown on review",
-                onFee = if (leaseSends.isNotEmpty() && loaded != null) { { leaseSheet = true } } else null,
+                // Replace Send keeps the send's lease, so its Amount step offers no other.
+                onFee = if (replaceSendId == null && leaseSends.isNotEmpty() && loaded != null) { { leaseSheet = true } } else null,
                 note = keep?.let { "$it ALGO stays reserved" },
                 canReview = canReview,
-                onReview = ::review,
+                // In Replace Send the Amount step is one of its Changes, so it goes back to Replace Send, which reviews the replacement.
+                onReview = {
+                    if (replaceSendId != null) {
+                        notice = null
+                        step = AlgorandSendStep.ReplaceEdit
+                    } else {
+                        review()
+                    }
+                },
                 onChangeRecipient = { changeRecipient = true },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { step = AlgorandSendStep.Recipient },
+                onBack = { if (replaceSendId != null) backToReplace() else step = AlgorandSendStep.Recipient },
                 onLock = onLock,
             )
             if (assets.size > 1) {
@@ -732,7 +855,119 @@ internal fun AlgorandSendRoute(
                 )
             }
         }
-        is AlgorandSendStep.Review -> {
+        AlgorandSendStep.ReplaceEdit -> {
+            val sendAttempts = replaceAttempts
+            val notes = remember(recipient, own, wallet.addressBook) { addressNotesOf(recipient, ALGORAND_FAMILY, own, wallet.addressBook) }
+            val ready = replaceGone == null && replaceStart && coinOffered && sendAttempts != null && loaded != null
+            // The page shows the replacement only in the send's own lease and rounds, at the fee it is planned with: the cancel's (Decision 2026-12-10).
+            val view = if (ready && sendAttempts != null && loaded != null) {
+                runCatching {
+                    val units = AlgorandAssets.units(amount, selected.decimals, selected.symbol)
+                    val key = AlgorandSend.recipientKey(recipient)
+                    val (name, line) = recipientOf(notes)
+                    val shown = AlgorandReplace.Replacement(
+                        recipient = recipient,
+                        amount = units,
+                        symbol = selected.symbol,
+                        decimals = selected.decimals,
+                        assetId = selected.assetId?.toString(),
+                        fee = algorandReplaceFee(sendAttempts, slotAccount, loaded, selected, key, units),
+                        slot = AlgorandPendingSend.slotOf(sendAttempts),
+                    )
+                    AlgorandReplace.viewOf(sendAttempts, shown, networkLabel, review = false, name, line, AlgorandPendingSend.rowsOf(sendAttempts))
+                }.getOrNull()
+            } else {
+                null
+            }
+            if (view == null) {
+                SendReadingPage(
+                    title = EvmReplace.TITLE,
+                    // A replacement the page cannot show, once everything is read, is said, so the page never stays on "Reading the network".
+                    notice = replaceGone ?: notice ?: when {
+                        ready -> PENDING_UNREADABLE
+                        replaceStart && funds != null && !coinOffered -> COIN_NOT_OFFERED
+                        else -> null
+                    },
+                    backLabel = backLabel,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                )
+            } else {
+                ReplaceEditPage(
+                    view = view,
+                    onChangeRecipient = { changeRecipient = true },
+                    onChangeAmount = { leaveReplace(AlgorandSendStep.Amount) },
+                    // Algorand has no fee sheet: the replacement pays the cancel's fee (#2797), so the fee offers no Change.
+                    onChangeFee = null,
+                    onReview = ::review,
+                    canReview = !busy,
+                    onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(network, txid)) },
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                    notice = notice,
+                )
+            }
+            if (changeRecipient) {
+                SendChangeRecipientDialog(
+                    keepLabel = nameOrAddress(notes, recipient),
+                    onChange = {
+                        changeRecipient = false
+                        leaveReplace(AlgorandSendStep.Recipient)
+                        recipient = ""
+                    },
+                    onKeep = { changeRecipient = false },
+                )
+            }
+        }
+        is AlgorandSendStep.Review -> if (replaceSendId != null) {
+            val notes = remember(current.plan.toAddress, own, wallet.addressBook) {
+                addressNotesOf(current.plan.toAddress, ALGORAND_FAMILY, own, wallet.addressBook)
+            }
+            val balance = loaded?.balance
+            var feeTickedFor by remember { mutableStateOf<AlgorandSendPlan?>(null) }
+            val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
+            val canShow = balance != null && feeRow?.ticked != false
+            val sendAttempts = replaceAttempts
+            val view = remember(current.plan, sendAttempts, notes) {
+                sendAttempts?.let { attempts ->
+                    runCatching {
+                        val (name, line) = recipientOf(notes)
+                        AlgorandReplace.viewOf(attempts, algorandReplacementOf(current.plan, selected), networkLabel, review = true, name, line, AlgorandPendingSend.rowsOf(attempts))
+                    }.getOrNull()
+                }
+            }
+            if (view == null) {
+                SendReadingPage(
+                    title = EvmReplace.REVIEW_TITLE,
+                    notice = PENDING_UNREADABLE,
+                    backLabel = backLabel,
+                    onBack = { step = AlgorandSendStep.ReplaceEdit },
+                    onLock = onLock,
+                )
+            } else {
+                val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, current.plan.toAddress)
+                val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
+                ReplaceReviewPage(
+                    view = view,
+                    heading = headingWithRecipient(view.heading, name),
+                    warnings = firstTime + lookalikeWarnings(notes),
+                    confirms = listOfNotNull(feeRow),
+                    canShow = canShow,
+                    onShow = { if (canShow) confirm(current.plan) },
+                    onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(network, txid)) },
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = {
+                        notice = null
+                        step = AlgorandSendStep.ReplaceEdit
+                    },
+                    onLock = onLock,
+                    notice = notice,
+                )
+            }
+        } else {
             val optIn = current.plan is AsaSendPlan && current.plan.isOptIn
             val notes = remember(optIn, current.plan.toAddress, own, wallet.addressBook) {
                 if (optIn) null else addressNotesOf(current.plan.toAddress, ALGORAND_FAMILY, own, wallet.addressBook)
@@ -780,7 +1015,9 @@ internal fun AlgorandSendRoute(
         is AlgorandSendStep.Request -> SendShowPage(
             parts = current.parts,
             onNext = { startScan(current) },
-            onCancel = { step = AlgorandSendStep.Declined(current.plan) },
+            // Replace Send leaves the code for its review: the send it replaces stays pending, so nothing is declined.
+            onCancel = { step = if (replaceSendId != null) AlgorandSendStep.Review(current.plan) else AlgorandSendStep.Declined(current.plan) },
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             offline = offline,
             onBack = {
@@ -794,7 +1031,8 @@ internal fun AlgorandSendRoute(
             notice = scanNotice,
             onText = { text -> onSignatureText(current, text) },
             onBack = { step = AlgorandSendStep.Request(current.plan, current.requestId, current.parts, current.cancel) },
-            onCancel = { step = AlgorandSendStep.Declined(current.plan) },
+            onCancel = { step = if (replaceSendId != null) AlgorandSendStep.Review(current.plan) else AlgorandSendStep.Declined(current.plan) },
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             onLock = onLock,
         )
@@ -836,6 +1074,8 @@ internal fun AlgorandSendRoute(
             offline = offline,
             onLock = onLock,
             onCancel = { algorandCancelRouteOf(walletId, account, current.plan)?.let { navController.navigate(it) } },
+            // A send placed in a pending send's lease is planned under that send's ID, so Pending Send opens under the plan's ID (#2764 T6).
+            onPendingSend = algorandPendingRouteOf(walletId, account, current.plan)?.let { route -> { navController.navigate(route) } },
             droppedWords = if (current.plan is AsaSendPlan && current.plan.isOptIn) DroppedSend.OPT_IN else DroppedSend.SEND,
         )
     }
@@ -847,6 +1087,42 @@ internal fun AlgorandSendRoute(
  */
 internal fun algorandCancelRouteOf(walletId: String, account: AccountId, plan: AlgorandSendPlan): String? =
     if (plan is AsaSendPlan && plan.isOptIn) null else LumioRoute.algorandCancel(walletId, account, plan.sendId)
+
+/**
+ * The route that the Pending Send row of the sent screen of [plan] opens: Pending Send of its send, from [account] of the wallet [walletId] (#2764 T6).
+ * Null for an opt-in, which moves no amount and has no cancel or replacement.
+ */
+internal fun algorandPendingRouteOf(walletId: String, account: AccountId, plan: AlgorandSendPlan): String? =
+    if (plan is AsaSendPlan && plan.isOptIn) null else LumioRoute.algorandPendingSend(walletId, account, plan.sendId)
+
+/** What Replace Send shows of [plan], a send of [shown] placed in a pending send's lease: its recipient, amount, fee, lease and rounds. */
+internal fun algorandReplacementOf(plan: AlgorandSendPlan, shown: AlgorandAsset): AlgorandReplace.Replacement = AlgorandReplace.Replacement(
+    recipient = plan.toAddress,
+    amount = plan.amount,
+    symbol = shown.symbol,
+    decimals = shown.decimals,
+    assetId = (plan as? AsaSendPlan)?.assetId?.toString(),
+    fee = plan.fee,
+    slot = AlgorandSend.attemptSlot(plan),
+)
+
+/**
+ * The fee Replace Send shows for a send of [units] of [asset] to [to] from [account], placed in the lease of the pending send whose broadcasts are
+ * [send], at [funds]: the fee [algorandReplacePlan] plans it with, the cancel's fee raised to the network's fee for its own size. Throws
+ * IllegalArgumentException when the lease cannot be taken.
+ */
+internal fun algorandReplaceFee(
+    send: List<SendAttempt>,
+    account: AlgorandSlot.Account,
+    funds: AlgorandFunds,
+    asset: AlgorandAsset,
+    to: ByteArray,
+    units: BigInteger,
+): BigInteger {
+    // The recipient's opt-in is read at review; it does not change the transfer's size, so the fee is the same either way.
+    val slotAsset = asset.assetId?.let { id -> AlgorandSlot.Asset(id, asset.held ?: BigInteger.ZERO, recipientOptedIn = true) }
+    return AlgorandSlot.replaceFeeOf(send, account, funds, to, units, slotAsset, ReplacementFee.algorandCancelFee(funds.params.minFee, send))
+}
 
 /**
  * The wallet of the send and the place of its account in that wallet, read from the [wallets] the vault holds. Null when the wallet is not there or holds
