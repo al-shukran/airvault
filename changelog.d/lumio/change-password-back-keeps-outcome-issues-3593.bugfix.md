@@ -1,0 +1,1 @@
+Pressing Back while Change Password or Duress Password checks the current password or makes the change no longer leaves the page and drops the result: the change finishes and its result is shown afterwards.
