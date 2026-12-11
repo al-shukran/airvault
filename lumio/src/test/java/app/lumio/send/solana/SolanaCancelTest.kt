@@ -4,8 +4,12 @@ import app.airvault.chains.solana.signer.SolanaCancelShape
 import app.airvault.chains.solana.signer.SolanaInstruction
 import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.core.model.AddressGroups
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.components.groupAddress
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.rpc.JsonRpc
@@ -215,6 +219,16 @@ class SolanaCancelTest {
         assertEquals(SolanaCancel.LOW_BALANCE, SolanaCancel.notice(low, FALLBACK))
         assertEquals(NONCE_UNUSABLE, SolanaCancel.notice(IllegalArgumentException(NONCE_UNUSABLE), FALLBACK))
         assertEquals(FALLBACK, SolanaCancel.notice(IllegalStateException(SolanaCancel.NONCE_USED), FALLBACK))
+    }
+
+    /** A recipient whose only name looks like part of an address: the review's recipient line names its address alone and says why (#3437). */
+    @Test
+    fun aRecipientWhoseOnlyNameLooksLikeAnAddressIsNamedByItsAddressAndTheReviewSaysWhy() {
+        val sent = send(first, 2_400_000_000_000L)
+        val attempts = listOf(attemptOf(sent, 0, AttemptKind.SEND, sent.sendId, 1L))
+        val notes = AddressNotes(null, AddressBookEntry("entry", sent.recipientAddress, "0x71C7656EC7ab88b098defB751B7401B5f6d8976F", null))
+        val copy = SolanaCancel.copyOf(cancelOf(attempts), attempts, SendAccountName("Sol 0", "Sol 0"), notes, "Solana Devnet")
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(copy.recipient)}", copy.sendTo)
     }
 
     private companion object {

@@ -1,5 +1,6 @@
 package app.lumio.send.solana
 
+import app.lensly.app.AddressNotes
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.solana.SolanaTransaction
@@ -20,6 +21,8 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
 import app.lumio.groupedAmount
+import app.lumio.nameDroppedAsAddressLike
+import app.lumio.notesName
 import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
@@ -269,7 +272,7 @@ object SolanaCancel {
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient
-     * and fee, the nonce account, and the cancel's fee. [own] names the sending account, [recipientName] the recipient, null when nothing names it, and
+     * and fee, the nonce account, and the cancel's fee. [own] names the sending account, [recipientNotes] what the device and the Address Book say of the recipient ([app.lumio.notesName], [app.lumio.nameDroppedAsAddressLike]), null when nothing names it, and
      * [network] the network. [signedAtMs] is when Lumio read Lensly's reply for the cancel Lensly signed with the send (#2806), else null. Throws
      * IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
@@ -277,7 +280,7 @@ object SolanaCancel {
         cancel: SolanaSendPlan,
         attempts: List<SendAttempt>,
         own: SendAccountName,
-        recipientName: String?,
+        recipientNotes: AddressNotes?,
         network: String,
         signedAtMs: Long? = null,
     ): SolanaCancelCopy {
@@ -292,7 +295,7 @@ object SolanaCancel {
             attempt = send.index + 1,
             sendFeeText = solText(send.plannedFee + BigInteger.valueOf(sendPriority)),
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
-            recipientName = recipientName,
+            recipientName = recipientNotes?.let(::notesName)?.takeIf { it.isNotEmpty() },
             ownName = own.label,
             ownAddress = cancel.recipientAddress,
             nonceAccount = Base58.encode(SolanaNonce.accountOf(cancel.account.key)),
@@ -304,6 +307,7 @@ object SolanaCancel {
             signedAt = signedAtMs?.let { clockOf(it) },
             othersStopped = othersStopped(attempts),
             pending = attempts.size,
+            nameDropped = nameDroppedAsAddressLike(recipientNotes),
         )
     }
 

@@ -40,7 +40,6 @@ import app.lumio.keepRefusedCancel
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
-import app.lumio.notesName
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.send.SubmitMachine
@@ -145,14 +144,13 @@ internal fun AlgorandCancelRoute(
                 val cancel = AlgorandCancel.build(attempts, slotAccount, funds, reads)
                 val recipient = AlgorandCancel.sendOf(attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, ALGORAND_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
-                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
                 val own = sendAccountNameOf(wallet, wallet.algorandNames, index)
-                val copyOf = { plan: AlgorandPaymentPlan -> AlgorandCancel.copyOf(plan, attempts, own, recipientName, networkLabel) }
+                val copyOf = { plan: AlgorandPaymentPlan -> AlgorandCancel.copyOf(plan, attempts, own, notes, networkLabel) }
                 copyOf(cancel)
                 // The cancel Lensly signed with the send (#2806), when Lumio uses it; build has checked that no attempt confirmed.
                 val stored = AlgorandCancel.stored(attempts, slotAccount, funds)
                 val storedCopy = stored?.let {
-                    runCatching { AlgorandCancel.copyOf(it.plan, attempts, own, recipientName, networkLabel, it.signedAtMs) }.getOrNull()
+                    runCatching { AlgorandCancel.copyOf(it.plan, attempts, own, notes, networkLabel, it.signedAtMs) }.getOrNull()
                 }
                 AlgorandCancelLoad.Ready(
                     cancel = cancel,

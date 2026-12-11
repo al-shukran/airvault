@@ -19,6 +19,7 @@ import androidx.navigation.NavHostController
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
+import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressKeyOf
@@ -231,11 +232,10 @@ internal fun CancelRoute(
                 val ownLine = ready.accounts[addressKeyOf(ready.from)]?.placeMark()?.let { "$fromName $it" } ?: fromName
                 val send = attempts.first { it.kind == AttemptKind.SEND }
                 val notes = addressNotesOf(send.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook)
-                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, recipientName, pending = pending, othersStopped = othersStopped) }
+                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, notes, pending = pending, othersStopped = othersStopped) }
                 copyOf(cancel)
                 val stored = loaded.stored
-                val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake, pending, othersStopped) }
+                val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, notes, it.signedAtMs, loaded.blocksTake, pending, othersStopped) }
                 CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts, loaded.refused)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
@@ -303,7 +303,8 @@ internal fun CancelRoute(
 
 /**
  * The words of the cancel [cancel] of the send whose first attempt is [send]: the send's amount, recipient and fee, and the cancel's fee, against the
- * send's. [fromName] names the sending account, and [ownLine] adds its place. [recipientName] names the recipient, null when nothing names it. For the
+ * send's. [fromName] names the sending account, and [ownLine] adds its place. [recipientNotes] is what the device and the Address Book say of the recipient
+ * ([notesName], [nameDroppedAsAddressLike]), null when nothing names it. For the
  * cancel Lensly signed with the send (#2806), [signedAtMs] is when Lumio read Lensly's reply, and [blocksTake] what blocks take per gas now, which marks
  * its fee low when above its cap ([EvmCancel.isLow]). [pending] is the number of transactions already sent at the send's nonce ([EvmCancel.atNonce]).
  * [othersStopped] says the send has more than one attempt that is not a cancel ([app.lumio.send.cancel.othersStopped]).
@@ -314,7 +315,7 @@ internal fun evmCancelCopyOf(
     send: SendAttempt,
     fromName: String,
     ownLine: String,
-    recipientName: String?,
+    recipientNotes: AddressNotes?,
     signedAtMs: Long? = null,
     blocksTake: BigInteger? = null,
     pending: Int = 1,
@@ -332,7 +333,7 @@ internal fun evmCancelCopyOf(
         sendMaxFee = EvmFormat.amount(send.plannedFee, chain.decimals, chain.symbol),
         sendGwei = EvmAdvanced.gwei(sendCap),
         recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
-        recipientName = recipientName,
+        recipientName = recipientNotes?.let(::notesName)?.takeIf { it.isNotEmpty() },
         nonce = cancel.nonce,
         ownName = fromName,
         ownLine = ownLine,
@@ -345,6 +346,7 @@ internal fun evmCancelCopyOf(
         blocksGwei = blocksTake?.takeIf { signedAtMs != null && EvmCancel.isLow(cancel, it) }?.let(EvmAdvanced::gwei),
         pending = pending,
         othersStopped = othersStopped,
+        nameDropped = nameDroppedAsAddressLike(recipientNotes),
     )
 }
 

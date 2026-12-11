@@ -25,6 +25,7 @@ import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.placeMark
+import app.lensly.app.withAddressLikeReason
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaTokenAccounts
 import app.lensly.core.wallet.toHex
@@ -61,6 +62,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
 import app.lumio.lookalikeWarnings
+import app.lumio.nameDroppedAsAddressLike
 import app.lumio.nameOrAddress
 import app.lumio.nameWithEnds
 import app.lumio.notesName
@@ -649,8 +651,9 @@ internal fun SolanaSendRoute(
             )
             val pending = remember(reused, own, addressBook) {
                 reused?.let { attempt ->
-                    val name = attempt.recipient?.let { addressNotesOf(it, SOLANA_FAMILY, own, addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                    PendingNonceRow(pendingNonceLine(attempt, name, ZoneId.systemDefault()))
+                    val notes = attempt.recipient?.let { addressNotesOf(it, SOLANA_FAMILY, own, addressBook) }
+                    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                    PendingNonceRow(pendingNonceLine(attempt, name, ZoneId.systemDefault(), nameDroppedAsAddressLike(notes)))
                 }
             }
             SolanaFeeSheet(
@@ -919,16 +922,17 @@ private fun assetDetail(asset: SolanaSendAsset): String {
 
 /**
  * The line of a pending send in the fee sheet's Nonce section: its amount and asset, to [name] or else the short form of its recipient, and the time it was
- * sent in [zone], as "12.5 SOL to Lena Park · sent 14:02". A part the attempt does not hold, as one stored before it kept them, is left out.
+ * sent in [zone], as "12.5 SOL to Lena Park · sent 14:02". A part the attempt does not hold, as one stored before it kept them, is left out. When the
+ * recipient's only name looks like part of an address ([nameDropped], [nameDroppedAsAddressLike]), the line's first line says why (#3437).
  */
-internal fun pendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId): String {
+internal fun pendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId, nameDropped: Boolean = false): String {
     val sent = "sent ${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}"
     val amount = attempt.amount
     val asset = attempt.asset
     val what = if (amount != null && asset != null) "${SolanaAssets.text(amount, asset.decimals)} ${asset.symbol}" else null
     val to = attempt.recipient?.let { "to ${name?.let(::isolated) ?: AddressGroups.compact(it)}" }
     val head = listOfNotNull(what, to).joinToString(" ")
-    return if (head.isEmpty()) sent else "$head · $sent"
+    return withAddressLikeReason(if (head.isEmpty()) sent else "$head · $sent", nameDropped)
 }
 
 private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)

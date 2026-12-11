@@ -20,6 +20,7 @@ import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
@@ -700,8 +701,9 @@ internal fun BtcSendRoute(
             )
             val pendingRow = remember(replaceable, replaceMinRate, own, addressBook) {
                 replaceable?.let { attempt ->
-                    val name = attempt.recipient?.let { addressNotesOf(it, BITCOIN_FAMILY, own, addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                    PendingCoinsRow(pendingCoinsLine(attempt, name, ZoneId.systemDefault()), replaceMinRate)
+                    val notes = attempt.recipient?.let { addressNotesOf(it, BITCOIN_FAMILY, own, addressBook) }
+                    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                    PendingCoinsRow(pendingCoinsLine(attempt, name, ZoneId.systemDefault(), nameDroppedAsAddressLike(notes)), replaceMinRate)
                 }
             }
             // The field's text when the fee sheet opened. A close that applies the same text is no change, so the network's estimate can still replace it (#3101).
@@ -1172,8 +1174,11 @@ internal fun replacedAtReview(replaceTxid: String?, pool: BtcSpendable, stored: 
  * The line of a pending send in the fee sheet's Coins section: its amount, to [name] or else its whole recipient address in groups of four in the address
  * face, the time it was sent in [zone], and its fee rate, as "0.73 BTC to bc1q xy2k … lh · sent 14:02 · fee 3 sat/vB". The rate is the planned fee over
  * the vsize in tenths of a sat/vB, rounded up as [effectiveRateTenths] rounds it, and written without ".0". A part the attempt does not hold is left out.
+ * When the recipient's only name looks like part of an address ([nameDropped], [nameDroppedAsAddressLike]), the line's first line says why (#3437).
  */
-internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId): AnnotatedString = buildAnnotatedString {
+internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId, nameDropped: Boolean = false): AnnotatedString = buildAnnotatedString {
+    if (nameDropped) append("$ADDRESS_LIKE_NAME_REASON\n")
+    val head = length
     val what = attempt.amount?.let { btcText(it.longValueExact()) }
     val recipient = attempt.recipient
     what?.let(::append)
@@ -1186,7 +1191,7 @@ internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId)
             withStyle(PENDING_ADDRESS_STYLE) { append(AddressGroups.group(recipient)) }
         }
     }
-    if (length > 0) append(" · ")
+    if (length > head) append(" · ")
     append("sent$KEEP${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}")
     val vsize = (attempt.feeDetail as? AttemptFeeDetail.Bitcoin)?.vsize
     if (vsize != null && vsize > 0) {

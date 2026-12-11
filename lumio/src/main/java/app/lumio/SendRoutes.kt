@@ -650,8 +650,9 @@ internal fun SendRoute(
             val inUse = remember(attempts, fee.suggested, ready.accounts, ready.wallet.addressBook) {
                 fee.suggested?.let { suggested ->
                     val pending = pendingNonceAttempts(attempts, evmNetwork(suggested.chain), suggested.confirmedNonce, suggested.nonce).map { (nonce, attempt) ->
-                        val name = attempt.recipient?.let { notesFor(it, ready.accounts, ready.wallet.addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                        PendingNonce(nonce, evmPendingNonceLine(attempt, name, ZoneId.systemDefault()))
+                        val notes = attempt.recipient?.let { notesFor(it, ready.accounts, ready.wallet.addressBook) }
+                        val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                        PendingNonce(nonce, evmPendingNonceLine(attempt, name, ZoneId.systemDefault(), nameDroppedAsAddressLike(notes)))
                     }
                     NoncesInUse(accountLabelOf(ready, fromName), pending)
                 }
@@ -931,9 +932,10 @@ private fun attemptsFrom(attempts: List<SendAttempt>, network: NetworkId, confir
 
 /**
  * The line of a pending send in the fee sheet's list of nonces in use, as the approved frame us-sheet-eth writes it: "1,000 USDC to Bob · sent 14:02 ·
- * max fee 2.4 gwei". [name] is the recipient's name, else the short form of its address stands. A part the attempt did not keep is left out.
+ * max fee 2.4 gwei". [name] is the recipient's name, else the short form of its address stands. A part the attempt did not keep is left out. When the
+ * recipient's only name looks like part of an address ([nameDropped], [nameDroppedAsAddressLike]), the line's first line says why (#3437).
  */
-internal fun evmPendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId): String {
+internal fun evmPendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId, nameDropped: Boolean = false): String {
     val amount = attempt.amount
     val asset = attempt.asset
     val what = if (amount != null && asset != null) "${groupedDigits(Amounts.format(amount, asset.decimals))} ${asset.symbol}" else null
@@ -941,7 +943,7 @@ internal fun evmPendingNonceLine(attempt: SendAttempt, name: String?, zone: Zone
     val head = listOfNotNull(what, to).joinToString(" ").takeIf { it.isNotEmpty() }
     val sent = "sent ${SENT_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}"
     val fee = attempt.maxFeePerGas?.let { "max fee ${EvmAdvanced.gwei(it)} gwei" }
-    return listOfNotNull(head, sent, fee).joinToString(" · ")
+    return withAddressLikeReason(listOfNotNull(head, sent, fee).joinToString(" · "), nameDropped)
 }
 
 /** [exact], a plain decimal amount, with its whole part in groups of three, as the frame writes "1,000 USDC". Every digit stays. */
@@ -956,6 +958,15 @@ private val SENT_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm",
 /** The name of an address as a title: its Address Book name, else its account's name, as plain text. Empty when neither gives one. */
 internal fun notesName(notes: AddressNotes): String =
     plainNameOrNull(notes.entry?.name) ?: notes.internal?.plainName().orEmpty()
+
+/**
+ * Whether [notes] name the address only by names that look like part of an address ([isAddressLikeName]): [notesName] gives none, and the entry's name,
+ * the account's Display Name or its Auto-Name was dropped for that. A line that names the recipient then shows its address alone and says why (#3437);
+ * a line that shows another plain name in place of the dropped one does not.
+ */
+internal fun nameDroppedAsAddressLike(notes: AddressNotes?): Boolean =
+    notes != null && notesName(notes).isEmpty() &&
+        (isAddressLikeName(notes.entry?.name) || isAddressLikeName(notes.internal?.displayName) || isAddressLikeName(notes.internal?.autoName))
 
 /** The title of [address]: its name when [notes] give one, else the address in groups. The address is in full on the page, never replaced. */
 internal fun nameOrAddress(notes: AddressNotes?, address: String): String =

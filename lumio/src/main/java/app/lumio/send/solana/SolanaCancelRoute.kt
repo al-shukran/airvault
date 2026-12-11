@@ -38,7 +38,6 @@ import app.lumio.keepRefusedCancel
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
-import app.lumio.notesName
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.send.SubmitMachine
@@ -146,14 +145,13 @@ internal fun SolanaCancelRoute(
                 val cancel = planAt(true, price)
                 val recipient = SolanaCancel.sendOf(attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, SOLANA_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
-                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
                 val own = sendAccountNameOf(wallet, wallet.solanaNames, from.index)
-                val copyOf = { plan: SolanaSendPlan -> SolanaCancel.copyOf(plan, attempts, own, recipientName, solanaNetworkName(network)) }
+                val copyOf = { plan: SolanaSendPlan -> SolanaCancel.copyOf(plan, attempts, own, notes, solanaNetworkName(network)) }
                 copyOf(cancel)
                 // The cancel Lensly signed with the send (#2806), when Lumio uses it; the plan above has checked the nonce and the balance it needs.
                 val stored = SolanaCancel.stored(network, from, attempts, heldNonce)
                 val storedCopy = stored?.let {
-                    runCatching { SolanaCancel.copyOf(it.send.plan, attempts, own, recipientName, solanaNetworkName(network), it.signedAtMs) }.getOrNull()
+                    runCatching { SolanaCancel.copyOf(it.send.plan, attempts, own, notes, solanaNetworkName(network), it.signedAtMs) }.getOrNull()
                 }
                 SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts, stored.takeIf { storedCopy != null }, storedCopy, price, refused)
             }.getOrElse { error -> SolanaCancelLoad.Failed(SolanaCancel.notice(error, PREPARE_FAILED)) }
