@@ -20,14 +20,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,12 +42,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,28 +76,31 @@ import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
 import app.lensly.app.WalletStore
+import app.lensly.app.visualIdentity
 import app.lensly.core.registry.WalletEntry
 import app.lensly.ui.components.AddressIcon
-import app.lensly.ui.components.BannerTone
-import app.lensly.ui.components.InlineBanner
+import app.lensly.ui.components.KitIcons
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.LoadingState
 import app.lensly.ui.components.LumioTextAction
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.components.PillChip
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.PasswordBuffer
-import app.lensly.ui.home.WalletCard
+import app.lensly.ui.home.WALLET_CARD_TAG
+import app.lensly.ui.home.accountCountLabel
 import app.lensly.ui.navigation.HiddenRoute
 import app.lensly.ui.navigation.LenslyRoute
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.navigation.rememberWalletListing
+import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.qr.AnimatedQr
-import app.lensly.ui.theme.LenslyPillShape
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
 import kotlinx.coroutines.Dispatchers
@@ -442,15 +455,17 @@ internal fun PairWizardScreen(
         title = PAIR_TITLE,
         modifier = modifier,
         onBack = onBack,
-        // The code takes the space that is left, so it stays whole on a small screen.
-        scrollable = step != PairStep.CODE,
+        // Every step scrolls under its step line, the code too, as the approved frames draw them.
+        scrollable = true,
         bottomAction = action,
+        gutter = ClearAirSpacing.gutter,
+        actionTop = ClearAirSpacing.xs,
     ) {
         PairStepIndicator(step = step)
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.sm))
         AnimatedContent(
             targetState = step,
-            modifier = (if (step == PairStep.CODE) Modifier.weight(1f) else Modifier).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             transitionSpec = {
                 val forward = targetState > initialState
                 val enter = fadeIn(tween(STEP_ENTER_MS)) +
@@ -461,7 +476,7 @@ internal fun PairWizardScreen(
             },
             label = "pair-step",
         ) { shown ->
-            Column(modifier = if (shown == PairStep.CODE) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 when (shown) {
                     PairStep.WALLET -> WalletStep(wallets = wallets, profiles = profiles, accounts = accounts, onPick = onPickWallet)
                     PairStep.APP ->
@@ -484,34 +499,76 @@ internal fun PairWizardScreen(
                 }
             }
         }
+        Spacer(Modifier.height(ClearAirSpacing.md))
     }
 }
 
-/** Four segments, one per step. The segments up to the current step fill, and the fill animates as the owner moves on. */
+/** Four segments, one per step, then "STEP N OF 4" under them. The segments up to the current step fill, and the fill animates as the owner moves on. */
 @Composable
 private fun PairStepIndicator(step: PairStep) {
+    val colors = MaterialTheme.colorScheme
+    val hairline = LocalLenslyClearPalette.current?.hairline ?: colors.outlineVariant
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(SEGMENT_GAP)) {
             PairStep.entries.forEach { segment ->
                 val colour by animateColorAsState(
-                    targetValue = if (segment <= step) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                    targetValue = if (segment <= step) colors.onSurface else hairline,
                     label = "pair-segment",
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(4.dp)
-                        .clip(LenslyPillShape)
+                        .height(SEGMENT_HEIGHT)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(colour),
                 )
             }
         }
-        Spacer(Modifier.height(LenslySpacing.xs))
+        Spacer(Modifier.height(ClearAirSpacing.xs))
         WalletEyebrow("Step ${step.ordinal + 1} of ${PairStep.entries.size}")
     }
 }
 
-/** Step one: the wallet to pair. Each wallet is a card, and a tap chooses it. */
+/** The lead line of a step: running text in the secondary ink. */
+@Composable
+private fun Lead(text: String) {
+    Text(text = text, style = ClearAirType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** The colour of the hairlines and of the edge of a tag: the hairline of the Lensly look. */
+@Composable
+private fun hairlineColour(): Color = LocalLenslyClearPalette.current?.hairline ?: MaterialTheme.colorScheme.outlineVariant
+
+/** A line under the top of a row, which starts [inset] in from the row's start and ends at its end. */
+private fun Modifier.hairlineAbove(colour: Color, inset: Dp, visible: Boolean): Modifier = if (!visible) this else drawBehind {
+    drawLine(colour, Offset(inset.toPx(), 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+}
+
+/** A tag: a 6 dp outline around a caption, in [colour] and with an edge of [edge]. */
+@Composable
+private fun Tag(text: String, colour: Color, edge: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = ClearAirType.caption,
+        color = colour,
+        modifier = modifier
+            .border(1.dp, edge, RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp),
+    )
+}
+
+/** The arrow at the end of a row that opens something. */
+@Composable
+private fun RowArrow() {
+    Icon(
+        imageVector = KitIcons.Arrow,
+        contentDescription = null,
+        tint = LocalLenslyClearPalette.current?.ink3 ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+    )
+}
+
+/** Step one: the wallet to pair. Each wallet is a plain row, and a tap chooses it. */
 @Composable
 private fun WalletStep(
     wallets: List<WalletMeta>,
@@ -519,45 +576,85 @@ private fun WalletStep(
     accounts: Map<String, Int>,
     onPick: (WalletMeta) -> Unit,
 ) {
-    Text(
-        text = "Choose the wallet you are pairing. Only its public account key is shared.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(LenslySpacing.lg))
+    Lead("Choose the wallet you are pairing. Only its public account key is shared.")
+    Spacer(Modifier.height(ClearAirSpacing.xs))
     if (wallets.isEmpty()) {
         Text(
             text = "There are no wallets to pair yet. Create or restore one first.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = ClearAirType.body,
             color = MaterialTheme.colorScheme.onSurface,
         )
         return
     }
     wallets.forEachIndexed { position, wallet ->
-        WalletCard(
+        PairWalletRow(
             wallet = wallet,
             profile = profiles[wallet.id] ?: WalletProfile(),
             accounts = accounts[wallet.id] ?: 0,
             position = position,
-            compact = true,
+            first = position == 0,
             onClick = { onPick(wallet) },
         )
-        Spacer(Modifier.height(LenslySpacing.sm))
+    }
+}
+
+/** One wallet to pair: its avatar, its name, its accounts and master fingerprint, its kind as a tag, and an arrow. It dims while pressed and plays the key haptic. */
+@Composable
+private fun PairWalletRow(
+    wallet: WalletMeta,
+    profile: WalletProfile,
+    accounts: Int,
+    position: Int,
+    first: Boolean,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberKeyHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
+    val hairline = hairlineColour()
+    val identity = visualIdentity(profile.colour, profile.icon, position)
+    val fingerprint = wallet.masterFingerprintHex?.let { "master ${it.uppercase()}" }
+    val details = listOfNotNull(accountCountLabel(accounts), fingerprint).joinToString(" · ")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(WALLET_CARD_TAG)
+            .heightIn(min = ROW_MIN_HEIGHT)
+            .pressFeedback(interaction, enabled = true)
+            .hairlineAbove(hairline, inset = ROW_LEAD_INSET, visible = !first)
+            .tapHaptic(haptics)
+            .clickable(
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = ClearAirSpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProfileAvatar(identity = identity, size = AVATAR_SIZE)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = wallet.name, style = ClearAirType.rowTitle, color = colors.onSurface)
+            Text(text = details, style = ClearAirType.caption, color = colors.onSurfaceVariant)
+            Tag(
+                text = if (wallet.kind == WalletKind.SINGLE_KEY) "Single Key" else "Mnemonic",
+                colour = colors.onSurfaceVariant,
+                edge = hairline,
+                modifier = Modifier.padding(top = ClearAirSpacing.xxs),
+            )
+        }
+        RowArrow()
     }
 }
 
 /** Step two: the online wallet being paired. The app never guesses it. */
 @Composable
 private fun FormatStep(onPick: (PairFormat) -> Unit) {
-    Text(
-        text = "Choose the online wallet you are pairing with. Each one has its own steps.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(LenslySpacing.lg))
-    PairFormat.entries.forEach { format ->
-        PairOptionCard(format = format, onClick = { onPick(format) })
-        Spacer(Modifier.height(LenslySpacing.sm))
+    Lead("Choose the online wallet you are pairing with. Each one has its own steps.")
+    Spacer(Modifier.height(ClearAirSpacing.xs))
+    PairFormat.entries.forEachIndexed { position, format ->
+        PairOptionRow(format = format, first = position == 0, onClick = { onPick(format) })
     }
 }
 
@@ -567,18 +664,52 @@ private fun FormatStep(onPick: (PairFormat) -> Unit) {
  */
 @Composable
 private fun SingleKeyNotice() {
-    InlineBanner(
+    Spacer(Modifier.height(ClearAirSpacing.xxs))
+    PairNote(
         title = "Cannot Be Paired",
         message = "Pairing shares an account's extended public key and derivation path, and a single key has " +
             "neither. An online wallet that pairs by extended public key cannot watch it.",
-        tone = BannerTone.Warning,
+        warning = true,
     )
-    Spacer(Modifier.height(LenslySpacing.lg))
+    Spacer(Modifier.height(ClearAirSpacing.md))
     Text(
         text = "To sign with this key, open SIGN on this wallet and scan a request that names its address.",
-        style = MaterialTheme.typography.bodyMedium,
+        style = ClearAirType.body,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/**
+ * The note of a pairing step: an outline icon, a [title] and the [message]. A warning is the spark at 16% over the page with no edge, and
+ * information is the raised fill. It is a polite live region, so TalkBack announces it when it appears.
+ */
+@Composable
+private fun PairNote(title: String, message: String, warning: Boolean) {
+    val clear = LocalLenslyClearPalette.current
+    val colors = MaterialTheme.colorScheme
+    val caution = clear?.sparkText ?: LocalLumenPalette.current.warning
+    val accent = if (warning) caution else colors.onSurfaceVariant
+    val fill = if (warning) (clear?.spark ?: caution).copy(alpha = NOTE_WASH).compositeOver(colors.background) else colors.surfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(fill)
+            .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = if (warning) KitIcons.Warning else KitIcons.Info,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.padding(top = 1.dp).size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = ClearAirType.rowTitle, color = if (warning) caution else colors.onSurface)
+            Text(text = message, style = ClearAirType.small, color = colors.onSurface)
+        }
+    }
 }
 
 /**
@@ -588,30 +719,31 @@ private fun SingleKeyNotice() {
  */
 @Composable
 private fun AppMissingNotice(title: String, message: String, onOpenApps: () -> Unit) {
-    InlineBanner(title = title, message = message, tone = BannerTone.Info)
-    Spacer(Modifier.height(LenslySpacing.lg))
-    LumioTextAction(text = "Open Apps", onClick = onOpenApps)
+    Spacer(Modifier.height(ClearAirSpacing.xxs))
+    PairNote(title = title, message = message, warning = false)
+    Spacer(Modifier.height(ClearAirSpacing.xs))
+    LumioTextAction(text = "Open Apps", onClick = onOpenApps, flush = true)
 }
 
 /** Step three: the steps for the chosen app, with a drawing of one phone scanning the other, and its Wallet Entry note. */
 @Composable
 private fun InstructionsStep(format: PairFormat?, walletEntry: WalletEntry?) {
     PairIllustration(modifier = Modifier.fillMaxWidth())
-    Spacer(Modifier.height(LenslySpacing.lg))
+    Spacer(Modifier.height(ClearAirSpacing.md))
     if (format == null) return
     Text(
         text = stringResource(format.instructionRes),
-        style = MaterialTheme.typography.titleSmall,
+        style = ClearAirType.rowTitle,
         color = MaterialTheme.colorScheme.onSurface,
     )
-    Spacer(Modifier.height(LenslySpacing.sm))
+    Spacer(Modifier.height(ClearAirSpacing.xs))
     Text(
         text = "Then tap Show Code, and hold the camera of your online wallet over the code on this screen.",
-        style = MaterialTheme.typography.bodyMedium,
+        style = ClearAirType.body,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (walletEntry != null) {
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.md))
         WalletEntryNote(entry = walletEntry)
     }
 }
@@ -622,85 +754,86 @@ private fun InstructionsStep(format: PairFormat?, walletEntry: WalletEntry?) {
  */
 @Composable
 private fun WalletEntryNote(entry: WalletEntry) {
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(LenslySpacing.md),
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceVariant)
+            .padding(horizontal = ClearAirSpacing.md, vertical = 14.dp),
     ) {
+        // The eyebrow is in capitals on screen and reads "Wallet Entry" to TalkBack and to a test, as the text always was.
         Text(
-            text = "Wallet Entry",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "WALLET ENTRY",
+            style = ClearAirType.eyebrow,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics { text = AnnotatedString("Wallet Entry") },
         )
-        Spacer(Modifier.height(LenslySpacing.xs))
         Text(
             text = entry.name,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = ClearAirType.rowTitle,
+            color = colors.onSurface,
+            modifier = Modifier.padding(top = ClearAirSpacing.xxs),
         )
-        Spacer(Modifier.height(LenslySpacing.sm))
         Text(
             text = entry.note,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = ClearAirType.small,
+            color = colors.onSurface,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
-        Spacer(Modifier.height(LenslySpacing.sm))
         Text(
             text = "Formats: ${entry.formats.joinToString(", ")}. Apps: ${entry.ecosystems.joinToString(", ")}.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = ClearAirType.small,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
-        Spacer(Modifier.height(LenslySpacing.sm))
         Text(
             text = "Known limitations: ${entry.limitations}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = ClearAirType.small,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
     }
 }
 
 /**
- * Step four: the code the online wallet reads, animated when it has several parts. It fills the space above the Done button.
- * Until the parts are ready, it says so.
+ * Step four: the code the online wallet reads, animated when it has several parts, under the steps of the online wallet. Until the parts
+ * are ready, it says so.
  */
 @Composable
-private fun ColumnScope.CodeStep(format: PairFormat?, frames: List<String>?) {
+private fun CodeStep(format: PairFormat?, frames: List<String>?) {
     if (format != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AddressIcon(size = 16.dp)
-            Spacer(Modifier.width(LenslySpacing.xs))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AddressIcon(size = 18.dp, modifier = Modifier.padding(top = 2.dp))
             Text(
                 text = stringResource(format.instructionRes),
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
+                style = ClearAirType.body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Spacer(Modifier.height(ClearAirSpacing.md))
     }
-    Spacer(Modifier.weight(1f))
     if (frames == null) {
         LoadingState(label = "Preparing Code")
     } else {
         AnimatedQr(parts = frames, modifier = Modifier.fillMaxWidth())
     }
-    Spacer(Modifier.weight(1f))
 }
 
 /** One online wallet to pair with: its name, its steps, and an arrow. It dims while pressed and plays the key haptic. */
 @Composable
-private fun PairOptionCard(format: PairFormat, onClick: () -> Unit) {
+private fun PairOptionRow(format: PairFormat, first: Boolean, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.large
+    val colors = MaterialTheme.colorScheme
+    val hairline = hairlineColour()
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = ROW_MIN_HEIGHT)
             .pressFeedback(interaction, enabled = true)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .hairlineAbove(hairline, inset = 0.dp, visible = !first)
             .tapHaptic(haptics)
             .clickable(
                 role = Role.Button,
@@ -708,32 +841,24 @@ private fun PairOptionCard(format: PairFormat, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick,
             )
-            .padding(LenslySpacing.md),
+            .padding(vertical = ClearAirSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             if (format.recommended) {
-                PillChip(text = stringResource(R.string.pair_format_recommended))
-                Spacer(Modifier.height(LenslySpacing.xs))
+                val caution = LocalLenslyClearPalette.current?.sparkText ?: LocalLumenPalette.current.warning
+                Tag(
+                    text = stringResource(R.string.pair_format_recommended),
+                    colour = caution,
+                    edge = caution,
+                    modifier = Modifier.padding(bottom = ClearAirSpacing.xxs),
+                )
             }
-            Text(
-                text = stringResource(format.labelRes),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(LenslySpacing.xxs))
-            Text(
-                text = stringResource(format.instructionRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(text = stringResource(format.labelRes), style = ClearAirType.rowTitle, color = colors.onSurface)
+            Text(text = stringResource(format.instructionRes), style = ClearAirType.caption, color = colors.onSurfaceVariant)
         }
-        Spacer(Modifier.width(LenslySpacing.sm))
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-        )
+        RowArrow()
     }
 }
 
@@ -744,6 +869,7 @@ internal fun PairLoading(label: String, onBack: () -> Unit) {
         title = PAIR_TITLE,
         onBack = onBack,
         scrollable = false,
+        gutter = ClearAirSpacing.gutter,
     ) {
         Box(
             modifier = Modifier
@@ -755,3 +881,14 @@ internal fun PairLoading(label: String, onBack: () -> Unit) {
         }
     }
 }
+
+private val SEGMENT_HEIGHT = 3.dp
+private val SEGMENT_GAP = 6.dp
+private val ROW_MIN_HEIGHT = 62.dp
+private val AVATAR_SIZE = 36.dp
+
+/** Where a row's hairline starts: the avatar's width and the gap after it. */
+private val ROW_LEAD_INSET = 48.dp
+
+/** The share of the caution colour in a warning note's fill, over the page colour. */
+private const val NOTE_WASH = 0.16f

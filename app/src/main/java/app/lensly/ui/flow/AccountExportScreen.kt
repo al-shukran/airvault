@@ -1,12 +1,20 @@
 package app.lensly.ui.flow
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +31,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -34,15 +50,17 @@ import app.lensly.ui.components.AddressText
 import app.lensly.ui.components.ChainIcon
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
+import app.lensly.ui.components.pressFeedback
+import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.qr.AnimatedQr
-import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.ClearAirCapsule
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
-import app.lensly.ui.wallet.WalletPill
-import app.lensly.ui.wallet.WalletPillSize
-import app.lensly.ui.wallet.WalletPillStyle
 import kotlinx.coroutines.launch
 
 private const val PUBLIC_LABEL = "Public — safe to share"
@@ -57,6 +75,7 @@ private fun exportTitle(count: Int): String = if (count == 1) "Export Account" e
  * code and NEXT moves on, and DONE follows the last. CODE and TEXT switch between that code and a plain-text view of every field, in
  * full. Public data only, labelled as safe to share.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AccountExportScreen(
     accounts: List<AccountExportView>,
@@ -80,51 +99,43 @@ internal fun AccountExportScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         },
+        gutter = ClearAirSpacing.gutter,
+        actionTop = ClearAirSpacing.xs,
     ) {
-        Row(
+        Spacer(Modifier.height(ClearAirSpacing.xxs))
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xxs),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            AddressIcon(size = 16.dp)
-            Spacer(Modifier.width(LenslySpacing.xs))
-            Text(
-                text = PUBLIC_LABEL,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (accounts.size > 1) WalletEyebrow("Account ${step + 1} of ${accounts.size}")
+            AddressIcon(size = 18.dp)
+            Text(text = PUBLIC_LABEL, style = ClearAirType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (accounts.size > 1) {
+                Spacer(Modifier.weight(1f))
+                WalletEyebrow("Account ${step + 1} of ${accounts.size}")
+            }
         }
-        Spacer(Modifier.height(LenslySpacing.sm))
-        Row(horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs)) {
-            WalletPill(
-                text = "Code",
-                onClick = { showText = false },
-                style = if (showText) WalletPillStyle.Outline else WalletPillStyle.Primary,
-                size = WalletPillSize.Compact,
-            )
-            WalletPill(
-                text = "Text",
-                onClick = { showText = true },
-                style = if (showText) WalletPillStyle.Primary else WalletPillStyle.Outline,
-                size = WalletPillSize.Compact,
-            )
+        Spacer(Modifier.height(ClearAirSpacing.xxs))
+        Row(horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
+            ExportChip(text = "Code", chosen = !showText, onClick = { showText = false })
+            ExportChip(text = "Text", chosen = showText, onClick = { showText = true })
         }
-        Spacer(Modifier.height(LenslySpacing.sm))
         if (showText) {
             AccountFields(current, modifier = Modifier.weight(1f))
         } else {
-            Spacer(Modifier.weight(1f))
-            // A Single Key's code is its address in letter case, so it is encoded as written. A Mnemonic code is already uppercase UR.
-            AnimatedQr(
-                parts = current.parts,
-                modifier = Modifier.fillMaxWidth(),
-                keepCase = current.derivationPath == null,
-                centreLogo = { logoSize -> ChainIcon(network = null, size = logoSize) },
-            )
-            Spacer(Modifier.height(LenslySpacing.md))
-            AccountAddressDetails(address = current.address, derivationPath = current.derivationPath)
-            Spacer(Modifier.weight(1f))
+            Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.height(ClearAirSpacing.sm))
+                // A Single Key's code is its address in letter case, so it is encoded as written. A Mnemonic code is already uppercase UR.
+                AnimatedQr(
+                    parts = current.parts,
+                    modifier = Modifier.fillMaxWidth(),
+                    keepCase = current.derivationPath == null,
+                    centreLogo = { logoSize -> ChainIcon(network = null, size = logoSize) },
+                )
+                Spacer(Modifier.height(ClearAirSpacing.xs))
+                AccountAddressDetails(address = current.address, derivationPath = current.derivationPath)
+            }
         }
     }
 }
@@ -219,28 +230,82 @@ internal fun AccountExportGate(
     }
 }
 
-/** The plain-text view: the full address, then every other field, each label over its value. Nothing is cut short. */
+/**
+ * One of the two chips that switch the export between its code and its text: a 36 dp capsule in a 48 dp touch target, filled with the primary colour
+ * when [chosen] and edged with the hairline when not. It dims while pressed and plays the key haptic.
+ */
 @Composable
-private fun AccountFields(account: AccountExportView, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(LenslySpacing.sm))
-        WalletEyebrow("Address")
-        Spacer(Modifier.height(LenslySpacing.xxs))
-        AddressText(address = account.address, icon = false, color = MaterialTheme.colorScheme.onSurface)
-        account.fields.forEach { (label, value) -> FieldText(label = label, value = value) }
+private fun ExportChip(text: String, chosen: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = rememberKeyHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val hairline = LocalLenslyClearPalette.current?.hairline ?: colors.outlineVariant
+    Box(
+        modifier = Modifier
+            .heightIn(min = ClearAirSpacing.touchTarget)
+            .pressFeedback(interaction, enabled = true)
+            .tapHaptic(haptics)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { selected = chosen },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .heightIn(min = CHIP_HEIGHT)
+                .clip(ClearAirCapsule)
+                .background(if (chosen) colors.primary else Color.Transparent)
+                .border(1.dp, if (chosen) colors.primary else hairline, ClearAirCapsule)
+                .padding(horizontal = CHIP_PADDING, vertical = ClearAirSpacing.xxs),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = text, style = ClearAirType.label, color = if (chosen) colors.onPrimary else colors.onSurface, maxLines = 1)
+        }
     }
 }
 
+private val CHIP_HEIGHT = 36.dp
+private val CHIP_PADDING = 18.dp
+
+/** The plain-text view: the full address, then every other field, each label over its value with a hairline under it. Nothing is cut short. */
 @Composable
-private fun FieldText(label: String, value: String) {
-    Spacer(Modifier.height(LenslySpacing.sm))
-    WalletEyebrow(label)
-    Spacer(Modifier.height(LenslySpacing.xxs))
-    Text(
-        text = value,
-        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
-        color = MaterialTheme.colorScheme.onSurface,
-    )
+private fun AccountFields(account: AccountExportView, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Spacer(Modifier.height(ClearAirSpacing.xxs))
+        FieldBlock(label = "Address") {
+            AddressText(address = account.address, icon = false, color = MaterialTheme.colorScheme.onSurface)
+        }
+        account.fields.forEach { (label, value) ->
+            FieldBlock(label = label) {
+                Text(
+                    text = value,
+                    style = ClearAirType.rowValue.copy(fontWeight = FontWeight.Normal),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(ClearAirSpacing.sm))
+    }
+}
+
+/** One field of the text view: its [label] as an eyebrow, then its value, with a hairline under it. */
+@Composable
+private fun FieldBlock(label: String, value: @Composable () -> Unit) {
+    val hairline = LocalLenslyClearPalette.current?.hairline ?: MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawLine(hairline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
+            .padding(vertical = 10.dp),
+    ) {
+        WalletEyebrow(label)
+        value()
+    }
 }
 
 /** The full address in groups of four, and the derivation path under a label when there is one. */
@@ -257,14 +322,15 @@ private fun AccountAddressDetails(address: String, derivationPath: String?) {
             textAlign = TextAlign.Center,
         )
         if (derivationPath != null) {
-            Spacer(Modifier.height(LenslySpacing.sm))
+            Spacer(Modifier.height(ClearAirSpacing.xxs))
             WalletEyebrow("Derivation Path")
-            Spacer(Modifier.height(LenslySpacing.xxs))
             Text(
                 text = derivationPath,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = ClearAirType.rowValue,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = ClearAirSpacing.xxs),
             )
+            Spacer(Modifier.height(ClearAirSpacing.sm))
         }
     }
 }
