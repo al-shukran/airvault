@@ -1,0 +1,1 @@
+When several accounts are renamed at once, the Account Names screen now says "Name Them" and "You can change them later." instead of the singular "Name It" and "You can change it later."; renaming a single account keeps the singular wording.

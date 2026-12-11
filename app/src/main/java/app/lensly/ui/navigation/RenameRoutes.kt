@@ -68,6 +68,7 @@ private fun RenameAccountsRoute(navController: NavHostController, gate: VaultGat
     WalletNameScreen(
         name = name,
         title = "Account Names",
+        batch = indices.size > 1,
         placeholder = "Base name",
         emptyHelp = "Leave empty to keep their names",
         maxLength = limit,
