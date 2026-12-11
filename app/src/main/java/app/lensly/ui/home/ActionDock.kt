@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
@@ -22,15 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.LenslyIcons
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
@@ -49,9 +47,16 @@ internal const val HOME_DOCK_SETTINGS_TAG = "home-dock-settings"
 /** The height of the dock's bar, above the navigation bar. The content keeps clear of it, so the screen shares this constant. */
 internal val DOCK_BAR_HEIGHT = 64.dp
 
+/** The label of a dock item: the caption face at 11 sp over a 13 sp line, in the medium weight. */
+private val DOCK_LABEL = HomeType.caption.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
+
+/** The room above and below the dock's items: 8 dp over them and 6 dp under. */
+private val DOCK_TOP_PADDING = 8.dp
+private val DOCK_BOTTOM_PADDING = 6.dp
+
 /**
- * The action dock at the foot of Home: a flat bar of four equal actions, each an icon over its label. It sits on the surface colour under a
- * hairline, edge to edge, and keeps clear of the navigation bar. [onPair] opens the pairing wizard, [onActivity] opens the Review Records of
+ * The action dock at the foot of Home: a flat bar of four equal actions, each an outline icon over its label, in the secondary text colour. It sits
+ * on the page colour under a hairline, edge to edge, and keeps clear of the navigation bar. [onPair] opens the pairing wizard, [onActivity] opens the Review Records of
  * every wallet, [onWallets] opens the list of every wallet, and [onSettings] opens Settings. Scanning is the large button in the content, so
  * the dock does not repeat it.
  */
@@ -67,39 +72,40 @@ internal fun ActionDock(
         modifier = modifier
             .fillMaxWidth()
             .testTag(HOME_DOCK_TAG)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(DOCK_BAR_HEIGHT),
+                .height(DOCK_BAR_HEIGHT - 1.dp)
+                .padding(top = DOCK_TOP_PADDING, bottom = DOCK_BOTTOM_PADDING),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DockItem(
-                icon = LenslyIcons.QrCode,
+                icon = LenslyIcons.ClearPair,
                 label = "Pair",
                 tag = HOME_DOCK_PAIR_TAG,
                 onClick = onPair,
                 modifier = Modifier.weight(1f),
             )
             DockItem(
-                icon = LenslyIcons.History,
+                icon = LenslyIcons.ClearActivity,
                 label = "Activity",
                 tag = HOME_DOCK_ACTIVITY_TAG,
                 onClick = onActivity,
                 modifier = Modifier.weight(1f),
             )
             DockItem(
-                icon = LenslyIcons.Wallets,
+                icon = LenslyIcons.ClearWallets,
                 label = "Wallets",
                 tag = HOME_DOCK_WALLETS_TAG,
                 onClick = onWallets,
                 modifier = Modifier.weight(1f),
             )
             DockItem(
-                icon = SettingsGlyph,
+                icon = LenslyIcons.ClearSettings,
                 label = "Settings",
                 tag = HOME_DOCK_SETTINGS_TAG,
                 onClick = onSettings,
@@ -129,46 +135,12 @@ private fun DockItem(icon: ImageVector, label: String, tag: String, onClick: () 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(23.dp))
         Spacer(Modifier.height(LenslySpacing.xxs))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = DOCK_LABEL,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
-
-/**
- * The settings glyph: a gear in outline with its hub, drawn at the same weight as the dock's other glyphs, so the four read as one
- * set. The material set has only the filled gear, which would look heavier than its neighbours.
- */
-private val SettingsGlyph: ImageVector by lazy {
-    val builder = ImageVector.Builder(
-        name = "Settings",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    )
-    listOf(GEAR_PATH, HUB_PATH).forEach { data ->
-        builder.addPath(
-            pathData = addPathNodes(data),
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.5f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }
-    builder.build()
-}
-
-/** Eight teeth on a base circle of radius 7.4 and tips at 9.6, centred on (12, 12) in a 24 dp viewport. */
-private const val GEAR_PATH =
-    "M19.15 10.08 L21.48 10.5 L21.48 13.5 L19.15 13.92 L18.41 15.7 L19.77 17.64 L17.64 19.77 L15.7 18.41 " +
-        "L13.92 19.15 L13.5 21.48 L10.5 21.48 L10.08 19.15 L8.3 18.41 L6.36 19.77 L4.23 17.64 L5.59 15.7 " +
-        "L4.85 13.92 L2.52 13.5 L2.52 10.5 L4.85 10.08 L5.59 8.3 L4.23 6.36 L6.36 4.23 L8.3 5.59 L10.08 4.85 " +
-        "L10.5 2.52 L13.5 2.52 L13.92 4.85 L15.7 5.59 L17.64 4.23 L19.77 6.36 L18.41 8.3 Z"
-
-/** The hub of the gear: a circle of radius 3.2 at its centre. */
-private const val HUB_PATH = "M8.8 12a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0 -6.4 0"

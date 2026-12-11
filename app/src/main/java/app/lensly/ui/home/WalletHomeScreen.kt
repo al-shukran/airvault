@@ -17,11 +17,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,9 +51,10 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
-import app.lensly.ui.theme.LenslyPillShape
+import app.lensly.ui.theme.ClearAirCapsule
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.wallet.WALLET_GUTTER
 import kotlinx.coroutines.delay
 
 
@@ -63,19 +64,18 @@ internal const val HOME_SCAN_TAG = "home-scan"
 /** The test tag of the scrolling content under the top bar. */
 internal const val HOME_SCROLL_TAG = "home-scroll"
 
-private val SCAN_HEIGHT = 56.dp
+/** The least height of the Scan to Sign button. */
+private val SCAN_MIN_HEIGHT = 52.dp
 
-/** The room between two parts of the content: the 24 dp section step of the 8 dp grid. */
-private val SECTION_GAP = LenslySpacing.lg
+/** The room above the Scan to Sign button, and between it and the backup note. */
+private val SCAN_TOP = 8.dp
+private val BACKUP_TOP = 16.dp
 
-/** The room before Readiness, which is the group of device checks rather than of the wallet. */
-private val READINESS_GAP = 40.dp
-
-/** The room the content keeps clear of the dock: the bar and the page gutter. */
-private val DOCK_CLEARANCE = DOCK_BAR_HEIGHT + WALLET_GUTTER
+/** The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it. */
+private val DOCK_CLEARANCE = DOCK_BAR_HEIGHT
 
 /** The bottom edge of the pairing confirmation: it sits just above the dock. */
-private val NOTICE_BOTTOM = 100.dp
+private val NOTICE_BOTTOM = 96.dp
 
 private const val ENTER_MS = 240
 
@@ -84,8 +84,8 @@ private const val NOTICE_MS = 2_400L
 
 /**
  * Home: the vault's front page, from the top down. A small wordmark with the lock; the Scan to sign button; the backup panel, while a
- * wallet's seed is not backed up; the signing activity chart; Recent activity; the wallets as a row of cards; the readiness tiles; and a
- * collage of the supported logos. The action dock is a flat bar at the foot, and the content keeps clear of it. With no wallet, the
+ * wallet's seed is not backed up; the signing activity chart; Recent activity; the wallets as rows; the readiness rows; and a
+ * collage of the supported logos. Home is drawn in [LenslyClearTheme], the 2026-12-11 look, whatever theme surrounds it. The action dock is a flat bar at the foot, and the content keeps clear of it. With no wallet, the
  * sections give way to the empty state with Create and Restore.
  *
  * [wallets], [recent] and [readiness] are null until each has been read. [recent] holds every Review Record, which the chart and Recent
@@ -122,7 +122,7 @@ fun WalletHomeScreen(
     debugNotice: String? = null,
     notice: String? = null,
     onNoticeShown: () -> Unit = {},
-) {
+) = LenslyClearTheme {
     var sheetWallet by remember { mutableStateOf<WalletMeta?>(null) }
     val walletNames = remember(wallets) { wallets.orEmpty().associate { it.id to it.name } }
     val newest = remember(recent) { recent?.sortedByDescending { it.record.atMs }?.take(HOME_ACTIVITY_LIMIT) }
@@ -138,26 +138,23 @@ fun WalletHomeScreen(
                     .testTag(HOME_SCROLL_TAG)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Spacer(Modifier.height(SECTION_GAP))
+                Spacer(Modifier.height(SCAN_TOP))
                 if (empty) {
-                    EmptyVault(onCreate = onCreate, onRestore = onRestore, modifier = Modifier.padding(horizontal = WALLET_GUTTER))
+                    EmptyVault(onCreate = onCreate, onRestore = onRestore, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
                 } else {
-                    ScanToSignButton(onClick = onScan, modifier = Modifier.padding(horizontal = WALLET_GUTTER))
+                    ScanToSignButton(onClick = onScan, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
                     if (wallets != null) {
                         val needingBackup = walletsNeedingBackup(wallets)
                         if (needingBackup.isNotEmpty()) {
-                            Spacer(Modifier.height(SECTION_GAP))
+                            Spacer(Modifier.height(BACKUP_TOP))
                             BackupPanel(
                                 wallets = needingBackup,
                                 onBackup = onBackup,
-                                modifier = Modifier.padding(horizontal = WALLET_GUTTER),
+                                modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
                             )
                         }
-                        Spacer(Modifier.height(SECTION_GAP))
                         ActivityChartSection(records = records, nowMs = nowMs, onOpen = onActivity)
-                        Spacer(Modifier.height(SECTION_GAP))
                         RecentActivitySection(records = newest, walletNames = walletNames, nowMs = nowMs, onSeeAll = onActivity)
-                        Spacer(Modifier.height(SECTION_GAP))
                         WalletListSection(
                             wallets = wallets,
                             profiles = profiles,
@@ -167,8 +164,6 @@ fun WalletHomeScreen(
                             onAllWallets = onWallets,
                         )
                         if (readiness != null) {
-                            // Readiness starts beneath the dock on the first screen, so none of its heading shows above the dock.
-                            Spacer(Modifier.height(READINESS_GAP))
                             ReadinessSection(
                                 readiness = readiness,
                                 onNetworks = onNetworks,
@@ -176,7 +171,6 @@ fun WalletHomeScreen(
                                 onCatalog = onCatalog,
                                 onLockout = onLockout,
                             )
-                            Spacer(Modifier.height(SECTION_GAP))
                             LogoCollageSection(
                                 networkCount = readiness.networkCount,
                                 tokenCount = readiness.tokenCount,
@@ -215,7 +209,7 @@ fun WalletHomeScreen(
     }
 }
 
-/** The large primary button: the accent fill, the viewfinder glyph and the words. It opens the scan of any wallet. */
+/** The large primary button: the ink capsule, at least 52 dp high, with the viewfinder glyph and the words. It opens the scan of any wallet. */
 @Composable
 private fun ScanToSignButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberKeyHaptics()
@@ -223,10 +217,10 @@ private fun ScanToSignButton(onClick: () -> Unit, modifier: Modifier = Modifier)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(SCAN_HEIGHT)
+            .heightIn(min = SCAN_MIN_HEIGHT)
             .testTag(HOME_SCAN_TAG)
             .pressFeedback(interaction, enabled = true)
-            .clip(LenslyPillShape)
+            .clip(ClearAirCapsule)
             .background(MaterialTheme.colorScheme.primary)
             .tapHaptic(haptics)
             .clickable(
@@ -234,21 +228,22 @@ private fun ScanToSignButton(onClick: () -> Unit, modifier: Modifier = Modifier)
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
-            ),
-        horizontalArrangement = Arrangement.Center,
+            )
+            .padding(horizontal = 24.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = LenslyIcons.QrScan,
+            imageVector = LenslyIcons.ClearScan,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(LenslySpacing.sm))
         Text(
             text = "Scan to Sign",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onPrimary,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -321,11 +316,11 @@ private fun HomeNotice(notice: String?, onShown: () -> Unit, modifier: Modifier 
         Text(
             text = text,
             modifier = Modifier
-                .clip(LenslyPillShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.sm),
+                .clip(ClearAirCapsule)
+                .background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onPrimary,
         )
     }
 }
