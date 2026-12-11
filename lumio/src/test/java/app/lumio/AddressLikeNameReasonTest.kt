@@ -264,6 +264,16 @@ class AddressLikeNameReasonTest {
         val plainWallet = receiveAccountOf(receiving, listOf(wallet.copy(name = "Air 1", autoNameBase = "Air 1")), mapOf(key to account.copy(displayName = null)))
         assertEquals("Air 1", plainWallet.name)
         assertEquals("No label", accountDetail(plainWallet))
+        // Token Approvals: the account's header, and a spender that is the account.
+        val header = approvalAccountsOf(listOf(wallet)).single()
+        assertEquals(AccountFace.UNKNOWN.title, header.name)
+        assertTrue(header.addressLikeName)
+        assertEquals(setOf(address.lowercase()), approvalAddressLikeOf(listOf(wallet)))
+        assertNull(approvalNamesOf(listOf(wallet))[address.lowercase()])
+        val plainHeader = approvalAccountsOf(listOf(wallet.copy(name = "Air 1", autoNameBase = "Air 1"))).single()
+        assertEquals("Air 1 0", plainHeader.name)
+        assertFalse(plainHeader.addressLikeName)
+        assertEquals(emptySet(), approvalAddressLikeOf(listOf(wallet.copy(name = "Air 1", autoNameBase = "Air 1"))))
     }
 
     private companion object {

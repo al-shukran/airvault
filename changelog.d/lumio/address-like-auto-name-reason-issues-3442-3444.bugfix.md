@@ -1,1 +1,1 @@
-Lumio says why an account name made from a wallet name that looks like part of an address is not shown (Pending Send, Send choices, the From row, the transaction page, Activity and Receive), and the Algorand Lease sheet and lease review say why a recipient name is not shown.
+Lumio says why an account name made from a wallet name that looks like part of an address is not shown (Pending Send, Send choices, the From row, the transaction page, Activity, Receive and Token Approvals), and the Algorand Lease sheet and lease review say why a recipient name is not shown.
