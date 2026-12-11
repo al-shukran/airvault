@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -127,9 +128,32 @@ class WalletHistoryScreenTest {
         }
     }
 
-    private fun bitcoinRecord(tenths: Long) = ReviewRecord(
+    /**
+     * A refused or cancelled request moved nothing, so History shows no amount for it (#3536): not at the end of its row, and no Amount fact in
+     * its sheet. A Bitcoin record keeps the sum of the outputs it was asked to send whatever its outcome, so it is the record that tests this.
+     */
+    @Test
+    fun aRequestThatWasNotSignedShowsNoAmount() {
+        val refusal = "The vault could not be read."
+        show(
+            listOf(
+                bitcoinRecord(123L, ReviewOutcome.REFUSED, refusal = refusal),
+                bitcoinRecord(123L, ReviewOutcome.CANCELLED).copy(atMs = 1_699_999_000_000L),
+            ),
+        )
+
+        compose.onAllNodesWithText(BITCOIN_AMOUNT).assertCountEquals(0)
+        compose.onAllNodesWithText(refusal).onFirst().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Refused").assertIsDisplayed()
+        compose.onAllNodesWithText("Amount").assertCountEquals(0)
+        compose.onAllNodesWithText(BITCOIN_AMOUNT).assertCountEquals(0)
+    }
+
+    private fun bitcoinRecord(tenths: Long, outcome: ReviewOutcome = ReviewOutcome.SIGNED, refusal: String? = null) = ReviewRecord(
         atMs = 1_700_000_000_000L,
-        outcome = ReviewOutcome.SIGNED,
+        outcome = outcome,
         kind = ReviewKind.BITCOIN_TRANSACTION,
         networkName = "Bitcoin Testnet4",
         accountIndex = 0,
@@ -141,7 +165,7 @@ class WalletHistoryScreenTest {
         fee = emptyList(),
         params = emptyList(),
         origin = null,
-        refusal = null,
+        refusal = refusal,
         dataHash = "cd".repeat(32),
         bitcoin = BitcoinRecordFacts(
             scriptType = "Native Segwit P2WPKH",

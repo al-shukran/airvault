@@ -24,14 +24,16 @@ import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.fullLine
 
 /**
  * Start of the seed ceremony. The device has already committed to its randomness, so the commitment
  * is shown first (tap to expand). The owner then mixes in dice rolls or coin flips, or skips.
  *
- * [initiallyExpanded] sets whether the commitment starts open. Previews and screenshot tests use it.
+ * [initiallyExpanded] sets whether the commitment starts open. Previews and screenshot tests use it. The page takes the Lensly Clear look
+ * (the 2026-12-11 onboarding design).
  */
 @Composable
 fun CeremonyChoiceScreen(
@@ -41,7 +43,7 @@ fun CeremonyChoiceScreen(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
-) {
+) = LenslyClearTheme {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     LenslyScreen(
         title = "Seed Ceremony",
@@ -72,25 +74,25 @@ fun CeremonyChoiceScreen(
                     WalletEyebrow("${EntropyTargets.COIN_MINIMUM} flips")
                 }
             }
-            Spacer(Modifier.height(LenslySpacing.sm))
+            Spacer(Modifier.height(LenslySpacing.xs))
             PillButton(text = "Skip", onClick = onSkip, modifier = Modifier.fillMaxWidth())
         },
     ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(LenslySpacing.sm))
         ScreenHeadline(text = "Mix in Yours")
-        Spacer(Modifier.height(LenslySpacing.md))
+        Spacer(Modifier.height(LenslySpacing.sm))
         Text(
             text = "The device has already committed to its randomness.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(LenslySpacing.xxs))
         Text(
             text = "Your rolls or flips are mixed in on top of it.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(LenslySpacing.md))
         CommitmentPanel(
             commitmentHex = commitmentHex,
             expanded = expanded,
@@ -116,7 +118,7 @@ private fun CommitmentPanel(commitmentHex: String, expanded: Boolean, onToggle: 
         } else {
             Text(
                 text = previewHex(commitmentHex),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
+                style = ClearHashStyle,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }

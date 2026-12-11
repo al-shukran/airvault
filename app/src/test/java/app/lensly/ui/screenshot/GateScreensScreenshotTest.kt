@@ -2,6 +2,8 @@ package app.lensly.ui.screenshot
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.lensly.ui.gate.CreatePasswordScreen
 import app.lensly.ui.gate.CreatePasswordState
 import app.lensly.ui.gate.CreateStep
@@ -74,6 +76,29 @@ class GateScreensScreenshotTest {
     @Test
     fun unavailableVault() = compose.snapshot("unavailable_vault", theme = coverTheme) {
         UnavailableScreen(onClose = {})
+    }
+
+    /** The approved large-text frames (360 x 800 dp at font scale 2, 2 px per dp): the header scrolls, the field, status line and keyboard stay. */
+    @Test
+    fun createPasswordAtLargeText() = compose.snapshot(
+        "create_password_large_text",
+        theme = coverTheme,
+        frame = DpSize(360.dp, 800.dp),
+        fontScale = 2f,
+        density = 2f,
+    ) {
+        create(CreatePasswordState(length = 6))
+    }
+
+    @Test
+    fun unlockAtLargeText() = compose.snapshot(
+        "unlock_large_text",
+        theme = coverTheme,
+        frame = DpSize(360.dp, 800.dp),
+        fontScale = 2f,
+        density = 2f,
+    ) {
+        UnlockScreen(length = 6, busy = false, warning = "3 tries left before this vault is erased", onKey = {}, onBackspace = {}, onSubmit = {})
     }
 
     @Composable

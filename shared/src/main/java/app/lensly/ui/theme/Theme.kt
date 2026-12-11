@@ -3,11 +3,13 @@ package app.lensly.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 // The camera cover and the gate keep Lensly's original look: black and grey, white text, a red shutter, Archivo and Space Mono type, and
@@ -99,6 +101,21 @@ fun CoverTheme(content: @Composable () -> Unit) {
         )
     }
 }
+
+/**
+ * Gives the in-app keyboard inside [content] the text styles [typography], [mono] and [uppercase], whatever theme draws the page around it.
+ * A page that takes the Lensly look (colours only, for a keyboard) keeps the keys' own text, so the look of a key's label never changes.
+ */
+@Composable
+fun KeyTextStyles(typography: Typography, mono: FontFamily, uppercase: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalUppercaseLabels provides uppercase, LocalMonoFamily provides mono) {
+        MaterialTheme(typography = typography, content = content)
+    }
+}
+
+/** [KeyTextStyles] of the cover: its type, Space Mono and capitals, so the space key reads in capitals. The gate pages put their keyboard in it. */
+@Composable
+fun CoverKeyStyle(content: @Composable () -> Unit) = KeyTextStyles(CoverTypography, SpaceMonoFamily, uppercase = true, content = content)
 
 /**
  * Whether the shared components set their labels in capitals. The cover's do. The hidden area's are sentence case, so [LumenTheme] turns this off.

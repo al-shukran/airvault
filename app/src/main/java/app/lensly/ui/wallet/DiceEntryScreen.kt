@@ -9,13 +9,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -31,10 +35,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,17 +51,18 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.lenslyClearPalette
 import java.security.SecureRandom
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** How many of the newest entries the strip shows. */
 private const val RECENT_ENTRIES = 20
-
-/** Height of the recent strip and the status line. Each has one height, so the buttons do not move as the entry grows. */
-private val LINE_HEIGHT = 32.dp
 
 /** A die face button: at least 88 dp, and tall enough that a wrong face is hard to hit by mistake. */
 private val DIE_BUTTON_HEIGHT = 112.dp
@@ -103,7 +111,12 @@ private val LAST_FACE_SIZE = 44.dp
  * 100 ms to 1 s. While they
  * are hidden, the tiles, Undo and Done take no taps. [random] draws the shuffles and the delay, and [hideFor]
  * waits out the delay. Both are injected so tests can run without real time or real randomness.
+ *
+ * The page takes the Lensly Clear look (the 2026-12-11 onboarding design). The strip of the last faces, the value tiles and the bottom
+ * buttons keep today's boxes and the 16 dp gutter of the entry pad, and only their colours change. The values above them sit on the 20 dp
+ * page gutter.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiceEntryScreen(
     mode: EntropyMode,
@@ -117,7 +130,7 @@ fun DiceEntryScreen(
     hideDelay: HideDelay = HideDelay.DEFAULT,
     random: SecureRandom = remember { SecureRandom() },
     hideFor: suspend (durationMs: Long) -> Unit = { delay(it) },
-) {
+) = LenslyClearTheme {
     val tiles = remember(mode, random, hideDelay) { EntryTiles(mode, random, hideDelay) }
     val hidden = tiles.hidden
     LaunchedEffect(hidden) {
@@ -134,6 +147,7 @@ fun DiceEntryScreen(
         title = if (mode == EntropyMode.Dice) "Roll the Dice" else "Flip the Coins",
         modifier = modifier,
         scrollable = false,
+        gutter = PAD_GUTTER,
         bottomAction = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -148,41 +162,46 @@ fun DiceEntryScreen(
                     onClick = onDone,
                     accent = true,
                     enabled = complete && !hidden,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = DONE_HEIGHT),
                 )
             }
         },
     ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
-        Row(horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xl)) {
-            Stat(label = unit, value = "${entered.length}")
-            Stat(label = "Bits of $FULL_STRENGTH_BITS", value = "${progress.bits.roundToInt()}")
-        }
-        Spacer(Modifier.height(LenslySpacing.lg))
-        WalletEyebrow("Recent")
         Spacer(Modifier.height(LenslySpacing.xs))
-        Box(
-            modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT),
-            contentAlignment = Alignment.CenterStart,
-        ) {
+        Column(modifier = Modifier.padding(horizontal = PAGE_INSET)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
+            ) {
+                Stat(label = unit, value = "${entered.length}")
+                Stat(label = "Bits of $FULL_STRENGTH_BITS", value = "${progress.bits.roundToInt()}")
+            }
+            Spacer(Modifier.height(LenslySpacing.md))
+            WalletEyebrow("Recent")
+            Spacer(Modifier.height(LenslySpacing.xs))
             if (entered.isEmpty()) {
                 Text(
                     text = "Tap a face to start.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.fullLine(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                DisplayText(
-                    text = recentStrip(entered),
-                    modifier = Modifier.testTag(RECENT_STRIP_TAG),
-                    fontSize = 20.sp,
-                )
+                Box(modifier = Modifier.fillMaxWidth().height(with(LocalDensity.current) { RECENT_STYLE.lineHeight.toDp() }), contentAlignment = Alignment.CenterStart) {
+                    Text(
+                        text = recentStrip(entered),
+                        modifier = Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.CenterVertically, unbounded = true).testTag(RECENT_STRIP_TAG),
+                        style = RECENT_STYLE,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+            Spacer(Modifier.height(LenslySpacing.md))
+            ProgressTrack(fraction = progress.fraction)
+            Spacer(Modifier.height(LenslySpacing.sm))
+            EntryStatus(status = progress.status, minimumCount = minimumCount, unit = unit)
         }
-        Spacer(Modifier.height(LenslySpacing.md))
-        ProgressTrack(fraction = progress.fraction)
-        Spacer(Modifier.height(LenslySpacing.sm))
-        EntryStatus(status = progress.status, minimumCount = minimumCount, unit = unit)
 
         Spacer(Modifier.weight(1f))
 
@@ -194,16 +213,40 @@ fun DiceEntryScreen(
             hidden = hidden,
             onTile = { index -> if (!atCap) tiles.tap(index)?.let(onSymbol) },
         )
-        Spacer(Modifier.height(LenslySpacing.md))
+        Spacer(Modifier.height(LenslySpacing.lg))
     }
 }
+
+/** The 16 dp gutter of the entry pad, which keeps today's boxes. */
+private val PAD_GUTTER = 16.dp
+
+/** How far the values above the pad sit in from the pad's gutter, to the 20 dp page gutter. */
+private val PAGE_INSET = 4.dp
+
+/** The bottom Done button keeps today's 56 dp. */
+private val DONE_HEIGHT = 56.dp
+
+/** The count of a header figure: the title role in the mono face, medium weight. */
+private val STAT_STYLE = ClearAirType.titleXL.copy(fontFamily = ClearAirType.rowValue.fontFamily, fontWeight = FontWeight.Medium).fullLine()
+
+/** The recent faces: the row value face at 16/20. */
+private val RECENT_STYLE = ClearAirType.rowValue.copy(fontSize = 16.sp, lineHeight = 20.sp).fullLine()
 
 /** One figure in the header: a muted label over a large number. */
 @Composable
 private fun Stat(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
+    Column {
         WalletEyebrow(label)
-        DisplayText(text = value, fontSize = 40.sp)
+        // The mono face is taller than its 30 sp line, so the value is centred in a box of that line and may overflow it by a few dp.
+        Box(modifier = Modifier.height(with(LocalDensity.current) { STAT_STYLE.lineHeight.toDp() }), contentAlignment = Alignment.CenterStart) {
+            Text(
+                text = value,
+                modifier = Modifier.wrapContentHeight(align = Alignment.CenterVertically, unbounded = true),
+                style = STAT_STYLE,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -211,9 +254,9 @@ private fun Stat(label: String, value: String) {
 @Composable
 private fun EntryStatus(status: EntropyStatus, minimumCount: Int, unit: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(LINE_HEIGHT),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LenslySpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
     ) {
         when (status) {
             EntropyStatus.BelowMinimum -> WalletEyebrow("At least $minimumCount $unit")
@@ -233,17 +276,19 @@ private fun recentStrip(entered: String): String {
     return if (entered.length > RECENT_ENTRIES) "…$tail" else tail
 }
 
-/** Outlined chip shown once the entry reaches full strength. */
+/** Outlined chip shown once the entry reaches full strength: a hairline capsule, 24 dp high, with the label role in ink. */
 @Composable
 private fun FullStrengthChip() {
     Box(
         modifier = Modifier
-            .border(1.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(percent = 50))
-            .padding(horizontal = LenslySpacing.sm, vertical = LenslySpacing.xxs + 2.dp),
+            .heightIn(min = 24.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(percent = 50))
+            .padding(horizontal = LenslySpacing.sm, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = "Full $FULL_STRENGTH_BITS-bit",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -282,16 +327,16 @@ private fun LastEntriesRow(mode: EntropyMode, entered: String) {
 @Composable
 private fun LastSlot(mode: EntropyMode, symbol: Char?, newest: Boolean, modifier: Modifier) {
     val border = if (newest) {
-        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
+        Modifier.border(2.dp, lenslyClearPalette().sparkText, MaterialTheme.shapes.medium)
     } else {
-        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
     }
     Box(
         modifier = modifier
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.medium)
             .background(
                 if (symbol != null) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                MaterialTheme.shapes.large,
+                MaterialTheme.shapes.medium,
             )
             .then(border),
         contentAlignment = Alignment.Center,
@@ -341,7 +386,7 @@ private fun DicePad(faces: List<Char>, hidden: Boolean, onTile: (Int) -> Unit) {
                             DieFace(face = face, faceSize = DIE_PIP_SIZE)
                             Text(
                                 text = face.toString(),
-                                style = MaterialTheme.typography.headlineLarge,
+                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 28.sp, lineHeight = 32.sp),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -371,12 +416,12 @@ private fun CoinPad(faces: List<Char>, hidden: Boolean, onTile: (Int) -> Unit) {
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs),
                 ) {
                     CoinMark(side = side, markSize = COIN_ICON_SIZE)
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -408,7 +453,7 @@ private fun EntryTile(
         if (hidden) {
             Text(
                 text = "Shuffling…",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
@@ -428,7 +473,7 @@ private fun CoinMark(side: Char, markSize: Dp) {
     ) {
         Text(
             text = side.toString(),
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge.copy(fontSize = (markSize.value * 0.42f).sp, lineHeight = (markSize.value * 0.5f).sp),
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -437,7 +482,7 @@ private fun CoinMark(side: Char, markSize: Dp) {
 /**
  * A value button: a large surface tile that shrinks and dims while pressed and plays the key haptic on
  * every tap. [description] is what a screen reader says. When not [enabled] it takes no taps and plays no
- * haptic, and its fill drops to the page surface so it reads as covered.
+ * haptic, and its content is the covered tile's word.
  */
 @Composable
 private fun EntryButton(
@@ -454,11 +499,8 @@ private fun EntryButton(
         modifier = modifier
             .testTag(tag)
             .pressFeedback(interaction, enabled = true)
-            .clip(MaterialTheme.shapes.large)
-            .background(
-                if (enabled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-                MaterialTheme.shapes.large,
-            )
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
             .tapHaptic(haptics, enabled)
             .clickable(
                 enabled = enabled,
@@ -482,9 +524,9 @@ private fun UndoControl(enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .testTag(UNDO_TAG)
             .height(UNDO_HEIGHT)
-            .pressFeedback(interaction, enabled)
+            .pressFeedback(interaction, enabled = true)
             .clip(LenslyPillShape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, LenslyPillShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, LenslyPillShape)
             .tapHaptic(haptics, enabled)
             .clickable(
                 enabled = enabled,
@@ -499,7 +541,7 @@ private fun UndoControl(enabled: Boolean, onClick: () -> Unit) {
         Text(
             text = "Undo",
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
