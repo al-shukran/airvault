@@ -116,7 +116,8 @@ object SolanaPendingSend {
             PendingAttemptRow(
                 title = "Attempt ${place + 1}",
                 kind = EvmPendingSend.kindOf(attempt.kind),
-                fee = feeLine(attempt),
+                // The attempt that landed states what the chain says it paid, the cost its note names; the others their planned fee.
+                fee = used.fee?.takeIf { place == won }?.let { "Fee ${solText(BigInteger.valueOf(it))}" } ?: feeLine(attempt),
                 sent = clockOf(attempt.sentAtMs, zone),
                 txid = attempt.txid,
                 line = when {

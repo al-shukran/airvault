@@ -830,9 +830,10 @@ internal fun SolanaSendRoute(
                 null
             }
             if (view == null) {
+                // A token the account's read does not offer (none of it held, or the token read failed) is said, as the token send says it.
                 SendReadingPage(
                     title = EvmReplace.TITLE,
-                    notice = replaceGone ?: notice,
+                    notice = replaceGone ?: notice ?: COIN_NOT_OFFERED.takeIf { replaceStart && coinsRead && !coinOffered },
                     backLabel = backLabel,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,

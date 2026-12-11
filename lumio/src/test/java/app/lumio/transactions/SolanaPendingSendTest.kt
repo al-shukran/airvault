@@ -94,6 +94,19 @@ class SolanaPendingSendTest {
         assertTrue(unknown!!.notes.single().text.endsWith("is still in Sol 0."), "A cost is named that the chain did not give.")
     }
 
+    /** The attempt that landed states the fee the chain says it paid, the cost its note names, never a second figure from the plan. */
+    @Test
+    fun theAttemptThatLandedStatesTheFeeTheChainSaysItPaid() {
+        val paid = outcome(listOf(send(), cancel()), rowOf(cancel(), 10L, fee = 5_000L))!!
+        assertEquals(listOf("Fee 0.0000059 SOL", "Fee 0.000005 SOL"), paid.attempts.map { it.fee })
+        assertTrue(paid.notes.single().text.endsWith("The cancel cost 0.000005 SOL."))
+        val late = outcome(listOf(send(), cancel()), rowOf(send(), 9L, fee = 6_000L))!!
+        assertEquals(listOf("Fee 0.000006 SOL", "Fee 0.000105 SOL"), late.attempts.map { it.fee })
+        // When the chain does not say, the row keeps the planned fee.
+        val unknown = outcome(listOf(send(), cancel()), rowOf(cancel(), 10L, fee = null))!!
+        assertEquals(listOf("Fee 0.0000059 SOL", "Fee 0.000105 SOL"), unknown.attempts.map { it.fee })
+    }
+
     @Test
     fun aSendThatLandedBeforeItsCancelReadsAsFrameLateSol() {
         val view = lateSol()

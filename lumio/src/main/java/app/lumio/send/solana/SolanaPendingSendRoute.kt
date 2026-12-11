@@ -35,6 +35,7 @@ import app.lumio.data.asset.AssetId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.MAX_SOLANA_HISTORY
 import app.lumio.data.provider.SolanaAccountRead
+import app.lumio.data.provider.SolanaAccountState
 import app.lumio.data.provider.SolanaAddressHistory
 import app.lumio.data.provider.SolanaSignatureStatus
 import app.lumio.data.provider.SolanaTx
@@ -92,7 +93,8 @@ private sealed interface SolanaPendingLoad {
  * send's nonce, and the latest transactions of the nonce account show which one. When it is the send's cancel, or the send while a cancel was out, the
  * page shows that outcome ([SolanaPendingSend.outcomeOf]); in every other case (a replacement landed, the send landed with no cancel out, another
  * transaction took the nonce, or the history does not show it) the page says the send is no longer pending, with no claim about a fee, and shows no
- * attempt as pending. A read of the nonce account that fails shows the attempts as stored. The reads go through [readScheduler] when a test gives one,
+ * attempt as pending. A read of the nonce account that fails shows the attempts as stored; a nonce account that is gone, or that the account cannot use,
+ * shows why, with no attempt as pending, since none can land. The reads go through [readScheduler] when a test gives one,
  * else the app's scheduler of the open vault.
  */
 @Composable
@@ -140,7 +142,9 @@ internal fun SolanaPendingSendRoute(
                     return@runCatching SolanaPendingLoad.Failed(PENDING_UNREADABLE)
                 }
                 val nonce = SolanaPendingSend.nonceOf(attempts)
-                val held = heldNonceOrNull(scheduler, network, from) ?: return@runCatching SolanaPendingLoad.Ready(view, network)
+                // A read that fails shows the attempts as stored. A nonce account that is gone, or that this account cannot use, lets no attempt land.
+                val state = nonceAccountOrNull(scheduler, network, from).getOrElse { return@runCatching SolanaPendingLoad.Ready(view, network) }
+                val held = heldNonceOrNull(state, from) ?: return@runCatching SolanaPendingLoad.Failed(NONCE_UNUSABLE)
                 if (held == nonce) return@runCatching SolanaPendingLoad.Ready(view, network)
                 // The nonce has moved: a transaction used it. The nonce account's history shows which, when it is among the latest it holds.
                 val used = usedOrNull(scheduler, network, from, nonce)
@@ -221,13 +225,19 @@ private fun FollowSolanaAttempts(gate: VaultGate, vault: LumioVault?, scheduler:
     }
 }
 
-/** The nonce value (hex) that the nonce account of [from] holds now on [network], or null when it cannot be read or used. */
-private suspend fun heldNonceOrNull(scheduler: Scheduler, network: NetworkId, from: SolanaSendAccount): String? = try {
-    val state = scheduler.run(SolanaAccountRead(network, Base58.encode(SolanaNonce.accountOf(from.key))), Priority.FOREGROUND)
-    (SolanaSend.noncePath(state, from.key) as? SolanaNoncePath.Durable)?.nonceValue?.toHex()
+/** The nonce account of [from] on [network] now, null when the network holds none; a failure when it cannot be read. */
+private suspend fun nonceAccountOrNull(scheduler: Scheduler, network: NetworkId, from: SolanaSendAccount): Result<SolanaAccountState?> = try {
+    Result.success(scheduler.run(SolanaAccountRead(network, Base58.encode(SolanaNonce.accountOf(from.key))), Priority.FOREGROUND))
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
+    Result.failure(e)
+}
+
+/** The nonce value (hex) that the nonce account [state] of [from] holds, or null when there is none or [from] cannot use it. */
+private fun heldNonceOrNull(state: SolanaAccountState?, from: SolanaSendAccount): String? = try {
+    (SolanaSend.noncePath(state, from.key) as? SolanaNoncePath.Durable)?.nonceValue?.toHex()
+} catch (e: IllegalArgumentException) {
     null
 }
 

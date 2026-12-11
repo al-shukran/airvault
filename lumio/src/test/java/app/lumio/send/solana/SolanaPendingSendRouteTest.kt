@@ -39,6 +39,7 @@ import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
@@ -97,6 +98,15 @@ class SolanaPendingSendRouteTest {
 
     /** The latest transactions of the nonce account, newest first: each signature and the fee it paid. Each names the send's nonce value. */
     @Volatile private var nonceHistory: List<Pair<String, Long>> = emptyList()
+
+    /** The transactions of [nonceHistory] that name [heldNonce], the value after the send's, in place of the send's nonce value. */
+    @Volatile private var laterTxids: Set<String> = emptySet()
+
+    /** True while the network holds no nonce account for the account: it was closed. */
+    @Volatile private var nonceAccountGone = false
+
+    /** The SOL send stored by [openVaultWithPendingSend] is a send of this token instead, when set. */
+    private var sentToken: TxAsset? = null
 
     @Before
     fun start() {
@@ -173,6 +183,47 @@ class SolanaPendingSendRouteTest {
         compose.onAllNodesWithText("Send Cancelled").assertCountEquals(0)
     }
 
+    /**
+     * The nonce account's newest transaction is a later one, at the value after the send's: the outcome comes from the transaction that names the
+     * send's nonce value, the cancel, not from the newest.
+     */
+    @Test
+    fun theOutcomeIsTheTransactionThatNamesTheSendsNonceNotTheNewest() {
+        val opened = openVaultWithPendingSend(cancelOut = true)
+        heldNonce = ByteArray(32) { 0x18 }
+        nonceHistory = listOf(OTHER_TXID to 5_000L, CANCEL_TXID to 105_000L)
+        laterTxids = setOf(OTHER_TXID)
+        showPending(opened)
+
+        awaitText("Send Cancelled")
+        awaitText("The cancel cost 0.000105 SOL.", substring = true)
+        compose.onAllNodesWithText(SolanaPendingSend.NONCE_USED).assertCountEquals(0)
+    }
+
+    /** The account's nonce account is gone: no attempt can land, so none is shown as pending and neither Cancel nor Replace is offered. */
+    @Test
+    fun aSendWhoseNonceAccountIsGoneIsNotShownAsPending() {
+        val opened = openVaultWithPendingSend()
+        nonceAccountGone = true
+        showPending(opened)
+
+        awaitText(NONCE_UNUSABLE)
+        compose.onAllNodesWithText(SolanaPendingSend.UNTIL_USED).assertCountEquals(0)
+        compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
+        compose.onAllNodesWithText("Replace Send").assertCountEquals(0)
+    }
+
+    /** Replace Send of a token send whose token the account's read does not offer says so, as the token send does, and never waits for ever. */
+    @Test
+    fun replaceOfATokenSendWhoseTokenIsNotOfferedSaysSo() {
+        sentToken = TxAsset(contract = MINT, symbol = "USDC", name = "USD Coin", decimals = 6)
+        val opened = openVaultWithPendingSend()
+        showReplace(opened)
+
+        awaitText("This token cannot be sent from here.")
+        compose.onAllNodesWithText("Review Replacement").assertCountEquals(0)
+    }
+
     @Test
     fun replaceSendStartsFromTheSendAtItsNonce() {
         val opened = openVaultWithPendingSend()
@@ -235,7 +286,15 @@ class SolanaPendingSendRouteTest {
         authority = account.key
         val send = SolanaSend.plan(SOLANA_DEVNET, account, ByteArray(32) { 0x21 }, 1_000_000_000L, BigInteger.valueOf(BALANCE), sendNonce, ByteArray(16) { 1 }, true)
         val store = checkNotNull(gate.sessionAttachment() as? LumioVault).attempts
-        store.recordSolanaBroadcast(send, setup = false, txid = SEND_TXID, shown = SolanaAssets.native)
+        val token = sentToken
+        if (token == null) {
+            store.recordSolanaBroadcast(send, setup = false, txid = SEND_TXID, shown = SolanaAssets.native)
+        } else {
+            store.recordBroadcast(
+                send.sendId, send.senderAddress, send.network, SEND_TXID, BigInteger.valueOf(SOLANA_FEE_LAMPORTS), AttemptSlot.Solana(sendNonce.toHex()),
+                amount = BigInteger.valueOf(1_000_000L), asset = token, recipient = send.recipientAddress, feeDetail = AttemptFeeDetail.Solana(0L),
+            )
+        }
         if (cancelOut) {
             store.recordBroadcast(
                 send.sendId, send.senderAddress, send.network, CANCEL_TXID, BigInteger.valueOf(SOLANA_FEE_LAMPORTS), AttemptSlot.Solana(sendNonce.toHex()),
@@ -294,7 +353,7 @@ class SolanaPendingSendRouteTest {
             val body = request.body?.utf8().orEmpty()
             return when {
                 body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":$BALANCE}""")
-                body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${nonceAccountValue()}}""")
+                body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${if (nonceAccountGone) "null" else nonceAccountValue()}}""")
                 body.contains("\"getSignatureStatuses\"") -> answer("""{"context":{"slot":1},"value":[null]}""")
                 body.contains("\"getSignaturesForAddress\"") -> answer(
                     nonceHistory.joinToString(",", "[", "]") { (signature, _) ->
@@ -303,9 +362,10 @@ class SolanaPendingSendRouteTest {
                 )
                 body.contains("\"getTransaction\"") -> {
                     val fee = nonceHistory.firstOrNull { body.contains(it.first) }?.second ?: 5_000L
+                    val named = if (laterTxids.any { body.contains(it) }) heldNonce else sendNonce
                     answer(
                         """{"slot":$SLOT,"blockTime":1700000000,"meta":{"err":null,"fee":$fee,"preBalances":[],"postBalances":[]},""" +
-                            """"transaction":{"message":{"accountKeys":[],"recentBlockhash":"${Base58.encode(sendNonce)}"},"signatures":[]}}""",
+                            """"transaction":{"message":{"accountKeys":[],"recentBlockhash":"${Base58.encode(named)}"},"signatures":[]}}""",
                     )
                 }
                 else -> MockResponse.Builder().code(500).build()
@@ -340,6 +400,7 @@ class SolanaPendingSendRouteTest {
         val SEND_TXID = "S".repeat(87)
         val CANCEL_TXID = "C".repeat(87)
         val OTHER_TXID = "T".repeat(87)
+        const val MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
