@@ -1,0 +1,1 @@
+Pending Send of a Bitcoin send that no provider holds any more no longer offers Replace Send, which could only say the send could not be prepared; Send Again is offered instead, as Cancel This Send already was not.

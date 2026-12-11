@@ -1,0 +1,1 @@
+A Bitcoin or Solana send or cancel whose broadcast had an unknown outcome (a timeout, a dropped connection, an unreadable answer) is now stored as an attempt of its send, with its signed bytes, as an EVM send is, so a later cancel or replacement pays more than it. Try Again of the same bytes keeps that one attempt.

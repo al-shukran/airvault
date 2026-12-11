@@ -67,6 +67,7 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -114,6 +115,7 @@ import app.lumio.ui.send.stopRate
 import app.lumio.ui.send.rememberSendOffline
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
+import fr.acinq.bitcoin.Transaction
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -540,8 +542,8 @@ internal fun BtcSendRoute(
                         signed = paired,
                         broadcast = { signedTx ->
                             withContext(io) {
-                                BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
-                                    attempts.recordBtcBroadcast(current.plan, txid, cancel = cancel)
+                                attempts.recordingBtcBroadcast(current.plan, signedTx.value.tx, cancel = cancel) {
+                                    BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId()))
                                 }
                             }
                         },
@@ -1147,20 +1149,44 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. A send that spends the coins of
  * a pending send ([BtcSendPlan.replacing]) takes that send's place, so it is stored as that send's next attempt, of the kind REPLACE. A cancel
  * ([app.lumio.btc.BtcCancel]) is planned under its send's ID and stored with [kind] CANCEL. [cancel], the cancel Lensly signed with the send, is kept in
- * the attempt and not broadcast (#2806).
+ * the attempt and not broadcast (#2806). [raw], the signed bytes of the attempt, is kept so Pending Send can send them again once no provider holds them
+ * (#3422). A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one.
  */
-internal suspend fun TxAttemptStore.recordBtcBroadcast(plan: BtcSendPlan, txid: String, kind: AttemptKind? = null, cancel: BtcSignedCancel? = null) {
+internal suspend fun TxAttemptStore.recordBtcBroadcast(
+    plan: BtcSendPlan,
+    txid: String,
+    kind: AttemptKind? = null,
+    cancel: BtcSignedCancel? = null,
+    raw: ByteArray? = null,
+) {
     afterBroadcast {
         val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
         val replaced = plan.replacing?.sendId
+        if (attempts(replaced ?: plan.sendId).any { it.txid == txid }) return@afterBroadcast
         recordBroadcast(
             replaced ?: plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
             kind = kind ?: if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
             amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
-            presignedCancel = cancel?.let(BtcCancel::presignedCancelOf),
+            presignedCancel = cancel?.let(BtcCancel::presignedCancelOf), raw = raw,
         )
     }
 }
+
+/**
+ * Sends [tx], the signed transaction of [plan], with [broadcast], and stores it as [recordBtcBroadcast] does, with its bytes, once the network took it or
+ * may hold it after an unknown outcome, as an EVM send is stored ([EvmOwnPending.recordingBroadcast], #3422): a later cancel or replacement then pays
+ * more than it, and Pending Send can send it again. A refusal stores nothing.
+ */
+internal suspend fun TxAttemptStore.recordingBtcBroadcast(
+    plan: BtcSendPlan,
+    tx: Transaction,
+    kind: AttemptKind? = null,
+    cancel: BtcSignedCancel? = null,
+    broadcast: suspend () -> String,
+): String = EvmOwnPending.recordingBroadcast(
+    record = { recordBtcBroadcast(plan, tx.txid.toString(), kind, cancel, Transaction.write(tx)) },
+    broadcast = broadcast,
+)
 
 /** The pending send a send was to replace no longer holds its coins, read again at Review, with the coins and attempts read then. */
 internal class PendingSendGone(val pool: BtcSpendable, val attempts: List<SendAttempt>) : Exception()

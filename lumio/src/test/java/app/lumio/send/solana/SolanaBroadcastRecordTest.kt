@@ -3,7 +3,11 @@ package app.lumio.send.solana
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.toHex
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.tx.AttemptKind
+import java.io.IOException
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
@@ -19,6 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 /**
@@ -69,6 +75,37 @@ class SolanaBroadcastRecordTest {
         machine.submit()
         machine.state.value
     }
+
+    /**
+     * #3422: a send whose broadcast had an unknown outcome may be on the network, so it is stored with its bytes, as an EVM send is, and a retry of the
+     * same bytes keeps that one attempt. A refusal stores nothing.
+     */
+    @Test
+    fun aSendWithAnUnknownOutcomeIsStoredOnceWithItsBytes() = runBlocking {
+        val sent = SolanaSignedSend(plan(6), raw = ByteArray(80) { 5 }, signature = "S".repeat(87))
+        val shown = assetOf(6)
+        assertFailsWith<ProviderError.Transient> {
+            store.recordingSolanaBroadcast(sent, setup = false, shown = shown) { throw ProviderError.Transient(IOException("timeout")) }
+        }
+        val unknown = store.attempts(sent.plan.sendId)
+        assertEquals(listOf(AttemptKind.SEND), unknown.map { it.kind })
+        assertEquals(sent.signature, unknown.single().txid)
+        assertEquals(sent.raw.toHex(), unknown.single().raw)
+
+        assertEquals(sent.signature, store.recordingSolanaBroadcast(sent, setup = false, shown = shown) { sent.signature })
+        assertEquals(1, store.attempts(sent.plan.sendId).size)
+    }
+
+    @Test
+    fun aRefusedSendIsNotStored() = runBlocking {
+        val sent = SolanaSignedSend(plan(6), raw = ByteArray(80) { 5 }, signature = "S".repeat(87))
+        assertFailsWith<ProviderError.JsonRpcError> {
+            store.recordingSolanaBroadcast(sent, setup = false, shown = assetOf(6)) { throw ProviderError.JsonRpcError("refused") }
+        }
+        assertEquals(emptyList(), store.attempts(sent.plan.sendId))
+    }
+
+    private fun assetOf(decimals: Int) = SolanaSendAsset(token = null, symbol = "X", decimals = decimals)
 
     @Test
     fun aSentTokenReadsAsSentAt77DecimalPlaces() {

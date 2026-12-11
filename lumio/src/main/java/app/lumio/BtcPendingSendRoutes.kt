@@ -22,16 +22,23 @@ import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.btc.BtcCancel
 import app.lumio.btc.BtcPortfolio
+import app.lumio.btc.BtcSend
+import app.lumio.btc.MemoStats
+import app.lumio.btc.outpointOf
 import app.lumio.btc.networkId
 import app.lumio.btc.settlement
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.FeeEstimates
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.provider.Tx
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxQuery
@@ -50,16 +57,22 @@ import app.lumio.ui.send.PendingNoLongerPage
 import app.lumio.ui.send.PendingSendPage
 import app.lumio.ui.send.SendReadingPage
 import app.lumio.wallets.WalletAccounts
+import fr.acinq.bitcoin.Transaction
+import java.util.concurrent.ConcurrentMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.web3j.utils.Numeric
 
 /** What Pending Send of a Bitcoin send reads: the screen, the page of an attempt that is no longer pending, or why it cannot be shown. */
 private sealed interface BtcPendingLoad {
-    /** The send's attempts as the page shows them, on [network]. */
-    class Ready(val view: PendingSendView, val network: BtcNetwork) : BtcPendingLoad
+    /**
+     * The send's attempts as the page shows them, on [network]. [again] is the signed bytes Send Again sends, those of the send's newest attempt, while
+     * no provider sees any attempt and their coins are still unspent (#3422); else null.
+     */
+    class Ready(val view: PendingSendView, val network: BtcNetwork, val again: ByteArray? = null) : BtcPendingLoad
 
     /** An attempt of the send is in a block, and no frame draws the outcome: the screen opens that transaction's page ([row]) in its place. */
     class Ended(val row: LumioTx) : BtcPendingLoad
@@ -129,6 +142,10 @@ internal fun BtcPendingSendRoute(
                         ?: BtcPendingLoad.Ended(row)
                 }
                 if (anyLanded(scheduler, net, attempts)) return@runCatching BtcPendingLoad.Confirmed
+                // No provider holds any attempt, and their coins are still the account's unspent coins: the bytes can still confirm (#3422).
+                val gone = noProviderKnows(scheduler, attempts.map { it.txid }, { Tx(net, it) }) { it.exceptionOrNull() is ProviderError.NotFound } &&
+                    coinsUnspent(selected, scheduler, open.addressStatsOf(net), attempts)
+                val again = attempts.lastOrNull()?.raw?.takeIf { gone }?.let { raw -> runCatching { Numeric.hexStringToByteArray(raw) }.getOrNull() }
                 val blocksRate = try {
                     scheduler.run(FeeEstimates(net), Priority.FOREGROUND)[BLOCKS_TARGET]
                 } catch (e: CancellationException) {
@@ -137,15 +154,16 @@ internal fun BtcPendingSendRoute(
                     null
                 }
                 val view = try {
-                    BtcPendingSend.viewOf(attempts, own, name, line, blocksRate, System.currentTimeMillis(), hidden = hidden)
+                    BtcPendingSend.viewOf(attempts, own, name, line, blocksRate, System.currentTimeMillis(), hidden = hidden, gone = gone, sendAgain = again != null)
                 } catch (e: IllegalArgumentException) {
                     return@runCatching BtcPendingLoad.Failed(PENDING_UNREADABLE)
                 }
-                BtcPendingLoad.Ready(view, selected.network)
+                BtcPendingLoad.Ready(view, selected.network, again)
             }.getOrElse { BtcPendingLoad.Failed(PENDING_FAILED) }
         }
     }
     FollowBtcAttempts(gate, vault, scheduler, (load as? BtcPendingLoad.Ready)?.takeIf { it.view.outcome == null }) { reading++ }
+    val sendAgain = rememberSendAgain { reading++ }
     fun openExplorer(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
@@ -178,8 +196,12 @@ internal fun BtcPendingSendRoute(
         )
         is BtcPendingLoad.Ready -> PendingSendPage(
             view = now.view,
-            onCancel = { navController.navigate(LumioRoute.btcCancel(walletId, account, sendId)) },
-            onReplace = { navController.navigate(LumioRoute.btcReplace(walletId, account, sendId)) },
+            // The cancel and the replacement spend the coins of a pending attempt, so neither is offered while no provider sees any (#3422, #3462, #3457).
+            onCancel = { navController.navigate(LumioRoute.btcCancel(walletId, account, sendId)) }.takeIf { !now.view.gone },
+            onSendAgain = now.again?.let { raw ->
+                { sendAgain { sentAgainOnEach(scheduler, now.network.networkId(), raw) { Transaction.read(it).txid.toString() } } }
+            },
+            onReplace = { navController.navigate(LumioRoute.btcReplace(walletId, account, sendId)) }.takeIf { !now.view.gone },
             onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(now.network, txid)) },
             onClose = { navController.popBackStack() },
             backLabel = backLabel,
@@ -232,6 +254,24 @@ private suspend fun anyLanded(scheduler: Scheduler, net: NetworkId, attempts: Li
     } catch (e: Exception) {
         false
     }
+}
+
+/**
+ * Whether every coin that [attempts] spend is still an unspent coin of [account] that no pending transaction spends ([BtcSend.spendable], read through
+ * [scheduler] with the session's [memo]), so their signed bytes can still confirm (#3422). False when the coins cannot be read or an attempt holds no coins.
+ */
+private suspend fun coinsUnspent(
+    account: BtcWatchOnlyAccount,
+    scheduler: Scheduler,
+    memo: ConcurrentMap<String, MemoStats>,
+    attempts: List<SendAttempt>,
+): Boolean = try {
+    val unspent = BtcSend.spendable(account, scheduler, memo).coins.mapTo(HashSet(), ::outpointOf)
+    attempts.isNotEmpty() && attempts.all { attempt -> (attempt.slot as? AttemptSlot.Bitcoin)?.inputs?.let { it.isNotEmpty() && unspent.containsAll(it) } == true }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
 }
 
 /** The value in dollars of the send of [view] that confirmed before its cancel, [row] (frame late-btc), or null on a testnet, for any other outcome, or with no price. */

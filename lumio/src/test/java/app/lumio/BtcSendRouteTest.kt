@@ -533,6 +533,22 @@ class BtcSendRouteTest {
         assertTrue(shown("Go Back"), "The replacement's way out is not Go Back.")
     }
 
+    /**
+     * #3462: a send no provider holds any more (#3422): its coin is an unspent coin of the account that no pending transaction holds. Replace Send is
+     * built only from the coins a pending attempt holds, so it says the send could not be prepared; Pending Send offers no Replace Send then.
+     */
+    @Test
+    fun replaceOfASendWhoseCoinsNoPendingTransactionHoldsCannotBePrepared() {
+        val coin = pendingCoin(40_000L)
+        coins = BtcSpendable(listOf(coin), nextChangeIndex = 0)
+        stored = listOf(attemptSpending(coin).copy(amount = BigInteger.valueOf(20_000L), recipient = account.receiveAddress(1)))
+        estimates.complete(mapOf(3 to 4.0))
+        showSend(openVaultWithBitcoinWallet(), replaceSendId = "pending-send")
+
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart(PREPARE_FAILED) }
+        assertFalse(shown("Same Coins"), "A replacement was offered over coins no pending transaction holds.")
+    }
+
     @Test
     fun aReplacementWhoseSendNoLongerHoldsItsCoinsIsNoLongerShownAsOne() {
         // The send's coin is read again at Review and is no longer pending (the send confirmed), while new coins could pay a plain send of the same

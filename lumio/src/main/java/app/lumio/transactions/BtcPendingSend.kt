@@ -31,8 +31,9 @@ object BtcPendingSend {
     /**
      * Pending Send of the Bitcoin send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName]. [recipientName] and
      * [recipientLine] name the send's recipient, null when nothing does. [blocksRate] is what blocks take now, in sat/vB, null when it could not be read:
-     * the fee note shows only when it is above the rate of every attempt. [nowMs] is the clock the age is counted to. Throws IllegalArgumentException
-     * when the attempts are not one Bitcoin send's whose first attempt holds what the screen shows.
+     * the fee note shows only when it is above the rate of every attempt. [nowMs] is the clock the age is counted to. [gone] is true when no provider
+     * sees any attempt and their coins are still unspent (#3422), and [sendAgain] when the newest attempt's signed bytes are held, so Send Again can
+     * send them. Throws IllegalArgumentException when the attempts are not one Bitcoin send's whose first attempt holds what the screen shows.
      */
     fun viewOf(
         attempts: List<SendAttempt>,
@@ -43,6 +44,8 @@ object BtcPendingSend {
         nowMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
+        gone: Boolean = false,
+        sendAgain: Boolean = false,
     ): PendingSendView {
         val (amount, recipient) = sendOf(attempts, hidden)
         val send = attempts.first()
@@ -54,6 +57,7 @@ object BtcPendingSend {
             else -> "Not confirmed · sent ${clockOf(send.sentAtMs, zone)}, ${EvmPendingSend.ageOf(nowMs - send.sentAtMs)}"
         }
         val note = when {
+            gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, attempts.size.takeIf { sendAgain }))
             cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, ownName))
             else -> feeNote(attempts, blocksRate)
         }
@@ -64,7 +68,11 @@ object BtcPendingSend {
                 fee = feeLine(attempt),
                 sent = clockOf(attempt.sentAtMs, zone),
                 txid = attempt.txid,
-                line = if (several) UNTIL_USED else EvmPendingSend.WAITING,
+                line = when {
+                    gone -> EvmPendingSend.NOT_SEEN
+                    several -> UNTIL_USED
+                    else -> EvmPendingSend.WAITING
+                },
                 tag = EvmPendingSend.PENDING,
             )
         }
@@ -77,7 +85,26 @@ object BtcPendingSend {
             note = note,
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
+            gone = gone,
         )
+    }
+
+    /**
+     * The note of a send whose [count] attempts no provider sees now, with their coins still unspent (#3422; the words of the EVM note, #3379, with the
+     * coins in place of the nonce), and what Send Again sends: the attempt numbered [again], the send's newest, or nothing when its bytes are not held.
+     */
+    private fun goneNote(count: Int, again: Int?): String {
+        val seen = if (count == 1) {
+            "None of your providers sees this send now, and its coins are still unspent."
+        } else {
+            "None of your providers sees any of the $count attempts now, and their coins are still unspent."
+        }
+        val send = when {
+            again == null -> ""
+            count == 1 -> " Send Again sends the same signed transaction again."
+            else -> " Send Again sends attempt $again again."
+        }
+        return seen + send
     }
 
     /**

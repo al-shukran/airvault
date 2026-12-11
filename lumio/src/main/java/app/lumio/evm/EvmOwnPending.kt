@@ -32,7 +32,8 @@ object EvmOwnPending {
     }
 
     /**
-     * Runs [broadcast] and calls [record] when the network accepted the send, or when the outcome is unknown, since the send can then be pending. A
+     * Runs [broadcast] and calls [record] when the network accepted the send, or when the outcome is unknown, since the send can then be pending. Sends and
+     * cancels of every chain store their attempts through it (#3409, #3422). A
      * refusal by the network records nothing. A record that cannot be written does not change the outcome of the broadcast, and a cancelled broadcast is
      * still recorded, unless the scheduler shows it never left: it was cancelled while it waited for a provider ([BroadcastDeparture], #3409).
      */

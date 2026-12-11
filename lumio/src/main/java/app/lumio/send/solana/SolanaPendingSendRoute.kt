@@ -22,6 +22,7 @@ import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaTransaction
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -48,7 +49,10 @@ import app.lumio.data.tx.TxStore
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
+import app.lumio.noProviderKnows
 import app.lumio.recipientOf
+import app.lumio.rememberSendAgain
+import app.lumio.sentAgainOnEach
 import app.lumio.rememberDisplay
 import app.lumio.send.Landing
 import app.lumio.send.sendAccountNameOf
@@ -71,8 +75,11 @@ import org.web3j.utils.Numeric
 
 /** What Pending Send of a Solana send reads: the screen, the page of a send whose nonce is used, or why it cannot be shown. */
 private sealed interface SolanaPendingLoad {
-    /** The send's attempts as the page shows them, on [network]. */
-    class Ready(val view: PendingSendView, val network: NetworkId) : SolanaPendingLoad
+    /**
+     * The send's attempts as the page shows them, on [network]. [again] is the signed bytes Send Again sends, those of the send's newest attempt, while
+     * no provider sees any attempt and the nonce account still holds their nonce (#3422); else null.
+     */
+    class Ready(val view: PendingSendView, val network: NetworkId, val again: ByteArray? = null) : SolanaPendingLoad
 
     /**
      * The nonce account no longer holds the send's nonce, and its history does not show an outcome a frame draws: a transaction used the nonce, one of
@@ -136,8 +143,10 @@ internal fun SolanaPendingSendRoute(
                 val own = sendAccountNameOf(wallet, wallet.solanaNames, from.index).label
                 val notes = addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), SOLANA_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
                 val (name, line) = recipientOf(notes)
+                fun viewOf(gone: Boolean = false, sendAgain: Boolean = false) =
+                    SolanaPendingSend.viewOf(attempts, own, name, line, System.currentTimeMillis(), hidden = hidden, gone = gone, sendAgain = sendAgain)
                 val view = try {
-                    SolanaPendingSend.viewOf(attempts, own, name, line, System.currentTimeMillis(), hidden = hidden)
+                    viewOf()
                 } catch (e: IllegalArgumentException) {
                     return@runCatching SolanaPendingLoad.Failed(PENDING_UNREADABLE)
                 }
@@ -145,7 +154,14 @@ internal fun SolanaPendingSendRoute(
                 // A read that fails shows the attempts as stored. A nonce account that is gone, or that this account cannot use, lets no attempt land.
                 val state = nonceAccountOrNull(scheduler, network, from).getOrElse { return@runCatching SolanaPendingLoad.Ready(view, network) }
                 val held = heldNonceOrNull(state, from) ?: return@runCatching SolanaPendingLoad.Failed(NONCE_UNUSABLE)
-                if (held == nonce) return@runCatching SolanaPendingLoad.Ready(view, network)
+                if (held == nonce) {
+                    // The nonce is still unused, so the attempts can still land. When no provider sees any of them, Send Again sends the newest again
+                    // (#3422); a send whose nonce has moved never reaches here.
+                    val gone = noProviderKnows(scheduler, attempts.map { it.txid }, { SolanaSignatureStatus(network, it) }) { it.isSuccess && it.getOrNull() == null }
+                    if (!gone) return@runCatching SolanaPendingLoad.Ready(view, network)
+                    val again = attempts.last().raw?.let { raw -> runCatching { Numeric.hexStringToByteArray(raw) }.getOrNull() }
+                    return@runCatching SolanaPendingLoad.Ready(viewOf(gone = true, sendAgain = again != null), network, again)
+                }
                 // The nonce has moved: a transaction used it. The nonce account's history shows which, when it is among the latest it holds.
                 val used = usedOrNull(scheduler, network, from, nonce)
                 val outcome = used?.let { tx ->
@@ -160,6 +176,7 @@ internal fun SolanaPendingSendRoute(
         }
     }
     FollowSolanaAttempts(gate, vault, scheduler, (load as? SolanaPendingLoad.Ready)?.takeIf { it.view.outcome == null }) { reading++ }
+    val sendAgain = rememberSendAgain { reading++ }
     fun openExplorer(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
@@ -187,6 +204,9 @@ internal fun SolanaPendingSendRoute(
         is SolanaPendingLoad.Ready -> PendingSendPage(
             view = now.view,
             onCancel = { navController.navigate(LumioRoute.solanaCancel(walletId, account, sendId)) },
+            onSendAgain = now.again?.let { raw ->
+                { sendAgain { sentAgainOnEach(scheduler, now.network, raw) { Base58.encode(SolanaTransaction.firstSignature(it)) } } }
+            },
             onReplace = { navController.navigate(LumioRoute.solanaReplace(walletId, account, sendId)) },
             onExplorer = { txid -> openExplorer(SolanaSend.explorerTxUrl(now.network, txid)) },
             onClose = { navController.popBackStack() },
