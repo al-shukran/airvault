@@ -30,12 +30,14 @@ import app.airvault.core.signer.SignerRef
 import app.lensly.app.export.partsOf
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.testVaultGate
+import app.lensly.app.openVaultSession
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
 import app.lensly.core.parse.DECODE_TIME_UP
 import app.lensly.core.parse.DecodeClock
 import app.lensly.core.parse.ScanReply
+import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.DEFAULT_MAX_FRAGMENT
 import app.lensly.core.ur.EthSignatureEncoder
@@ -141,7 +143,7 @@ class VaultSignPortsTest {
     @Test
     fun aStoreThatThrowsAnUnexpectedExceptionIsReportedAsReviewNotSaved() {
         val layout = VaultLayout(tmp.root)
-        val session = VaultSession(layout, MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val session = openVaultSession(layout, ByteArray(32) { (it + 5).toByte() })
         try {
             val wallet = WalletStore(session).create(
                 name = "MAIN",
@@ -1074,7 +1076,7 @@ class VaultSignPortsTest {
     @Test
     fun aSingleKeyWalletSignsAnEthereumTransactionWithItsOnlyKey() {
         val key = walletKey(3)
-        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val session = openVaultSession(VaultLayout(tmp.root), ByteArray(32) { (it + 5).toByte() })
         try {
             val id = WalletStore(session).createSingleKey("KEY", key.copyOf(), nowMs = 1L)
             val ports = VaultSignPorts(context, holderOf(session))
@@ -1094,7 +1096,7 @@ class VaultSignPortsTest {
     @Test
     fun aSingleKeyWalletIsReviewedWithoutReadingItsKey() {
         val key = walletKey(3)
-        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val session = openVaultSession(VaultLayout(tmp.root), ByteArray(32) { (it + 5).toByte() })
         val reads = mutableListOf<String>()
         try {
             val id = WalletStore(session).createSingleKey("KEY", key.copyOf(), nowMs = 1L)
@@ -1142,7 +1144,7 @@ class VaultSignPortsTest {
     fun aStoredAddressThatIsNotTheKeysSignsNothing() {
         val key = walletKey(3)
         val stored = AccountAddresses.addressOfPrivateKey(walletKey(4))
-        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val session = openVaultSession(VaultLayout(tmp.root), ByteArray(32) { (it + 5).toByte() })
         try {
             val store = WalletStore(session)
             val id = store.createSingleKey("KEY", key.copyOf(), nowMs = 1L)
@@ -1699,6 +1701,60 @@ class VaultSignPortsTest {
     }
 
     /**
+     * A settings record that cannot be read signs only Bitcoin requests that carry Lumio's mark, so a saved Companion only is never silently lifted
+     * to Any (#3542).
+     */
+    @Test
+    fun aDamagedSettingsRecordRefusesABitcoinRequestWithoutLumiosMark() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
+            SettingsStore(session).save(AppSettings().withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY))
+            val file = session.vaultRecordFileForTesting("settings")
+            val bytes = file.readBytes()
+            bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+            file.writeBytes(bytes)
+
+            val prepared = runBlocking { VaultSignPorts(context, holderOf(session)).appPrepare(id, bitcoinRequest(psbt, account.masterFingerprint.toInt())) }
+
+            assertEquals(BtcRefusal.SourceExcluded.reason, assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A settings record that cannot be read reaches the Solana check as Refuse, not as the default Warn, so a saved Refuse is never silently
+     * lifted (#3542).
+     */
+    @Test
+    fun aDamagedSettingsRecordReachesTheSolanaCheckAsRefuse() {
+        val (session, id) = sessionWithWallet()
+        try {
+            SettingsStore(session).save(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE))
+            val file = session.vaultRecordFileForTesting("settings")
+            val bytes = file.readBytes()
+            bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+            file.writeBytes(bytes)
+            var seen: UnknownCallPolicy? = null
+            val ports = VaultSignPorts(context, holderOf(session), checkSolana = { r, keys, t, u, f ->
+                seen = u
+                SolanaRequestCheck.check(r, keys, t, u, f)
+            })
+            val payer = SolanaAccount.publicKey(seed(), 0)
+
+            runBlocking { ports.appPrepare(id, solanaRequest(legacyTransfer(payer), fingerprintOf(ports))) }
+
+            assertEquals(UnknownCallPolicy.REFUSE, seen)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * A Solana request that names another address is refused even when the request check accepts it, because the island decides the address. The check
      * is replaced by one that skips the account and address rules, as in the test above.
      */
@@ -1854,7 +1910,7 @@ class VaultSignPortsTest {
     }
 
     /** A vault session holding no wallet. The caller closes it. */
-    private fun emptySession(): VaultSession = VaultSession(VaultLayout(tmp.newFolder()), MemoryKeystore(), ByteArray(32) { (it + 9).toByte() })
+    private fun emptySession(): VaultSession = openVaultSession(VaultLayout(tmp.newFolder()), ByteArray(32) { (it + 9).toByte() })
 
     /** Adds a wallet to [session] and removes it again, so the id it returns names a pairing that the vault no longer holds. */
     private fun removedWalletOf(session: VaultSession): String {
@@ -2056,7 +2112,7 @@ class VaultSignPortsTest {
 
     /** A vault session holding one wallet of [words], and that wallet's id. The caller closes the session. */
     private fun sessionWithWallet(): Pair<VaultSession, String> {
-        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        val session = openVaultSession(VaultLayout(tmp.root), ByteArray(32) { (it + 5).toByte() })
         val store = WalletStore(session)
         val id = store.create(name = "MAIN", deviceGenerated = false, words = words, passphrase = null, nowMs = 1L)
         store.installAll(id)

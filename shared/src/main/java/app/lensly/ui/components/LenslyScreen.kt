@@ -22,7 +22,7 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
 /**
  * Standard screen frame: the [DetailTopBar] with Back and the [title], then the content with the page gutter. The content scrolls when it
  * is taller than the space left, unless [scrollable] is false. [bottomAction] is pinned under the content. Safe insets apply on every edge.
- * Under LenslyClearTheme the page gutter is 20 dp (or [gutter]) and [bottomAction] sits 8 dp under the content and 16 dp above the screen's foot.
+ * Under LenslyClearTheme the page gutter is 20 dp (or [gutter]) and the pinned action has 8 dp above it and 16 dp below.
  */
 @Composable
 fun LenslyScreen(
@@ -54,11 +54,9 @@ fun LenslyScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        start = gutter,
-                        end = gutter,
-                        top = if (clear) LenslySpacing.xs else LenslySpacing.md,
-                        bottom = LenslySpacing.md,
+                    .then(
+                        if (clear) Modifier.padding(start = gutter, end = gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
+                        else Modifier.padding(horizontal = gutter, vertical = LenslySpacing.md),
                     ),
                 content = bottomAction,
             )

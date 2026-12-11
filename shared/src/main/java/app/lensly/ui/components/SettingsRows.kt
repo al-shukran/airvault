@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.wallet.WalletEyebrow
 
 /** The opacity of a row that is switched off. */
@@ -187,6 +189,7 @@ fun ListRow(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(vertical = LenslySpacing.md),
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -211,7 +214,7 @@ fun ListRow(
             .then(modifier)
             .then(tapModifier)
             .then(if (enabled) Modifier else Modifier.alpha(DISABLED_ROW_ALPHA))
-            .padding(vertical = LenslySpacing.md),
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -278,6 +281,11 @@ private fun IslandRow(position: IslandPosition, content: @Composable () -> Unit)
 /** The arrow that marks a row that opens another screen. */
 @Composable
 fun RowArrow() {
+    if (LocalLenslyClearPalette.current != null) {
+        // The approved Lensly look: an outline arrow, 18 dp, in the control-edge colour.
+        Icon(imageVector = ClearAirGlyphs.Arrow, contentDescription = null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
+        return
+    }
     Icon(
         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
         contentDescription = null,

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.airvault.core.model.AddressGroups
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalMonoFamily
 
 /** The test tag of the address text, so a test can long-press it. */
@@ -83,9 +84,12 @@ fun AddressText(
                     },
                 ),
         )
+        // Under LenslyClearTheme the copy button sits 8 dp from the address and draws the approved outline glyph.
+        val clear = LocalLenslyClearPalette.current != null
+        if (clear) Spacer(Modifier.width(8.dp))
         IconButton(onClick = { copyAddress(context, address) }) {
             Icon(
-                imageVector = LenslyIcons.Copy,
+                imageVector = if (clear) ClearAirGlyphs.Copy else LenslyIcons.Copy,
                 contentDescription = COPY_ADDRESS_LABEL,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),

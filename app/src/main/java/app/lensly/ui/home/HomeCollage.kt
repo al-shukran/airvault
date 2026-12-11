@@ -57,9 +57,8 @@ import app.lensly.ui.components.chainIconDrawables
 import app.lensly.ui.components.logoTone
 import app.lensly.ui.components.onDarkPage
 import app.lensly.ui.components.tokenIconDrawables
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LocalReducedMotion
-import app.lensly.ui.wallet.WALLET_GUTTER
 import kotlin.math.roundToInt
 
 /** The test tag of the logo collage, so a test can find it. */
@@ -126,7 +125,7 @@ internal fun LogoCollageSection(
     LaunchedEffect(Unit) { withFrameNanos { logosReady = true } }
     val still = LocalReducedMotion.current
     val caption = "${counted(networkCount, "network")} · ${counted(tokenCount, "token")}"
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth().padding(top = ClearAirSpacing.md)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -145,11 +144,11 @@ internal fun LogoCollageSection(
                 }
             }
         }
-        Spacer(Modifier.height(LenslySpacing.xs))
+        Spacer(Modifier.height(ClearAirSpacing.xxs))
         Text(
             text = caption,
-            modifier = Modifier.padding(horizontal = WALLET_GUTTER),
-            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.md),
+            style = HomeType.caption,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

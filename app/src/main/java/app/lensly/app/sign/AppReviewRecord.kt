@@ -13,6 +13,7 @@ import app.airvault.core.model.ChainId
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.RecordRow
 import app.airvault.core.model.ReviewRow
+import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.recordFacts
 import app.airvault.core.model.text
 import app.airvault.core.model.Review as CoreReview
@@ -93,7 +94,9 @@ private const val MAX_RECORD_ROWS = 200
  * and the checks ticked. [origin] is the origin the request names, [dataHash] the hash of its data, and [displayName] the name of its chain app,
  * which names the network of a request refused before any review. A signed record's function is the one the review named for the call (#3523):
  * the record keeps it as its own field, in place of that very row, so History can name the call. A call the review named no function for keeps
- * none, and so does a refusal, which History names by its reason (#3535).
+ * none, and so does a refusal, which History names by its reason (#3535). A signed record of a review whose summary is one send keeps that
+ * send's amount with its unit, as the summary wrote it, and its recipient when the review showed it as an address, so History shows them
+ * (#3536). Any other record keeps neither: a field the review did not state is left out, never worked out from the rows.
  */
 fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHash: String, displayName: String): ReviewRecord {
     val reviewed = entry.reviewed
@@ -101,6 +104,7 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
     val functionRow = review?.takeIf { entry.outcome == ReviewOutcome.SIGNED }
         ?.let { (it.facts + it.sections.flatMap { section -> section.rows }).firstOrNull { row -> row.field == FUNCTION_FIELD && row.value != null } }
     val facts = review?.withoutRow(functionRow)?.recordFacts(entry.acknowledged)
+    val send = review?.takeIf { entry.outcome == ReviewOutcome.SIGNED }?.summary?.singleOrNull() as? SummaryPart.Send
     val record = ReviewRecord(
         atMs = atMs,
         outcome = entry.outcome,
@@ -109,8 +113,9 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
         accountIndex = reviewed?.accountIndex,
         address = reviewed?.signer?.address,
         function = functionRow?.value?.text(),
-        to = null,
-        amount = null,
+        // A Solana account from a lookup table is shown as text, not as an address, so it is no recipient the record can name.
+        to = send?.to?.takeIf { it in facts?.addresses.orEmpty() },
+        amount = send?.let { "${it.amount} ${it.asset}" },
         tokenContract = null,
         fee = emptyList(),
         params = keptRows(facts?.let { it.facts + it.rows }.orEmpty()),

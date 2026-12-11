@@ -271,7 +271,7 @@ private fun UnreadableAppRow(app: WalletApp, onClick: () -> Unit) {
         leading = { AppIcon(app = app, size = 32.dp) },
         onClick = onClick,
         modifier = Modifier.tapHaptic(haptics),
-        supporting = { UnreadableAppLine(text = UNREADABLE_APP_ROW, gap = 5.dp) },
+        supporting = { UnreadableAppLine(text = UNREADABLE_APP_ROW, gap = 6.dp) },
     )
 }
 

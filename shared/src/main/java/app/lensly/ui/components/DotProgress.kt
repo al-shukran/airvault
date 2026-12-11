@@ -13,8 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LocalReducedMotion
 
@@ -24,23 +26,26 @@ private val PROGRESS_PITCH = 12.dp
 
 /**
  * Subtle dot-matrix progress: a row of dots with a soft highlight that moves along it. The highlight wraps around, so it
- * never stalls, and under reduced motion it rests on the first dot. [description] is what TalkBack reads for the row.
+ * never stalls, and under reduced motion it rests on the first dot. [description] is what TalkBack reads for the row. [color], [diameter]
+ * and [pitch] set the dots' colour and size; the defaults are the ink dots of the unlock screen.
  */
 @Composable
 fun DotProgress(
     modifier: Modifier = Modifier,
     description: String = "Unlocking",
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    diameter: Dp = PROGRESS_DOT_DIAMETER,
+    pitch: Dp = PROGRESS_PITCH,
 ) {
     val phase = if (LocalReducedMotion.current) 0f else rememberUnlockPhase()
-    val width = PROGRESS_PITCH * (PROGRESS_DOTS - 1) + PROGRESS_DOT_DIAMETER
-    val colors = MaterialTheme.colorScheme
+    val width = pitch * (PROGRESS_DOTS - 1) + diameter
     Canvas(
         modifier = modifier
-            .size(width = width, height = PROGRESS_DOT_DIAMETER)
+            .size(width = width, height = diameter)
             .semantics { contentDescription = description },
     ) {
-        val radius = PROGRESS_DOT_DIAMETER.toPx() / 2f
-        val pitch = PROGRESS_PITCH.toPx()
+        val radius = diameter.toPx() / 2f
+        val step = pitch.toPx()
         val centerY = size.height / 2f
         for (i in 0 until PROGRESS_DOTS) {
             // Distance from the moving highlight, measured around the loop.
@@ -48,9 +53,9 @@ fun DotProgress(
             val distance = minOf(raw, PROGRESS_DOTS - raw)
             val alpha = (1f - distance / 2.5f).coerceIn(0.15f, 1f)
             drawCircle(
-                color = colors.onSurface.copy(alpha = alpha),
+                color = color.copy(alpha = alpha),
                 radius = radius,
-                center = Offset(radius + i * pitch, centerY),
+                center = Offset(radius + i * step, centerY),
             )
         }
     }

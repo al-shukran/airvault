@@ -24,17 +24,50 @@ data class AppSettings(
     val bitcoinInputPolicy: InputVerificationPolicy = InputVerificationPolicy.STRICT,
     /**
      * The settings that chain apps declare, by the key each app names them with, as the code the owner chose. A key that is absent reads as
-     * the app's default: Bitcoin's signing source is [SIGNING_SOURCE_SETTING], and reads as ANY when it is absent.
+     * the app's default: Bitcoin's signing source is [SIGNING_SOURCE_SETTING], and reads as ANY when it is absent. A code this build does not
+     * know reads as COMPANION_ONLY, the stricter choice.
      */
     val appSettings: Map<String, Int> = emptyMap(),
     /** The fee limits that make a Bitcoin review show a WARN notice. The default is the core default, 200 sat/vB and 10 per cent. */
     val bitcoinFeeThresholds: BtcFeeThresholds = BtcFeeThresholds.DEFAULT,
-    /** What happens to a call Lensly cannot read. The default is Warn, which reviews the call under an error-level warning. */
+    /**
+     * What happens to a call Lensly cannot read. The default is Warn, which reviews the call under an error-level warning. A settings record that
+     * cannot be read gives Refuse instead (see [UNREADABLE]).
+     */
     val unknownCallPolicy: UnknownCallPolicy = UnknownCallPolicy.DEFAULT,
 ) {
-    /** Which online side may ask for a Bitcoin signature: the owner's choice, or the core default, ANY. */
+    companion object {
+        /** The strictest proxy policy: every whitelisted proxy is refused. */
+        val STRICTEST_PROXY_POLICY: ProxyPolicy = ProxyPolicy.REFUSE_ALL_PROXIES
+
+        /** The strictest fee limits: the lowest fee rate and the lowest fee share a limit may be set to, so a review warns soonest. */
+        val STRICTEST_FEE_THRESHOLDS: BtcFeeThresholds =
+            BtcFeeThresholds(BtcFeeThresholds.MIN_RATE_SAT_PER_VB, BtcFeeThresholds.MIN_SHARE_PERCENT)
+
+        /** The strictest Bulk Cap: the smallest cap offered. */
+        val STRICTEST_BULK_CAP: BulkCap = BulkCap.entries.minBy { it.accounts }
+
+        /**
+         * The settings in force when the saved record cannot be read: each setting that guards signing or adding accounts at its strictest
+         * value, so a damaged record never relaxes a saved value. A call Lensly cannot read is refused, only Bitcoin requests that carry
+         * Lumio's mark are signed (#3542), every whitelisted proxy is refused, the fee limits are the lowest a limit may be set to, and the
+         * Bulk Cap is the smallest offered (#3544). The hide delay and the Bitcoin input check keep their defaults.
+         */
+        val UNREADABLE: AppSettings = AppSettings(
+            bulkCap = STRICTEST_BULK_CAP,
+            proxyPolicy = STRICTEST_PROXY_POLICY,
+            appSettings = mapOf(SIGNING_SOURCE_SETTING to SigningSourcePolicy.COMPANION_ONLY.wire),
+            bitcoinFeeThresholds = STRICTEST_FEE_THRESHOLDS,
+            unknownCallPolicy = UnknownCallPolicy.REFUSE,
+        )
+    }
+
+    /**
+     * Which online side may ask for a Bitcoin signature: the owner's choice, the core default ANY when none was saved, or COMPANION_ONLY, the
+     * stricter choice, for a code this build does not know.
+     */
     fun bitcoinSigningSource(): SigningSourcePolicy =
-        appSettings[SIGNING_SOURCE_SETTING]?.let { SigningSourcePolicy.ofWire(it) } ?: SigningSourcePolicy.ANY
+        appSettings[SIGNING_SOURCE_SETTING]?.let { SigningSourcePolicy.ofWire(it) ?: SigningSourcePolicy.COMPANION_ONLY } ?: SigningSourcePolicy.ANY
 
     /** These settings with the Bitcoin signing source set to [source]. */
     fun withBitcoinSigningSource(source: SigningSourcePolicy): AppSettings = copy(appSettings = appSettings + (SIGNING_SOURCE_SETTING to source.wire))
@@ -47,19 +80,24 @@ data class AppSettings(
  * then the Bitcoin fee rate limit in sat/vB and the fee share limit in per cent (two ints), then the unknown-call policy code (a byte), in the
  * same DataOutputStream style as the wallet records.
  *
- * A missing record, a damaged one, or an unknown version reads as the default, so a bad setting never blocks the vault.
- * A cap the app does not offer reads as 100, the largest cap offered. A hide delay outside
- * [HideDelay] reads as the default delay. A Bitcoin policy code this version does not know reads as its core default. Fee
- * limits outside the range [BtcFeeThresholds.of] accepts read as the core defaults.
+ * A record that holds no value (never saved) reads as the defaults. A damaged, deleted or unknown-version record reads as [AppSettings.UNREADABLE]: each setting that guards
+ * signing or adding accounts at its strictest value, so a bad setting never blocks the vault and never relaxes a saved value.
+ * Inside a record that reads, a field that cannot be read reads as its strictest value too: a cap the app does not offer reads as the
+ * smallest cap, an unknown proxy code as Refuse All Proxies, and fee limits outside the range [BtcFeeThresholds.of] accepts as the lowest
+ * limits. A hide delay outside [HideDelay] reads as the default delay. A Bitcoin input policy code this version does not know reads as its
+ * core default, STRICT.
  * A closed session still throws.
  */
 class SettingsStore(private val session: VaultSession) {
 
-    /** The saved settings, or the defaults. */
+    /**
+     * The saved settings, the defaults when none were saved, or [AppSettings.UNREADABLE] when the saved record cannot be read. A vault
+     * starts with a settings record that holds no value, so a missing record file was deleted and reads as [AppSettings.UNREADABLE] too.
+     */
     fun load(): AppSettings = try {
-        session.getVaultRecord(NAME)?.let { decode(it) } ?: AppSettings()
+        session.getVaultRecord(NAME, missingIsDamage = true)?.let { decode(it) } ?: AppSettings()
     } catch (e: VaultException) {
-        AppSettings()
+        AppSettings.UNREADABLE
     }
 
     /** Saves [settings], replacing the earlier record. */
@@ -97,21 +135,21 @@ class SettingsStore(private val session: VaultSession) {
 
         fun decode(bytes: ByteArray): AppSettings = try {
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-                // A record of another version is not read. It resets to the defaults, as a damaged record does.
-                if (input.readUnsignedByte() != VERSION) return@use AppSettings()
-                // A count the app does not offer reads as the largest cap offered.
-                val bulkCap = BulkCap.fromAccounts(input.readInt()) ?: BulkCap.HUNDRED
-                // An unknown policy code reads as the default.
-                val proxyPolicy = ProxyPolicy.ofCode(input.readUnsignedByte()) ?: ProxyPolicy.DEFAULT
+                // A record of another version is not read. It reads as a damaged record does.
+                if (input.readUnsignedByte() != VERSION) return@use AppSettings.UNREADABLE
+                // A count the app does not offer reads as the smallest cap offered, as a damaged record does.
+                val bulkCap = BulkCap.fromAccounts(input.readInt()) ?: AppSettings.STRICTEST_BULK_CAP
+                // An unknown policy code reads as Refuse All Proxies, the strictest, as a damaged record does.
+                val proxyPolicy = ProxyPolicy.ofCode(input.readUnsignedByte()) ?: AppSettings.STRICTEST_PROXY_POLICY
                 // A range the app does not accept reads as the default delay.
                 val hideDelay = HideDelay.of(input.readInt().toLong(), input.readInt().toLong()) ?: HideDelay.DEFAULT
                 // A code this build does not know reads as its core default.
                 val bitcoinInputPolicy = InputVerificationPolicy.ofWire(input.readUnsignedByte()) ?: InputVerificationPolicy.STRICT
                 val appSettings = decodeAppSettings(input)
-                // Values outside their range read as the core defaults.
-                val bitcoinFeeThresholds = BtcFeeThresholds.of(input.readInt(), input.readInt()) ?: BtcFeeThresholds.DEFAULT
-                // A code this build does not know reads as the default, Warn.
-                val unknownCallPolicy = UnknownCallPolicy.ofCode(input.readUnsignedByte()) ?: UnknownCallPolicy.DEFAULT
+                // Values outside their range read as the lowest limits, the strictest, as a damaged record does.
+                val bitcoinFeeThresholds = BtcFeeThresholds.of(input.readInt(), input.readInt()) ?: AppSettings.STRICTEST_FEE_THRESHOLDS
+                // A code this build does not know reads as Refuse, the stricter choice, as a damaged record does.
+                val unknownCallPolicy = UnknownCallPolicy.ofCode(input.readUnsignedByte()) ?: UnknownCallPolicy.REFUSE
                 AppSettings(
                     bulkCap = bulkCap,
                     proxyPolicy = proxyPolicy,
@@ -123,7 +161,7 @@ class SettingsStore(private val session: VaultSession) {
                 )
             }
         } catch (e: IOException) {
-            AppSettings()
+            AppSettings.UNREADABLE
         }
 
         /** The app settings of a record: a count, then each setting's key and code. A count above the bound reads as damage. */

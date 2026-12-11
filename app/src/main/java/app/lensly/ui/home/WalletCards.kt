@@ -192,11 +192,7 @@ internal fun WalletRow(
         supporting = if (unreadable.isEmpty()) null else {
             {
                 unreadable.forEach { app ->
-                    UnreadableAppLine(
-                        text = unreadableAppLine(app),
-                        gap = 6.dp,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    UnreadableAppLine(text = unreadableAppLine(app), gap = 6.dp)
                 }
             }
         },

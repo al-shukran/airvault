@@ -44,9 +44,14 @@ internal fun activitySummary(record: ReviewRecord): String {
         record.kind == ReviewKind.BITCOIN_TRANSACTION -> "Bitcoin Transaction"
         else -> "Request"
     }
-    val amount = record.amount.takeIf { record.outcome == ReviewOutcome.SIGNED }
-    return listOfNotNull(outcomeLabel(record.outcome), what, amount).joinToString(" · ")
+    return listOfNotNull(outcomeLabel(record.outcome), what, shownAmount(record)).joinToString(" · ")
 }
+
+/**
+ * The amount History shows for [record]: a signed record's only. A refused or cancelled request moved nothing, and a shown amount reads as a
+ * moved amount, so neither its row nor its sheet shows one, even when the record keeps the amount the request asked for (a Bitcoin record).
+ */
+internal fun shownAmount(record: ReviewRecord): String? = record.amount.takeIf { record.outcome == ReviewOutcome.SIGNED }
 
 /**
  * The catalog sequence in effect, for the Catalog tile. It is the installed package's when that sequence is higher than the build's,

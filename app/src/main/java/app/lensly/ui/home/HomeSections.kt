@@ -1,48 +1,55 @@
 package app.lensly.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
 import app.lensly.app.WalletReviewRecord
 import app.lensly.app.sign.ReviewOutcome
-import app.lensly.ui.components.IslandDivider
-import app.lensly.ui.components.LumioIsland
-import app.lensly.ui.components.LumioRow
+import app.lensly.app.visualIdentity
+import app.lensly.ui.components.LenslyIcons
+import app.lensly.ui.components.lumioPress
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.settings.FailureCapChoice
-import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.LocalLumenPalette
-import app.lensly.ui.wallet.WALLET_GUTTER
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** The test tags of the Home sections, the carousel and the readiness tiles. */
 internal const val HOME_CAROUSEL_TAG = "home-carousel"
@@ -57,6 +64,17 @@ internal const val HOME_ACTIVITY_LIMIT = 3
 
 /** A wrong-password wait below this is a short one, so its tile carries a warning dot. */
 private const val SHORT_LOCKOUT_MS = 10_000L
+
+/** The font scale from which the Home rows put their values under their names (the large text threshold of the approved design). */
+private const val LARGE_TEXT_SCALE = 1.5f
+
+/** The height of a row with a lead, and of a readiness row, and the inset of the hairline above a row that has a 36 dp lead. */
+private val LEAD_ROW_HEIGHT = 62.dp
+private val READINESS_ROW_HEIGHT = 56.dp
+private val LEAD_HAIRLINE_INSET = 68.dp
+
+/** The size of a status dot of the readiness rows. */
+private val STATUS_DOT = 7.dp
 
 /**
  * What the readiness tiles show: how many networks and tokens the catalog holds, the sequence of the installed catalog package
@@ -82,20 +100,16 @@ internal fun RecentActivitySection(
     onSeeAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = WALLET_GUTTER)) {
+    Column(modifier = modifier.fillMaxWidth()) {
         SectionHeader(title = "Recent Activity") {
             SectionLink(text = "See All", onClick = onSeeAll)
         }
-        Spacer(Modifier.height(LenslySpacing.xs))
         if (records != null) {
-            LumioIsland {
-                if (records.isEmpty()) {
-                    EmptyLine(text = "Nothing signed yet")
-                } else {
-                    records.forEachIndexed { index, item ->
-                        if (index > 0) IslandDivider()
-                        ActivityRow(item = item, walletName = walletNames[item.walletId], nowMs = nowMs)
-                    }
+            if (records.isEmpty()) {
+                EmptyLine(text = "Nothing signed yet")
+            } else {
+                records.forEachIndexed { index, item ->
+                    ActivityRow(item = item, walletName = walletNames[item.walletId], nowMs = nowMs, first = index == 0)
                 }
             }
         }
@@ -103,7 +117,7 @@ internal fun RecentActivitySection(
 }
 
 /**
- * WALLETS: every wallet of the session as a row of one island, in the order of the Wallets list. A tap opens a wallet, and a long press
+ * WALLETS: every wallet of the session as a row, in the order of the Wallets list. A tap opens a wallet, and a long press
  * opens its context sheet, as on the Wallets list. [onAllWallets] opens the full list.
  */
 @Composable
@@ -117,21 +131,19 @@ internal fun WalletListSection(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        SectionHeader(title = "Wallets", modifier = Modifier.padding(horizontal = WALLET_GUTTER)) {
+        SectionHeader(title = "Wallets") {
             SectionLink(text = "All Wallets", onClick = onAllWallets)
         }
-        Spacer(Modifier.height(LenslySpacing.xs))
-        LumioIsland(modifier = Modifier.testTag(HOME_CAROUSEL_TAG).padding(horizontal = WALLET_GUTTER)) {
+        Column(modifier = Modifier.fillMaxWidth().testTag(HOME_CAROUSEL_TAG)) {
             wallets.forEachIndexed { index, wallet ->
-                if (index > 0) IslandDivider()
-                WalletRow(
+                HomeWalletRow(
                     wallet = wallet,
                     profile = profiles[wallet.id] ?: WalletProfile(),
                     accounts = accounts[wallet.id] ?: 0,
                     position = index,
+                    first = index == 0,
                     onClick = { onOpen(wallet.id) },
                     onLongPress = { onLongPress(wallet) },
-                    showFingerprint = false,
                 )
             }
         }
@@ -139,8 +151,8 @@ internal fun WalletListSection(
 }
 
 /**
- * READINESS: the networks and the tokens the catalog holds, the installed catalog's version, and the lockout cap, as the four rows of
- * one island. Each row has a status dot after its value, and a tap opens its Settings screen.
+ * READINESS: the networks and the tokens the catalog holds, the installed catalog's version, and the lockout cap, as four rows.
+ * Each row has a status dot after its value, and a tap opens its Settings screen.
  */
 @Composable
 internal fun ReadinessSection(
@@ -151,147 +163,252 @@ internal fun ReadinessSection(
     onLockout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = WALLET_GUTTER)) {
+    Column(modifier = modifier.fillMaxWidth()) {
         SectionHeader(title = "Readiness")
-        Spacer(Modifier.height(LenslySpacing.xs))
-        LumioIsland {
-            ReadinessRow(
-                label = "Networks",
-                value = readiness.networkCount.toString(),
-                status = countStatus(readiness.networkCount),
-                tag = READINESS_NETWORKS_TAG,
-                onClick = onNetworks,
-            )
-            IslandDivider()
-            ReadinessRow(
-                label = "Tokens",
-                value = readiness.tokenCount.toString(),
-                status = countStatus(readiness.tokenCount),
-                tag = READINESS_TOKENS_TAG,
-                onClick = onTokens,
-            )
-            IslandDivider()
-            ReadinessRow(
-                label = "Catalog",
-                value = readiness.catalogSequence?.let { "Sequence $it" } ?: "Built-in",
-                status = LocalLumenPalette.current.positive,
-                tag = READINESS_CATALOG_TAG,
-                onClick = onCatalog,
-            )
-            IslandDivider()
-            ReadinessRow(
-                label = "Lockout",
-                // The default cap reads as Default here, as it always has, so a vault that never changed it sees no change.
-                value = if (readiness.lockout == FailureCapChoice.DEFAULT) "Default" else readiness.lockout.label,
-                status = lockoutStatus(readiness.lockout),
-                tag = READINESS_LOCKOUT_TAG,
-                onClick = onLockout,
+        ReadinessRow(
+            label = "Networks",
+            value = readiness.networkCount.toString(),
+            status = countStatus(readiness.networkCount),
+            tag = READINESS_NETWORKS_TAG,
+            first = true,
+            onClick = onNetworks,
+        )
+        ReadinessRow(
+            label = "Tokens",
+            value = readiness.tokenCount.toString(),
+            status = countStatus(readiness.tokenCount),
+            tag = READINESS_TOKENS_TAG,
+            first = false,
+            onClick = onTokens,
+        )
+        ReadinessRow(
+            label = "Catalog",
+            value = readiness.catalogSequence?.let { "Sequence $it" } ?: "Built-in",
+            status = lenslyClearPalette().gain,
+            tag = READINESS_CATALOG_TAG,
+            first = false,
+            onClick = onCatalog,
+        )
+        ReadinessRow(
+            label = "Lockout",
+            // The default cap reads as Default here, as it always has, so a vault that never changed it sees no change.
+            value = if (readiness.lockout == FailureCapChoice.DEFAULT) "Default" else readiness.lockout.label,
+            status = lockoutStatus(readiness.lockout),
+            tag = READINESS_LOCKOUT_TAG,
+            first = false,
+            onClick = onLockout,
+        )
+    }
+}
+
+/**
+ * One row of a Home list: no card, on the page, [minHeight] high with the 20 dp gutter and 8 dp above and below, its parts 12 dp apart. A
+ * hairline runs along its top edge from [hairlineInset] to the gutter, unless it is the [first] row. With [onClick] the whole row is a button
+ * that presses to 0.98, and [onLongClick] adds a long press.
+ */
+@Composable
+internal fun HomeRow(
+    modifier: Modifier = Modifier,
+    first: Boolean = false,
+    hairlineInset: Dp = ClearAirSpacing.gutter,
+    minHeight: Dp = LEAD_ROW_HEIGHT,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val hairline = lenslyClearPalette().hairline
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.lumioPress(scale = ROW_PRESS_SCALE, onClick = onClick, onLongClick = onLongClick) else Modifier)
+            .drawBehind {
+                if (!first) {
+                    val start = hairlineInset.toPx()
+                    drawRect(hairline, topLeft = Offset(start, 0f), size = Size(size.width - start - ClearAirSpacing.gutter.toPx(), 1.dp.toPx()))
+                }
+            }
+            .heightIn(min = minHeight)
+            .padding(horizontal = ClearAirSpacing.gutter, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * The Clear Air text styles with the line box of the approved frames. Compose trims the room a line height adds above the first line and below the
+ * last, so a block of text is shorter than the CSS block of the frame; these keep the whole line height, so the Home blocks measure as drawn.
+ */
+internal object HomeType {
+    val rowTitle = ClearAirType.rowTitle.fullLine()
+    val body = ClearAirType.body.fullLine()
+    val small = ClearAirType.small.fullLine()
+    val caption = ClearAirType.caption.fullLine()
+    val label = ClearAirType.label.fullLine()
+    val eyebrow = ClearAirType.eyebrow.fullLine()
+}
+
+/** How far a pressed row shrinks. */
+private const val ROW_PRESS_SCALE = 0.98f
+
+/** The arrow that ends a row that opens something. */
+@Composable
+private fun RowChevron() {
+    Icon(imageVector = LenslyIcons.ClearArrow, contentDescription = null, tint = lenslyClearPalette().ink3, modifier = Modifier.size(18.dp))
+}
+
+/**
+ * One wallet as a row of the Home list: its avatar, its name, and under the name its accounts and a Single key label when it is one. A tap calls
+ * [onClick]; a long press calls [onLongPress]. The row carries the card's test tag, so a test counts the wallets on screen.
+ */
+@Composable
+private fun HomeWalletRow(
+    wallet: WalletMeta,
+    profile: WalletProfile,
+    accounts: Int,
+    position: Int,
+    first: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val haptics = rememberKeyHaptics()
+    val feedback = LocalHapticFeedback.current
+    val palette = lenslyClearPalette()
+    val identity = visualIdentity(profile.colour, profile.icon, position)
+    val kind = if (wallet.kind == WalletKind.SINGLE_KEY) "Single key" else null
+    val details = listOfNotNull(kind, accountCountLabel(accounts)).joinToString(" · ")
+    HomeRow(
+        modifier = Modifier.testTag(WALLET_CARD_TAG).tapHaptic(haptics),
+        first = first,
+        hairlineInset = LEAD_HAIRLINE_INSET,
+        onClick = onClick,
+        onLongClick = {
+            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            onLongPress()
+        },
+    ) {
+        ProfileAvatar(identity = identity, size = 36.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = wallet.name, style = HomeType.rowTitle, color = palette.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(text = details, style = HomeType.caption, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        RowChevron()
+    }
+}
+
+/**
+ * One readiness row: its label, then its value and status dot at the end. The whole row opens its Settings screen. At large text the value,
+ * the dot and the arrow move under the label.
+ */
+@Composable
+private fun ReadinessRow(label: String, value: String, status: Color, tag: String, first: Boolean, onClick: () -> Unit) {
+    val palette = lenslyClearPalette()
+    val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val title: @Composable () -> Unit = { Text(text = label, style = HomeType.rowTitle, color = palette.ink) }
+    val trailing: @Composable RowScope.() -> Unit = {
+        Text(text = value, style = HomeType.body, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Box(modifier = Modifier.size(STATUS_DOT).clip(CircleShape).background(status))
+        RowChevron()
+    }
+    HomeRow(modifier = Modifier.testTag(tag), first = first, minHeight = READINESS_ROW_HEIGHT, onClick = onClick) {
+        if (large) {
+            Column(modifier = Modifier.weight(1f)) {
+                title()
+                Row(
+                    modifier = Modifier.align(Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = trailing,
+                )
+            }
+        } else {
+            Box(modifier = Modifier.weight(1f)) { title() }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                content = trailing,
             )
         }
     }
 }
 
-/** One readiness row: its label, then its value and status dot at the end. The whole row opens its Settings screen. */
-@Composable
-private fun ReadinessRow(label: String, value: String, status: Color, tag: String, onClick: () -> Unit) {
-    LumioRow(
-        title = label,
-        modifier = Modifier.testTag(tag),
-        trailing = {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.width(LenslySpacing.xs))
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(status))
-        },
-        onClick = onClick,
-    )
-}
-
-/** A section's heading: its title in the mono caps style, with an optional action at the end of the same row. */
+/**
+ * A section's heading: its title in the eyebrow style, with an optional action at the end of the same row. The row is at least 48 dp high with 20 dp
+ * above the title and 4 dp below it, and the action wraps under the title at large text.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().height(LenslySpacing.xl),
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title.uppercase(),
             modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = HomeType.eyebrow,
+            color = lenslyClearPalette().ink2,
         )
-        Spacer(Modifier.weight(1f))
         action?.invoke()
     }
 }
 
-/** The link at the end of a heading: mono caps and an arrow. A tap runs [onClick] with the key haptic. */
+/** The link at the end of a heading: its label in the ink colour and an arrow. A tap runs [onClick] with the key haptic. */
 @Composable
 private fun SectionLink(text: String, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
+    val ink = lenslyClearPalette().ink
     Row(
         modifier = Modifier
-            .padding(vertical = LenslySpacing.xs)
+            .heightIn(min = 40.dp)
             .tapHaptic(haptics)
-            .clickable(role = Role.Button, onClick = onClick),
+            .lumioPress(scale = ROW_PRESS_SCALE, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.width(LenslySpacing.xxs))
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(16.dp),
-        )
+        Text(text = text, style = HomeType.label, color = ink)
+        Icon(imageVector = LenslyIcons.ClearArrow, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
     }
 }
 
-/** One row of Recent activity: the outcome mark, the summary, and the wallet and time in the caps line under it. */
+/** One row of Recent activity: the outcome mark, the summary, and the wallet and time under it. */
 @Composable
-private fun ActivityRow(item: WalletReviewRecord, walletName: String?, nowMs: Long) {
+private fun ActivityRow(item: WalletReviewRecord, walletName: String?, nowMs: Long, first: Boolean) {
     val record = item.record
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(HOME_ACTIVITY_ROW_TAG)
-            .padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val palette = lenslyClearPalette()
+    HomeRow(modifier = Modifier.testTag(HOME_ACTIVITY_ROW_TAG), first = first, hairlineInset = LEAD_HAIRLINE_INSET) {
         OutcomeMark(outcome = record.outcome)
-        Spacer(Modifier.width(LenslySpacing.sm))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = activitySummary(record),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = HomeType.body,
+                color = palette.ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(LenslySpacing.xxs))
             Row {
                 // The name gives way first, so the time is always whole.
                 Text(
                     text = walletName ?: "Wallet",
                     modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = HomeType.caption,
+                    color = palette.ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = " · ${relativeAge(record.atMs, nowMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = HomeType.caption,
+                    color = palette.ink2,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -300,44 +417,46 @@ private fun ActivityRow(item: WalletReviewRecord, walletName: String?, nowMs: Lo
     }
 }
 
-/** The outcome as a small round mark, with its icon in the outcome's colour. */
+/** The outcome as a small round mark on the raised fill, with its outline icon in the outcome's colour. */
 @Composable
 private fun OutcomeMark(outcome: ReviewOutcome) {
+    val palette = lenslyClearPalette()
+    val (icon, tint) = when (outcome) {
+        ReviewOutcome.SIGNED -> LenslyIcons.ClearCheck to palette.gain
+        ReviewOutcome.REFUSED -> LenslyIcons.ClearWarning to palette.rose
+        ReviewOutcome.CANCELLED -> LenslyIcons.ClearCross to palette.ink2
+    }
     Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+        modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.raised),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = outcomeIcon(outcome),
-            contentDescription = outcomeLabel(outcome),
-            tint = outcomeTint(outcome),
-            modifier = Modifier.size(18.dp),
-        )
+        Icon(imageVector = icon, contentDescription = outcomeLabel(outcome), tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
-/** A count is ready when the catalog holds any of it. */
+/** A count is ready when the catalog holds any of it. The dot is the gain colour when ready and the spark when not. */
 @Composable
-private fun countStatus(count: Int): Color = if (count > 0) LocalLumenPalette.current.positive else LocalLumenPalette.current.warning
+private fun countStatus(count: Int): Color = lenslyClearPalette().let { if (count > 0) it.gain else it.spark }
 
 /** A lockout under [SHORT_LOCKOUT_MS] warns. The default and the longer caps are ready. */
 @Composable
 private fun lockoutStatus(choice: FailureCapChoice): Color {
     val cap = choice.capMs
-    return if (cap != null && cap < SHORT_LOCKOUT_MS) LocalLumenPalette.current.warning else LocalLumenPalette.current.positive
+    return lenslyClearPalette().let { if (cap != null && cap < SHORT_LOCKOUT_MS) it.spark else it.gain }
 }
 
-/** One line inside an island, for a list with nothing in it yet. */
+/** One line under a heading, for a list with nothing in it yet. */
 @Composable
 private fun EmptyLine(text: String) {
+    val palette = lenslyClearPalette()
     Text(
         text = text,
-        modifier = Modifier.fillMaxWidth().padding(LenslySpacing.md),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter)
+            .drawBehind { drawRect(palette.hairline, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx())) }
+            .padding(vertical = ClearAirSpacing.sm),
+        style = HomeType.small,
+        color = palette.ink2,
     )
 }
