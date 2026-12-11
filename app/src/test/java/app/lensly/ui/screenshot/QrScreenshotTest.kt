@@ -3,10 +3,10 @@ package app.lensly.ui.screenshot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.AddressIcon
@@ -38,6 +38,7 @@ class QrScreenshotTest {
             progress = null,
             statusText = "Scan the sign request from your online wallet.",
             onCancel = {},
+            signing = true,
             viewport = { modifier -> CameraPlaceholder(modifier) },
         )
     }
@@ -49,6 +50,7 @@ class QrScreenshotTest {
             progress = 0.4f,
             statusText = "Reading the request. Keep the code in view.",
             onCancel = {},
+            signing = true,
             viewport = { modifier -> CameraPlaceholder(modifier) },
         )
     }
@@ -60,6 +62,7 @@ class QrScreenshotTest {
             progress = null,
             statusText = "That code is not part of this request.",
             onCancel = {},
+            signing = true,
             viewport = { modifier -> CameraPlaceholder(modifier) },
         )
     }
@@ -71,6 +74,7 @@ class QrScreenshotTest {
             progress = null,
             statusText = "Scan the sign request from your online wallet.",
             onCancel = {},
+            signing = true,
             viewport = { modifier ->
                 Box(modifier.background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
                     ScanPermissionPrompt(refused = false, onAllow = {}, onOpenSettings = {})
@@ -86,6 +90,7 @@ class QrScreenshotTest {
             progress = null,
             statusText = "Scan the sign request from your online wallet.",
             onCancel = {},
+            signing = true,
             viewport = { modifier ->
                 Box(modifier.background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
                     ScanPermissionPrompt(refused = true, onAllow = {}, onOpenSettings = {})
@@ -106,6 +111,17 @@ class QrScreenshotTest {
         )
     }
 
+    /** SIGN-13 as the approved frame shows it: the signature of one code, with the sentence of the signature screen. */
+    @Test
+    fun showSignatureSingleCode() = compose.snapshot("show_qr_signature_single") {
+        ShowQrScreen(
+            title = "Signature",
+            subtitle = "Scan this with your online wallet",
+            parts = listOf(SAMPLE_UR),
+            onDone = {},
+        )
+    }
+
     @Test
     fun showAnimatedCode() = compose.snapshot("show_qr_animated") {
         ShowQrScreen(
@@ -116,18 +132,9 @@ class QrScreenshotTest {
         )
     }
 
-    /** Stands in for the camera preview. It is flat, with a label, so the frame around it is what gets checked. */
+    /** Stands in for the camera preview: flat black, as the approved frame draws the viewport, so the frame around it is what gets checked. */
     @Composable
     private fun CameraPlaceholder(modifier: Modifier) {
-        Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "CAMERA PREVIEW",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Box(modifier = modifier.background(Color.Black))
     }
 }

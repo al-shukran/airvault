@@ -107,6 +107,7 @@ internal fun SignWalletRoute(
             onText = flow::onScanned,
             onCancel = flow::leave,
             frameSource = frameSource,
+            signing = true,
         )
         is SignStep.Refused -> SignRefusedScreen(
             reason = shown.reason,
