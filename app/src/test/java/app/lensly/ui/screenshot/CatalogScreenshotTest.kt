@@ -5,12 +5,15 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lensly.ui.settings.NetworksScreen
 import app.lensly.ui.settings.TokensScreen
 import app.lensly.ui.shippedRegistry
+import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
 
 /** The Networks and Tokens lists over the catalog that ships in the APK. The rows fade in, so each capture waits for them. */
 @RunWith(RobolectricTestRunner::class)
@@ -23,18 +26,18 @@ class CatalogScreenshotTest {
     private val registry = shippedRegistry()
 
     @Test
-    fun networks() = compose.snapshot("networks_all", settleMs = SETTLE_MS) { NetworksSnapshot() }
+    fun networks() = compose.snapshot("networks_all", settleMs = SETTLE_MS, theme = CLEAR_THEME) { NetworksSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun networksNight() = compose.snapshot("networks_all_night", settleMs = SETTLE_MS) { NetworksSnapshot() }
+    fun networksNight() = compose.snapshot("networks_all_night", settleMs = SETTLE_MS, theme = CLEAR_THEME) { NetworksSnapshot() }
 
     @Test
-    fun tokens() = compose.snapshot("tokens_grouped", settleMs = SETTLE_MS) { TokensSnapshot() }
+    fun tokens() = compose.snapshot("tokens_grouped", settleMs = SETTLE_MS, theme = CLEAR_THEME) { TokensSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun tokensNight() = compose.snapshot("tokens_grouped_night", settleMs = SETTLE_MS) { TokensSnapshot() }
+    fun tokensNight() = compose.snapshot("tokens_grouped_night", settleMs = SETTLE_MS, theme = CLEAR_THEME) { TokensSnapshot() }
 
     @Composable
     private fun NetworksSnapshot() {

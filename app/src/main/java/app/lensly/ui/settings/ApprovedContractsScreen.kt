@@ -1,16 +1,19 @@
 package app.lensly.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,14 +38,13 @@ import app.lensly.ui.components.IslandDivider
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.components.PillChip
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.components.SettingsIsland
-import app.lensly.ui.sign.FactRow
-import app.lensly.ui.sign.MonoText
-import app.lensly.ui.sign.ProxyFacts
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.sign.groupHex
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 
 
 /**
@@ -83,30 +85,31 @@ fun ApprovedContractsScreen(
                     "meaning before you sign.",
             )
             if (entries.isEmpty()) {
-                Spacer(Modifier.height(LenslySpacing.lg))
+                Spacer(Modifier.height(ClearAirSpacing.lg))
                 ScreenHeadline(text = "No Approved Contracts")
-                Spacer(Modifier.height(LenslySpacing.sm))
+                Spacer(Modifier.height(ClearAirSpacing.xs))
                 Text(
                     text = "Contracts are added only through a signed offline update (Update Catalog). This prevents anyone from " +
                         "approving a contract on this phone.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = ClearAirType.small.fullLine(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(LenslySpacing.md))
+                Spacer(Modifier.height(ClearAirSpacing.md))
                 PillButton(
                     text = "Update Catalog",
                     onClick = onUpdateCatalog,
                     modifier = Modifier.fillMaxWidth(),
                     accent = true,
                 )
+                Spacer(Modifier.height(ClearAirSpacing.md))
             } else {
-                Spacer(Modifier.height(LenslySpacing.md))
+                Spacer(Modifier.height(ClearAirSpacing.md))
                 SearchField(query = query, focused = focused, onFocus = { focused = true })
                 if (shown.isEmpty()) {
-                    Spacer(Modifier.height(LenslySpacing.lg))
+                    Spacer(Modifier.height(ClearAirSpacing.lg))
                     Text(
                         text = "No approved call matches \"${query.trim()}\".",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = ClearAirType.small.fullLine(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -120,45 +123,46 @@ fun ApprovedContractsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(LenslySpacing.lg))
+                Spacer(Modifier.height(ClearAirSpacing.md))
                 PillButton(
                     text = "Update Catalog",
                     onClick = onUpdateCatalog,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(ClearAirSpacing.md))
             }
         }
     }
 }
 
 /**
- * The one search field. A tap focuses it and shows the in-app keyboard, which types the query; the query shows as typed, with a
- * caret while the field has focus. Nothing is sent anywhere, and the list narrows as the query grows.
+ * The one search field: at least 56 dp high with 16 dp corners and a 2 dp ink edge. A tap focuses it and shows the in-app keyboard, which types the
+ * query; the query shows as typed, with a caret while the field has focus. Nothing is sent anywhere, and the list narrows as the query grows.
  */
 @Composable
 private fun SearchField(query: String, focused: Boolean, onFocus: () -> Unit) {
-    val shape = MaterialTheme.shapes.large
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(SEARCH_TAG)
+            .heightIn(min = 56.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer, shape)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .border(2.dp, MaterialTheme.colorScheme.onSurface, shape)
             .clickable(role = Role.Button, onClick = onFocus)
-            .padding(horizontal = LenslySpacing.sm, vertical = LenslySpacing.sm),
+            .padding(horizontal = ClearAirSpacing.md, vertical = ClearAirSpacing.xs),
         contentAlignment = Alignment.CenterStart,
     ) {
         when {
             query.isNotEmpty() -> Text(
                 text = if (focused) "${query}_" else query,
-                style = MaterialTheme.typography.bodyLarge,
+                style = ClearAirType.body.fullLine(),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            focused -> Text(text = "_", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            focused -> Text(text = "_", style = ClearAirType.body.fullLine(), color = MaterialTheme.colorScheme.onSurface)
             else -> Text(
                 text = "Search protocol, chain, function or address",
-                style = MaterialTheme.typography.bodyLarge,
+                style = ClearAirType.body.fullLine(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -166,57 +170,93 @@ private fun SearchField(query: String, focused: Boolean, onFocus: () -> Unit) {
 }
 
 /** A network's logo and name, with its chain ID. A chain that is not in the catalog is named by its ID alone. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NetworkHeader(network: NetworkEntry?, chainId: Long) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = LenslySpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LenslySpacing.sm),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xs, bottom = ClearAirSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         ChainIcon(network = network, size = 20.dp)
         Text(
             text = network?.name ?: "Chain $chainId",
-            style = MaterialTheme.typography.titleMedium,
+            style = ClearAirType.rowTitle.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
         )
-        PillChip(text = "Chain $chainId")
+        CatalogTag(text = "Chain $chainId")
     }
 }
 
-/** One approved call as a row of its island: its function and selector, its contract in full, and its approved meaning. */
+/**
+ * One approved call as a row of its island: its protocol and short contract address (and a Proxy tag), its function, then the contract in full, the
+ * selector and the approved meaning, each under a small label, and the implementation of a proxy.
+ */
 @Composable
 private fun ApprovalCard(entry: WhitelistEntry) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = LenslySpacing.md)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = ClearAirSpacing.sm)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(LenslySpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = protocolOf(entry).ifEmpty { "Approved Call" },
-                    style = MaterialTheme.typography.titleSmall,
+                    style = ClearAirType.rowTitle.fullLine(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 AddressText(address = entry.contract, shown = AddressGroups.ends(entry.contract), icon = false)
             }
-            if (entry.proxy != null) PillChip(text = "Proxy")
+            if (entry.proxy != null) CatalogTag(text = "Proxy")
         }
-        MonoText(text = entry.signature, modifier = Modifier.padding(top = LenslySpacing.xs))
-        FactRow(label = "Contract") {
+        Text(
+            text = entry.signature,
+            style = ClearAirType.rowValue.fullLine(),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
+        )
+        Fact(label = "Contract") {
             AddressText(address = entry.contract, icon = true)
         }
-        FactRow(label = "Selector") {
-            MonoText(text = entry.selector)
-        }
-        FactRow(label = "Approved Meaning") {
+        Fact(label = "Selector") {
             Text(
-                text = entry.meaning,
-                style = MaterialTheme.typography.bodyLarge,
+                text = entry.selector,
+                style = ClearAirType.rowValue.fullLine(),
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        entry.proxy?.let { ProxyFacts(it) }
+        Fact(label = "Approved Meaning") {
+            Text(
+                text = entry.meaning,
+                style = ClearAirType.body.fullLine(),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        entry.proxy?.let { proxy ->
+            proxy.implementationAddress?.let { address ->
+                Fact(label = "Approved Implementation") { AddressText(address = address, icon = true) }
+            }
+            proxy.implementationCodeHash?.let { hash ->
+                Fact(label = "Approved Code Hash") {
+                    Text(
+                        text = groupHex(hash.removePrefix("0x")),
+                        style = ClearAirType.rowValue.fullLine(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One fact of an approved call: its small label, then its value, 12 dp under the fact before. */
+@Composable
+private fun Fact(label: String, content: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.sm)) {
+        CatalogEyebrow(label)
+        content()
     }
 }
 

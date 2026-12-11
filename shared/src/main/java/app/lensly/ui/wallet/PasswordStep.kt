@@ -32,6 +32,7 @@ import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 
 /**
  * The App Password step, shared by every flow that asks for the App Password again: Show Secret, Delete Wallet, Wipe, the Hidden Entry
@@ -138,7 +139,14 @@ fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier) {
                     .weight(1f)
                     .height(SEGMENT_HEIGHT)
                     .clip(LenslyPillShape)
-                    .background(if (index < filled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest),
+                    .background(
+                        when {
+                            index < filled -> MaterialTheme.colorScheme.onSurface
+                            // The approved Lensly look draws the bars still to come in the hairline colour.
+                            LocalLenslyClearPalette.current != null -> MaterialTheme.colorScheme.outlineVariant
+                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                    ),
             )
         }
     }

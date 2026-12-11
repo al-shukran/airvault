@@ -1,5 +1,8 @@
 package app.lensly.ui.settings
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,6 +13,9 @@ import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.NumberFieldSetting
 import app.lensly.ui.components.SettingsIsland
 import app.lensly.ui.components.SliderSetting
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 
 /** The fee share limits the slider offers, from the lowest to the highest, one per cent. */
 private val SHARE_OPTIONS: List<Int> = (BtcFeeThresholds.MIN_SHARE_PERCENT..BtcFeeThresholds.MAX_SHARE_PERCENT).toList()
@@ -32,8 +38,9 @@ fun FeeWarningScreen(
         Text(
             text = "A Bitcoin review warns when its fee rate is above the first limit, or when its fee is above the share of the amount " +
                 "sent. A warning does not stop signing.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = ClearAirType.small.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
         SettingsIsland("Limits") {
             NumberFieldSetting(
@@ -52,5 +59,6 @@ fun FeeWarningScreen(
                 onSelect = onShare,
             )
         }
+        Spacer(Modifier.height(ClearAirSpacing.md))
     }
 }
