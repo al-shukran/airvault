@@ -5,6 +5,7 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.LumioVault
 import app.lumio.data.db.LumioDatabase
+import app.lumio.withEmptyRecord
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,7 +25,9 @@ class TransactionSettingsFlowTest {
 
     private val keys = MemoryKeystore()
 
-    private fun open(): VaultSession = VaultSession(VaultLayout(tmp.root), keys, ByteArray(32) { (it * 3 + 5).toByte() })
+    private val key = ByteArray(32) { (it * 3 + 5).toByte() }
+
+    private fun open(): VaultSession = VaultSession(VaultLayout(tmp.root), keys, key.copyOf()).withEmptyRecord(key, TransactionSettingsStore.RECORD)
 
     private fun database(): LumioDatabase = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "transactions.db"))
 

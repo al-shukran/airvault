@@ -1,5 +1,6 @@
 package app.lumio.data.config
 
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -25,6 +26,12 @@ data class TransactionSettings(
 
         /** The choices of the Last Chance pause, in seconds, up to five minutes, so there is ample time to stop a signed send. */
         val LAST_CHANCE_CHOICES: List<Int> = listOf(0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300)
+
+        /**
+         * The settings of a record that cannot be read or was deleted: spam stays hidden, and the pause is the longest choice the setting offers
+         * (Decision 2026-12-12, #3566), so such a record never shortens a saved pause of one to 300 seconds to the 60-second default.
+         */
+        val UNREADABLE: TransactionSettings = TransactionSettings(hideSpam = true, lastChanceSeconds = LAST_CHANCE_CHOICES.max())
     }
 }
 
@@ -35,25 +42,35 @@ object TransactionSettingsStore {
 
     private val json = Json
 
-    /** The settings stored in [session], or the defaults when none are stored or the record does not parse. */
+    /**
+     * The settings stored in [session], the defaults when none were saved, or [TransactionSettings.UNREADABLE] when the record does not parse or
+     * fails authentication. A vault starts with a record that holds no value (see [app.lensly.core.vault.VaultRecordNames]), so a missing record
+     * file was deleted and reads as [TransactionSettings.UNREADABLE] too (#3566). A closed session still throws.
+     */
     fun read(session: VaultSession): TransactionSettings = try {
-        load(session)
+        load(session, missingIsDamage = true)
     } catch (e: UnreadableRecordException) {
-        TransactionSettings()
+        TransactionSettings.UNREADABLE
+    } catch (e: VaultException) {
+        TransactionSettings.UNREADABLE
     }
 
     /**
      * The settings stored in [session], or the defaults when none are stored. A pause not among [TransactionSettings.LAST_CHANCE_CHOICES] reads as the
-     * default pause. @throws UnreadableRecordException when the record does not parse.
+     * default pause. @throws UnreadableRecordException when the record does not parse. @throws VaultException when it fails authentication, or
+     * with [missingIsDamage] when its file is missing.
      */
-    private fun load(session: VaultSession): TransactionSettings {
-        val bytes = session.getVaultRecord(RECORD) ?: return TransactionSettings()
+    private fun load(session: VaultSession, missingIsDamage: Boolean = false): TransactionSettings {
+        val bytes = session.getVaultRecord(RECORD, missingIsDamage) ?: return TransactionSettings()
         val stored = decodeOrRefuse("transaction settings") { json.decodeFromString(TransactionSettings.serializer(), bytes.decodeToString()) }
         val seconds = stored.lastChanceSeconds.takeIf { it in TransactionSettings.LAST_CHANCE_CHOICES } ?: TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS
         return stored.copy(lastChanceSeconds = seconds)
     }
 
-    /** Saves [settings]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException]. */
+    /**
+     * Saves [settings]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException]. A deleted record holds
+     * nothing to keep, so it is written.
+     */
     fun write(session: VaultSession, settings: TransactionSettings) {
         load(session)
         session.putVaultRecord(RECORD, json.encodeToString(TransactionSettings.serializer(), settings).encodeToByteArray())
