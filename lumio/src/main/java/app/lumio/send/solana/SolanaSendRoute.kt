@@ -47,7 +47,6 @@ import app.lumio.ui.send.GO_BACK
 import app.lumio.ui.send.ReplaceEditPage
 import app.lumio.ui.send.ReplaceReviewPage
 import app.lumio.ui.send.SendReadingPage
-import app.lensly.app.AddressNotes
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.LumioVault
