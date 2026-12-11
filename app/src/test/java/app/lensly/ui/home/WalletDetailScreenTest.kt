@@ -228,7 +228,10 @@ class WalletDetailScreenTest {
 
         compose.onNodeWithContentDescription("Wallet options").performClick()
         compose.onNodeWithText("Show Secret Phrase").performClick()
-        compose.onNodeWithText("This reveals your secret recovery phrase", substring = true).assertIsDisplayed()
+        // A wallet made from a recovery phrase holds no private key of its own, so the warning names only the phrase (#3502).
+        compose.onNodeWithText("This reveals your secret recovery phrase. Anyone who sees it can take all funds.", substring = true)
+            .assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("private key", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
         assertFalse(route.revealed)
 
         // Cancel goes back to the options without opening the secret.
@@ -254,5 +257,26 @@ class WalletDetailScreenTest {
         assertTrue(compose.onAllNodesWithText("0 accounts").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithContentDescription("Wallet options").performClick()
         compose.onNodeWithText("Show Private Key").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSingleKeyWalletsSecretWarningNamesOnlyItsPrivateKey() {
+        val route = Route()
+        compose.setContent {
+            LumenTheme {
+                Detail(route, accounts = 1, bitcoin = 0, kind = WalletKind.SINGLE_KEY)
+            }
+        }
+
+        compose.onNodeWithContentDescription("Wallet options").performClick()
+        compose.onNodeWithText("Show Private Key").performClick()
+        // A Single Key wallet has no recovery phrase, so the warning names only its private key (#3502).
+        compose.onNodeWithText("This reveals your private key. Anyone who sees it can take all funds.", substring = true)
+            .assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("recovery phrase", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertFalse(route.revealed)
+
+        compose.onNodeWithText("Reveal").performClick()
+        assertTrue(route.revealed)
     }
 }

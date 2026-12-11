@@ -70,9 +70,12 @@ import app.lensly.ui.wallet.WalletScaffold
 internal const val SINGLE_KEY_ONE_ACCOUNT =
     "A Wallet built on a Single Key has exactly one Account and cannot generate more."
 
-/** The warning the owner reads before a secret is shown. */
-private const val SECRET_WARNING =
-    "This reveals your secret recovery phrase / private key. Anyone who sees it can take all funds. " +
+/** The warnings read before a secret is shown. Each names only the secret its wallet holds (#3502). */
+private const val PHRASE_WARNING =
+    "This reveals your secret recovery phrase. Anyone who sees it can take all funds. " +
+        "Make sure no one and no camera can see your screen."
+private const val PRIVATE_KEY_WARNING =
+    "This reveals your private key. Anyone who sees it can take all funds. " +
         "Make sure no one and no camera can see your screen."
 
 /**
@@ -301,6 +304,7 @@ private fun WalletOptionsSheet(
         if (confirmingSecret) {
             SecretWarning(
                 title = secretLabel,
+                message = if (singleKey) PRIVATE_KEY_WARNING else PHRASE_WARNING,
                 onCancel = { confirmingSecret = false },
                 onReveal = onShowSecret,
             )
@@ -320,10 +324,10 @@ private fun WalletOptionsSheet(
 
 /** The warning before a secret. Cancel goes back to the options. Reveal opens the secret route, which asks for the App Password. */
 @Composable
-private fun SecretWarning(title: String, onCancel: () -> Unit, onReveal: () -> Unit) {
+private fun SecretWarning(title: String, message: String, onCancel: () -> Unit, onReveal: () -> Unit) {
     Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     Spacer(Modifier.height(LenslySpacing.sm))
-    InlineBanner(title = "Keep It Private", message = SECRET_WARNING, tone = BannerTone.Warning)
+    InlineBanner(title = "Keep It Private", message = message, tone = BannerTone.Warning)
     Spacer(Modifier.height(LenslySpacing.md))
     Row(horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs)) {
         WalletPill(
