@@ -99,7 +99,10 @@ class TransactionAfterRepairTest {
         compose.waitUntil(timeoutMillis = 10_000) { nav.currentBackStackEntry?.destination?.route == LumioRoute.FIRST_SYNC }
 
         openTransaction(walletId, account)
-        compose.waitForIdle()
+        // The re-pair dropped the page read before it, so the page reads the transaction again on Dispatchers.IO, which waitForIdle does not wait
+        // for. Until that read lands the page is blank, so the check below would pass on an empty screen, and the test would end with the read still
+        // running while TemporaryFolder deletes the vault under it (#3296). The Network row shows that the page has its transaction.
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Network").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(
             compose.onAllNodesWithText("Account 0", substring = true).fetchSemanticsNodes().isEmpty(),
             "the page after the re-pair still names Account 0, which the saved pairing no longer lists",
