@@ -5,12 +5,15 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.settings.FailureCapScreen
 import app.lensly.ui.settings.FailureCapStep
+import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
 
 /** Failure Delay cap: the choice with the cap in force, and the App Password step, by day and by night. */
 @RunWith(RobolectricTestRunner::class)
@@ -21,18 +24,18 @@ class FailureCapScreenshotTest {
     val compose = createComposeRule()
 
     @Test
-    fun choose() = compose.snapshot("failure_cap_choose") { ChooseSnapshot() }
+    fun choose() = compose.snapshot("failure_cap_choose", theme = CLEAR_THEME) { ChooseSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun chooseNight() = compose.snapshot("failure_cap_choose_night") { ChooseSnapshot() }
+    fun chooseNight() = compose.snapshot("failure_cap_choose_night", theme = CLEAR_THEME) { ChooseSnapshot() }
 
     @Test
-    fun password() = compose.snapshot("failure_cap_password") { PasswordSnapshot() }
+    fun password() = compose.snapshot("failure_cap_password", theme = CLEAR_THEME) { PasswordSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun passwordNight() = compose.snapshot("failure_cap_password_night") { PasswordSnapshot() }
+    fun passwordNight() = compose.snapshot("failure_cap_password_night", theme = CLEAR_THEME) { PasswordSnapshot() }
 }
 
 @Composable

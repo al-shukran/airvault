@@ -1,5 +1,9 @@
 package app.lensly.ui.camera
 
+import androidx.compose.foundation.layout.heightIn
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import android.Manifest
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -537,11 +541,13 @@ private fun ViewfinderTopBar(
     recording: Boolean,
     elapsedMs: Long,
 ) {
+    // Under LenslyClearTheme the bar sits on the page's gutter, which the screen around it sets, so it adds none.
+    val clear = LocalLenslyClearPalette.current != null
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.sm),
+            .padding(horizontal = if (clear) 0.dp else LenslySpacing.md, vertical = if (clear) 12.dp else LenslySpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ModeSwitch(mode = mode, videoAvailable = videoAvailable, onChange = onModeChange)
@@ -570,6 +576,32 @@ private fun ViewfinderTopBar(
 /** Photo or Video, with the chosen one filled in. Video is left out on a lens that cannot record it. */
 @Composable
 private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (CameraMode) -> Unit) {
+    val clear = LocalLenslyClearPalette.current
+    if (clear != null) {
+        // The approved Lensly look: a raised track, the chosen mode on the sheet colour, and the labels as they are written.
+        Row(modifier = Modifier.clip(LenslyPillShape).background(clear.raised).padding(2.dp)) {
+            val modes = if (videoAvailable) CameraMode.entries else listOf(CameraMode.PHOTO)
+            modes.forEach { option ->
+                val selected = option == mode
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(LenslyPillShape)
+                        .background(if (selected) clear.sheet else Color.Transparent)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) })
+                        .padding(horizontal = LenslySpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = option.name.lowercase().replaceFirstChar { it.titlecase() },
+                        style = ClearAirType.label.fullLine(),
+                        color = if (selected) clear.ink else clear.ink2,
+                    )
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .clip(LenslyPillShape)

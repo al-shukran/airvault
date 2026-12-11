@@ -11,12 +11,15 @@ import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.wallet.PassphraseBackupScreen
 import app.lensly.ui.wallet.ShredCopy
 import app.lensly.ui.wallet.ShredScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
 
 /**
  * The goldens of the Lensly screens that no other screenshot test records: the hidden-tile delay, a sign request that matches no
@@ -32,11 +35,11 @@ class CoverageScreenshotTest {
     val compose = createComposeRule()
 
     @Test
-    fun hideDelay() = compose.snapshot("hide_delay_screen") { HideDelaySnapshot() }
+    fun hideDelay() = compose.snapshot("hide_delay_screen", theme = CLEAR_THEME) { HideDelaySnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun hideDelayNight() = compose.snapshot("hide_delay_screen_night") { HideDelaySnapshot() }
+    fun hideDelayNight() = compose.snapshot("hide_delay_screen_night", theme = CLEAR_THEME) { HideDelaySnapshot() }
 
     @Composable
     private fun HideDelaySnapshot() {

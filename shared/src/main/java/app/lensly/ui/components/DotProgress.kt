@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalReducedMotion
 
 private const val PROGRESS_DOTS = 7
@@ -27,13 +28,13 @@ private val PROGRESS_PITCH = 12.dp
 /**
  * Subtle dot-matrix progress: a row of dots with a soft highlight that moves along it. The highlight wraps around, so it
  * never stalls, and under reduced motion it rests on the first dot. [description] is what TalkBack reads for the row. [color], [diameter]
- * and [pitch] set the dots' colour and size; the defaults are the ink dots of the unlock screen.
+ * and [pitch] set the dots' colour and size; the defaults are the ink dots of the unlock screen, and the spark under LenslyClearTheme.
  */
 @Composable
 fun DotProgress(
     modifier: Modifier = Modifier,
     description: String = "Unlocking",
-    color: Color = MaterialTheme.colorScheme.onSurface,
+    color: Color = LocalLenslyClearPalette.current?.spark ?: MaterialTheme.colorScheme.onSurface,
     diameter: Dp = PROGRESS_DOT_DIAMETER,
     pitch: Dp = PROGRESS_PITCH,
 ) {

@@ -1,5 +1,9 @@
 package app.lensly.ui.settings
 
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,12 +29,14 @@ fun HideDelayScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
     LenslyScreen(title = "Hide Delay", modifier = modifier, onBack = onBack) {
         Text(
             text = "The dice and coin tiles stay hidden for a random time after a tap, drawn evenly from the shortest to the longest. " +
                 "Each is from 0 to ${HideDelay.LIMIT_MS} ms.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (clear) MaterialTheme.typography.bodyMedium.fullLine() else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = if (clear) 8.dp else 0.dp),
         )
         // Each field is keyed on the other one's saved value, so a number typed earlier is dropped when the other delay moves the range.
         SettingsIsland("Range") {
