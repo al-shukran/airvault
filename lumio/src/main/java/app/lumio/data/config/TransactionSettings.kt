@@ -68,11 +68,15 @@ object TransactionSettingsStore {
     }
 
     /**
-     * Saves [settings]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException]. A deleted record holds
-     * nothing to keep, so it is written.
+     * Saves [settings]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException]. A deleted record, or one
+     * that fails authentication, holds nothing that can ever be read, so it is written over (#3575).
      */
     fun write(session: VaultSession, settings: TransactionSettings) {
-        load(session)
+        try {
+            load(session)
+        } catch (e: VaultException) {
+            // Fails authentication: nothing to keep.
+        }
         session.putVaultRecord(RECORD, json.encodeToString(TransactionSettings.serializer(), settings).encodeToByteArray())
     }
 }

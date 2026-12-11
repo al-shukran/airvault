@@ -84,6 +84,21 @@ class TransactionSettingsStoreTest {
         session.close()
     }
 
+    // A record that fails authentication can never be read again, so a write replaces it. Refusing it left the 300 s pause that the read shows
+    // impossible to change, behind a save that always failed with the fallback "Try again" notice.
+    @Test
+    fun aWriteOverARecordThatFailsAuthenticationIsReadBack() {
+        val session = open()
+        TransactionSettingsStore.write(session, TransactionSettings(hideSpam = true, lastChanceSeconds = 30))
+        val file = session.vaultRecordFileForTesting(TransactionSettingsStore.RECORD)
+        file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+
+        TransactionSettingsStore.write(session, TransactionSettings(hideSpam = false, lastChanceSeconds = 0))
+
+        assertEquals(TransactionSettings(hideSpam = false, lastChanceSeconds = 0), TransactionSettingsStore.read(session))
+        session.close()
+    }
+
     @Test
     fun aRecordThatDoesNotParseIsKeptAndTheWriteRefused() {
         val session = open()
