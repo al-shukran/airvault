@@ -18,10 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,14 +53,24 @@ import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.theme.ClearAirPalette
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.lenslyClearPalette
 import kotlin.math.roundToInt
 
 // The review blocks as the approved 2026-12-11 Lensly signing frames draw them (design/approved/2026-12-11-lensly/signing/spec.md, sections 5 and 7).
-// ReviewBlocks.kt calls these while LenslyClearTheme is in composition and keeps its earlier look otherwise, since the wallet history draws some
-// of the same blocks under LumenTheme.
+// ReviewBlocks.kt calls these inside [ClearReviewTheme] only, which ReviewScreen puts around itself, and keeps its earlier look otherwise: the
+// Activity record sheet draws some of the same blocks under LenslyClearTheme and keeps its own look.
+
+/** Whether the review blocks take the approved look: true only inside [ClearReviewTheme]. */
+internal val LocalClearReview = staticCompositionLocalOf { false }
+
+/** LenslyClearTheme with the review blocks in their approved look, as ReviewScreen draws them. */
+@Composable
+internal fun ClearReviewTheme(content: @Composable () -> Unit) = LenslyClearTheme {
+    CompositionLocalProvider(LocalClearReview provides true, content = content)
+}
 
 /** The labels of a party or a block that are set as an eyebrow in capitals. Every other label is a decoded name and keeps its case. */
 private val EYEBROW_LABELS = setOf("From", "To", "Contract", "Network", "Calldata")

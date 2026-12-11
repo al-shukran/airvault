@@ -36,7 +36,6 @@ import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
-import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
@@ -66,7 +65,7 @@ fun ReviewScreen(
     modifier: Modifier = Modifier,
     /** Opens an address of the review in the Address Book, with its chain. Null leaves the address rows without a tap. */
     onOpenAddress: ((String, ChainId) -> Unit)? = null,
-    /** The logo of the network, shown before its name in the header. Null shows the name alone. */
+    /** The logo of the network, shown before its name in the header. Null shows the logo of the network as ChainNetworkLogo draws it: a letter of the name for a network the registry does not list. */
     networkIcon: (@Composable () -> Unit)? = null,
     /** The logo of the amount, shown before the summary sentence. Null shows the sentence alone. */
     summaryIcon: (@Composable () -> Unit)? = null,
@@ -81,7 +80,7 @@ fun ReviewScreen(
     /** Whether the Address Book could not be read, so [addressNotes] were not checked for a lookalike (#3533). */
     addressBookUnread: Boolean = false,
 ) {
-    LenslyClearTheme {
+    ClearReviewTheme {
         val open = addressTapOn(addressChain, onOpenAddress)
         // A different request starts unread, so nothing carries over from the last one.
         key(review) {

@@ -67,7 +67,6 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.fullLine
@@ -107,7 +106,7 @@ internal fun ReviewHeader(
     accountLabel: String = "Account",
     nameNote: String? = null,
 ) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearReviewHeader(network, testnet, chainDetail, account, wallet, address, addressLogo, modifier, networkIcon, networkFact, accountLabel, nameNote)
         return
     }
@@ -196,7 +195,7 @@ internal fun ReviewSummary(
     modifier: Modifier = Modifier,
     icon: (@Composable () -> Unit)? = null,
 ) {
-    val clear = LocalLenslyClearPalette.current != null
+    val clear = LocalClearReview.current
     Column(modifier = modifier.fillMaxWidth().clipToRow()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             icon?.let {
@@ -222,7 +221,7 @@ internal fun ReviewSummary(
  */
 @Composable
 internal fun ReviewFactRow(label: String, value: String, mono: Boolean = true, modifier: Modifier = Modifier, valueColor: Color? = null) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearFactRow(label, value, mono, modifier, valueColor)
         return
     }
@@ -271,7 +270,7 @@ internal fun ReviewField(
     isAddress: Boolean = isAddressValue(value),
     lines: List<String> = emptyList(),
 ) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearReviewField(label, value, logo, notes, modifier, onOpen, isAddress, lines)
         return
     }
@@ -305,7 +304,7 @@ internal fun ReviewField(
  */
 @Composable
 internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modifier, lines: List<String> = emptyList()) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearMessageBlock(label, text, modifier, lines)
         return
     }
@@ -388,7 +387,7 @@ internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
  */
 @Composable
 internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearRiskBanner(items, modifier)
         return
     }
@@ -444,7 +443,7 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun AckCheckbox(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearAckCheckbox(label, checked, onCheckedChange, modifier)
         return
     }
@@ -475,7 +474,7 @@ internal fun AckCheckbox(label: String, checked: Boolean, onCheckedChange: (Bool
  */
 @Composable
 internal fun ReviewSection(title: String, modifier: Modifier = Modifier, first: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         // The approved look: the title 24 dp below the banner, or 20 dp below the section before it, and the rows with their own hairlines.
         Column(modifier = modifier.fillMaxWidth().padding(top = if (first) ClearAirSpacing.lg else ClearAirSpacing.gutter)) {
             Text(text = title, style = ClearAirType.titleL.fullLine(), color = MaterialTheme.colorScheme.onSurface)
@@ -510,7 +509,7 @@ internal fun ReviewActions(
     holdLabel: String = HOLD_TO_SIGN,
 ) {
     val haptics = rememberKeyHaptics()
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         val palette = lenslyClearPalette()
         Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             // The line keeps its height when it is empty, so the control and the list above it do not move when the line goes.
@@ -587,7 +586,7 @@ internal fun ReviewAddress(
     onClick: (() -> Unit)? = null,
     beforeSigning: Boolean = true,
 ) {
-    val clear = LocalLenslyClearPalette.current != null
+    val clear = LocalClearReview.current
     Column(modifier = modifier.fillMaxWidth()) {
         notes?.headline()?.let { line ->
             Text(
@@ -654,7 +653,7 @@ internal fun AddressNotes.shownLookalike(): AddressBookEntry? = lookalike?.takeI
  */
 @Composable
 private fun LookalikeWarning(saved: AddressBookEntry) {
-    if (LocalLenslyClearPalette.current != null) {
+    if (LocalClearReview.current) {
         ClearLookalike(saved)
         return
     }

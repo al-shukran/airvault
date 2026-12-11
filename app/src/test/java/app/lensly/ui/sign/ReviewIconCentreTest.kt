@@ -22,7 +22,6 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.lookalikeWarningText
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
-import app.lensly.ui.theme.LenslyClearTheme
 import kotlin.math.abs
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -51,7 +50,7 @@ class ReviewIconCentreTest {
             val base = LocalDensity.current
             density = base.density
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
-                LenslyClearTheme { Box(Modifier.width(340.dp).testTag(BOX)) { content() } }
+                ClearReviewTheme { Box(Modifier.width(340.dp).testTag(BOX)) { content() } }
             }
         }
         compose.waitForIdle()
