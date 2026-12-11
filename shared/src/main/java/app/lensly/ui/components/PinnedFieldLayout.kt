@@ -8,11 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 
 /**
  * The body of a password step under LenslyClearTheme: [top] (the step line, the headline and the words) above a [field] block (the password
  * field and its status line). The field block keeps its own height and sits centred in the room [top] leaves. When large text makes [top] taller
- * than that room it scrolls, and the field block stays where it is, so the keyboard below and the field never move off the screen.
+ * than that room it scrolls, and the field block stays where it is, so the keyboard below and the field never move off the screen. [top] always keeps
+ * at least [MIN_TOP_HEIGHT], so its words (a warning among them) can still be scrolled to when the field block alone would fill the room; the field
+ * block then scrolls in what is left.
  */
 @Composable
 fun PinnedFieldLayout(
@@ -23,12 +26,12 @@ fun PinnedFieldLayout(
     Layout(
         content = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), content = top)
-            Column(content = field)
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), content = field)
         },
         modifier = modifier,
     ) { measurables, constraints ->
-        val loose = constraints.copy(minWidth = constraints.maxWidth, minHeight = 0)
-        val fieldPlaceable = measurables[1].measure(loose)
+        val fieldMax = (constraints.maxHeight - MIN_TOP_HEIGHT.roundToPx()).coerceAtLeast(0)
+        val fieldPlaceable = measurables[1].measure(Constraints(constraints.maxWidth, constraints.maxWidth, 0, fieldMax))
         val topMax = (constraints.maxHeight - fieldPlaceable.height).coerceAtLeast(0)
         val topPlaceable = measurables[0].measure(Constraints(constraints.maxWidth, constraints.maxWidth, 0, topMax))
         val height = constraints.maxHeight
@@ -39,3 +42,6 @@ fun PinnedFieldLayout(
         }
     }
 }
+
+/** The least height of the top block of [PinnedFieldLayout]: one touch target, so it can be scrolled. */
+private val MIN_TOP_HEIGHT = 48.dp

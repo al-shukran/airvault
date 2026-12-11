@@ -13,15 +13,16 @@ import app.lensly.app.entryGestureHolder
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.settings.EntryGestureChangeScreen
 import app.lensly.ui.settings.EntryGestureScreen
+import app.lensly.ui.theme.LenslyClearTheme
 
 /** The Hidden Entry Gesture in the hidden graph: the choice of a gesture, and the change to the one chosen. */
 internal fun NavGraphBuilder.entryGestureRoutes(navController: NavHostController, gate: VaultGate) {
-    vaultComposable(HiddenRoute.ENTRY_GESTURE) { HiddenBackdrop { EntryGestureRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.ENTRY_GESTURE) { HiddenBackdrop { LenslyClearTheme { EntryGestureRoute(navController, gate) } } }
     vaultComposable(
         HiddenRoute.ENTRY_GESTURE_CHANGE,
         arguments = listOf(navArgument(HiddenRoute.GESTURE_ID_ARG) { type = NavType.IntType }),
     ) { entry ->
-        HiddenBackdrop { EntryGestureChangeRoute(navController, gate, entry.gesture()) }
+        HiddenBackdrop { LenslyClearTheme { EntryGestureChangeRoute(navController, gate, entry.gesture()) } }
     }
 }
 

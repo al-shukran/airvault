@@ -1,0 +1,1 @@
+The settings, change and duress password, remove duress, wrong password lockout, hide delay and hidden entry gesture screens have the new look. At large text in a small window, the duress password warning can still be scrolled into view. Their text, settings and behaviour are unchanged.

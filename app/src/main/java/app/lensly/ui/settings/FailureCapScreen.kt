@@ -218,7 +218,8 @@ private val ERASE_OPTIONS: List<Int> = (FailureLimits.MIN_WIPE_AFTER..FailureLim
 
 /**
  * The waits after the first wrong tries under [choice], one bar to each. The bars grow toward the longest wait, and a bar at the
- * cap is drawn in the accent colour. They move when the choice changes. The row reads as one line to a screen reader.
+ * cap is drawn in the accent colour; under LenslyClearTheme the bars at the longest wait shown are drawn in the spark, as the approved frame
+ * draws them. They move when the choice changes. The row reads as one line to a screen reader.
  */
 @Composable
 private fun WaitSteps(choice: FailureCapChoice) {
@@ -240,7 +241,7 @@ private fun WaitSteps(choice: FailureCapChoice) {
             verticalAlignment = Alignment.Bottom,
         ) {
             for (wait in steps) {
-                WaitBar(wait = wait, tallest = tallest, atCap = wait == cap, modifier = Modifier.weight(1f).fillMaxHeight())
+                WaitBar(wait = wait, tallest = tallest, atCap = wait == if (clear) tallest else cap, modifier = Modifier.weight(1f).fillMaxHeight())
             }
         }
     }

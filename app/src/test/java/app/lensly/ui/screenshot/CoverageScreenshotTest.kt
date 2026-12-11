@@ -11,7 +11,6 @@ import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.wallet.PassphraseBackupScreen
 import app.lensly.ui.wallet.ShredCopy
 import app.lensly.ui.wallet.ShredScreen
-import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
