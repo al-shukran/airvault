@@ -36,6 +36,7 @@ import app.lensly.core.evm.TypedDataSigner
 import app.lensly.core.parse.DECODE_TIME_UP
 import app.lensly.core.parse.DecodeClock
 import app.lensly.core.parse.ScanReply
+import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.DEFAULT_MAX_FRAGMENT
 import app.lensly.core.ur.EthSignatureEncoder
@@ -1693,6 +1694,34 @@ class VaultSignPortsTest {
             val prepared = runBlocking { ports.appPrepare(id, solanaRequest(legacyTransfer(payer), fingerprintOf(ports), index = 50L)) }
 
             assertEquals(SolanaRequestCheck.UNKNOWN_ACCOUNT, assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A settings record that cannot be read reaches the Solana check as Refuse, not as the default Warn, so a saved Refuse is never silently
+     * lifted (#3542).
+     */
+    @Test
+    fun aDamagedSettingsRecordReachesTheSolanaCheckAsRefuse() {
+        val (session, id) = sessionWithWallet()
+        try {
+            SettingsStore(session).save(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE))
+            val file = session.vaultRecordFileForTesting("settings")
+            val bytes = file.readBytes()
+            bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+            file.writeBytes(bytes)
+            var seen: UnknownCallPolicy? = null
+            val ports = VaultSignPorts(context, holderOf(session), checkSolana = { r, keys, t, u, f ->
+                seen = u
+                SolanaRequestCheck.check(r, keys, t, u, f)
+            })
+            val payer = SolanaAccount.publicKey(seed(), 0)
+
+            runBlocking { ports.appPrepare(id, solanaRequest(legacyTransfer(payer), fingerprintOf(ports))) }
+
+            assertEquals(UnknownCallPolicy.REFUSE, seen)
         } finally {
             session.close()
         }

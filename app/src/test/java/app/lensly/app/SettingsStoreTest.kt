@@ -41,6 +41,7 @@ class SettingsStoreTest {
         share: Int = BtcFeeThresholds.DEFAULT.feeSharePercent,
         inputCode: Int = InputVerificationPolicy.STRICT.wire,
         sourceCode: Int = SigningSourcePolicy.ANY.wire,
+        unknownCallCode: Int = UnknownCallPolicy.DEFAULT.code,
     ): ByteArray {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { out ->
@@ -56,7 +57,7 @@ class SettingsStoreTest {
             out.writeInt(sourceCode)
             out.writeInt(rate)
             out.writeInt(share)
-            out.writeByte(UnknownCallPolicy.DEFAULT.code)
+            out.writeByte(unknownCallCode)
         }
         return buffer.toByteArray()
     }
@@ -201,11 +202,11 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun aRecordOfAnotherVersionResetsToTheDefaults() {
+    fun aRecordOfAnotherVersionResetsToTheDefaultsAndRefusesUnknownCalls() {
         val session = open()
         session.putVaultRecord("settings", record(version = 8, accounts = 1_000))
 
-        assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
+        assertEquals(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE), SettingsStore(session).load())
         session.close()
     }
 
@@ -243,12 +244,12 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun aTruncatedSettingsRecordReadsAsTheDefault() {
+    fun aTruncatedSettingsRecordReadsAsTheDefaultsAndRefusesUnknownCalls() {
         val session = open()
         // The current version, then one byte of the account count.
-        session.putVaultRecord("settings", byteArrayOf(6, 0))
+        session.putVaultRecord("settings", byteArrayOf(7, 0))
 
-        assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
+        assertEquals(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE), SettingsStore(session).load())
         session.close()
     }
 
@@ -264,6 +265,45 @@ class SettingsStoreTest {
         // The record is sealed, so the flipped byte fails authentication and reads as the default, not as another cap.
         assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
         session.close()
+    }
+
+    @Test
+    fun aDamagedSettingsRecordRefusesUnknownCallsAndKeepsTheOtherDefaults() {
+        // A saved Refuse that cannot be read back must not turn into Warn (#3542): the unknown-call setting reads as Refuse, the rest as defaults.
+        for (saved in UnknownCallPolicy.entries) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings(bulkCap = BulkCap.TWENTY, unknownCallPolicy = saved))
+                val file = session.vaultRecordFileForTesting("settings")
+                val bytes = file.readBytes()
+                bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+                file.writeBytes(bytes)
+
+                assertEquals(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE), SettingsStore(session).load(), "saved $saved")
+            }
+        }
+    }
+
+    @Test
+    fun everyUnknownCallPolicyRoundTrips() {
+        // A record that reads keeps the owner's choice, Warn included.
+        withVault { session ->
+            for (policy in UnknownCallPolicy.entries) {
+                SettingsStore(session).save(AppSettings(unknownCallPolicy = policy))
+                assertEquals(policy, SettingsStore(session).load().unknownCallPolicy)
+            }
+        }
+    }
+
+    @Test
+    fun anUnknownUnknownCallCodeReadsAsRefuseAndKeepsTheRest() {
+        withVault { session ->
+            session.putVaultRecord("settings", currentRecord(accounts = BulkCap.TWENTY.accounts, shortestMs = 250, longestMs = 4_000, unknownCallCode = 9))
+
+            val loaded = SettingsStore(session).load()
+            assertEquals(UnknownCallPolicy.REFUSE, loaded.unknownCallPolicy)
+            assertEquals(BulkCap.TWENTY, loaded.bulkCap)
+            assertEquals(HideDelay(250, 4_000), loaded.hideDelay)
+        }
     }
 
     @Test

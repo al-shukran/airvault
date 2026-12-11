@@ -29,9 +29,20 @@ data class AppSettings(
     val appSettings: Map<String, Int> = emptyMap(),
     /** The fee limits that make a Bitcoin review show a WARN notice. The default is the core default, 200 sat/vB and 10 per cent. */
     val bitcoinFeeThresholds: BtcFeeThresholds = BtcFeeThresholds.DEFAULT,
-    /** What happens to a call Lensly cannot read. The default is Warn, which reviews the call under an error-level warning. */
+    /**
+     * What happens to a call Lensly cannot read. The default is Warn, which reviews the call under an error-level warning. A settings record that
+     * cannot be read gives Refuse instead (see [UNREADABLE]).
+     */
     val unknownCallPolicy: UnknownCallPolicy = UnknownCallPolicy.DEFAULT,
 ) {
+    companion object {
+        /**
+         * The settings in force when the saved record cannot be read: the defaults, except that a call Lensly cannot read is refused. The
+         * owner may have chosen Refuse, and a review must not read as if Warn was chosen when it was not (#3542).
+         */
+        val UNREADABLE: AppSettings = AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE)
+    }
+
     /** Which online side may ask for a Bitcoin signature: the owner's choice, or the core default, ANY. */
     fun bitcoinSigningSource(): SigningSourcePolicy =
         appSettings[SIGNING_SOURCE_SETTING]?.let { SigningSourcePolicy.ofWire(it) } ?: SigningSourcePolicy.ANY
@@ -47,7 +58,8 @@ data class AppSettings(
  * then the Bitcoin fee rate limit in sat/vB and the fee share limit in per cent (two ints), then the unknown-call policy code (a byte), in the
  * same DataOutputStream style as the wallet records.
  *
- * A missing record, a damaged one, or an unknown version reads as the default, so a bad setting never blocks the vault.
+ * A missing record reads as the defaults. A damaged record or an unknown version reads as [AppSettings.UNREADABLE]: the defaults, except that
+ * a call Lensly cannot read is refused, so a bad setting never blocks the vault and never turns a saved Refuse into Warn.
  * A cap the app does not offer reads as 100, the largest cap offered. A hide delay outside
  * [HideDelay] reads as the default delay. A Bitcoin policy code this version does not know reads as its core default. Fee
  * limits outside the range [BtcFeeThresholds.of] accepts read as the core defaults.
@@ -55,11 +67,11 @@ data class AppSettings(
  */
 class SettingsStore(private val session: VaultSession) {
 
-    /** The saved settings, or the defaults. */
+    /** The saved settings, the defaults when none were saved, or [AppSettings.UNREADABLE] when the saved record cannot be read. */
     fun load(): AppSettings = try {
         session.getVaultRecord(NAME)?.let { decode(it) } ?: AppSettings()
     } catch (e: VaultException) {
-        AppSettings()
+        AppSettings.UNREADABLE
     }
 
     /** Saves [settings], replacing the earlier record. */
@@ -97,8 +109,8 @@ class SettingsStore(private val session: VaultSession) {
 
         fun decode(bytes: ByteArray): AppSettings = try {
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-                // A record of another version is not read. It resets to the defaults, as a damaged record does.
-                if (input.readUnsignedByte() != VERSION) return@use AppSettings()
+                // A record of another version is not read. It reads as a damaged record does.
+                if (input.readUnsignedByte() != VERSION) return@use AppSettings.UNREADABLE
                 // A count the app does not offer reads as the largest cap offered.
                 val bulkCap = BulkCap.fromAccounts(input.readInt()) ?: BulkCap.HUNDRED
                 // An unknown policy code reads as the default.
@@ -110,8 +122,8 @@ class SettingsStore(private val session: VaultSession) {
                 val appSettings = decodeAppSettings(input)
                 // Values outside their range read as the core defaults.
                 val bitcoinFeeThresholds = BtcFeeThresholds.of(input.readInt(), input.readInt()) ?: BtcFeeThresholds.DEFAULT
-                // A code this build does not know reads as the default, Warn.
-                val unknownCallPolicy = UnknownCallPolicy.ofCode(input.readUnsignedByte()) ?: UnknownCallPolicy.DEFAULT
+                // A code this build does not know reads as Refuse, the stricter choice, as a damaged record does.
+                val unknownCallPolicy = UnknownCallPolicy.ofCode(input.readUnsignedByte()) ?: UnknownCallPolicy.REFUSE
                 AppSettings(
                     bulkCap = bulkCap,
                     proxyPolicy = proxyPolicy,
@@ -123,7 +135,7 @@ class SettingsStore(private val session: VaultSession) {
                 )
             }
         } catch (e: IOException) {
-            AppSettings()
+            AppSettings.UNREADABLE
         }
 
         /** The app settings of a record: a count, then each setting's key and code. A count above the bound reads as damage. */
