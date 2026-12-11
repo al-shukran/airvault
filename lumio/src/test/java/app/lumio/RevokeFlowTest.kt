@@ -189,6 +189,14 @@ class RevokeFlowTest {
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
+    private fun enabled(text: String): Boolean = runCatching { compose.onNodeWithText(text).assertIsEnabled() }.isSuccess
+
+    /**
+     * Show to Lensly is enabled once the review's own pending check has come back: it starts off, and a tap before that does nothing. The wait is for
+     * that state, not for the button to exist.
+     */
+    private fun waitForShow() = compose.waitUntil(timeoutMillis = 10_000) { enabled(RevokeCopy.SHOW) }
+
     /**
      * A revoke at the nonce of an own pending send shows the revoke's warning, and Show to Lensly stays off until its box is ticked, as on a send's
      * review (#2764 review).
@@ -251,6 +259,7 @@ class RevokeFlowTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Revoke This USDC Approval?") }
         compose.onNodeWithText("Unlimited → 0 USDC").assertExists()
         compose.onNodeWithText(RevokeCopy.NEXT).assertExists()
+        waitForShow()
         compose.onNodeWithText(RevokeCopy.SHOW).performClick()
         compose.onNodeWithText("Show This to Lensly").assertExists()
         compose.onNodeWithText(RevokeCopy.CANCEL_REVOKE).assertExists()
@@ -289,7 +298,7 @@ class RevokeFlowTest {
         // The first try is not taken (a known failure); the second fails with an answer that does not read, so it may have reached the network.
         showFlow(send, broadcasts, failure = { n -> if (n == 1) IOException("refused") else ProviderError.Unreadable("no answer that reads") })
 
-        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        waitForShow()
         compose.onNodeWithText(RevokeCopy.SHOW).performClick()
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
@@ -310,7 +319,7 @@ class RevokeFlowTest {
         network.allowance.set { unlimited }
         showFlow(send, AtomicInteger())
 
-        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        waitForShow()
         compose.onNodeWithText(RevokeCopy.SHOW).performClick()
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
@@ -328,7 +337,7 @@ class RevokeFlowTest {
         val broadcasts = AtomicInteger()
         showFlow(send, broadcasts)
 
-        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        waitForShow()
         compose.onNodeWithText(RevokeCopy.SHOW).performClick()
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(other)))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
@@ -341,7 +350,7 @@ class RevokeFlowTest {
     /** Shows the revoke's code for Lensly with [onLeave] counted in [leaves]; [reply], when given, is read by the scan. */
     private fun cancelFrom(leaves: AtomicInteger, reply: PreparedSend? = null) {
         showFlow(revoke(), AtomicInteger(), onLeave = { leaves.incrementAndGet() })
-        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+        waitForShow()
         compose.onNodeWithText(RevokeCopy.SHOW).performClick()
         reply?.let { DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(it))) }
     }
