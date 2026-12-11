@@ -31,7 +31,8 @@ import app.lumio.ui.kit.ClearAirTone
 
 /**
  * Replace Send of a pending EVM send (#2764 T3, frame redit-eth): the recipient, the amount and the fee, each prefilled from the send and each with a way
- * to change it, the nonce the replacement keeps, and the attempts already sent. [onReview] opens the review once [canReview]; Go Back leaves.
+ * to change it, the nonce the replacement keeps, and the attempts already sent. [onReview] opens the review once [canReview]; Go Back leaves. A chain
+ * with no fee sheet (Algorand, #2797) passes no [onChangeFee], and the fee then shows no Change.
  * [onExplorer] opens an attempt's transaction ID on the explorer, null on a chain with no explorer on file. A [notice] says why the replacement cannot be
  * prepared.
  */
@@ -40,7 +41,7 @@ internal fun ReplaceEditPage(
     view: ReplaceView,
     onChangeRecipient: () -> Unit,
     onChangeAmount: () -> Unit,
-    onChangeFee: () -> Unit,
+    onChangeFee: (() -> Unit)?,
     onReview: () -> Unit,
     canReview: Boolean,
     onExplorer: ((String) -> Unit)?,
@@ -76,7 +77,7 @@ internal fun ReplaceEditPage(
         }
         CancelFact(label = EvmReplace.AMOUNT, value = view.amount, detail = view.amountDetail) { ChangeLink(EvmReplace.CHANGE, onChangeAmount) }
         CancelFact(label = EvmReplace.FEE, value = view.fee, detail = view.feeDetail) {
-            ChangeLink(EvmReplace.CHANGE, onChangeFee)
+            onChangeFee?.let { ChangeLink(EvmReplace.CHANGE, it) }
             notice?.let { ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
         }
         CancelFact(label = view.slotLabel, value = view.nonce, detail = view.nonceDetail, last = true)

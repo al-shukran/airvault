@@ -275,6 +275,24 @@ class PendingSendRouteVaultTest {
         awaitText("Review Replacement")
     }
 
+    /** #2805: in Replace Send the way out of the scan of Lensly's reply is Go Back, to the review, never "Cancel Send". */
+    @Test
+    fun replaceSendsScanLeavesWithGoBackToTheReview() {
+        val opened = openVaultWithPendingSend()
+        goOnline()
+        showReplaceRoute(opened)
+        awaitText("Review Replacement")
+        compose.onNodeWithText("Review Replacement").performClick()
+        awaitText("Show to Lensly")
+        compose.onNodeWithText("Show to Lensly").performClick()
+        awaitText("Next: Scan Lensly's Reply")
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        awaitText("Go Back")
+        assertEquals(0, compose.onAllNodesWithText("Cancel Send").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Go Back").performClick()
+        awaitText("Show to Lensly")
+    }
+
     /**
      * PR #3392 review (lanes A and B, Decision 2026-12-10): in Replace Send the fee sheet's nonce is the send's, shown and not editable, and the minimum
      * is the one of that nonce, so a fee below what a replacement of nonce 41 pays (2.64 gwei, 1.1 gwei) is refused, whatever is typed in the nonce.
@@ -358,6 +376,17 @@ class PendingSendRouteVaultTest {
     private fun pressBack() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
+    }
+
+    /** The review needs a connection, so the test reports one: Robolectric starts with no network. */
+    private fun goOnline() {
+        val manager = ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.net.ConnectivityManager::class.java)
+        org.robolectric.Shadows.shadowOf(manager).setDefaultNetworkActive(true)
+        val network = checkNotNull(manager.activeNetwork)
+        val internet = android.net.NetworkCapabilities()
+        android.net.NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType)
+            .invoke(internet, android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        org.robolectric.Shadows.shadowOf(manager).setNetworkCapabilities(network, internet)
     }
 
     private fun showReplaceRoute(opened: Opened) = compose.setContent {

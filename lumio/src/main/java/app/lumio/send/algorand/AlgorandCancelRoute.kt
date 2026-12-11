@@ -27,6 +27,7 @@ import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.LumioApp
+import app.lumio.LumioRoute
 import app.lumio.LumioVault
 import app.lumio.backLabel
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
@@ -200,6 +201,13 @@ internal fun AlgorandCancelRoute(
             offline = offline,
             onLock = onLock,
             newRequestId = newRequestId,
+            onPendingSend = {
+                // Pending Send in place of the cancel (#2764 T6): the one under it, when the cancel was opened from there, takes the new attempt on its next read.
+                navController.navigate(LumioRoute.algorandPendingSend(walletId, account, sendId)) {
+                    popUpTo(LumioRoute.ALGORAND_CANCEL) { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
         )
     }
 }
@@ -244,7 +252,8 @@ private sealed interface AlgorandCancelStep {
  *
  * No cancel the review opens with, or Try Again opens, is the transaction of [refused], the signed bytes of every cancel of the send the node refused: such
  * a cancel is planned at least 1 microAlgo higher, each time ([AlgorandCancel.unlike], #3294). When none can be planned, the review says why and keeps
- * Cancel This Send off. The node's refusal of a cancel signed on Lensly here keeps its bytes with the send.
+ * Cancel This Send off. The node's refusal of a cancel signed on Lensly here keeps its bytes with the send. [onPendingSend] opens Pending Send from the
+ * sent page's Pending Send row (#2764 T6).
  */
 @Composable
 internal fun AlgorandCancelFlow(
@@ -264,6 +273,7 @@ internal fun AlgorandCancelFlow(
     storedCopy: AlgorandCancelCopy? = null,
     broadcastStored: suspend (AlgorandSignedCancel) -> String = { error("No cancel was stored with this send.") },
     refused: List<ByteArray> = emptyList(),
+    onPendingSend: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val opening = remember { runCatching { AlgorandCancel.unlike(start, refused, planAbove) } }
@@ -476,6 +486,7 @@ internal fun AlgorandCancelFlow(
                     onDone = onLeave,
                     backLabel = backLabel,
                     onLock = onLock,
+                    onPendingSend = onPendingSend,
                 )
                 is SubmitState.Failed -> if (sent.retryable || !AlgorandCancel.noLongerPending(sent.message)) {
                     // A failure with no Try Again on these bytes is the node's refusal of the stored cancel (#2806): Try Again opens a new cancel for Lensly
