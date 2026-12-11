@@ -11,7 +11,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalMonoFamily
 
 /** One fact: a muted uppercase label above its value, with a divider underneath. */
@@ -50,6 +52,8 @@ internal fun NoteText(text: String) {
         text = text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // The approved look sets each note 2 dp under the line above it.
+        modifier = if (LocalLenslyClearPalette.current != null) Modifier.padding(top = 2.dp) else Modifier,
     )
 }
 

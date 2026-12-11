@@ -35,6 +35,8 @@ import app.lensly.core.registry.NetworkEntry
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.groupAddress
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
@@ -79,64 +81,68 @@ fun ReviewScreen(
     /** Whether the Address Book could not be read, so [addressNotes] were not checked for a lookalike (#3533). */
     addressBookUnread: Boolean = false,
 ) {
-    val open = addressTapOn(addressChain, onOpenAddress)
-    // A different request starts unread, so nothing carries over from the last one.
-    key(review) {
-        val read = rememberReviewRead(review)
-        val owed = review.checkLabels().count { it !in ticked }
-        val addressLogo: @Composable () -> Unit = {
-            ChainNetworkLogo(chain = review.chain, networkName = review.network.name, networks = networks, size = 16.dp)
-        }
-        LenslyScreen(
-            title = review.title,
-            modifier = modifier,
-            scrollable = false,
-            bottomAction = {
-                ReviewActions(
-                    hint = readHint(read) ?: tickHint(owed),
-                    approvable = read.read && owed == 0 && review.warnings.none { it.level == Danger.BLOCK } &&
-                        review.uncoveredCount() == 0,
-                    onApprove = onApprove,
-                    onReject = onReject,
-                    holdLabel = if (signsBoth) HOLD_TO_SIGN_BOTH else HOLD_TO_SIGN,
-                )
-            },
-        ) {
-            ReviewBody(read) {
-                ReviewHeader(
-                    network = review.network.name,
-                    testnet = review.network.testnet,
-                    chainDetail = review.network.detail,
-                    networkFact = review.network.row?.let { fact(it) },
-                    account = plainNameOrNull(signer.name, Int.MAX_VALUE) ?: groupAddress(signer.address),
-                    accountLabel = if (signer.isAddressKey) "Key" else "Account",
-                    wallet = plainNameOrNull(signer.walletName, Int.MAX_VALUE),
-                    nameNote = signerNameNote(signer),
-                    address = signer.address,
-                    addressLogo = addressLogo,
-                    networkIcon = networkIcon,
-                )
-                Spacer(Modifier.height(LenslySpacing.md))
-                ReviewSummary(
-                    sentence = summarySentence(review.summary, addressNotes, signer, LocalMonoFamily.current, LocalLumenPalette.current),
-                    facts = review.facts.map { fact(it) },
-                    icon = summaryIcon,
-                )
-                Spacer(Modifier.height(LenslySpacing.md))
-                val risks = riskItems(review.warnings, ticked, onTick) +
-                    listOfNotNull(RiskItem(ADDRESS_BOOK_UNREAD, BannerTone.Warning).takeIf { addressBookUnread })
-                // A lookalike warning is drawn under its address, outside the banner, so a review with one is never shown as clean (#3521).
-                if (risks.isNotEmpty() || addressNotes.values.none { it.shownLookalike() != null }) {
-                    RiskBanner(items = risks)
+    LenslyClearTheme {
+        val open = addressTapOn(addressChain, onOpenAddress)
+        // A different request starts unread, so nothing carries over from the last one.
+        key(review) {
+            val read = rememberReviewRead(review)
+            val owed = review.checkLabels().count { it !in ticked }
+            val addressLogo: @Composable () -> Unit = {
+                ChainNetworkLogo(chain = review.chain, networkName = review.network.name, networks = networks, size = 16.dp)
+            }
+            LenslyScreen(
+                title = review.title,
+                modifier = modifier,
+                scrollable = false,
+                bottomAction = {
+                    ReviewActions(
+                        hint = readHint(read) ?: tickHint(owed),
+                        approvable = read.read && owed == 0 && review.warnings.none { it.level == Danger.BLOCK } &&
+                            review.uncoveredCount() == 0,
+                        onApprove = onApprove,
+                        onReject = onReject,
+                        holdLabel = if (signsBoth) HOLD_TO_SIGN_BOTH else HOLD_TO_SIGN,
+                    )
+                },
+            ) {
+                ReviewBody(read) {
+                    ReviewHeader(
+                        network = review.network.name,
+                        testnet = review.network.testnet,
+                        chainDetail = review.network.detail,
+                        networkFact = review.network.row?.let { fact(it) },
+                        account = plainNameOrNull(signer.name, Int.MAX_VALUE) ?: groupAddress(signer.address),
+                        accountLabel = if (signer.isAddressKey) "Key" else "Account",
+                        wallet = plainNameOrNull(signer.walletName, Int.MAX_VALUE),
+                        nameNote = signerNameNote(signer),
+                        address = signer.address,
+                        addressLogo = addressLogo,
+                        networkIcon = networkIcon ?: {
+                            ChainNetworkLogo(chain = review.chain, networkName = review.network.name, networks = networks, size = 18.dp)
+                        },
+                    )
+                    Spacer(Modifier.height(ClearAirSpacing.sm))
+                    ReviewSummary(
+                        sentence = summarySentence(review.summary, addressNotes, signer, LocalMonoFamily.current, LocalLumenPalette.current),
+                        facts = review.facts.map { fact(it) },
+                        icon = summaryIcon,
+                    )
                     Spacer(Modifier.height(LenslySpacing.md))
-                }
-                review.sections.forEach { section ->
-                    ReviewSection(title = section.heading) {
-                        section.rows.forEachIndexed { index, row ->
-                            val step = if (section.style == SectionStyle.Steps) index + 1 else null
-                            ReviewRowView(row = row, step = step, notes = addressNotes, open = open, logo = addressLogo)
+                    val risks = riskItems(review.warnings, ticked, onTick) +
+                        listOfNotNull(RiskItem(ADDRESS_BOOK_UNREAD, BannerTone.Warning).takeIf { addressBookUnread })
+                    // A lookalike warning is drawn under its address, outside the banner, so a review with one is never shown as clean (#3521).
+                    if (risks.isNotEmpty() || addressNotes.values.none { it.shownLookalike() != null }) {
+                        RiskBanner(items = risks)
+                    }
+                    review.sections.forEachIndexed { sectionIndex, section ->
+                        ReviewSection(title = section.heading, first = sectionIndex == 0) {
+                            section.rows.forEachIndexed { index, row ->
+                                val step = if (section.style == SectionStyle.Steps) index + 1 else null
+                                ReviewRowView(row = row, step = step, notes = addressNotes, open = open, logo = addressLogo)
+                            }
                         }
                     }
+                    Spacer(Modifier.height(ClearAirSpacing.md))
                 }
             }
         }

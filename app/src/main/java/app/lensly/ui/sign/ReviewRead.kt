@@ -66,7 +66,10 @@ internal fun rememberReviewRead(review: Any): ReviewRead {
 }
 
 /** The line above the sign control while the review is unread. Null once the review is read. */
-internal fun readHint(read: ReviewRead): String? = if (read.read) null else "Scroll to the end to review everything"
+internal fun readHint(read: ReviewRead): String? = if (read.read) null else READ_HINT
+
+/** The line above the sign control while the review is unread. */
+internal const val READ_HINT = "Scroll to the end to review everything"
 
 /**
  * The list of a review. It fills the space above the bottom actions and scrolls, and a fade runs over its cut-off edge while more lies

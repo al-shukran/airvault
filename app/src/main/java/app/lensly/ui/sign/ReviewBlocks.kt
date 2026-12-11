@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import app.airvault.core.model.ChainId
 import app.lensly.app.ADDRESS_NOTES_MAX_LENGTH
 import app.lensly.app.AddressBookEntry
@@ -62,9 +64,14 @@ import app.lensly.ui.components.LetterMonogram
 import app.lensly.ui.components.RowArrow
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.lenslyClearPalette
 
 // The review building blocks that the Bitcoin and the transaction reviews share, so both read alike. A review screen is a
 // composition of these: the header, the summary sentence and its key/value list, one risk banner for every
@@ -100,6 +107,10 @@ internal fun ReviewHeader(
     accountLabel: String = "Account",
     nameNote: String? = null,
 ) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearReviewHeader(network, testnet, chainDetail, account, wallet, address, addressLogo, modifier, networkIcon, networkFact, accountLabel, nameNote)
+        return
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             networkIcon?.let {
@@ -169,7 +180,7 @@ private val ROW_SIDE_OVERHANG = 16.dp
  * Clips what a row draws to its own height, so a text with stacked combining marks cannot cover the row above or below it. The sides are left
  * open by [ROW_SIDE_OVERHANG], since a clip at the exact width would cut the last pixel of an overhanging glyph of a normal text.
  */
-private fun Modifier.clipToRow(): Modifier = drawWithContent {
+internal fun Modifier.clipToRow(): Modifier = drawWithContent {
     val overhang = ROW_SIDE_OVERHANG.toPx()
     clipRect(left = -overhang, right = size.width + overhang) { this@drawWithContent.drawContent() }
 }
@@ -185,6 +196,7 @@ internal fun ReviewSummary(
     modifier: Modifier = Modifier,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
     Column(modifier = modifier.fillMaxWidth().clipToRow()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             icon?.let {
@@ -194,11 +206,12 @@ internal fun ReviewSummary(
             Text(
                 text = sentence,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
+                style = if (clear) ClearAirType.titleL.copy(fontWeight = FontWeight.Normal).fullLine()
+                else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Spacer(Modifier.height(LenslySpacing.md))
+        Spacer(Modifier.height(LenslySpacing.md.takeIf { !clear } ?: ClearAirSpacing.sm))
         facts.forEach { fact -> ReviewFactRow(label = fact.label, value = fact.value, mono = fact.mono) }
     }
 }
@@ -209,6 +222,10 @@ internal fun ReviewSummary(
  */
 @Composable
 internal fun ReviewFactRow(label: String, value: String, mono: Boolean = true, modifier: Modifier = Modifier, valueColor: Color? = null) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearFactRow(label, value, mono, modifier, valueColor)
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -254,6 +271,10 @@ internal fun ReviewField(
     isAddress: Boolean = isAddressValue(value),
     lines: List<String> = emptyList(),
 ) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearReviewField(label, value, logo, notes, modifier, onOpen, isAddress, lines)
+        return
+    }
     Column(modifier = modifier
         .fillMaxWidth()
         .clipToRow()
@@ -284,6 +305,10 @@ internal fun ReviewField(
  */
 @Composable
 internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modifier, lines: List<String> = emptyList()) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearMessageBlock(label, text, modifier, lines)
+        return
+    }
     Column(modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs)) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(LenslySpacing.xxs))
@@ -363,6 +388,10 @@ internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
  */
 @Composable
 internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearRiskBanner(items, modifier)
+        return
+    }
     if (items.isEmpty()) {
         Row(
             modifier = modifier
@@ -415,6 +444,10 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun AckCheckbox(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearAckCheckbox(label, checked, onCheckedChange, modifier)
+        return
+    }
     val haptics = rememberKeyHaptics()
     Row(
         modifier = modifier
@@ -441,7 +474,15 @@ internal fun AckCheckbox(label: String, checked: Boolean, onCheckedChange: (Bool
  * each one. The section has a title and a divider under it.
  */
 @Composable
-internal fun ReviewSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun ReviewSection(title: String, modifier: Modifier = Modifier, first: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalLenslyClearPalette.current != null) {
+        // The approved look: the title 24 dp below the banner, or 20 dp below the section before it, and the rows with their own hairlines.
+        Column(modifier = modifier.fillMaxWidth().padding(top = if (first) ClearAirSpacing.lg else ClearAirSpacing.gutter)) {
+            Text(text = title, style = ClearAirType.titleL.fullLine(), color = MaterialTheme.colorScheme.onSurface)
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+        return
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
@@ -469,6 +510,32 @@ internal fun ReviewActions(
     holdLabel: String = HOLD_TO_SIGN,
 ) {
     val haptics = rememberKeyHaptics()
+    if (LocalLenslyClearPalette.current != null) {
+        val palette = lenslyClearPalette()
+        Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The line keeps its height when it is empty, so the control and the list above it do not move when the line goes.
+            // An empty line is the reading hint laid out and not drawn, so it is as high as the line it stands for at every text size.
+            Text(
+                text = hint ?: READ_HINT,
+                style = ClearAirType.caption.fullLine(),
+                color = palette.ink2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .then(if (hint == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier),
+            )
+            HoldToSignButton(enabled = approvable, onSign = onApprove, modifier = Modifier.fillMaxWidth(), label = holdLabel)
+            TextButton(
+                onClick = onReject,
+                modifier = Modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget).tapHaptic(haptics),
+                colors = ButtonDefaults.textButtonColors(contentColor = palette.ink),
+            ) {
+                Text(text = "Reject", style = ClearAirType.rowTitle.fullLine())
+            }
+        }
+        return
+    }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
@@ -520,14 +587,16 @@ internal fun ReviewAddress(
     onClick: (() -> Unit)? = null,
     beforeSigning: Boolean = true,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
     Column(modifier = modifier.fillMaxWidth()) {
         notes?.headline()?.let { line ->
             Text(
                 text = line,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                style = if (clear) ClearAirType.rowTitle.fullLine() else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                 color = nameRoleOf(notes)?.colourIn(LocalLumenPalette.current) ?: MaterialTheme.colorScheme.onSurface,
+                modifier = if (clear) Modifier.padding(top = 2.dp) else Modifier,
             )
-            Spacer(Modifier.height(LenslySpacing.xxs))
+            if (!clear) Spacer(Modifier.height(LenslySpacing.xxs))
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             logo()
@@ -585,6 +654,10 @@ internal fun AddressNotes.shownLookalike(): AddressBookEntry? = lookalike?.takeI
  */
 @Composable
 private fun LookalikeWarning(saved: AddressBookEntry) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearLookalike(saved)
+        return
+    }
     val color = LocalLumenPalette.current.warning
     Spacer(Modifier.height(LenslySpacing.xs))
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -616,9 +689,12 @@ internal const val NOT_IN_ADDRESS_BOOK = "Not in address book"
 internal fun AddressNotes.shownName(): String? =
     internal?.plainName() ?: if (internal == null) plainNameOrNull(entry?.name) else null
 
+/** An amount or an address inside a sentence is set at 0.92 of the sentence, as the approved frames set it. */
+private val MONO_IN_SENTENCE = 0.92.em
+
 /** Appends [text] in the mono face, for an amount or an address inside a sentence. */
 internal fun AnnotatedString.Builder.appendMono(text: String, mono: FontFamily) {
-    withStyle(SpanStyle(fontFamily = mono)) { append(text) }
+    withStyle(SpanStyle(fontFamily = mono, fontSize = MONO_IN_SENTENCE)) { append(text) }
 }
 
 /** Addresses longer than this are shortened in a sentence. */
