@@ -44,7 +44,8 @@ import app.airvault.chains.bitcoin.signer.btcText as lenslyBtcText
 
 /**
  * The cancel of a pending Bitcoin send (#2805 T4): a transaction that spends every coin of the send's attempt that is pending now, in its order, to one
- * output, the account's next unused change address, for the coins' total less the fee. Its fee is at least the replacement minimum over the attempts
+ * output, the account's next unused change address, for the coins' total less the fee. While no attempt is pending and every attempt's coins are still
+ * unspent coins of the account, the send may have left every pool and can still confirm: the cancel then spends every coin of every attempt ([coinsOf], #3457). Its fee is at least the replacement minimum over the attempts
  * of the send ([ReplacementFee.bitcoinMinimumFee], BIP125 rules 3 and 4), so only one of the send and its cancel can confirm. Lensly signs only this
  * shape as a cancel: exactly one output, to a change address of the signing account, all the send's inputs, and a higher fee. The cancel is planned
  * under the send's ID, so its broadcast is stored as the next attempt of the send, of kind CANCEL.
@@ -60,10 +61,25 @@ object BtcCancel {
     fun pendingAttempt(spendable: BtcSpendable, attempts: List<SendAttempt>): SendAttempt? =
         attempts.filter { BtcSend.canReplace(spendable, it) }.maxByOrNull { it.sentAtMs }
 
-    /** The coins of [attempt], which must pass [BtcSend.canReplace], in the attempt's order. */
-    private fun coinsOf(spendable: BtcSpendable, attempt: SendAttempt): List<BtcCoin> {
-        val byOutpoint = spendable.pendingCoins.getValue(attempt.txid).associateBy(::outpointOf)
-        return (attempt.slot as AttemptSlot.Bitcoin).inputs.map(byOutpoint::getValue)
+    /** The coins a cancel spends, and the attempt of the send it takes the place of ([BtcSendPlan.replacing]). */
+    internal class CancelCoins(val attempt: SendAttempt, val coins: List<BtcCoin>)
+
+    /**
+     * The coins a cancel of the send whose broadcasts are [attempts] spends: those of [pendingAttempt], in its order. While no attempt's coins are
+     * pending (a send no provider holds, which can still confirm while its coins are unspent, #3457), every coin an attempt spends, the newest attempt's
+     * first, each attempt's in its order, when every one is still an unspent coin of [spendable] that no pending transaction spends; the cancel then
+     * takes the newest attempt's place and conflicts with every attempt. Null when neither holds: an attempt confirmed, a coin is spent or held by
+     * another transaction, or an attempt holds no coins.
+     */
+    internal fun coinsOf(spendable: BtcSpendable, attempts: List<SendAttempt>): CancelCoins? {
+        pendingAttempt(spendable, attempts)?.let { attempt ->
+            val byOutpoint = spendable.pendingCoins.getValue(attempt.txid).associateBy(::outpointOf)
+            return CancelCoins(attempt, (attempt.slot as AttemptSlot.Bitcoin).inputs.map(byOutpoint::getValue))
+        }
+        val newestFirst = attempts.sortedByDescending { it.sentAtMs }
+        val inputs = newestFirst.map { attempt -> (attempt.slot as? AttemptSlot.Bitcoin)?.inputs?.takeIf { it.isNotEmpty() } ?: return null }
+        val unspent = spendable.coins.associateBy(::outpointOf)
+        return CancelCoins(newestFirst.firstOrNull() ?: return null, inputs.flatten().distinct().map { unspent[it] ?: return null })
     }
 
     /**
@@ -78,14 +94,15 @@ object BtcCancel {
     /**
      * The cancel of the send whose broadcasts are [attempts], from [account] with the coins of [spendable], at [feeRateSatPerVb]. Its fee is the rate's,
      * raised when that is less to the replacement minimum over [attempts] for the cancel's own size. Throws IllegalArgumentException with the owner's
-     * words when no attempt's coins are pending ([pendingAttempt]), when the attempts are not of one send, or when the coins less the fee are below the
+     * words when the send's coins are neither pending nor unspent ([coinsOf]), when the attempts are not of one send, or when the coins less the fee are below the
      * dust limit, the refusal a send's plan gives.
      */
     fun plan(account: BtcWatchOnlyAccount, spendable: BtcSpendable, attempts: List<SendAttempt>, feeRateSatPerVb: Double): BtcSendPlan {
-        val attempt = requireNotNull(pendingAttempt(spendable, attempts)) { "No attempt of this send is pending." }
+        val held = requireNotNull(coinsOf(spendable, attempts)) { "No attempt of this send is pending." }
+        val attempt = held.attempt
         val sendId = requireNotNull(attempt.sendId) { "The send does not hold its ID." }
         require(attempts.all { it.sendId == sendId }) { "These attempts are not this send's." }
-        val coins = coinsOf(spendable, attempt)
+        val coins = held.coins
         val total = checkNotNull(sumSats(coins.map { it.valueSats })) { "A send's coins add up past the coin supply." }
         val network = account.network
         val address = account.changeAddress(spendable.nextChangeIndex)
@@ -352,7 +369,7 @@ object BtcCancel {
     /**
      * The cancel Lensly signed with the send whose broadcasts are [attempts] (#2806), from [account] with the coins of [spendable], ready to send as it
      * is, or null when Lumio does not use it and Cancel runs flow A instead (Decision 2026-12-07): the send has more than its first attempt, its attempt
-     * holds no cancel, its coins are not pending now, or the stored bytes are not a cancel of the send: every coin of the attempt in its order, one
+     * holds no cancel, its coins are neither pending nor unspent now ([coinsOf]), or the stored bytes are not a cancel of the send: every coin of the attempt in its order, one
      * output to a change address of [account], every input passing the script interpreter, and a fee at or above the replacement minimum over the send.
      */
     fun stored(account: BtcWatchOnlyAccount, spendable: BtcSpendable, attempts: List<SendAttempt>): BtcSignedCancel? {
@@ -360,8 +377,7 @@ object BtcCancel {
         val kept = send.presignedCancel ?: return null
         val detail = kept.feeDetail as? AttemptFeeDetail.Bitcoin ?: return null
         val sendId = send.sendId ?: return null
-        if (pendingAttempt(spendable, attempts) != send) return null
-        val coins = coinsOf(spendable, send)
+        val coins = coinsOf(spendable, attempts)?.takeIf { it.attempt == send }?.coins ?: return null
         val tx = runCatching { Transaction.read(kept.raw) }.getOrNull() ?: return null
         val output = tx.txOut.singleOrNull() ?: return null
         val network = account.network
