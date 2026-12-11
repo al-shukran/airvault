@@ -18,8 +18,11 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultRecordNames
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.photoMarkHookForTesting
+import app.lumio.data.config.DisplaySettings
+import app.lumio.data.config.DisplaySettingsStore
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
+import app.lumio.data.config.PreferRpcStore
 import app.lumio.data.config.TransactionSettings
 import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.pair.PairFixtures
@@ -145,25 +148,70 @@ class DuressPasswordTest {
         assertEquals(TransactionSettings.UNREADABLE, promotedTransactionSettings())
     }
 
+    // #3586: the setup writes the decoy's display and prefer-RPC settings, which a promotion keeps when they cannot be read: a finished setup reads
+    // the defaults, whatever the real vault holds.
+    @Test
+    fun theDecoyOfAFinishedSetupReadsTheDefaultDisplayAndPreferRpcSettings() = runBlocking {
+        create()
+        gate.openSession()!!.let {
+            PreferRpcStore.write(it, true)
+            DisplaySettingsStore.write(it, DisplaySettings(smallBalanceUsd = 5.0))
+        }
+
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
+        gate.lock()
+
+        assertEquals(false to DisplaySettings(), promoted { PreferRpcStore.read(it) to DisplaySettingsStore.read(it) })
+    }
+
+    // #3586: a promotion reset a display or prefer-RPC record that fails authentication to no value, which reads as the defaults: explorers were
+    // asked again and balances under $1 hidden again. Kept, it reads as its safest value (#3578).
+    @Test
+    fun displayAndPreferRpcRecordsThatFailAuthenticationKeepTheirSafestValuesThroughAPromotion() = runBlocking {
+        create()
+        setDuressKeepingTheDecoyRecordFiles(PreferRpcStore.RECORD, DisplaySettingsStore.RECORD).forEach { file ->
+            file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+        }
+
+        assertEquals(true to DisplaySettings.UNREADABLE, promoted { PreferRpcStore.read(it) to DisplaySettingsStore.read(it) })
+    }
+
+    // #3586: a kill before the setup wrote the decoy's records leaves the spare's random bytes, which the claim reset to never saved.
+    @Test
+    fun displayAndPreferRpcRecordsThatAKillLeftUnwrittenReadAsDamagedAfterAPromotion() = runBlocking {
+        create()
+        setDuressKeepingTheDecoyRecordFiles(PreferRpcStore.RECORD, DisplaySettingsStore.RECORD).forEach { file ->
+            file.writeBytes(ByteArray(file.length().toInt()).also { java.security.SecureRandom().nextBytes(it); it[0] = BLOB_VERSION })
+        }
+
+        assertEquals(true to DisplaySettings.UNREADABLE, promoted { PreferRpcStore.read(it) to DisplaySettingsStore.read(it) })
+    }
+
     /** Sets [DURESS] with Lumio's decoy steps, and gives the file of the decoy's transaction-settings record. */
-    private suspend fun setDuressKeepingTheDecoyRecordFile(): File {
-        lateinit var file: File
+    private suspend fun setDuressKeepingTheDecoyRecordFile(): File = setDuressKeepingTheDecoyRecordFiles(TransactionSettingsStore.RECORD).single()
+
+    /** Sets [DURESS] with Lumio's decoy steps, and gives the files of the decoy's records [names], in order. */
+    private suspend fun setDuressKeepingTheDecoyRecordFiles(vararg names: String): List<File> {
+        lateinit var files: List<File>
         val result = gate.setDuress(gate.openSession()!!, DURESS.toCharArray(), ::populateDecoy) { decoy ->
             fillDecoyRecords(decoy)
-            file = decoy.vaultRecordFileForTesting(TransactionSettingsStore.RECORD)
+            files = names.map { decoy.vaultRecordFileForTesting(it) }
         }
         assertEquals(DuressResult.Enabled, result)
         gate.lock()
-        return file
+        return files
     }
 
     /** Unlocks with [DURESS], which promotes the decoy, and reads its transaction settings. */
-    private suspend fun promotedTransactionSettings(): TransactionSettings {
+    private suspend fun promotedTransactionSettings(): TransactionSettings = promoted { TransactionSettingsStore.read(it) }
+
+    /** Unlocks with [DURESS], which promotes the decoy, waits for the promotion's cleanup, and gives what [read] reads from the promoted vault. */
+    private suspend fun <T> promoted(read: (VaultSession) -> T): T {
         val promoted = unlocked(unlockAfterDelay(DURESS))
         try {
-            return TransactionSettingsStore.read(promoted)
-        } finally {
             vault.awaitCleanup()
+            return read(promoted)
+        } finally {
             promoted.close()
         }
     }

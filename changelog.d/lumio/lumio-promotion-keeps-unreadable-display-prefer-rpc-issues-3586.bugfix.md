@@ -1,0 +1,1 @@
+After a Duress unlock promotes the Decoy Vault, a Prefer RPC or display settings record that fails authentication now still reads as its safest value (Prefer RPC on, every balance shown) instead of falling back to the defaults.

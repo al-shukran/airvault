@@ -7,8 +7,11 @@ import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
+import app.lumio.data.config.DisplaySettings
+import app.lumio.data.config.DisplaySettingsStore
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
+import app.lumio.data.config.PreferRpcStore
 import app.lumio.data.config.TransactionSettings
 import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.ui.firstrun.NewPasswordProblem
@@ -79,9 +82,12 @@ internal fun populateDecoy(session: VaultSession) {
 }
 
 /**
- * Writes the records of a new Decoy Vault: its transaction settings are the defaults, as in a new vault. Until this write, the record holds the
- * random bytes of a spare, so a setup that a kill stops before it reads as damaged after a promotion, never as never saved (#3572).
+ * Writes the records of a new Decoy Vault: its transaction, display and prefer-RPC settings are the defaults, as in a new vault. Until this write,
+ * each record holds the random bytes of a spare, so a setup that a kill stops before it reads as damaged after a promotion, never as never saved
+ * (#3572, #3586).
  */
 internal fun fillDecoyRecords(session: VaultSession) {
     TransactionSettingsStore.write(session, TransactionSettings())
+    DisplaySettingsStore.write(session, DisplaySettings())
+    PreferRpcStore.write(session, false)
 }
