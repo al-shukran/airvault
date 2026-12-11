@@ -84,6 +84,13 @@ object VaultRecordNames {
 
     val KNOWN: List<String> = FILE_BYTES.keys.toList()
 
+    /**
+     * The records that the claim of a promoted vault keeps as they are when they do not authenticate, instead of resetting them to no
+     * value: the settings. Their store reads a record that cannot be read as its strictest values and no value as its defaults, so a
+     * reset would relax a saved value (#3554).
+     */
+    val KEPT_WHEN_UNREADABLE: Set<String> = setOf("settings")
+
     /** The size of the file of record [name] while it holds no more than expected. */
     fun fileBytesOf(name: String): Int = FILE_BYTES.getValue(name)
 
@@ -755,12 +762,19 @@ class VaultSession constructor(
         VaultRecordNames.rewriteAll(layout.vaultRecords)
     }
 
-    /** The vault record [name], or null if it has never been stored. */
-    fun getVaultRecord(name: String): ByteArray? = synchronized(this) {
+    /**
+     * The vault record [name], or null if it has never been stored. With [missingIsDamage], a missing file throws [VaultException]
+     * instead of reading as never stored: a vault starts with a file for each known name (see [VaultRecordNames]), so in a vault made
+     * that way a missing file was deleted.
+     */
+    fun getVaultRecord(name: String, missingIsDamage: Boolean = false): ByteArray? = synchronized(this) {
         val key = requireOpen()
         requireRecordName(name)
         val file = vaultRecordFile(key, name)
-        if (!file.isFile) return@synchronized null
+        if (!file.isFile) {
+            if (missingIsDamage) throw VaultException("Vault record '$name' is missing.")
+            return@synchronized null
+        }
         val plain = try {
             Aead.open(key, VaultRecordNames.aad(name), decodeBlob(file.readBytes()))
         } catch (e: AEADBadTagException) {

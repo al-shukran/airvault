@@ -1,0 +1,1 @@
+When the saved settings cannot be read, Lensly keeps the strictest choice of each signing setting: every whitelisted proxy is refused, Bitcoin fee warnings use the lowest limits, and the Bulk Cap is 20. A damaged settings record of a Decoy Vault that a Duress Password unlock promotes now reads the same way, not as the defaults.
