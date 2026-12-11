@@ -29,9 +29,24 @@ class SettingsStoreTest {
     private val words = List(23) { "abandon" } + "art"
 
     // A session zeroes the key array it is given when it closes, so each session gets its own copy.
-    /** What a record that cannot be read reads as (#3542): the defaults, with unknown calls refused and Bitcoin signing kept to Lumio's mark. */
-    private val UNREADABLE_SETTINGS =
-        AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE).withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY)
+    /**
+     * What a record that cannot be read reads as: unknown calls refused and Bitcoin signing kept to Lumio's mark (#3542), every proxy refused,
+     * the lowest fee limits and the smallest Bulk Cap (#3544); the hide delay and the Bitcoin input check at their defaults.
+     */
+    private val UNREADABLE_SETTINGS = AppSettings(
+        bulkCap = BulkCap.TWENTY,
+        proxyPolicy = ProxyPolicy.REFUSE_ALL_PROXIES,
+        bitcoinFeeThresholds = BtcFeeThresholds(highFeeRateSatPerVb = 1, feeSharePercent = 1),
+        unknownCallPolicy = UnknownCallPolicy.REFUSE,
+    ).withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY)
+
+    /** Flips the last byte of the sealed settings record, so it fails authentication and cannot be read. */
+    private fun damageSettingsRecord(session: VaultSession) {
+        val file = session.vaultRecordFileForTesting("settings")
+        val bytes = file.readBytes()
+        bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+        file.writeBytes(bytes)
+    }
 
     private fun open(): VaultSession = VaultSession(VaultLayout(tmp.root), keys, vaultKey.copyOf())
 
@@ -138,13 +153,23 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun anUnofferedCapCountReadsAsOneHundred() {
-        // A count the app does not offer, such as 500, reads as the largest cap offered, not as the default.
-        val session = open()
-        session.putVaultRecord("settings", currentRecord(accounts = 500))
+    fun anUnofferedCapCountReadsAsTheSmallestCapAndKeepsTheRest() {
+        // A count the app does not offer, such as 500, cannot be read and reads as the smallest cap offered, never as a larger one (#3544).
+        for (accounts in listOf(0, 19, 500, 1_000)) {
+            withVault { session ->
+                session.putVaultRecord("settings", currentRecord(accounts = accounts, policyCode = ProxyPolicy.WARN_AND_CONFIRM.code))
 
-        assertEquals(BulkCap.HUNDRED, SettingsStore(session).load().bulkCap)
-        session.close()
+                val loaded = SettingsStore(session).load()
+                assertEquals(BulkCap.TWENTY, loaded.bulkCap, "count $accounts")
+                assertEquals(ProxyPolicy.WARN_AND_CONFIRM, loaded.proxyPolicy)
+            }
+        }
+    }
+
+    @Test
+    fun aVaultWithNoSavedSettingsReadsEveryDefault() {
+        // A missing record is not a damaged one: every setting reads as its default, the less strict ones included.
+        assertEquals(AppSettings(), withVault { SettingsStore(it).load() })
     }
 
     @Test
@@ -206,7 +231,7 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun aRecordOfAnotherVersionResetsToTheDefaultsAndRefusesUnknownCalls() {
+    fun aRecordOfAnotherVersionReadsAsTheStrictestSettings() {
         val session = open()
         session.putVaultRecord("settings", record(version = 8, accounts = 1_000))
 
@@ -237,18 +262,21 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun anUnknownProxyPolicyCodeReadsAsTheDefault() {
-        val session = open()
-        session.putVaultRecord("settings", currentRecord(accounts = BulkCap.TWENTY.accounts, policyCode = 9))
+    fun anUnknownProxyPolicyCodeReadsAsRefuseAllProxiesAndKeepsTheRest() {
+        // A code this build does not know cannot be read: it reads as the strictest policy, never as the default (#3544).
+        for (code in listOf(0, 4, 9, 255)) {
+            withVault { session ->
+                session.putVaultRecord("settings", currentRecord(accounts = BulkCap.HUNDRED.accounts, policyCode = code))
 
-        val loaded = SettingsStore(session).load()
-        assertEquals(BulkCap.TWENTY, loaded.bulkCap)
-        assertEquals(ProxyPolicy.DEFAULT, loaded.proxyPolicy)
-        session.close()
+                val loaded = SettingsStore(session).load()
+                assertEquals(ProxyPolicy.REFUSE_ALL_PROXIES, loaded.proxyPolicy, "code $code")
+                assertEquals(BulkCap.HUNDRED, loaded.bulkCap)
+            }
+        }
     }
 
     @Test
-    fun aTruncatedSettingsRecordReadsAsTheDefaultsAndRefusesUnknownCalls() {
+    fun aTruncatedSettingsRecordReadsAsTheStrictestSettings() {
         val session = open()
         // The current version, then one byte of the account count.
         session.putVaultRecord("settings", byteArrayOf(7, 0))
@@ -258,22 +286,47 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun aDamagedSettingsRecordReadsAsTheDefault() {
-        val session = open()
-        SettingsStore(session).save(AppSettings(BulkCap.TWENTY))
-        val file = session.vaultRecordFileForTesting("settings")
-        val bytes = file.readBytes()
-        bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
-        file.writeBytes(bytes)
+    fun aDamagedSettingsRecordReadsAsTheSmallestBulkCap() {
+        // The record is sealed, so the flipped byte fails authentication. A saved 20 never reads as a larger cap (#3544).
+        for (saved in BulkCap.entries) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings(bulkCap = saved))
+                damageSettingsRecord(session)
 
-        // The record is sealed, so the flipped byte fails authentication and reads as the default, not as another cap.
-        assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
-        session.close()
+                assertEquals(BulkCap.TWENTY, SettingsStore(session).load().bulkCap, "saved $saved")
+            }
+        }
     }
 
     @Test
-    fun aDamagedSettingsRecordRefusesUnknownCallsAndKeepsTheOtherDefaults() {
-        // A saved Refuse that cannot be read back must not turn into Warn (#3542): the unknown-call setting reads as Refuse, the rest as defaults.
+    fun aDamagedSettingsRecordRefusesEveryProxy() {
+        // A saved Refuse All Proxies that cannot be read back must not turn into Bind to Implementation (#3544).
+        for (saved in ProxyPolicy.entries) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings(proxyPolicy = saved))
+                damageSettingsRecord(session)
+
+                assertEquals(ProxyPolicy.REFUSE_ALL_PROXIES, SettingsStore(session).load().proxyPolicy, "saved $saved")
+            }
+        }
+    }
+
+    @Test
+    fun aDamagedSettingsRecordReadsTheLowestFeeLimits() {
+        // Saved limits below the defaults that cannot be read back must not rise to 200 sat/vB and 10 per cent (#3544).
+        for (saved in listOf(BtcFeeThresholds(1, 1), BtcFeeThresholds(5, 5), BtcFeeThresholds.DEFAULT, BtcFeeThresholds(10_000, 100))) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings(bitcoinFeeThresholds = saved))
+                damageSettingsRecord(session)
+
+                assertEquals(BtcFeeThresholds(1, 1), SettingsStore(session).load().bitcoinFeeThresholds, "saved $saved")
+            }
+        }
+    }
+
+    @Test
+    fun aDamagedSettingsRecordReadsAsTheStrictestSettings() {
+        // A saved Refuse that cannot be read back must not turn into Warn (#3542): every setting reads as its strictest value (#3544).
         for (saved in UnknownCallPolicy.entries) {
             withVault { session ->
                 SettingsStore(session).save(AppSettings(bulkCap = BulkCap.TWENTY, unknownCallPolicy = saved))
@@ -466,12 +519,13 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun feeLimitsOutsideTheirRangesReadAsTheDefaultsAndKeepTheRest() {
+    fun feeLimitsOutsideTheirRangesReadAsTheLowestLimitsAndKeepTheRest() {
+        // Limits that cannot be read read as the lowest a limit may be set to, never as the higher defaults (#3544).
         for ((rate, share) in listOf(0 to 10, 10_001 to 10, 200 to 0, 200 to 101)) {
             withVault { session ->
                 session.putVaultRecord("settings", currentRecord(rate = rate, share = share))
                 val loaded = SettingsStore(session).load()
-                assertEquals(BtcFeeThresholds.DEFAULT, loaded.bitcoinFeeThresholds, "limits $rate and $share")
+                assertEquals(BtcFeeThresholds(1, 1), loaded.bitcoinFeeThresholds, "limits $rate and $share")
                 assertEquals(InputVerificationPolicy.STRICT, loaded.bitcoinInputPolicy)
             }
         }
