@@ -514,7 +514,10 @@ class Vault constructor(
             mutex.withLock { setDuressLocked(session, duressPassword, populate, fillRecords) }
         }
 
-    /** Like [setDuress], with no record written into the decoy: each of its records holds no value. */
+    /**
+     * Like [setDuress], with no record written into the decoy: each of its records holds no value, except a record of
+     * [VaultRecordNames.KEPT_WHEN_UNREADABLE], which cannot be read.
+     */
     suspend fun setDuress(session: VaultSession, duressPassword: CharArray, populate: (VaultSession) -> Unit): DuressResult =
         setDuress(session, duressPassword, populate) {}
 

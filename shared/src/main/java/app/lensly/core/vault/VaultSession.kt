@@ -86,12 +86,12 @@ object VaultRecordNames {
 
     /**
      * The records that the claim of a promoted vault keeps as they are when they do not authenticate, instead of resetting them to no
-     * value: the settings. Their store reads a record that cannot be read as its strictest values and no value as its defaults, so a
-     * reset would relax a saved value (#3554). One that has no file keeps the random bytes of the spare it gets, so it reads as one that
-     * cannot be read as well (#3561). The setup of a Decoy Vault does not reset them either, so they read as ones that cannot be read
-     * until the decoy's records are written (#3565).
+     * value: Lensly's settings and Lumio's transaction settings. Their store reads a record that cannot be read as its strictest values and
+     * no value as its defaults, so a reset would relax a saved value (#3554). One that has no file keeps the random bytes of the spare it
+     * gets, so it reads as one that cannot be read as well (#3561, #3572). The setup of a Decoy Vault does not reset them either, so they
+     * read as ones that cannot be read until the decoy's records are written (#3565).
      */
-    val KEPT_WHEN_UNREADABLE: Set<String> = setOf("settings")
+    val KEPT_WHEN_UNREADABLE: Set<String> = setOf("settings", "lumio-transaction-settings")
 
     /** The size of the file of record [name] while it holds no more than expected. */
     fun fileBytesOf(name: String): Int = FILE_BYTES.getValue(name)

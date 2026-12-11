@@ -9,6 +9,8 @@ import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
+import app.lumio.data.config.TransactionSettings
+import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.ui.firstrun.NewPasswordProblem
 import app.lumio.ui.firstrun.newPasswordProblem
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +40,7 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: 
     return withContext(NonCancellable) {
         val session = gate.openSession() ?: return@withContext PasswordChange.Locked
         try {
-            when (val result = gate.setDuress(session, password.toCharArray(), ::populateDecoy)) {
+            when (val result = gate.setDuress(session, password.toCharArray(), ::populateDecoy, ::fillDecoyRecords)) {
                 DuressResult.Enabled -> tickDuress(session)
                 is DuressResult.PolicyRejected -> PasswordChange.NewPassword(
                     if (result.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,
@@ -72,6 +74,14 @@ private suspend fun tickDuress(session: VaultSession): PasswordChange =
  * The first wallet folder of a new Decoy Vault. The vault needs a decoy to hold one folder before the Duress Password takes effect, and Lumio's
  * decoy holds no pairing: a folder with no META record is no paired wallet (see [app.lumio.pair.PairedWallets.list]), so Lumio opens empty.
  */
-private fun populateDecoy(session: VaultSession) {
+internal fun populateDecoy(session: VaultSession) {
     session.createWallet()
+}
+
+/**
+ * Writes the records of a new Decoy Vault: its transaction settings are the defaults, as in a new vault. Until this write, the record holds the
+ * random bytes of a spare, so a setup that a kill stops before it reads as damaged after a promotion, never as never saved (#3572).
+ */
+internal fun fillDecoyRecords(session: VaultSession) {
+    TransactionSettingsStore.write(session, TransactionSettings())
 }

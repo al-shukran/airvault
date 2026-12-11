@@ -1,0 +1,1 @@
+After a Duress Password unlock, a transaction settings record that was deleted, or that a stopped Duress Password setup left unwritten, now reads as the longest Last Chance pause (5 minutes) with spam hidden, instead of the defaults. Before, the unlock gave such a record an empty file, so a saved pause longer than 60 seconds could fall back to a 60-second automatic send.
