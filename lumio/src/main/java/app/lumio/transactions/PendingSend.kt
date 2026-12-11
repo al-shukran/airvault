@@ -370,12 +370,16 @@ object EvmPendingSend {
 
     /**
      * The notes of a send that confirmed at [at] while its cancel was out (frames late-eth, late-btc): the cancel came too late, and only whoever holds
-     * [recipient] can send the [symbol] back.
+     * [recipient] can send the [symbol] back. A Solana send [landed] (frame late-sol), which the first note says in place of "confirmed".
      */
-    internal fun lateNotes(at: String, recipient: String, symbol: String?): List<PendingNote> = listOf(
+    internal fun lateNotes(at: String, recipient: String, symbol: String?, landed: Boolean = false): List<PendingNote> = listOf(
         PendingNote(
             PendingNoteMark.TOO_LATE,
-            "Your send confirmed at $at, just before the cancel. The cancel was refused and cost nothing. A confirmed send cannot be reversed.",
+            if (landed) {
+                "Your send landed at $at, just before the cancel. The cancel was refused and cost nothing. A landed send cannot be reversed."
+            } else {
+                "Your send confirmed at $at, just before the cancel. The cancel was refused and cost nothing. A confirmed send cannot be reversed."
+            },
             title = "The Cancel Came Too Late",
         ),
         PendingNote(

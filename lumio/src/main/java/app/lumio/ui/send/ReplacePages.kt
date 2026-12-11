@@ -87,7 +87,8 @@ internal fun ReplaceEditPage(
 /**
  * The review of a replacement (#2764 T3, frame rreview-eth): [heading] names what it sends and to whom; the recipient, with the address the attempt it
  * replaces goes to when that differs; the amount, the most the fee can be, the nonce and the network; the note on which one confirms; the [warnings] and
- * [confirms] the send review shows for the same send; and the attempts already sent. [onShow] goes on to Lensly once [canShow]; Go Back leaves.
+ * [confirms] the send review shows for the same send; and the attempts already sent. [onShow] goes on to Lensly once [canShow]; Go Back leaves. [next]
+ * says what Lensly shows next (a Solana token replacement shows the recipient's token account, #3280).
  */
 @Composable
 internal fun ReplaceReviewPage(
@@ -103,6 +104,7 @@ internal fun ReplaceReviewPage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     notice: String? = null,
+    next: String = EvmReplace.NEXT,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -113,7 +115,7 @@ internal fun ReplaceReviewPage(
         onLock = onLock,
         bottomAction = {
             Text(
-                text = EvmReplace.NEXT,
+                text = next,
                 style = ClearAirType.small,
                 color = palette.ink2,
                 textAlign = TextAlign.Center,

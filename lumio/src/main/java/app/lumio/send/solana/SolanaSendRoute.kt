@@ -33,7 +33,20 @@ import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
+import app.lumio.FIRST_TIME
 import app.lumio.LocalSendStartKey
+import app.lumio.PENDING_UNREADABLE
+import app.lumio.headingWithRecipient
+import app.lumio.recipientOf
+import app.lumio.transactions.EvmPendingSend
+import app.lumio.transactions.EvmReplace
+import app.lumio.transactions.ReplaceView
+import app.lumio.transactions.SolanaPendingSend
+import app.lumio.transactions.SolanaReplace
+import app.lumio.ui.send.GO_BACK
+import app.lumio.ui.send.ReplaceEditPage
+import app.lumio.ui.send.ReplaceReviewPage
+import app.lumio.ui.send.SendReadingPage
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.LumioVault
@@ -55,6 +68,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.TxStore
 import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
@@ -129,6 +143,9 @@ internal sealed interface SolanaSendStep {
 
     data object Amount : SolanaSendStep
 
+    /** Replace Send (#2764 T5): the replacement of a pending send, prefilled from it, with its recipient, amount and fee to change. */
+    data object ReplaceEdit : SolanaSendStep
+
     /** The plan of the send. [newTokenAccountRent] is the rent the recipient's new token account takes, or 0 when the account exists already. */
     class Review(val plan: SolanaSendPlan, val newTokenAccountRent: Long = 0L) : SolanaSendStep
 
@@ -179,6 +196,10 @@ private const val COIN_NOT_OFFERED = "This token cannot be sent from here."
  * mainnet-beta side. The coin is SOL, or an SPL token of the account, and the send starts on the coin with the key [startKey]: it holds the recipient page
  * until that coin is offered, so it never starts on another coin. Lumio holds no key. It builds the transfer from public reads, and it broadcasts only
  * a signature that Lensly made for that message, after the signature has been checked against the account's public key.
+ *
+ * With [replaceSendId] it is Replace Send of that pending send (#2764 T5; frames redit-sol, rreview-sol): it starts on Replace Send, prefilled from the
+ * send's last attempt that is not a cancel, and a replacement is planned only at the nonce value the send's attempts name, so it can never go out as a
+ * send of its own at a newer nonce. Its broadcast is stored as the send's next attempt, of the kind REPLACE.
  */
 @Composable
 internal fun SolanaSendRoute(
@@ -190,6 +211,7 @@ internal fun SolanaSendRoute(
     onLock: () -> Unit,
     startKey: String = SolanaAssets.SOL_KEY,
     io: CoroutineContext = Dispatchers.IO,
+    replaceSendId: String? = null,
 ) {
     LocalSendStartKey.current?.invoke("solana", startKey)
     val app = LocalContext.current.applicationContext as LumioApp
@@ -216,7 +238,7 @@ internal fun SolanaSendRoute(
     val addressBook = paired?.addressBook.orEmpty()
     val own = remember(wallets) { ownAccountsOf(wallets) }
 
-    var step by remember { mutableStateOf<SolanaSendStep>(SolanaSendStep.Recipient) }
+    var step by remember { mutableStateOf<SolanaSendStep>(if (replaceSendId != null) SolanaSendStep.ReplaceEdit else SolanaSendStep.Recipient) }
     var recipient by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     // The coin the send moves, by its key: SOL, or the mint of a token. It is saved, so that a rotation keeps the owner's choice.
@@ -313,6 +335,59 @@ internal fun SolanaSendRoute(
         }.onFailure { if (it !is CancellationException) notice = NETWORK_FAILED }
     }
 
+    // Replace Send (#2764 T5): the attempts of the send it replaces, oldest first, read once the account is known. The form starts from the send's last
+    // attempt that is not a cancel, with the Priority Fee switch on, as the cancel starts (Solana has no replacement minimum). A send whose nonce account
+    // no longer holds its nonce value is no longer pending, and no replacement of it is offered.
+    var replaceAttempts by remember { mutableStateOf<List<SendAttempt>?>(null) }
+    var replaceGone by remember { mutableStateOf<String?>(null) }
+    var replaceStart by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(account) {
+        val from = account ?: return@LaunchedEffect
+        val sendId = replaceSendId ?: return@LaunchedEffect
+        val read = withContext(io) {
+            runCatching { vault?.attempts?.attempts(sendId) }.getOrNull()
+                ?.filter { it.account == from.address && it.chain == TxStore.networkKey(network) }
+        }
+        val place = read?.let { runCatching { SolanaReplace.baseOf(it) }.getOrNull() }
+        if (read == null || place == null) {
+            replaceGone = PENDING_UNREADABLE
+            return@LaunchedEffect
+        }
+        val held = withContext(io) { (noncePathOf(from) as? SolanaNoncePath.Durable)?.nonceValue?.toHex() }
+        if (held != null && held != SolanaPendingSend.nonceOf(read)) {
+            replaceGone = EvmPendingSend.USED_BODY
+            return@LaunchedEffect
+        }
+        replaceAttempts = read
+        if (!replaceStart) {
+            val base = read[place]
+            val asset = base.asset!!
+            recipient = base.recipient!!
+            selectedKey = asset.contract ?: SolanaAssets.SOL_KEY
+            amount = if (asset.contract == null) SolanaSendInput.format(base.amount!!) else SolanaAssets.text(base.amount!!, asset.decimals)
+            priorityFee = true
+            replaceStart = true
+        }
+    }
+    // What the form held when a Change on Replace Send left it, so Back from the Recipient or Amount step leaves the replacement as it was.
+    var replaceKept by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun leaveReplace(next: SolanaSendStep) {
+        replaceKept = recipient to amount
+        if (next == SolanaSendStep.Amount) {
+            balance = null
+            amountOpens++
+        }
+        step = next
+    }
+    fun backToReplace() {
+        replaceKept?.let { (keptRecipient, keptAmount) ->
+            recipient = keptRecipient
+            amount = keptAmount
+        }
+        notice = null
+        step = SolanaSendStep.ReplaceEdit
+    }
+
     /**
      * The plan of the send of the selected coin. A send names the account's nonce, and until the account has a nonce account the one-time setup comes
      * first. A token send opens the recipient's token account for the mint when it has none, and that account pays its rent. The balance and the
@@ -342,7 +417,17 @@ internal fun SolanaSendRoute(
                     val state = scheduler.run(SolanaAccountRead(network, Base58.encode(nonceAccount)), Priority.FOREGROUND)
                     val path = SolanaSend.noncePath(state, from.key)
                     val setup = if (path == SolanaNoncePath.Setup) scheduler.run(RentExemptMinimum(network, SolanaNonce.ACCOUNT_BYTES), Priority.FOREGROUND) else null
-                    SolanaReviewRead(available, setup, runCatching {
+                    // A replacement reads the send's attempts again with the nonce, so its review counts every attempt out now (a cancel sent since).
+                    val stored = replaceSendId?.let { sendId ->
+                        vault.attempts.attempts(sendId).filter { it.account == from.address && it.chain == TxStore.networkKey(network) }
+                    }
+                    SolanaReviewRead(available, setup, stored, runCatching {
+                        // A replacement is planned only at the nonce value of the send it replaces (#2764 T5): once the nonce account holds another
+                        // value, the send is no longer pending, and a plan at the new value would be a send of its own, not a replacement.
+                        if (replaceSendId != null) {
+                            val sendNonce = stored?.let { runCatching { SolanaPendingSend.nonceOf(it) }.getOrNull() } ?: throw IllegalArgumentException(PREPARE_FAILED)
+                            if ((path as? SolanaNoncePath.Durable)?.nonceValue?.toHex() != sendNonce) throw IllegalArgumentException(EvmPendingSend.USED_BODY)
+                        }
                         when (path) {
                             SolanaNoncePath.Setup -> {
                                 val rent = checkNotNull(setup)
@@ -370,10 +455,15 @@ internal fun SolanaSendRoute(
             outcome.onSuccess { read ->
                 balance = read.balance
                 setupRent = read.setupRent
+                read.attempts?.let { replaceAttempts = it }
             }
             outcome.mapCatching { read -> read.next.getOrThrow() }.fold(
                 onSuccess = { next -> step = next },
-                onFailure = { error -> notice = ownerWords(error, PREPARE_FAILED) },
+                onFailure = { error ->
+                    notice = ownerWords(error, PREPARE_FAILED)
+                    // A replaced send whose nonce has moved is no longer pending: Replace Send shows why, and offers no replacement of it again.
+                    if (replaceSendId != null && error.message == EvmPendingSend.USED_BODY) replaceGone = EvmPendingSend.USED_BODY
+                },
             )
         }
     }
@@ -381,7 +471,7 @@ internal fun SolanaSendRoute(
     fun confirm(plan: SolanaSendPlan, setup: Boolean = false) {
         // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. A send placed
         // in a pending send's nonce takes that send's place, so it gets none.
-        val replacing = reused?.let { (it.slot as? AttemptSlot.Solana)?.nonceValue == plan.blockhash.toHex() } == true
+        val replacing = replaceSendId != null || reused?.let { (it.slot as? AttemptSlot.Solana)?.nonceValue == plan.blockhash.toHex() } == true
         val cancel = if (setup) null else SolanaCancel.presigned(plan, paired?.signsCancel == true, replacing)
         runCatching { SolanaSend.requestParts(plan, cancel) }
             .onSuccess { parts ->
@@ -510,6 +600,20 @@ internal fun SolanaSendRoute(
         }
     }
 
+    /**
+     * Opens Pending Send of the sent [plan] (#2764 T5). A send placed in another send's nonce, as a replacement is, is stored as that send's attempt, so
+     * Pending Send opens under the ID its stored attempt carries, read by its signature, and else under the plan's own ID.
+     */
+    fun openPendingSend(plan: SolanaSendPlan) {
+        val signature = sentSignature
+        scope.launch {
+            val stored = signature?.let { sig ->
+                withContext(io) { runCatching { vault?.attempts?.attemptsOf(plan.senderAddress)?.firstOrNull { it.txid == sig }?.sendId }.getOrNull() }
+            }
+            navController.navigate(LumioRoute.solanaPendingSend(walletId, accountId, stored ?: replaceSendId ?: plan.sendId))
+        }
+    }
+
     /** Leaves a submit that did not send. A refusal for its blockhash or nonce goes to a step that makes a fresh one, with the words why. */
     fun leaveSubmit(current: SolanaSendStep.Submit) {
         val next = unsentExit(current)
@@ -538,12 +642,13 @@ internal fun SolanaSendRoute(
 
     BackHandler {
         when (val current = step) {
-            SolanaSendStep.Recipient -> navController.popBackStack()
+            SolanaSendStep.Recipient -> if (replaceSendId != null) backToReplace() else navController.popBackStack()
             SolanaSendStep.ScanRecipient -> step = SolanaSendStep.Recipient
-            SolanaSendStep.Amount -> step = SolanaSendStep.Recipient
+            SolanaSendStep.Amount -> if (replaceSendId != null) backToReplace() else step = SolanaSendStep.Recipient
+            SolanaSendStep.ReplaceEdit -> navController.popBackStack()
             is SolanaSendStep.Review -> {
                 notice = null
-                step = SolanaSendStep.Amount
+                step = if (replaceSendId != null) SolanaSendStep.ReplaceEdit else SolanaSendStep.Amount
             }
             is SolanaSendStep.SetupReview -> {
                 notice = null
@@ -596,13 +701,17 @@ internal fun SolanaSendRoute(
                     step = SolanaSendStep.ScanRecipient
                 },
                 onContinue = {
-                    balance = null
-                    amountOpens++
-                    step = SolanaSendStep.Amount
+                    if (replaceSendId != null) {
+                        step = SolanaSendStep.ReplaceEdit
+                    } else {
+                        balance = null
+                        amountOpens++
+                        step = SolanaSendStep.Amount
+                    }
                 },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { navController.popBackStack() },
+                onBack = { if (replaceSendId != null) backToReplace() else navController.popBackStack() },
                 onLock = onLock,
             )
         }
@@ -643,11 +752,12 @@ internal fun SolanaSendRoute(
                 onFee = { feeSheet = true },
                 note = if (assets.size > 1) null else "Chosen for you: ${networkLabel}, the network this account sends on.",
                 canReview = !busy && recipient.isNotBlank() && solanaRecipientError(recipient) == null && amount.isNotBlank() && amountError == null,
-                onReview = ::review,
+                // In Replace Send the Amount step is one of its Changes, so it goes back to Replace Send, which reviews the replacement.
+                onReview = { if (replaceSendId != null) step = SolanaSendStep.ReplaceEdit else review() },
                 onChangeRecipient = { changeRecipient = true },
                 backLabel = backLabel,
                 offline = offline,
-                onBack = { step = SolanaSendStep.Recipient },
+                onBack = { if (replaceSendId != null) backToReplace() else step = SolanaSendStep.Recipient },
                 onLock = onLock,
             )
             val pending = remember(reused, own, addressBook) {
@@ -691,7 +801,123 @@ internal fun SolanaSendRoute(
                 )
             }
         }
-        is SolanaSendStep.Review -> {
+        SolanaSendStep.ReplaceEdit -> {
+            val sendAttempts = replaceAttempts
+            val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, SOLANA_FAMILY, own, addressBook) }
+            val units = runCatching {
+                if (token == null) BigInteger.valueOf(SolanaSendInput.lamports(amount)) else SolanaSendInput.tokenUnits(amount, selected.decimals)
+            }.getOrNull()
+            // The page shows the replacement only at the send's own nonce value, with the send's nonce account: the slot it keeps.
+            val view = if (replaceGone == null && replaceStart && coinOffered && sendAttempts != null && units != null) {
+                runCatching {
+                    val shown = SolanaReplace.Replacement(
+                        recipient = recipient,
+                        amount = units,
+                        symbol = selected.symbol,
+                        decimals = selected.decimals,
+                        mint = token?.mint,
+                        feeLamports = SOLANA_FEE_LAMPORTS,
+                        // A token send's priority fee counts the recipient's token account as new until the review reads it, so it never names less.
+                        priorityLamports = if (token == null) {
+                            SolanaSend.sendPriorityFee(priorityFee)
+                        } else {
+                            SolanaSplSend.sendPriorityFee(priorityFee, recipientAccountExists = false)
+                        },
+                        nonceAccount = Base58.encode(SolanaNonce.accountOf(from.key)),
+                        nonceValue = SolanaPendingSend.nonceOf(sendAttempts),
+                    )
+                    solanaReplaceViewOf(sendAttempts, shown, networkLabel, review = false, notes)
+                }.getOrNull()
+            } else {
+                null
+            }
+            if (view == null) {
+                // A token the account's read does not offer (none of it held, or the token read failed) is said, as the token send says it.
+                SendReadingPage(
+                    title = EvmReplace.TITLE,
+                    notice = replaceGone ?: notice ?: COIN_NOT_OFFERED.takeIf { replaceStart && coinsRead && !coinOffered },
+                    backLabel = backLabel,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                )
+            } else {
+                ReplaceEditPage(
+                    view = view,
+                    onChangeRecipient = { changeRecipient = true },
+                    onChangeAmount = { leaveReplace(SolanaSendStep.Amount) },
+                    onChangeFee = { feeSheet = true },
+                    onReview = ::review,
+                    canReview = !busy,
+                    onExplorer = { txid -> openExplorer(SolanaSend.explorerTxUrl(network, txid)) },
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = { navController.popBackStack() },
+                    onLock = onLock,
+                    notice = notice,
+                )
+                SolanaFeeSheet(
+                    visible = feeSheet,
+                    networkFee = "${SolanaSendInput.format(BigInteger.valueOf(SOLANA_FEE_LAMPORTS))} SOL",
+                    timing = "About 1 second on $networkLabel",
+                    priority = priorityFee,
+                    priorityFee = "${SolanaSendInput.format(BigInteger.valueOf(if (token == null) SolanaSend.sendPriorityFee(true) else SolanaSplSend.sendPriorityFee(true, recipientAccountExists = false)))} SOL",
+                    onApply = { priorityFee = it },
+                    onClose = { feeSheet = false },
+                    pending = null,
+                )
+            }
+            if (changeRecipient) {
+                SendChangeRecipientDialog(
+                    keepLabel = nameOrAddress(notes, recipient),
+                    onChange = {
+                        changeRecipient = false
+                        leaveReplace(SolanaSendStep.Recipient)
+                        recipient = ""
+                    },
+                    onKeep = { changeRecipient = false },
+                )
+            }
+        }
+        is SolanaSendStep.Review -> if (replaceSendId != null) {
+            val notes = remember(current.plan.recipientAddress, own, addressBook) {
+                addressNotesOf(current.plan.recipientAddress, SOLANA_FAMILY, own, addressBook)
+            }
+            val sendAttempts = replaceAttempts
+            val view = remember(current.plan, sendAttempts, notes) {
+                sendAttempts?.let { runCatching { solanaReplaceViewOf(it, replacementOf(current.plan, selected.symbol), networkLabel, review = true, notes) }.getOrNull() }
+            }
+            if (view == null) {
+                SendReadingPage(
+                    title = EvmReplace.REVIEW_TITLE,
+                    notice = PENDING_UNREADABLE,
+                    backLabel = backLabel,
+                    onBack = { step = SolanaSendStep.ReplaceEdit },
+                    onLock = onLock,
+                )
+            } else {
+                val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, current.plan.recipientAddress)
+                val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
+                ReplaceReviewPage(
+                    view = view,
+                    heading = headingWithRecipient(view.heading, name),
+                    warnings = firstTime + lookalikeWarnings(notes) + tokenAccountWarnings(current.newTokenAccountRent),
+                    confirms = emptyList(),
+                    canShow = true,
+                    onShow = { confirm(current.plan) },
+                    onExplorer = { txid -> openExplorer(SolanaSend.explorerTxUrl(network, txid)) },
+                    backLabel = backLabel,
+                    offline = offline,
+                    onBack = {
+                        notice = null
+                        step = SolanaSendStep.ReplaceEdit
+                    },
+                    onLock = onLock,
+                    notice = notice,
+                    // A token send goes to the recipient's token account, which Lensly shows in place of the wallet address this page shows (#3280).
+                    next = if (current.plan.token != null) TOKEN_SEND_HINT else EvmReplace.NEXT,
+                )
+            }
+        } else {
             val notes = remember(current.plan.recipientAddress, own, addressBook) {
                 addressNotesOf(current.plan.recipientAddress, SOLANA_FAMILY, own, addressBook)
             }
@@ -705,11 +931,7 @@ internal fun SolanaSendRoute(
                 validLine = "Address is valid on $networkLabel",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
                 rows = solanaRows(current.plan, selected.symbol),
-                warnings = lookalikeWarnings(notes) + if (current.newTokenAccountRent > 0) {
-                    listOf("Creates their token account (≈ ${solAmountText(current.newTokenAccountRent)} SOL)")
-                } else {
-                    emptyList()
-                },
+                warnings = lookalikeWarnings(notes) + tokenAccountWarnings(current.newTokenAccountRent),
                 notice = notice,
                 onShow = { confirm(current.plan) },
                 onEdit = {
@@ -758,7 +980,15 @@ internal fun SolanaSendRoute(
         is SolanaSendStep.Request -> SendShowPage(
             parts = current.parts,
             onNext = { startScan(current) },
-            onCancel = { step = if (current.setup) SolanaSendStep.Amount else SolanaSendStep.Declined(current.plan) },
+            // In the replace flow the way out is Go Back, to the review, so "Cancel" never means leave this screen (#2805).
+            onCancel = {
+                step = when {
+                    current.setup -> SolanaSendStep.Amount
+                    replaceSendId != null -> SolanaSendStep.Review(current.plan)
+                    else -> SolanaSendStep.Declined(current.plan)
+                }
+            },
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             offline = offline,
             onBack = {
@@ -773,10 +1003,15 @@ internal fun SolanaSendRoute(
             onText = { text -> onSignatureText(current, text) },
             onBack = { step = SolanaSendStep.Request(current.plan, current.parts, current.setup, current.cancel) },
             onCancel = {
-                step = if (current.setup) SolanaSendStep.Request(current.plan, current.parts, current.setup) else SolanaSendStep.Declined(current.plan)
+                step = when {
+                    current.setup -> SolanaSendStep.Request(current.plan, current.parts, current.setup)
+                    replaceSendId != null -> SolanaSendStep.Request(current.plan, current.parts, current.setup, current.cancel)
+                    else -> SolanaSendStep.Declined(current.plan)
+                }
             },
             backLabel = backLabel,
             onLock = onLock,
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
         )
         is SolanaSendStep.Declined -> SendDeclinedPage(
             amount = solanaAmountText(current.plan, selected.symbol),
@@ -810,6 +1045,7 @@ internal fun SolanaSendRoute(
             onReview = { leaveSubmit(current) },
             // The one-time setup is not a send, so it has nothing to cancel.
             onCancel = if (current.setup) null else ({ openCancel(current.plan) }),
+            onPendingSend = if (current.setup) null else ({ openPendingSend(current.plan) }),
             droppedWords = if (current.setup) DroppedSend.SETUP else DroppedSend.SEND,
             lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
@@ -819,8 +1055,11 @@ internal fun SolanaSendRoute(
     }
 }
 
-/** What a review read: the balance, the setup's rent while the setup is pending (else null), and the step it leads to, or why it was refused. */
-private class SolanaReviewRead(val balance: BigInteger, val setupRent: Long?, val next: Result<SolanaSendStep>)
+/**
+ * What a review read: the balance, the setup's rent while the setup is pending (else null), the attempts of the send a replacement replaces (else null),
+ * and the step it leads to, or why it was refused.
+ */
+private class SolanaReviewRead(val balance: BigInteger, val setupRent: Long?, val attempts: List<SendAttempt>?, val next: Result<SolanaSendStep>)
 
 /**
  * The account of the send and its place in the wallet, read from the [wallets] the vault holds. Null when the wallet is not there or holds no account at
@@ -848,6 +1087,42 @@ internal fun unsentExit(current: SolanaSendStep.Submit): SolanaSendStep {
 }
 
 /** The words a failure shows: the owner's words for a refusal, a server's refusal, or a failed network read, else [fallback]. */
+/**
+ * The page of the replacement [shown] of the send whose broadcasts are [attempts] (#2764 T5): its recipient named by [notes], its attempts as Pending Send
+ * lists them. Throws IllegalArgumentException as [SolanaReplace.viewOf] does.
+ */
+private fun solanaReplaceViewOf(
+    attempts: List<SendAttempt>,
+    shown: SolanaReplace.Replacement,
+    networkLabel: String,
+    review: Boolean,
+    notes: AddressNotes?,
+): ReplaceView {
+    val (name, line) = recipientOf(notes)
+    val rows = SolanaPendingSend.viewOf(attempts, ownName = "", recipientName = null, recipientLine = null, nowMs = System.currentTimeMillis()).attempts
+    return SolanaReplace.viewOf(attempts, shown, networkLabel, review, name, line, rows)
+}
+
+/** What the replacement pages show of the planned replacement [plan] of the coin [symbol]: its recipient, amount, fees and nonce. */
+private fun replacementOf(plan: SolanaSendPlan, symbol: String): SolanaReplace.Replacement {
+    val token = plan.token
+    return SolanaReplace.Replacement(
+        recipient = plan.recipientAddress,
+        amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports),
+        symbol = if (token == null) SolanaAssets.native.symbol else symbol,
+        decimals = token?.decimals ?: SolanaAssets.native.decimals,
+        mint = token?.mint,
+        feeLamports = plan.feeLamports,
+        priorityLamports = plan.priorityFeeLamports,
+        nonceAccount = Base58.encode(SolanaNonce.accountOf(plan.account.key)),
+        nonceValue = plan.blockhash.toHex(),
+    )
+}
+
+/** The warning of a token send that opens the recipient's token account, whose rent [rent] the sender pays, or none when the account exists. */
+private fun tokenAccountWarnings(rent: Long): List<String> =
+    if (rent > 0) listOf("Creates their token account (≈ ${solAmountText(rent)} SOL)") else emptyList()
+
 private fun ownerWords(error: Throwable, fallback: String): String = when (error) {
     is IllegalArgumentException -> error.message ?: fallback
     is ProviderError.Fatal -> error.message ?: fallback
