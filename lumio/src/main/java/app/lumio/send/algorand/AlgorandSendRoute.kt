@@ -454,6 +454,8 @@ internal fun AlgorandSendRoute(
                 notice = null
                 step = AlgorandSendStep.Review(plan)
                 // The opt-in can take a pending send's lease from its review's Network Fee row (#3465). A failed read of the stored attempts offers none.
+                // The review is planned in a new lease, so a lease choice restored after the activity was recreated is dropped: the sheet shows New Lease.
+                leaseSendId = null
                 val stored = withContext(Dispatchers.IO) { runCatching { vault.attempts.attemptsOf(address) }.getOrNull() }
                 if (stored != null) offerLeaseSends(stored, read.params.lastRound)
             }

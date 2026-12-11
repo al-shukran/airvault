@@ -379,6 +379,30 @@ class AlgorandLeaseSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(CANCEL_FEE).fetchSemanticsNodes().size)
     }
 
+    /**
+     * #3465 validation: an opt-in review restored after the activity is recreated is planned in a new lease again, so the Lease sheet must not still show
+     * the pending send's lease as chosen; picking that lease again plans the opt-in in it.
+     */
+    @Test
+    fun aRestoredOptInReviewInANewLeaseCanTakeThePendingSendsLeaseAgain() {
+        val opened = openVault(pending = true)
+        val restoration = StateRestorationTester(compose)
+        showRoute(opened, restoration, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+
+        restoration.emulateSavedInstanceStateRestore()
+        val newLeaseFee = AlgorandFormat.amount(BigInteger.valueOf(params.minFee))
+        awaitText("Show to Lensly")
+        awaitText(newLeaseFee)
+        assertEquals(0, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size, "the restored review is planned in a new lease")
+
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+        assertEquals(2, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size, "the opt-in is planned in the pending send's lease again")
+    }
+
     /** Opens the Lease sheet from the opt-in review's Network Fee row, picks [choice] and closes the sheet, which plans the opt-in again. */
     private fun chooseOnTheReview(choice: String) {
         compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
