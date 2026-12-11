@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -115,6 +116,8 @@ fun LenslySheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
+        // Like the options sheets before it, the sheet opens at its full height, so a tall one is not half hidden on a small screen.
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = SheetShape,
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,

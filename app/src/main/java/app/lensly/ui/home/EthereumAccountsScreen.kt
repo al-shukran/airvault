@@ -1,29 +1,21 @@
 package app.lensly.ui.home
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lensly.app.AccountProfile
 import app.lensly.app.VisualIdentity
@@ -33,17 +25,13 @@ import app.lensly.app.WalletMeta
 import app.lensly.app.accountSections
 import app.lensly.app.autoAccountName
 import app.lensly.app.visualIdentity
-import app.lensly.ui.components.AddressText
 import app.lensly.ui.components.BannerTone
-import app.lensly.ui.components.DotProgress
-import app.lensly.ui.components.InlineBanner
-import app.lensly.ui.components.LumioTextAction
-import app.lensly.ui.components.PillChip
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
-import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.wallet.WalletEyebrow
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** What an App screen's options sheet is open on: the App's options, or one account with its address as it was when it opened. */
 private sealed interface AppSheet {
@@ -82,8 +70,9 @@ fun EthereumAccountsScreen(
     refusal: String? = null,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
-) {
+) = LenslyClearTheme {
     val haptics = rememberKeyHaptics()
+    val palette = lenslyClearPalette()
     val haptic = LocalHapticFeedback.current
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<Int>()) }
@@ -113,46 +102,44 @@ fun EthereumAccountsScreen(
         onOptions = { sheet = AppSheet.Options },
         listState = listState,
         modifier = modifier,
-        trailing = {
-            if (selecting) {
-                WalletEyebrow("${selected.size} selected")
-                Spacer(Modifier.width(LenslySpacing.xs))
-                LumioTextAction(text = "Done", onClick = { endSelection() }, modifier = Modifier.tapHaptic(haptics))
-            }
-        },
+        trailing = { if (selecting) SelectionBar(count = selected.size, onDone = { endSelection() }) },
         footer = {
             if (selecting) {
                 val any = selected.isNotEmpty()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xxs),
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = ClearAirSpacing.xs),
                 ) {
-                    LumioTextAction(
+                    ClearTextAction(
                         text = "Select All",
                         onClick = { selected = (0 until wallet.accountCount).toSet() },
                         modifier = Modifier.tapHaptic(haptics),
+                        inset = ClearAirSpacing.sm,
                     )
-                    LumioTextAction(
+                    ClearTextAction(
                         text = "Export",
                         onClick = { onExportAccounts(selected.sorted()) },
                         modifier = Modifier.tapHaptic(haptics, enabled = any),
                         enabled = any,
+                        inset = ClearAirSpacing.sm,
                     )
-                    LumioTextAction(
+                    ClearTextAction(
                         text = "Rename",
                         onClick = { onRenameAccounts(selected.sorted()) },
                         modifier = Modifier.tapHaptic(haptics, enabled = any),
                         enabled = any,
+                        inset = ClearAirSpacing.sm,
                     )
-                    LumioTextAction(
+                    ClearTextAction(
                         text = "Style",
                         onClick = { onStyleAccounts(selected.sorted()) },
                         modifier = Modifier.tapHaptic(haptics, enabled = any),
                         enabled = any,
+                        inset = ClearAirSpacing.sm,
                     )
-                    LumioTextAction(
+                    ClearTextAction(
                         text = "Reset Names",
                         onClick = {
                             onResetAccountNames(selected.sorted())
@@ -160,31 +147,26 @@ fun EthereumAccountsScreen(
                         },
                         modifier = Modifier.tapHaptic(haptics, enabled = any),
                         enabled = any,
+                        inset = ClearAirSpacing.sm,
                     )
                 }
             } else {
-                refusal?.let { InlineBanner(message = it, tone = BannerTone.Error) }
+                refusal?.let { FooterNote(message = it, tone = BannerTone.Error) }
                 if (singleKey) {
                     // A Single Key has one account, so there is nothing to add and nothing to generate.
-                    InlineBanner(message = SINGLE_KEY_ONE_ACCOUNT, tone = BannerTone.Info)
+                    FooterNote(message = SINGLE_KEY_ONE_ACCOUNT, tone = BannerTone.Info)
                 } else {
-                    LumioTextAction(text = "Add Account", onClick = onAddAccount, modifier = Modifier.tapHaptic(haptics))
+                    ClearTextAction(text = "Add Account", onClick = onAddAccount, modifier = Modifier.fillMaxWidth().tapHaptic(haptics), inset = ClearAirSpacing.gutter)
                 }
-                Text(
-                    text = "Tip: press and hold an account for options",
-                    modifier = Modifier.padding(top = LenslySpacing.xs, bottom = LenslySpacing.xs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                FooterTip("Tip: press and hold an account for options")
             }
         },
         accounts = {
-            // Each row learns whether a divider goes above it: every row does except the first of the island.
+            // Each row learns whether a hairline goes above it: every row does except the first of the list and the first of a group.
             var placed = 0
+            var previousRow = false
             if (addresses == null) {
-                item(key = "deriving") {
-                    AccountRow(divider = false) { DerivingLine("Deriving Addresses") }
-                }
+                item(key = "deriving") { DerivingRow("Deriving Addresses") }
             } else {
                 sections.forEach { section ->
                     if (grouped) {
@@ -192,9 +174,12 @@ fun EthereumAccountsScreen(
                         item(key = "group-${section.group.orEmpty()}") {
                             GroupHeader(name = section.group ?: "Ungrouped", count = section.indices.size, divider = divider)
                         }
+                        previousRow = false
                     }
                     section.indices.forEach { index ->
-                        val divider = placed++ > 0
+                        val divider = previousRow
+                        previousRow = true
+                        placed++
                         val openAccount = { sheet = AppSheet.Account(index, addresses[index]) }
                         val toggle = { selected = if (index in selected) selected - index else selected + index }
                         val longPress: () -> Unit = {
@@ -207,44 +192,24 @@ fun EthereumAccountsScreen(
                                 modifier = Modifier.animateItem(),
                                 onClick = if (selecting) toggle else openAccount,
                                 onLongClick = if (selecting) null else longPress,
-                                leading = {
-                                    if (selecting) {
-                                        // The row takes the tap, so the checkbox itself has no handler.
-                                        Checkbox(checked = index in selected, onCheckedChange = null)
-                                        Spacer(Modifier.width(LenslySpacing.xs))
-                                    }
-                                    ProfileAvatar(identity = accountIdentity(index), size = 32.dp)
+                                // The row takes the tap, so the checkbox itself has no handler.
+                                checked = if (selecting) index in selected else null,
+                                avatar = { ProfileAvatar(identity = accountIdentity(index), size = 36.dp) },
+                                below = {
+                                    // Every address shows the Ethereum logo, and the whole address is shown; it wraps at the spaces between groups.
+                                    AccountAddress(address = addresses[index], icon = true, onClick = if (selecting) toggle else openAccount)
                                 },
                             ) {
-                                // The Display Name, or the Auto-Name while the account has none. A long name is cut short.
-                                Text(
-                                    text = accountName(index),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                accountProfiles[index]?.label?.let { label ->
-                                    Spacer(Modifier.height(LenslySpacing.xxs))
-                                    PillChip(text = label)
-                                }
-                                Spacer(Modifier.height(LenslySpacing.xxs))
-                                // Every address shows the Ethereum logo, and the whole address is shown; it wraps at the spaces between groups.
-                                AddressText(
-                                    address = addresses[index],
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    icon = true,
-                                    onClick = if (selecting) toggle else openAccount,
-                                )
+                                // The Display Name, or the Auto-Name while the account has none.
+                                Text(text = accountName(index), style = ClearText.rowTitle, color = palette.ink)
+                                accountProfiles[index]?.label?.let { label -> ClearTag(text = label) }
                             }
                         }
                     }
                 }
                 pending.forEach { index ->
-                    val divider = placed++ > 0
-                    item(key = "pending-$index") {
-                        AccountRow(divider = divider, modifier = Modifier.animateItem()) { DerivingLine("Deriving Address") }
-                    }
+                    placed++
+                    item(key = "pending-$index") { DerivingRow("Deriving Address") }
                 }
             }
         },
@@ -287,34 +252,5 @@ fun EthereumAccountsScreen(
             },
         )
         null -> Unit
-    }
-}
-
-/** A group's name over its accounts, with the count of them. The ungrouped accounts are headed "Ungrouped". */
-@Composable
-internal fun GroupHeader(name: String, count: Int, divider: Boolean) {
-    AccountRow(divider = divider) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = name,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.width(LenslySpacing.xs))
-            WalletEyebrow("$count")
-        }
-    }
-}
-
-/** A row that waits for its accounts: a dot progress, and its words in the eyebrow style. */
-@Composable
-private fun DerivingLine(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        DotProgress(description = label)
-        Spacer(Modifier.width(LenslySpacing.sm))
-        WalletEyebrow(label)
     }
 }
