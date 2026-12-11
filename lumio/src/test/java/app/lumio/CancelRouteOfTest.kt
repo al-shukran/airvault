@@ -13,6 +13,7 @@ import app.lumio.send.algorand.AlgorandAsset
 import app.lumio.send.algorand.AlgorandAssets
 import app.lumio.send.algorand.AlgorandFunds
 import app.lumio.send.algorand.algorandCancelRouteOf
+import app.lumio.send.algorand.algorandPendingRouteOf
 import app.lumio.transactions.PendingAttempt
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -101,5 +102,18 @@ class CancelRouteOfTest {
         val route = cancelRouteOf("w1", tx(ALGORAND_TESTNET, me), attempt, "the-send")
 
         assertEquals(LumioRoute.algorandCancel("w1", AccountId.of(Networks.ALGO_TESTNET, me), "the-send"), route)
+    }
+
+    /** #2764 T6: the Pending Send row of an Algorand page and of the Algorand sent screen open Algorand Pending Send of the send, from its account. */
+    @Test
+    fun algorandPagesOpenAlgorandPendingSendOfTheirSend() {
+        val me = "VCMJKWOY" + "Q".repeat(44) + "UYBIJA"
+        val routeOf = pendingRouteOf("w1", tx(ALGORAND_TESTNET, me))
+
+        assertEquals(LumioRoute.algorandPendingSend("w1", AccountId.of(Networks.ALGO_TESTNET, me), "the-send"), routeOf?.invoke("the-send"))
+        val plan = AlgorandAssets.plan(AlgorandAssets.native, ALGORAND_TESTNET, funds, 1L, 0, ByteArray(32) { 9 }, ByteArray(32) { 8 }, BigInteger("1500000"), recipientOptedIn = true)
+        assertEquals(LumioRoute.algorandPendingSend("w1", algoAccount, plan.sendId), algorandPendingRouteOf("w1", algoAccount, plan))
+        val optIn = AlgorandAssets.plan(AlgorandAsset(10458941UL, "USDC", 6, null), ALGORAND_TESTNET, funds, 1L, 0, ByteArray(32) { 9 }, ByteArray(32) { 8 }, BigInteger.ONE, recipientOptedIn = false)
+        assertNull(algorandPendingRouteOf("w1", algoAccount, optIn), "An opt-in opens a Pending Send that offers a cancel and a replacement of nothing.")
     }
 }

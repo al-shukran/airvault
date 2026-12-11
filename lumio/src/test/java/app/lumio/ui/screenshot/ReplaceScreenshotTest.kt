@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.lumio.transactions.AlgorandPendingFrames
 import app.lumio.transactions.BtcPendingFrames
 import app.lumio.transactions.ReplaceFrames
 import app.lumio.transactions.ReplaceView
@@ -21,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The goldens of Replace Send (#2764 T3), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
  * the light one: the replacement as it starts (redit-eth) and its review (rreview-eth), and the same of a Bitcoin send (redit-btc, rreview-btc, #2764 T4)
- * and of a Solana send (redit-sol, rreview-sol, #2764 T5).
+ * and of a Solana send (redit-sol, rreview-sol, #2764 T5) and of an Algorand send (redit-algo, rreview-algo, #2764 T6), whose fee has no Change.
  * Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -35,11 +36,11 @@ class ReplaceScreenshotTest {
     private val small = DpSize(360.dp, 800.dp)
 
     @Composable
-    private fun Edit(view: ReplaceView = ReplaceFrames.reditEth()) = ReplaceEditPage(
+    private fun Edit(view: ReplaceView = ReplaceFrames.reditEth(), feeSheet: Boolean = true) = ReplaceEditPage(
         view = view,
         onChangeRecipient = {},
         onChangeAmount = {},
-        onChangeFee = {},
+        onChangeFee = if (feeSheet) ({}) else null,
         onReview = {},
         canReview = true,
         onExplorer = {},
@@ -147,4 +148,32 @@ class ReplaceScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun rreviewSolLargeFontLight() = compose.lumioSnapshot("rreview_sol_font_1_3_light", frame = small, fontScale = 1.3f) { Review(SolanaPendingFrames.rreviewSol(), "Replace Your Send with 2,400 SOL to Lena Park?") }
+
+    @Test
+    fun reditAlgo() = compose.lumioSnapshot("redit_algo") { Edit(AlgorandPendingFrames.reditAlgo(), feeSheet = false) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun reditAlgoLight() = compose.lumioSnapshot("redit_algo_light") { Edit(AlgorandPendingFrames.reditAlgo(), feeSheet = false) }
+
+    @Test
+    fun reditAlgoLargeFont() = compose.lumioSnapshot("redit_algo_font_1_3", frame = small, fontScale = 1.3f) { Edit(AlgorandPendingFrames.reditAlgo(), feeSheet = false) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun reditAlgoLargeFontLight() = compose.lumioSnapshot("redit_algo_font_1_3_light", frame = small, fontScale = 1.3f) { Edit(AlgorandPendingFrames.reditAlgo(), feeSheet = false) }
+
+    @Test
+    fun rreviewAlgo() = compose.lumioSnapshot("rreview_algo") { Review(AlgorandPendingFrames.rreviewAlgo(), "Replace Your Send with 18,000 ALGO to Lena Park?") }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun rreviewAlgoLight() = compose.lumioSnapshot("rreview_algo_light") { Review(AlgorandPendingFrames.rreviewAlgo(), "Replace Your Send with 18,000 ALGO to Lena Park?") }
+
+    @Test
+    fun rreviewAlgoLargeFont() = compose.lumioSnapshot("rreview_algo_font_1_3", frame = small, fontScale = 1.3f) { Review(AlgorandPendingFrames.rreviewAlgo(), "Replace Your Send with 18,000 ALGO to Lena Park?") }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun rreviewAlgoLargeFontLight() = compose.lumioSnapshot("rreview_algo_font_1_3_light", frame = small, fontScale = 1.3f) { Review(AlgorandPendingFrames.rreviewAlgo(), "Replace Your Send with 18,000 ALGO to Lena Park?") }
 }

@@ -145,7 +145,8 @@ internal fun cancelRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttemp
 
 /**
  * The route of Pending Send of a send of [tx], of the wallet [walletId], by its send's ID: on an EVM chain (#2764 T1), or on Bitcoin for the account that
- * sent [attempt], the pending attempt the page shows (#2764 T4). Null on a chain whose Pending Send is not built.
+ * sent [attempt], the pending attempt the page shows (#2764 T4), or on Algorand for the account of [tx] (#2764 T6). Null on a chain whose Pending Send is
+ * not built.
  */
 internal fun pendingRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttempt? = null): ((String) -> String)? {
     val network = tx.network
@@ -156,6 +157,8 @@ internal fun pendingRouteOf(walletId: String, tx: LumioTx, attempt: PendingAttem
         }
         // A Bitcoin page's row is one of many addresses of the account: the attempt holds the account's own key, its first receive address.
         network.isBtc -> attempt?.account?.let { sender -> { sendId -> LumioRoute.btcPendingSend(walletId, AccountId.of(network.chain, sender), sendId) } }
+        // An Algorand send is shown from the account that sent it (#2764 T6).
+        network.isAlgo -> { sendId -> LumioRoute.algorandPendingSend(walletId, AccountId.of(network.chain, tx.account), sendId) }
         else -> null
     }
 }
