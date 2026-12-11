@@ -116,6 +116,9 @@ class AlgorandPendingSendRouteTest {
 
     @Volatile private var cancelConfirmed = false
 
+    // The pool no longer holds the send, and the indexer does not know it yet.
+    @Volatile private var sendUnheld = false
+
     @Volatile private var round = ROUND
 
     @Volatile private var paramsDown = false
@@ -195,6 +198,26 @@ class AlgorandPendingSendRouteTest {
         assertEquals(1, refreshes.get(), "the history is read again before the page says the send is no longer pending")
         compose.onAllNodesWithText("Pending").assertCountEquals(0)
         compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
+    }
+
+    /**
+     * The sent screen's watch saw the send confirm and wrote its row with no round; the pool no longer holds it and the indexer does not know it yet. The
+     * page never shows the send as pending, with Cancel This Send and Replace Send.
+     */
+    @Test
+    fun aSendLumioRecordedConfirmedIsNeverShownPending() {
+        val opened = openVaultWithPendingSend()
+        sendUnheld = true
+        runBlocking { opened.vault.txs.put(listOf(confirmedRow(sendTxid, fee = 1_000L).copy(blockNumber = null, confirmations = 0L))) }
+        val refreshes = AtomicInteger()
+        showPending(opened) { _, _, _ -> refreshes.incrementAndGet() }
+
+        awaitText(EvmCancelCopy.USED_HEADING)
+        compose.onNodeWithText(AlgorandCancel.CONFIRMED).assertExists()
+        assertEquals(1, refreshes.get(), "the history is read again for the round before the page says the send is no longer pending")
+        compose.onAllNodesWithText("Pending").assertCountEquals(0)
+        compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
+        compose.onAllNodesWithText("Replace Send").assertCountEquals(0)
     }
 
     /** The cancel confirmed: the history read the page asks for holds it, so the page shows the outcome with the fee the history says it paid. */
@@ -421,6 +444,7 @@ class AlgorandPendingSendRouteTest {
                     """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
                 ).build()
             }
+            request.target == "/v2/transactions/pending/$sendTxid" && sendUnheld -> MockResponse.Builder().code(404).build()
             request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
                 if (sendConfirmed) """{"pool-error":"","confirmed-round":$CONFIRMED_ROUND}""" else """{"pool-error":""}""",
             ).build()

@@ -157,7 +157,15 @@ internal fun AlgorandPendingSendRoute(
                         ?.let { AlgorandPendingLoad.Ready(it.copy(usd = usdOrNull(app, row, it)), network, slot.lastValid) }
                         ?: AlgorandPendingLoad.Ended(row)
 
+                /** An attempt confirmed: the history is read again for its round and fee; until it holds them, the send is only no longer pending. */
+                suspend fun confirmed(): AlgorandPendingLoad {
+                    historyOnly { refresh(open, network, address) }
+                    return confirmedRow(open, address, network, attempts)?.let { ended(it) } ?: AlgorandPendingLoad.Confirmed
+                }
+
                 confirmedRow(open, address, network, attempts)?.let { return@runCatching ended(it) }
+                // The sent screen's watch saw an attempt confirm and wrote a row with no round: that attempt confirmed, whatever the pool says now.
+                if (confirmedRow(open, address, network, attempts, inRound = false) != null) return@runCatching confirmed()
                 val round = networkRead { AlgorandSend.funds(scheduler, network, address).params.lastRound }
                     ?: return@runCatching AlgorandPendingLoad.Failed(NETWORK_FAILED)
                 val landing = try {
@@ -167,11 +175,7 @@ internal fun AlgorandPendingSendRoute(
                     // More than one attempt reads as confirmed, which one lease cannot hold: no attempt is shown as pending.
                     return@runCatching AlgorandPendingLoad.Confirmed
                 }
-                if (AlgorandSlot.AttemptLanding.CONFIRMED in landing.values) {
-                    // The history reads the round and the fee of the attempt that confirmed; until it holds it, the send is only no longer pending.
-                    historyOnly { refresh(open, network, address) }
-                    return@runCatching confirmedRow(open, address, network, attempts)?.let { ended(it) } ?: AlgorandPendingLoad.Confirmed
-                }
+                if (AlgorandSlot.AttemptLanding.CONFIRMED in landing.values) return@runCatching confirmed()
                 if (AlgorandSend.expired(round, slot.lastValid.toULong())) return@runCatching AlgorandPendingLoad.RoundPassed(slot.lastValid)
                 val base = AlgorandCancel.sendOf(attempts)
                 AlgorandPendingLoad.Ready(
@@ -263,12 +267,13 @@ private fun FollowAlgorandAttempts(gate: VaultGate, vault: LumioVault?, schedule
 
 /**
  * The row of an attempt of [attempts] that the history of [address] on [network] holds confirmed in a round: the history's own row, which names the
- * round and the fee. Null while it holds none. The row Lumio writes when the sent screen's watch sees the send confirm names no round, so it is not one.
+ * round and the fee. Null while it holds none. The row Lumio writes when the sent screen's watch sees the send confirm names no round, so it counts
+ * only when [inRound] is false.
  */
-private suspend fun confirmedRow(vault: LumioVault, address: String, network: NetworkId, attempts: List<SendAttempt>): LumioTx? {
+private suspend fun confirmedRow(vault: LumioVault, address: String, network: NetworkId, attempts: List<SendAttempt>, inRound: Boolean = true): LumioTx? {
     val txids = attempts.map { it.txid }.toSet()
     val rows = vault.txs.search(TxQuery(accounts = setOf(address), networks = setOf(network), includeSpam = true))
-    return rows.firstOrNull { it.hash in txids && it.status == TxStatus.CONFIRMED && it.blockNumber != null }
+    return rows.firstOrNull { it.hash in txids && it.status == TxStatus.CONFIRMED && (!inRound || it.blockNumber != null) }
 }
 
 /**
