@@ -842,14 +842,17 @@ internal fun BtcSendRoute(
                 val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, current.plan.recipient)
                 val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
                 val coins = coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }
+                var bookTicked by remember(current.plan) { mutableStateOf(false) }
+                val bookRow = addressBookConfirm(paired, bookTicked) { bookTicked = it }
+                val canShow = btcMayShow(current.plan, coinsTickedFor) && bookRow?.ticked != false
                 ReplaceReviewPage(
                     view = view,
                     heading = headingWithRecipient(view.heading, name),
                     warnings = firstTime + lookalikeWarnings(notes) +
                         BtcAdvanced.warnings(suggestedRate ?: current.plan.feeRateSatPerVb, current.plan.feeRateSatPerVb),
-                    confirms = listOfNotNull(coins),
-                    canShow = btcMayShow(current.plan, coinsTickedFor),
-                    onShow = { if (btcMayShow(current.plan, coinsTickedFor)) confirm(current.plan) },
+                    confirms = listOfNotNull(bookRow, coins),
+                    canShow = canShow,
+                    onShow = { if (canShow) confirm(current.plan) },
                     onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,
@@ -867,6 +870,8 @@ internal fun BtcSendRoute(
             }
             val toName = nameOrAddress(notes, current.plan.recipient)
             val warnings = lookalikeWarnings(notes) + BtcAdvanced.warnings(suggestedRate ?: current.plan.feeRateSatPerVb, current.plan.feeRateSatPerVb)
+            var bookTicked by remember(current.plan) { mutableStateOf(false) }
+            val bookRow = addressBookConfirm(paired, bookTicked) { bookTicked = it }
             SendReviewPage(
                 heading = headingWithRecipient("Send ${btcText(current.plan.amountSats)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.recipient)),
                 toTitle = toName,
@@ -878,8 +883,8 @@ internal fun BtcSendRoute(
                 rows = btcRows(current.plan, fromName, fromPath),
                 warnings = warnings,
                 notice = notice,
-                confirms = listOfNotNull(coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }),
-                onShow = { if (btcMayShow(current.plan, coinsTickedFor)) confirm(current.plan) },
+                confirms = listOfNotNull(bookRow, coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }),
+                onShow = { if (btcMayShow(current.plan, coinsTickedFor) && bookRow?.ticked != false) confirm(current.plan) },
                 onEdit = {
                     notice = null
                     step = BtcSendStep.Amount

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
@@ -48,6 +49,7 @@ import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Scheduler
 import app.lumio.network.NetworkMode
+import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
@@ -249,6 +251,26 @@ class AlgorandSendRouteTest {
         assertEquals(1, compose.onAllNodes(hasText("Send 1 ALGO to ", substring = true)).fetchSemanticsNodes().size, "The send's Review page is shown.")
         assertEquals(1, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size, "The page says Lensly shows this same sentence, which names the sender.")
+        assertEquals(0, compose.onAllNodesWithText(BOOK_UNREAD).fetchSemanticsNodes().size, "A review whose Address Book was read says it could not be read.")
+    }
+
+    /** An Address Book that cannot be read is not an empty one: the review warns that no lookalike check was made and waits for the tick (#3581). */
+    @Test
+    fun aReviewWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        val wallet = openVaultWithAlgorandWallet(bookUnread = true)
+        showSend(wallet)
+        openAmountPage()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("1")
+        awaitText(checkNotNull(valuesOf(fundsNow(), "1").leaves))
+        compose.onNodeWithText("Review").performClick()
+        awaitText("Show to Lensly")
+
+        awaitText(BOOK_UNREAD)
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().size, "Show to Lensly is on while the Address Book warning is not ticked.")
     }
 
     /**
@@ -380,7 +402,7 @@ class AlgorandSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has Algorand account 0. */
-    private fun openVaultWithAlgorandWallet(attached: Boolean = true): OpenWallet {
+    private fun openVaultWithAlgorandWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -391,6 +413,8 @@ class AlgorandSendRouteTest {
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.algorandAccount(0, "Algorand 0")))
             PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            // A books record that does not parse: its version byte is one no Lumio writes.
+            if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = assertNotNull(PairedWallets.list(session).singleOrNull())
             OpenWallet(gate, wallet.id, AccountId.of(Networks.ALGO_TESTNET, AlgorandAccount.addressOf(signer)))
         }
@@ -410,6 +434,9 @@ class AlgorandSendRouteTest {
         const val SETTLE_MS = 500L
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        // The words of #3581, written out so the test reads the screen, not the constants it checks.
+        const val BOOK_UNREAD = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+        const val BOOK_TICK = "I checked this address myself."
         const val OPT_IN = "Lensly shows this same asset and fee next."
         const val ASSET_ID = 10_458_941UL
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)

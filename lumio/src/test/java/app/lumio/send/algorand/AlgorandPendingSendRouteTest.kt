@@ -1,5 +1,10 @@
 package app.lumio.send.algorand
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performScrollTo
+import app.lumio.pair.PairAddressBooks
+import kotlin.test.assertFalse
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -402,6 +407,25 @@ class AlgorandPendingSendRouteTest {
         assertEquals(false, notInPool(Result.failure(ProviderError.Fatal("The provider answered HTTP 500."))))
         assertEquals(false, notInPool(Result.success(AlgorandPendingInfo(confirmedRound = 0L, poolError = "transaction rejected"))))
         assertEquals(false, notInPool(Result.success(AlgorandPendingInfo(confirmedRound = 0L, poolError = ""))))
+    }
+
+    /** #3581, #3591: a replacement whose Address Book cannot be read warns on its review, and Show to Lensly stays off until the tick. */
+    @Test
+    fun aReplacementWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        // The words of #3581, written out so the test reads the screen, not the constants it checks.
+        val unread = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+        val tick = "I checked this address myself."
+        val opened = openVaultWithPendingSend()
+        // A books record that does not parse: its version byte is one no Lumio writes.
+        opened.vault.session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
+        showReplace(opened)
+        awaitText("Review Replacement")
+        compose.onNodeWithText("Review Replacement").performClick()
+        awaitText("Show to Lensly")
+        awaitText(unread)
+        assertFalse(compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty(), "Show to Lensly is on before the tick.")
+        compose.onNodeWithText(tick).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** Replace Send starts from the send, offers no fee Change (Algorand has no fee sheet), and sends the replacement in the send's lease. */

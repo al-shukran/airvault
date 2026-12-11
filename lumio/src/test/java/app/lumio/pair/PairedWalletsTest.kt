@@ -318,7 +318,7 @@ class PairedWalletsTest {
             nowMs = 200L,
         )
 
-        assertEquals(2, session.getVaultRecord(PairAddressBooks.NAME)!![0].toInt())
+        assertEquals(3, session.getVaultRecord(PairAddressBooks.NAME)!![0].toInt())
         assertEquals(listOf(ADDRESS_BOOK_FAUCET), PairedWallets.list(session).single().addressBook)
     }
 

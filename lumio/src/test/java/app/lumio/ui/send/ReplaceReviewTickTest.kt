@@ -1,0 +1,62 @@
+package app.lumio.ui.send
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.AnnotatedString
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.transactions.EvmReplace
+import app.lumio.transactions.ReplaceFrames
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The review of a replacement keeps Show to Lensly off while a confirm row is not ticked, whatever the route passes as `canShow`, as the send review
+ * does (#3591).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ReplaceReviewTickTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun showToLenslyWaitsForEveryConfirmEvenWhenTheRouteAllowsIt() {
+        compose.setContent {
+            ClearAirTheme {
+                var ticked by remember { mutableStateOf(false) }
+                ReplaceReviewPage(
+                    view = ReplaceFrames.rreviewEth(),
+                    heading = AnnotatedString("Replace Your Send with 4.85 ETH to Lena Park?"),
+                    warnings = emptyList(),
+                    confirms = listOf(SendConfirm("A warning that needs its tick.", TICK, "Tick the box to show this send.", ticked) { ticked = it }),
+                    canShow = true,
+                    onShow = {},
+                    onExplorer = {},
+                    backLabel = "",
+                    offline = null,
+                    onBack = {},
+                    onLock = {},
+                )
+            }
+        }
+        compose.onNodeWithText(EvmReplace.SHOW).assertIsNotEnabled()
+
+        compose.onNodeWithText(TICK).performScrollTo().performClick()
+        compose.onNodeWithText(EvmReplace.SHOW).assertIsEnabled()
+    }
+
+    private companion object {
+        const val TICK = "I checked this."
+    }
+}
