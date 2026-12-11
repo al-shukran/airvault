@@ -61,7 +61,8 @@ fun effectiveWalletName(typed: String, suggested: String?): String =
  *
  * Under the field, a counter shows the length. Empty input says what DONE will use, and a full field says it is full.
  * [errorMessage], when set, is shown as an error under the counter, for a save that failed. While [saving] is true, "Saving…"
- * is shown there instead, so the owner sees that the save is running.
+ * is shown there instead, so the owner sees that the save is running. [batch] is true when several accounts are renamed at once:
+ * the headline and the line then say "Name Them" and "You can change them later.".
  */
 @Composable
 fun WalletNameScreen(
@@ -78,6 +79,7 @@ fun WalletNameScreen(
     emptyHelp: String? = null,
     errorMessage: String? = null,
     saving: Boolean = false,
+    batch: Boolean = false,
 ) {
     val full = name.length >= maxLength
     val helperColor = if (full) LocalLumenPalette.current.warning else MaterialTheme.colorScheme.onSurfaceVariant
@@ -99,10 +101,10 @@ fun WalletNameScreen(
         ) {
             WalletEyebrow("Name")
             Spacer(Modifier.height(LenslySpacing.xs))
-            ScreenHeadline(text = "Name It")
+            ScreenHeadline(text = if (batch) "Name Them" else "Name It")
             Spacer(Modifier.height(LenslySpacing.sm))
             Text(
-                text = "You can change it later.",
+                text = if (batch) "You can change them later." else "You can change it later.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
