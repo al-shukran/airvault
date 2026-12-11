@@ -1,0 +1,1 @@
+An Algorand send or cancel whose broadcast had an unknown outcome (a timeout, a dropped connection, an unreadable answer) is now stored as an attempt of its send, with its signed bytes, as an EVM, Bitcoin or Solana send is, so a later cancel or replacement counts it. Try Again of the same bytes keeps that one attempt.

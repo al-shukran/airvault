@@ -41,8 +41,9 @@ object AlgorandPendingSend {
     /**
      * Pending Send of the Algorand send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName], with the network at
      * [lastRound]. [recipientName] and [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to.
-     * Throws IllegalArgumentException when the attempts are not one Algorand send's, in one lease and pair of valid rounds, whose first attempt holds
-     * what the screen shows.
+     * [gone] is true when no provider sees any attempt while the last valid round has not passed (#3422), and [sendAgain] when the newest attempt's
+     * signed bytes are held, so Send Again can send them. Throws IllegalArgumentException when the attempts are not one Algorand send's, in one lease
+     * and pair of valid rounds, whose first attempt holds what the screen shows.
      */
     fun viewOf(
         attempts: List<SendAttempt>,
@@ -53,6 +54,8 @@ object AlgorandPendingSend {
         lastRound: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
+        gone: Boolean = false,
+        sendAgain: Boolean = false,
     ): PendingSendView {
         val (amount, recipient, slot) = sendOf(attempts, hidden)
         val send = attempts.first()
@@ -66,6 +69,7 @@ object AlgorandPendingSend {
         val until = roundText(slot.lastValid)
         val ends = "until round $until, about ${minutesTo(slot.lastValid, lastRound)} min from now"
         val note = when {
+            gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, until, attempts.size.takeIf { sendAgain }))
             slot.lease == null -> PendingNote(PendingNoteMark.CLOCK, "$NO_LEASE It can confirm $ends. After that round it can never confirm.")
             cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, until, amount, ownName))
             several -> PendingNote(PendingNoteMark.CLOCK, "Only one of these attempts can confirm, $ends. After that round none of them can confirm.")
@@ -78,16 +82,18 @@ object AlgorandPendingSend {
             recipientName = recipientName,
             recipientLine = recipientLine,
             note = note,
-            attempts = rowsOf(attempts, zone),
+            attempts = rowsOf(attempts, zone, gone),
             cancelling = cancels.isNotEmpty(),
+            gone = gone,
         )
     }
 
     /**
      * The attempts of the send whose broadcasts are [attempts] as Pending Send lists them while they are pending: each with its kind when there is more
-     * than one, its fee, the time it was sent in [zone], and the round it can confirm until. Throws IllegalArgumentException as [viewOf] does.
+     * than one, its fee, the time it was sent in [zone], and the round it can confirm until, or that no provider sees it while [gone] (#3422). Throws
+     * IllegalArgumentException as [viewOf] does.
      */
-    fun rowsOf(attempts: List<SendAttempt>, zone: ZoneId = ZoneId.systemDefault()): List<PendingAttemptRow> {
+    fun rowsOf(attempts: List<SendAttempt>, zone: ZoneId = ZoneId.systemDefault(), gone: Boolean = false): List<PendingAttemptRow> {
         val slot = slotOf(attempts)
         val several = attempts.size > 1
         return attempts.mapIndexed { place, attempt ->
@@ -97,7 +103,7 @@ object AlgorandPendingSend {
                 fee = feeLine(attempt.plannedFee),
                 sent = clockOf(attempt.sentAtMs, zone),
                 txid = attempt.txid,
-                line = untilLine(slot.lastValid),
+                line = if (gone) EvmPendingSend.NOT_SEEN else untilLine(slot.lastValid),
                 tag = EvmPendingSend.PENDING,
             )
         }
@@ -207,6 +213,25 @@ object AlgorandPendingSend {
 
     /** A round in groups of three: "47,812,340". */
     internal fun roundText(round: Long): String = String.format(Locale.US, "%,d", round)
+
+    /**
+     * The note of a send whose [count] attempts no provider sees now, while they can still confirm until round [until] (#3422; the words of the EVM note,
+     * #3379, with the last round of frame pend-algo in place of the nonce; coordinator-written 2026-12-11). Its second sentence names the attempt Send
+     * Again sends, [again], and is left out when its bytes are not held.
+     */
+    private fun goneNote(count: Int, until: String, again: Int?): String {
+        val seen = if (count == 1) {
+            "None of your providers sees this send now, and it can still confirm until round $until."
+        } else {
+            "None of your providers sees any of the $count attempts now, and one of them can still confirm until round $until."
+        }
+        val send = when {
+            again == null -> ""
+            count == 1 -> " Send Again sends the same signed transaction again."
+            else -> " Send Again sends attempt $again again."
+        }
+        return seen + send
+    }
 
     /**
      * The note of a send with a cancel out: two attempts are both signed; with more, the count (no frame; new text, coordinator-written 2026-12-11, the

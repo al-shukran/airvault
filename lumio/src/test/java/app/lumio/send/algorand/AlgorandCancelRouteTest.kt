@@ -14,6 +14,7 @@ import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.DebugBtcFixture
 import app.lensly.core.ur.AlgoSignatureEncoder
+import app.lensly.core.wallet.toHex
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
@@ -177,7 +178,9 @@ class AlgorandCancelRouteTest {
         val stored = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
         val stop = stored.last()
-        assertEquals(txid, stop.txid)
+        // Stored under the ID of its bytes, with the bytes, so Pending Send can send them again (#3422).
+        assertEquals(AlgoSignedTxn.txid(cancel.txnBytes), stop.txid)
+        assertEquals(AlgoSignedTxn.assemble(cancel.txnBytes, sign(bytesToSign(cancel.txnBytes))).toHex(), stop.raw)
         assertEquals(stored.first().slot, stop.slot, "the cancel holds the send's lease and rounds")
         assertEquals(address, stop.recipient)
         assertEquals(BigInteger.ZERO, stop.amount)
@@ -218,7 +221,8 @@ class AlgorandCancelRouteTest {
         compose.onNodeWithText(EvmCancelCopy.USED_HEADING).assertExists()
         compose.onAllNodesWithText("expired", substring = true, ignoreCase = true).assertCountEquals(0)
         compose.onAllNodesWithText("not sent", substring = true, ignoreCase = true).assertCountEquals(0)
-        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+        // The first try's unknown outcome stored the cancel, which the network may hold (#3422); the expiry stores nothing more.
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
     }
 
     /**
@@ -374,7 +378,8 @@ class AlgorandCancelRouteTest {
         compose.onAllNodesWithText("Show This Cancel to Lensly").assertCountEquals(0)
         val attempts = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
-        assertEquals(txid, attempts.last().txid)
+        assertEquals(AlgoSignedTxn.txid(stored.plan.txnBytes), attempts.last().txid)
+        assertEquals(AlgoSignedTxn.assemble(stored.plan.txnBytes, stored.signature).toHex(), attempts.last().raw)
         assertEquals(stored.plan.fee, attempts.last().plannedFee)
         assertEquals(attempts.first().slot, attempts.last().slot, "the cancel holds the send's lease and rounds")
     }
@@ -435,13 +440,57 @@ class AlgorandCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
         compose.onNodeWithText("Try Again").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { storedBroadcasts.get() == 2 && shown("Try Again") }
-        assertNotNull(runBlocking { store.attempts(send.sendId) }.single().presignedCancel, "the stored cancel is kept after the pool's answer")
+        // The timeout stored the cancel, which the network may hold (#3422); the send keeps the cancel Lensly signed with it.
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+        assertNotNull(runBlocking { store.attempts(send.sendId) }.first().presignedCancel, "the stored cancel is kept after the pool's answer")
         compose.onAllNodesWithText(EvmCancelCopy.START_NEW, substring = true).assertCountEquals(0)
 
         compose.onNodeWithText("Try Again").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
         assertEquals(3, storedBroadcasts.get())
         assertEquals(0, broadcasts.get())
+        val kinds = runBlocking { store.attempts(send.sendId) }.map { it.kind }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), kinds, "Try Again keeps one attempt")
+    }
+
+    /**
+     * #3422: a cancel whose broadcast had an unknown outcome may be on the network, so it is stored as the send's CANCEL attempt with its bytes, and a
+     * later cancel pays above it. Try Again of the same bytes then keeps that one attempt.
+     */
+    @Test
+    fun aCancelWithAnUnknownOutcomeIsStoredOnceWithItsBytes() {
+        val cancel = cancelOfStoredSend()
+        val broadcasts = AtomicInteger()
+        showFlow(cancel, broadcasts, network = {
+            if (broadcasts.get() == 1) throw ProviderError.Unreadable(UNREADABLE) else AlgoSignedTxn.txid(cancel.txnBytes)
+        })
+
+        scanReply(replySigning(cancel))
+        compose.waitUntil(timeoutMillis = 10_000) { shown("We Couldn't Confirm It Was Sent") }
+        val unknown = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), unknown.map { it.kind })
+        assertEquals(AlgoSignedTxn.txid(cancel.txnBytes), unknown.last().txid)
+        assertEquals(AlgoSignedTxn.assemble(cancel.txnBytes, sign(bytesToSign(cancel.txnBytes))).toHex(), unknown.last().raw)
+
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(2, broadcasts.get())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** #3422: the cancel Lensly signed with the send is stored with its bytes after an unknown outcome too. */
+    @Test
+    fun aStoredCancelWithAnUnknownOutcomeIsStoredWithItsBytes() {
+        val broadcasts = AtomicInteger()
+        val storedBroadcasts = AtomicInteger()
+        val stored = showStored(broadcasts, storedBroadcasts, network = { throw ProviderError.Unreadable(UNREADABLE) })
+
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Try Again") }
+        val attempts = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+        assertEquals(AlgoSignedTxn.txid(stored.plan.txnBytes), attempts.last().txid)
+        assertEquals(AlgoSignedTxn.assemble(stored.plan.txnBytes, stored.signature).toHex(), attempts.last().raw)
     }
 
     /** Any failure but the node's own refusal keeps the stored bytes: Try Again sends the same signed cancel again, with no trip to Lensly. */
@@ -460,5 +509,9 @@ class AlgorandCancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
         assertEquals(2, storedBroadcasts.get())
         assertEquals(0, broadcasts.get())
+    }
+
+    private companion object {
+        const val UNREADABLE = "The answer does not have the documented shape."
     }
 }

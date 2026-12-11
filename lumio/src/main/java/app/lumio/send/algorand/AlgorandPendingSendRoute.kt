@@ -21,6 +21,7 @@ import app.airvault.core.model.AccountId
 import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -31,6 +32,8 @@ import app.lumio.PENDING_FAILED
 import app.lumio.PENDING_UNREADABLE
 import app.lumio.backLabel
 import app.lumio.data.net.NetworkId
+import app.lumio.data.provider.AlgorandPendingInfo
+import app.lumio.data.provider.AlgorandPendingTx
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
@@ -44,8 +47,11 @@ import app.lumio.data.tx.TxStore
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
+import app.lumio.noProviderKnows
 import app.lumio.recipientOf
 import app.lumio.rememberDisplay
+import app.lumio.rememberSendAgain
+import app.lumio.sentAgainOnEach
 import app.lumio.send.Landing
 import app.lumio.send.sendAccountNameOf
 import app.lumio.transactions.AlgorandPendingSend
@@ -61,6 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.web3j.utils.Numeric
 
 /** The words of Pending Send when the Algorand network cannot be read: the words of the Algorand send for the same failure. */
 private const val NETWORK_FAILED = "The Algorand network could not be read. Try again."
@@ -70,7 +77,8 @@ private const val NO_BROWSER = "No browser can open the explorer."
 private sealed interface AlgorandPendingLoad {
     /**
      * The send's attempts as the page shows them, on [network], valid until the round [lastValid]. [leased] is true when they hold a lease, which a cancel and a replacement take;
-     * [replaceable] when the attempt a replacement starts from moves an amount, which an opt-in does not.
+     * [replaceable] when the attempt a replacement starts from moves an amount, which an opt-in does not. [again] is the signed bytes Send Again sends,
+     * those of the send's newest attempt, while no provider sees any attempt and the last valid round has not passed (#3422); else null.
      */
     class Ready(
         val view: PendingSendView,
@@ -78,6 +86,7 @@ private sealed interface AlgorandPendingLoad {
         val lastValid: Long,
         val leased: Boolean = false,
         val replaceable: Boolean = false,
+        val again: ByteArray? = null,
     ) : AlgorandPendingLoad
 
     /** An attempt of the send confirmed in [row], and no frame draws the outcome: the screen opens that transaction's page in its place. */
@@ -177,18 +186,26 @@ internal fun AlgorandPendingSendRoute(
                 }
                 if (AlgorandSlot.AttemptLanding.CONFIRMED in landing.values) return@runCatching confirmed()
                 if (AlgorandSend.expired(round, slot.lastValid.toULong())) return@runCatching AlgorandPendingLoad.RoundPassed(slot.lastValid)
+                // No attempt confirmed and the last valid round has not passed, so the attempts can still confirm. When no provider holds any of them,
+                // Send Again sends the newest again (#3422); a send past its last valid round never reaches here.
+                val gone = noProviderKnows(scheduler, attempts.map { it.txid }, { AlgorandPendingTx(network, it) }, ::notInPool)
+                val again = attempts.last().raw?.takeIf { gone }?.let { raw -> runCatching { Numeric.hexStringToByteArray(raw) }.getOrNull() }
                 val base = AlgorandCancel.sendOf(attempts)
                 AlgorandPendingLoad.Ready(
-                    view = AlgorandPendingSend.viewOf(attempts, own, name, line, System.currentTimeMillis(), round, hidden = hidden),
+                    view = AlgorandPendingSend.viewOf(
+                        attempts, own, name, line, System.currentTimeMillis(), round, hidden = hidden, gone = gone, sendAgain = again != null,
+                    ),
                     network = network,
                     lastValid = slot.lastValid,
                     leased = slot.lease != null,
                     replaceable = base?.amount?.signum() == 1,
+                    again = again,
                 )
             }.getOrElse { if (it is CancellationException) throw it else AlgorandPendingLoad.Failed(PENDING_FAILED) }
         }
     }
     FollowAlgorandAttempts(gate, vault, scheduler, (load as? AlgorandPendingLoad.Ready)?.takeIf { it.view.outcome == null }) { reading++ }
+    val sendAgain = rememberSendAgain { reading++ }
     fun openExplorer(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
@@ -232,6 +249,7 @@ internal fun AlgorandPendingSendRoute(
             // A send with no lease can be neither cancelled nor replaced (frame pend-algo-nolease).
             onCancel = if (now.leased) ({ navController.navigate(LumioRoute.algorandCancel(walletId, account, sendId)) }) else null,
             onReplace = if (now.leased && now.replaceable) ({ navController.navigate(LumioRoute.algorandReplace(walletId, account, sendId)) }) else null,
+            onSendAgain = now.again?.let { raw -> { sendAgain { sentAgainOnEach(scheduler, now.network, raw, AlgoSignedTxn::signedTxid) } } },
             onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(now.network, txid)) },
             onClose = { navController.popBackStack() },
             backLabel = backLabel,
@@ -301,6 +319,13 @@ private suspend fun usdOrNull(app: LumioApp, row: LumioTx, view: PendingSendView
         null
     }
 }
+
+/**
+ * True when [answer], one provider's answer to the pool read of a transaction (`GET /v2/transactions/pending/{txid}`), says the pool does not hold it: a
+ * 404, [ProviderError.NotFound] (#3422). A read that failed or could not be read is no such answer, and neither is a pool that holds it, with or without
+ * a pool error.
+ */
+internal fun notInPool(answer: Result<AlgorandPendingInfo>): Boolean = answer.exceptionOrNull() is ProviderError.NotFound
 
 /** The value of [block], a read of the network, or null when the network cannot be read. */
 private suspend fun <T> networkRead(block: suspend () -> T): T? = try {

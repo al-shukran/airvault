@@ -311,8 +311,10 @@ internal fun AlgorandCancelFlow(
                         signed = paired,
                         broadcast = { signed ->
                             withContext(Dispatchers.IO) {
-                                val txid = try {
-                                    AlgorandCancel.broadcast(sendConfirmed) { broadcast(signed) }
+                                try {
+                                    attempts.recordingAlgorandBroadcast(signed.value, AlgorandAssets.native, AttemptKind.CANCEL) {
+                                        AlgorandCancel.broadcast(sendConfirmed) { broadcast(signed) }
+                                    }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -323,7 +325,6 @@ internal fun AlgorandCancelFlow(
                                     }
                                     throw e
                                 }
-                                txid.also { attempts.recordAlgorandBroadcast(scanning.cancel, AlgorandAssets.native, it, AttemptKind.CANCEL) }
                             }
                         },
                         describe = AlgorandCancel::failure,
@@ -336,8 +337,8 @@ internal fun AlgorandCancelFlow(
     }
 
     /**
-     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. The node's own refusal of these bytes
-     * ([AlgorandCancel.nodeRefused]) drops them from the send's attempt, so Cancel never offers them again.
+     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it or may hold it (#3422). The node's own refusal of
+     * these bytes ([AlgorandCancel.nodeRefused]) drops them from the send's attempt, so Cancel never offers them again.
      */
     fun sendStored(kept: AlgorandSignedCancel, copy: AlgorandCancelCopy) {
         var mayHaveLeft = false
@@ -345,8 +346,10 @@ internal fun AlgorandCancelFlow(
             signed = kept,
             broadcast = { now: AlgorandSignedCancel ->
                 withContext(Dispatchers.IO) {
-                    val txid = try {
-                        AlgorandCancel.broadcast(sendConfirmed) { broadcastStored(now) }
+                    try {
+                        attempts.recordingAlgorandBroadcast(now.send, AlgorandAssets.native, AttemptKind.CANCEL) {
+                            AlgorandCancel.broadcast(sendConfirmed) { broadcastStored(now) }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -354,7 +357,6 @@ internal fun AlgorandCancelFlow(
                         if (AlgorandCancel.nodeRefused(e, mayHaveLeft)) attempts.dropStoredCancel(now.plan.sendId)
                         throw e
                     }
-                    txid.also { attempts.recordAlgorandBroadcast(now.plan, AlgorandAssets.native, it, AttemptKind.CANCEL) }
                 }
             },
             describe = AlgorandCancel::storedFailure,

@@ -335,7 +335,7 @@ class AlgorandExpiredSendTest {
         assertEquals(plan, assertIs<AlgorandSendStep.Review>(leaving(null)).plan)
     }
 
-    private fun submit() = algorandSubmit(scheduler(), acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes))))) {}
+    private fun submit() = algorandSubmit(scheduler(), acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes))))) { it() }
 
     private fun show(machine: SubmitMachine<*, String>, onReview: () -> Unit) = compose.setContent {
         LumenTheme {

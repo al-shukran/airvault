@@ -30,6 +30,7 @@ import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.placeMark
 import app.lensly.app.withAddressLikeReason
+import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
@@ -73,6 +74,7 @@ import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -200,15 +202,15 @@ internal fun algorandFailure(error: Throwable, unknown: Boolean): SubmitFailure 
 /**
  * The submission of the signed Algorand send [signed]. Each broadcast first reads the round of the network, so a transaction past its last valid round
  * is not sent and fails with no retry ([algorandFailure]). A refusal by the node is read as that expiry by [refusedAsExpired].
- * [record] stores the ID of a broadcast the network took.
+ * [recording] runs each broadcast and stores it ([recordingAlgorandBroadcast]): once the network took it, or may hold it after an unknown outcome (#3422).
  */
 internal fun algorandSubmit(
     scheduler: Scheduler,
     signed: PairedSignature<AlgorandSignedSend>,
-    record: suspend (String) -> Unit,
+    recording: suspend (broadcast: suspend () -> String) -> String,
 ): SubmitMachine<PairedSignature<AlgorandSignedSend>, String> = SubmitMachine(
     signed = signed,
-    broadcast = { sent -> withContext(Dispatchers.IO) { algorandBroadcast(scheduler, sent).also { txid -> record(txid) } } },
+    broadcast = { sent -> withContext(Dispatchers.IO) { recording { algorandBroadcast(scheduler, sent) } } },
     describe = ::algorandFailure,
 )
 
@@ -650,9 +652,9 @@ internal fun AlgorandSendRoute(
                     val attempts = store.attempts
                     // A plan in a pending send's lease is planned under that send's ID, which a new send's random ID never is.
                     val kind = if (current.plan.sendId == slotSendId) AttemptKind.REPLACE else AttemptKind.SEND
-                    val machine = algorandSubmit(scheduler, paired) { txid ->
-                        attempts.recordAlgorandBroadcast(current.plan, selected, txid, kind, presigned = cancel)
-                        store.txs.recordAlgorandPending(current.plan, selected, txid)
+                    val machine = algorandSubmit(scheduler, paired) { send ->
+                        attempts.recordingAlgorandBroadcast(paired.value, selected, kind, presigned = cancel, broadcast = send)
+                            .also { txid -> store.txs.recordAlgorandPending(current.plan, selected, txid) }
                     }
                     notice = null
                     step = AlgorandSendStep.Submit(current.plan, current.requestId, current.parts, machine)
@@ -1491,7 +1493,8 @@ internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): 
  * Stores the broadcast of an Algorand send: its lease and valid rounds as the slot, and what it moves and to whom. An asset transfer's asset is the asset,
  * by its ID, named as [shown] names it; it is left out when [shown] is another coin than the one the plan moves. [kind] is the attempt's kind: a send,
  * or a cancel or a replacement placed in the send's slot. [presigned], the cancel Lensly signed with the send, is kept in the attempt and not broadcast
- * (#2806).
+ * (#2806). [raw], the signed bytes of the attempt, is kept so Pending Send can send them again once no provider holds them (#3422). A send that already
+ * holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one.
  */
 internal suspend fun TxAttemptStore.recordAlgorandBroadcast(
     plan: AlgorandSendPlan,
@@ -1499,17 +1502,38 @@ internal suspend fun TxAttemptStore.recordAlgorandBroadcast(
     txid: String,
     kind: AttemptKind = AttemptKind.SEND,
     presigned: AlgorandSignedCancel? = null,
+    raw: ByteArray? = null,
 ) {
     afterBroadcast {
+        if (attempts(plan.sendId).any { it.txid == txid }) return@afterBroadcast
         val slot = AlgorandSend.attemptSlot(plan)
         val asset = algorandTxAssetOf(plan, shown)
         recordBroadcast(
             plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot, kind,
             amount = plan.amount, asset = asset, recipient = plan.toAddress, feeDetail = AttemptFeeDetail.Algorand,
-            presignedCancel = presigned?.let(AlgorandCancel::presignedCancelOf),
+            presignedCancel = presigned?.let(AlgorandCancel::presignedCancelOf), raw = raw,
         )
     }
 }
+
+/**
+ * Sends [sent], a signed Algorand transaction, with [broadcast], and stores it as [recordAlgorandBroadcast] does, under the ID of its own bytes and with
+ * them, once the network took it or may hold it after an unknown outcome, as an EVM send is stored ([EvmOwnPending.recordingBroadcast], #3422): a later
+ * cancel or replacement then counts it, and Pending Send can send it again. A refusal stores nothing, and so does a broadcast that never left.
+ */
+internal suspend fun TxAttemptStore.recordingAlgorandBroadcast(
+    sent: AlgorandSignedSend,
+    shown: AlgorandAsset,
+    kind: AttemptKind = AttemptKind.SEND,
+    presigned: AlgorandSignedCancel? = null,
+    broadcast: suspend () -> String,
+): String = EvmOwnPending.recordingBroadcast(
+    record = {
+        val txid = AlgoSignedTxn.txid(sent.plan.txnBytes)
+        recordAlgorandBroadcast(sent.plan, shown, txid, kind, presigned, AlgoSignedTxn.assemble(sent.plan.txnBytes, sent.signature))
+    },
+    broadcast = broadcast,
+)
 
 /** What [plan] moves, as a row names it: the asset [shown] names when it is the plan's, or ALGO; null when [shown] is another coin than the plan's. */
 private fun algorandTxAssetOf(plan: AlgorandSendPlan, shown: AlgorandAsset): TxAsset? = when (plan) {
