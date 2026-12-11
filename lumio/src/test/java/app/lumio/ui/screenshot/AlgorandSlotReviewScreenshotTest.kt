@@ -8,6 +8,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lumio.send.algorand.AlgorandSlot
 import app.lumio.send.algorand.AlgorandSlotReviewTest
 import app.lumio.send.algorand.algorandSlotReview
@@ -41,7 +43,7 @@ class AlgorandSlotReviewScreenshotTest {
         listOf(AlgorandSlotReviewTest.SLOT_SEND),
         mapOf(0 to AlgorandSlot.AttemptLanding.PENDING),
         ZoneOffset.UTC,
-    ) { "Lena Park".takeIf { _ -> it == AlgorandSlotReviewTest.LENA } }
+    ) { to -> AddressNotes(null, AddressBookEntry("lena", to, "Lena Park", null)).takeIf { to == AlgorandSlotReviewTest.LENA } }
 
     @Composable
     private fun review() {

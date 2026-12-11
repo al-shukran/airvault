@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lensly.app.isolated
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -159,7 +161,8 @@ class AlgorandLeaseSheetTest {
         assertEquals("100 ALGO to ${isolated("Bob")} · sent 14:05", row.line)
     }
 
-    private fun nameOf(address: String): String? = mapOf(LENA to "Lena Park", BOB to "Bob", OWN to "Algo 0")[address]
+    private fun nameOf(address: String): AddressNotes? =
+        mapOf(LENA to "Lena Park", BOB to "Bob", OWN to "Algo 0")[address]?.let { AddressNotes(null, AddressBookEntry("entry-$it", address, it, null)) }
 
     /** The pending send as the store holds it: 250 ALGO to Lena, sent at 14:02 in the frame's lease and rounds. */
     private val stored = SendAttempt(

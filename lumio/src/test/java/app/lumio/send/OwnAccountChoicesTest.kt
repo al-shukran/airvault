@@ -1,5 +1,7 @@
 package app.lumio.send
 
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
+import app.lensly.app.YOUR_ACCOUNT
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
@@ -63,5 +65,32 @@ class OwnAccountChoicesTest {
 
         assertEquals(listOf("Demo 0", "Demo 2"), choices.map { it.title })
         assertEquals(listOf(AlgorandAccount.addressOf(keys[0]), AlgorandAccount.addressOf(keys[2])), choices.map { it.address })
+        assertEquals(listOf(YOUR_ACCOUNT, YOUR_ACCOUNT), choices.map { it.detail })
+    }
+
+    /**
+     * #3442: a wallet named before the address-like-name check ("0x71C7656E", Lensly 1.3.0) gives Auto-Names that look like part of an address, and a
+     * pairing can carry such a Display Name. A Solana or Algorand choice drops it as every other place does, for its Auto-Name or "Account N", and its
+     * line says why.
+     */
+    @Test
+    fun anAddressLikeNameIsDroppedAndTheChoiceSaysWhy() {
+        val solana = (0..1).map { SolanaAccount.publicKey(seed, it) }
+        val algorand = (0..1).map { AlgorandAccount.publicKey(seed, it) }
+        val old = wallet(solana = solana, algorand = algorand).copy(name = "0x71C7656E", autoNameBase = "0x71C7656E")
+        val reasoned = "$ADDRESS_LIKE_NAME_REASON\n$YOUR_ACCOUNT"
+        for (choice in listOf(solanaOwnChoices(old, SolanaAccount.address(seed, 0)), algorandOwnChoices(old, AlgorandAccount.addressOf(algorand[0])))) {
+            assertEquals("Account 2", choice.single().title)
+            assertEquals(reasoned, choice.single().detail)
+        }
+        val carried = wallet(solana = solana, algorand = algorand).copy(solanaNames = listOf(null, ADDRESS_LIKE), algorandNames = listOf(null, ADDRESS_LIKE))
+        for (choice in listOf(solanaOwnChoices(carried, SolanaAccount.address(seed, 0)), algorandOwnChoices(carried, AlgorandAccount.addressOf(algorand[0])))) {
+            assertEquals("Demo 1", choice.single().title)
+            assertEquals(reasoned, choice.single().detail)
+        }
+    }
+
+    private companion object {
+        const val ADDRESS_LIKE = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
     }
 }

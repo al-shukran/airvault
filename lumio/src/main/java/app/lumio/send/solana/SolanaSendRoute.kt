@@ -739,7 +739,7 @@ internal fun SolanaSendRoute(
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = recipient,
                 fromTitle = fromName,
-                fromDetail = balanceText?.let { "$it available" } ?: "Reading the network",
+                fromDetail = accountName.line(balanceText?.let { "$it available" } ?: "Reading the network"),
                 asset = selected.symbol.takeIf { assets.size > 1 },
                 onAsset = if (assets.size > 1) { { assetSheet = true } } else null,
                 amount = amount,
