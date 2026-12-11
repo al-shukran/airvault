@@ -1,5 +1,6 @@
 package app.lumio.watchlist
 
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.asset.AssetId
 import app.lumio.data.config.UnreadableRecordException
@@ -93,25 +94,35 @@ object WatchlistStore {
     private val json = Json
 
     /**
-     * The stored watchlist, or [FIRST_RUN_ASSETS] when none is stored yet, the record is of an earlier [FORMAT], or it does not parse. A record that does not
-     * parse is left as it is.
+     * The stored watchlist, or [FIRST_RUN_ASSETS] when none is stored yet or the record is of an earlier [FORMAT]. A record that does not parse or fails
+     * authentication reads as an empty watchlist (#3578), since the owner's list cannot be known and the first-run assets were never starred. A record
+     * that does not parse is left as it is.
      */
-    fun read(session: VaultSession): Watchlist {
-        val stored = try {
-            load(session)
-        } catch (e: UnreadableRecordException) {
-            null
-        }
-        return stored ?: Watchlist(assets = FIRST_RUN_ASSETS)
+    fun read(session: VaultSession): Watchlist = try {
+        load(session) ?: Watchlist(assets = FIRST_RUN_ASSETS)
+    } catch (e: UnreadableRecordException) {
+        Watchlist()
+    } catch (e: VaultException) {
+        Watchlist()
     }
 
-    /** Stores [watchlist]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException]. */
+    /**
+     * Stores [watchlist]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException]. A record that fails
+     * authentication holds nothing that can ever be read, so it is written over (#3578).
+     */
     fun write(session: VaultSession, watchlist: Watchlist) {
-        load(session)
+        try {
+            load(session)
+        } catch (e: VaultException) {
+            // Fails authentication: nothing to keep.
+        }
         session.putVaultRecord(RECORD, json.encodeToString(WatchlistRecord.serializer(), WatchlistRecord(FORMAT, watchlist)).encodeToByteArray())
     }
 
-    /** The stored watchlist, or null when none is stored or it is of an earlier [FORMAT]. @throws UnreadableRecordException when the record does not parse. */
+    /**
+     * The stored watchlist, or null when none is stored or it is of an earlier [FORMAT]. @throws UnreadableRecordException when the record does not parse.
+     * @throws VaultException when it fails authentication.
+     */
     private fun load(session: VaultSession): Watchlist? {
         val bytes = session.getVaultRecord(RECORD) ?: return null
         return decodeOrRefuse("watchlist") {

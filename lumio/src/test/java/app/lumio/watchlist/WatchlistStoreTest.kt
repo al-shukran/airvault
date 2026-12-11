@@ -42,7 +42,7 @@ class WatchlistStoreTest {
         val damaged = """{"format":3,"watchlist":{"assets":"all"}}"""
         session.putVaultRecord(WatchlistStore.RECORD, damaged.encodeToByteArray())
 
-        assertEquals(Watchlist(assets = FIRST_RUN_ASSETS), WatchlistStore.read(session))
+        assertEquals(Watchlist(), WatchlistStore.read(session))
         assertThrows(UnreadableRecordException::class.java) { WatchlistStore.write(session, Watchlist()) }
 
         assertEquals(damaged, session.getVaultRecord(WatchlistStore.RECORD)!!.decodeToString())

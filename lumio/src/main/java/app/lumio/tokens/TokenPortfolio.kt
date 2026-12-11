@@ -1,5 +1,6 @@
 package app.lumio.tokens
 
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
@@ -50,14 +51,13 @@ object TokenBalanceCache {
     @Serializable
     private class CacheFile(val entries: List<CachedTokenBalance> = emptyList())
 
-    /** The cached reads, or none when nothing is stored or the record does not parse. */
-    fun read(session: VaultSession): List<CachedTokenBalance> {
-        val bytes = session.getVaultRecord(RECORD) ?: return emptyList()
-        return try {
-            json.decodeFromString(CacheFile.serializer(), bytes.decodeToString()).entries
-        } catch (e: SerializationException) {
-            emptyList()
-        }
+    /** The cached reads, or none when nothing is stored, the record does not parse, or it fails authentication (#3578). */
+    fun read(session: VaultSession): List<CachedTokenBalance> = try {
+        session.getVaultRecord(RECORD)?.let { json.decodeFromString(CacheFile.serializer(), it.decodeToString()).entries } ?: emptyList()
+    } catch (e: SerializationException) {
+        emptyList()
+    } catch (e: VaultException) {
+        emptyList()
     }
 
     fun write(session: VaultSession, entries: List<CachedTokenBalance>) {
