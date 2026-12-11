@@ -70,15 +70,13 @@ internal fun presignedNext(signedAt: String?, low: Boolean): String = when {
 
 /**
  * The line of a cancel review that names the send's [recipient]: "To <address in groups> · <name>", with "Not in address book" when nothing names it.
- * When its only name looks like part of an address ([nameDropped], [app.lumio.nameDroppedAsAddressLike]), the line's first line says why and the address
- * stands alone (#3437).
+ * When a name before [recipientName] looks like part of an address ([nameDropped], [app.lumio.nameDropped]), the line's first line says why (#3437); with
+ * no name left, the address stands alone, as the dropped name can be an Address Book entry's.
  */
-internal fun cancelSendTo(recipient: String, recipientName: String?, nameDropped: Boolean): String =
-    if (nameDropped) {
-        withAddressLikeReason("To ${groupAddress(recipient)}", true)
-    } else {
-        "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
-    }
+internal fun cancelSendTo(recipient: String, recipientName: String?, nameDropped: Boolean): String {
+    val name = recipientName?.let(::isolated) ?: "Not in address book".takeUnless { nameDropped }
+    return withAddressLikeReason(listOfNotNull("To ${groupAddress(recipient)}", name).joinToString(" · "), nameDropped)
+}
 
 internal interface CancelCopy {
     val amount: String

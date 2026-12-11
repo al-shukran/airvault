@@ -7,6 +7,8 @@ import app.airvault.core.model.AddressGroups
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
+import app.lensly.app.InternalAccount
+import app.lensly.app.isolated
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.groupAddress
@@ -227,8 +229,12 @@ class SolanaCancelTest {
         val sent = send(first, 2_400_000_000_000L)
         val attempts = listOf(attemptOf(sent, 0, AttemptKind.SEND, sent.sendId, 1L))
         val notes = AddressNotes(null, AddressBookEntry("entry", sent.recipientAddress, "0x71C7656EC7ab88b098defB751B7401B5f6d8976F", null))
-        val copy = SolanaCancel.copyOf(cancelOf(attempts), attempts, SendAccountName("Sol 0", "Sol 0"), notes, "Solana Devnet")
-        assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(copy.recipient)}", copy.sendTo)
+        fun sendTo(notes: AddressNotes?) = SolanaCancel.copyOf(cancelOf(attempts), attempts, SendAccountName("Sol 0", "Sol 0"), notes, "Solana Devnet").sendTo
+        val to = "To ${groupAddress(sent.recipientAddress)}"
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n$to", sendTo(notes))
+        // DeepSeek review of #3445, lane A: a plain name is shown, and a plain account name that stands in for the dropped entry name is shown with the reason.
+        assertEquals("$to · ${isolated("Lena")}", sendTo(notes.copy(entry = notes.entry?.copy(name = "Lena"))))
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n$to · ${isolated("Lena")}", sendTo(notes.copy(internal = InternalAccount("Lena", "Sol 1 0", null))))
     }
 
     private companion object {

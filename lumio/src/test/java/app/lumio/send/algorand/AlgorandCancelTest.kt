@@ -6,6 +6,8 @@ import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
+import app.lensly.app.InternalAccount
+import app.lensly.app.isolated
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.ui.components.groupAddress
 import app.lumio.data.provider.AlgorandSuggestedParams
@@ -336,7 +338,11 @@ class AlgorandCancelTest {
     fun aRecipientWhoseOnlyNameLooksLikeAnAddressIsNamedByItsAddressAndTheReviewSaysWhy() {
         val send = attempt()
         val notes = AddressNotes(null, AddressBookEntry("entry", checkNotNull(send.recipient), "0x71C7656EC7ab88b098defB751B7401B5f6d8976F", null))
-        val copy = AlgorandCancel.copyOf(build(), listOf(send), SendAccountName("Algo 0", null), notes, "Algorand Testnet")
-        assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(copy.recipient)}", copy.sendTo)
+        fun sendTo(notes: AddressNotes?) = AlgorandCancel.copyOf(build(), listOf(send), SendAccountName("Algo 0", null), notes, "Algorand Testnet").sendTo
+        val to = "To ${groupAddress(checkNotNull(send.recipient))}"
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n$to", sendTo(notes))
+        // DeepSeek review of #3445, lane A: a plain name is shown, and a plain account name that stands in for the dropped entry name is shown with the reason.
+        assertEquals("$to · ${isolated("Lena")}", sendTo(notes.copy(entry = notes.entry?.copy(name = "Lena"))))
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n$to · ${isolated("Lena")}", sendTo(notes.copy(internal = InternalAccount("Lena", "Algo 1 0", null))))
     }
 }

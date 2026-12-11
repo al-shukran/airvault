@@ -702,8 +702,7 @@ internal fun BtcSendRoute(
             val pendingRow = remember(replaceable, replaceMinRate, own, addressBook) {
                 replaceable?.let { attempt ->
                     val notes = attempt.recipient?.let { addressNotesOf(it, BITCOIN_FAMILY, own, addressBook) }
-                    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                    PendingCoinsRow(pendingCoinsLine(attempt, name, ZoneId.systemDefault(), nameDroppedAsAddressLike(notes)), replaceMinRate)
+                    PendingCoinsRow(pendingCoinsLine(attempt, notes, ZoneId.systemDefault()), replaceMinRate)
                 }
             }
             // The field's text when the fee sheet opened. A close that applies the same text is no change, so the network's estimate can still replace it (#3101).
@@ -1172,13 +1171,14 @@ internal fun replacedAtReview(replaceTxid: String?, pool: BtcSpendable, stored: 
 }
 
 /**
- * The line of a pending send in the fee sheet's Coins section: its amount, to [name] or else its whole recipient address in groups of four in the address
+ * The line of a pending send in the fee sheet's Coins section: its amount, to the name its [notes] give ([notesName]) or else its whole recipient address in groups of four in the address
  * face, the time it was sent in [zone], and its fee rate, as "0.73 BTC to bc1q xy2k … lh · sent 14:02 · fee 3 sat/vB". The rate is the planned fee over
  * the vsize in tenths of a sat/vB, rounded up as [effectiveRateTenths] rounds it, and written without ".0". A part the attempt does not hold is left out.
- * When the recipient's only name looks like part of an address ([nameDropped], [nameDroppedAsAddressLike]), the line's first line says why (#3437).
+ * When a name before the one shown looks like part of an address ([nameDropped]), the line's first line says why (#3437).
  */
-internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId, nameDropped: Boolean = false): AnnotatedString = buildAnnotatedString {
-    if (nameDropped) append("$ADDRESS_LIKE_NAME_REASON\n")
+internal fun pendingCoinsLine(attempt: SendAttempt, notes: AddressNotes?, zone: ZoneId): AnnotatedString = buildAnnotatedString {
+    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+    if (nameDropped(notes)) append("$ADDRESS_LIKE_NAME_REASON\n")
     val head = length
     val what = attempt.amount?.let { btcText(it.longValueExact()) }
     val recipient = attempt.recipient

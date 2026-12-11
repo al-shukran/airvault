@@ -17,7 +17,7 @@ import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
-import app.lumio.nameDroppedAsAddressLike
+import app.lumio.nameDropped
 import app.lumio.notesName
 import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
@@ -224,7 +224,7 @@ object BtcCancel {
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient
-     * and fee, the cancel's amount, coins and fee against the send's, and the Coins row of its held coins. [own] names the sending account, [recipientNotes] what the device and the Address Book say of the recipient ([app.lumio.notesName], [app.lumio.nameDroppedAsAddressLike]), null when nothing names it, and
+     * and fee, the cancel's amount, coins and fee against the send's, and the Coins row of its held coins. [own] names the sending account, [recipientNotes] what the device and the Address Book say of the recipient ([app.lumio.notesName], [app.lumio.nameDropped]), null when nothing names it, and
      * [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
     internal fun copyOf(
@@ -262,7 +262,7 @@ object BtcCancel {
             blocksRate = blocksRate?.takeIf { signedAtMs != null && isLow(cancel, it) }?.let { "${it.roundToLong()}" },
             othersStopped = othersStopped(attempts),
             pending = attempts.size,
-            nameDropped = nameDroppedAsAddressLike(recipientNotes),
+            nameDropped = nameDropped(recipientNotes),
         )
     }
 

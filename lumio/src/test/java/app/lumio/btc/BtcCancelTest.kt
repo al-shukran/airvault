@@ -12,6 +12,7 @@ import app.airvault.core.model.text
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
+import app.lensly.app.InternalAccount
 import app.lensly.app.isolated
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcCoin
@@ -344,5 +345,7 @@ class BtcCancelTest {
         assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(copy.recipient)}", copy.sendTo)
         val plain = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), notes.copy(entry = notes.entry?.copy(name = "Lena")), "Bitcoin Testnet4")
         assertEquals("To ${groupAddress(plain.recipient)} · ${isolated("Lena")}", plain.sendTo)
+        val standIn = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), notes.copy(internal = InternalAccount("Lena", "Savings 1", null)), "Bitcoin Testnet4")
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(standIn.recipient)} · ${isolated("Lena")}", standIn.sendTo)
     }
 }

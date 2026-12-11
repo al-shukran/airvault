@@ -304,7 +304,7 @@ internal fun CancelRoute(
 /**
  * The words of the cancel [cancel] of the send whose first attempt is [send]: the send's amount, recipient and fee, and the cancel's fee, against the
  * send's. [fromName] names the sending account, and [ownLine] adds its place. [recipientNotes] is what the device and the Address Book say of the recipient
- * ([notesName], [nameDroppedAsAddressLike]), null when nothing names it. For the
+ * ([notesName], [nameDropped]), null when nothing names it. For the
  * cancel Lensly signed with the send (#2806), [signedAtMs] is when Lumio read Lensly's reply, and [blocksTake] what blocks take per gas now, which marks
  * its fee low when above its cap ([EvmCancel.isLow]). [pending] is the number of transactions already sent at the send's nonce ([EvmCancel.atNonce]).
  * [othersStopped] says the send has more than one attempt that is not a cancel ([app.lumio.send.cancel.othersStopped]).
@@ -346,7 +346,7 @@ internal fun evmCancelCopyOf(
         blocksGwei = blocksTake?.takeIf { signedAtMs != null && EvmCancel.isLow(cancel, it) }?.let(EvmAdvanced::gwei),
         pending = pending,
         othersStopped = othersStopped,
-        nameDropped = nameDroppedAsAddressLike(recipientNotes),
+        nameDropped = nameDropped(recipientNotes),
     )
 }
 

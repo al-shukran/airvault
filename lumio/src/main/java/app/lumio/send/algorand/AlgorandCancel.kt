@@ -17,7 +17,7 @@ import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxStore
 import app.lumio.groupedAmount
-import app.lumio.nameDroppedAsAddressLike
+import app.lumio.nameDropped
 import app.lumio.notesName
 import app.lumio.send.Landing
 import app.lumio.send.SendAccountName
@@ -280,7 +280,7 @@ object AlgorandCancel {
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient and fee, and the
-     * cancel's fee against the highest fee of the attempts, and whether other attempts that are not cancels share the lease the cancel takes. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientNotes] what the device and the Address Book say of the recipient ([app.lumio.notesName], [app.lumio.nameDroppedAsAddressLike]), null when nothing names it,
+     * cancel's fee against the highest fee of the attempts, and whether other attempts that are not cancels share the lease the cancel takes. [own] names the sending account ([app.lumio.send.sendAccountNameOf]), [recipientNotes] what the device and the Address Book say of the recipient ([app.lumio.notesName], [app.lumio.nameDropped]), null when nothing names it,
      * and [network] the network. [signedAtMs] is when Lumio read Lensly's reply for the cancel Lensly signed with the send (#2806), else null. Throws
      * IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
@@ -312,7 +312,7 @@ object AlgorandCancel {
             signedAt = signedAtMs?.let { clockOf(it) },
             othersStopped = othersStopped(attempts),
             pending = attempts.size,
-            nameDropped = nameDroppedAsAddressLike(recipientNotes),
+            nameDropped = nameDropped(recipientNotes),
         )
     }
 
