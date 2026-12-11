@@ -2,7 +2,6 @@ package app.lensly.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,12 +13,10 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
-import app.lensly.core.vault.readPendingPhotoKey
 import app.lensly.ui.camera.GalleryScreen
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.UnlockScreen
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -60,7 +57,8 @@ suspend fun galleryStoreFor(vault: Vault, layout: VaultLayout, password: CharArr
 /**
  * The gallery as the camera opens it. It asks for a vault password first, then shows the folder that the password opens. A wrong
  * password clears the field and says nothing, as the hidden area's gate does. Each visit asks again, and leaving the screen drops the
- * photos. Before the first setup there is no password, so the photos taken so far open at once, as in any gallery.
+ * photos. Before the first setup there is no vault, so every password is refused as a wrong one: the gate looks and acts as it does after
+ * setup, and no photo is read, counted or shown.
  */
 @Composable
 fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
@@ -71,8 +69,6 @@ fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
     var length by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var store by remember { mutableStateOf<PhotoStore?>(null) }
-    val beforeSetup = remember { vault.isBeforeSetup() }
-
     // Leaving the gallery zeroes its photo key, so no key outlives the screen that held it.
     DisposableEffect(Unit) {
         onDispose {
@@ -81,20 +77,10 @@ fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
         }
     }
 
-    LaunchedEffect(beforeSetup) {
-        if (beforeSetup) {
-            val loaded = withContext(NonCancellable + Dispatchers.IO) {
-                PhotoStore.of(layout, side = 0, privateKey = readPendingPhotoKey(context))
-            }
-            // The screen may have been left while the key was read. Then no screen holds it, so it is zeroed here.
-            if (isActive) store = loaded else loaded.close()
-        }
-    }
-
     val opened = store
     if (opened != null) {
         GalleryScreen(store = opened, onBack = onBack)
-    } else if (!beforeSetup) {
+    } else {
         HiddenBackdrop {
             UnlockScreen(
                 length = length,
