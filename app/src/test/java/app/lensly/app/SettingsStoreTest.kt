@@ -240,6 +240,28 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun aKillBeforeTheDecoyGetsItsSettingsLeavesARecordThatReadsAsTheStrictest() {
+        // A setup whose fillRecords writes nothing leaves the decoy's records as a kill after their reset and before fillRecords does: the
+        // promoted vault must not read the defaults in place of the copied settings it never got (#3565).
+        val layout = VaultLayout(tmp.newFolder("vault"), tmp.newFolder("photos"))
+        val vault = Vault(layout, keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        runBlocking {
+            assertEquals(CreateResult.Created, vault.create("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()))
+            val real = (vault.unlock("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()) as UnlockResult.Unlocked).session
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, "Hj3\$kP9wQz!Lm6Tn2Ysd".toCharArray(), DecoyVault::populate) { })
+            real.close()
+
+            val promoted = (vault.unlock("Hj3\$kP9wQz!Lm6Tn2Ysd".toCharArray()) as UnlockResult.Unlocked).session
+            try {
+                assertEquals(UNREADABLE_SETTINGS, SettingsStore(promoted).load())
+            } finally {
+                promoted.close()
+                vault.awaitCleanup()
+            }
+        }
+    }
+
+    @Test
     fun aVaultWithNoSavedSettingsReadsTheDefaultHideDelay() {
         val session = open()
         assertEquals(HideDelay.DEFAULT, SettingsStore(session).load().hideDelay)

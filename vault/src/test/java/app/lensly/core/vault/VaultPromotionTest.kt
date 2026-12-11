@@ -64,7 +64,8 @@ class VaultPromotionTest {
         // "2" opens the decoy's wallet as the vault, and nothing of the real vault is in it.
         assertEquals(1, promoted.side)
         assertEquals(decoy.wallets, promoted.listWallets())
-        assertNull(promoted.getVaultRecord("settings"))
+        // The decoy saved no settings, so its settings record keeps the spare's random bytes and reads as one that cannot be read (#3565).
+        assertTrue(runCatching { promoted.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
         // The old vault key opens nothing any more: its wallet is an unused slot, its records are spares.
         assertFalse(ownsWallet(keys, layout, realKey, realWallet))
         assertTrue(WalletFolder.isUnused(layout.walletDir(realWallet)))

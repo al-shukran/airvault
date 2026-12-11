@@ -140,7 +140,8 @@ class VaultRecordPaddingTest {
         real.close()
 
         val promoted = unlocked(DURESS)
-        assertNull(promoted.getVaultRecord("settings"))
+        // The decoy saved no settings, so its settings record keeps the spare's random bytes and reads as one that cannot be read (#3565).
+        assertTrue(runCatching { promoted.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
         assertNull(promoted.getVaultRecord("address-book"))
         promoted.putVaultRecord("settings", byteArrayOf(9))
         assertContentEquals(byteArrayOf(9), promoted.getVaultRecord("settings"))
