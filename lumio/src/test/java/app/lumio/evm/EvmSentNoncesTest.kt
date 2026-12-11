@@ -30,6 +30,8 @@ class EvmSentNoncesTest {
         session.putVaultRecord(EvmSentNonces.RECORD, "not a record".encodeToByteArray())
 
         assertEquals(emptyList(), EvmSentNonces.read(session))
+        // It cannot show that a nonce is clean (#3576).
+        assertEquals(null, EvmSentNonces.holds(session, 1L, account, 0L))
     }
 
     @Test
@@ -41,9 +43,11 @@ class EvmSentNoncesTest {
         }
 
         assertEquals(emptyList(), EvmSentNonces.read(session))
-        // A new send can still be recorded over the damaged record.
+        // It cannot show that a nonce is clean (#3576).
+        assertEquals(null, EvmSentNonces.holds(session, 1L, account, 7L))
+        // #3582: a new send leaves the damaged record as it is, so the nonce it held (7) still cannot be shown clean.
         EvmSentNonces.add(session, "wallet-1", 1L, account, 8L)
-        assertEquals(listOf(EvmSentNonce("wallet-1", 1L, account.lowercase(), 8L)), EvmSentNonces.read(session))
+        assertEquals(null, EvmSentNonces.holds(session, 1L, account, 7L))
     }
 
     @Test

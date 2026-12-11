@@ -97,6 +97,7 @@ import app.lumio.evm.EvmSignedCancel
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.evm.OwnPendingCheck
 import app.lumio.evm.PreparedSend
 import app.lumio.evm.RpcFailure
 import app.lumio.evm.SendAsset
@@ -739,18 +740,16 @@ internal fun SendRoute(
             val notes = remember(now.send.to, ready.accounts, ready.wallet.addressBook) { notesFor(now.send.to, ready.accounts, ready.wallet.addressBook) }
             val toName = nameOrAddress(notes, now.send.to)
             // Null while the vault is read: Show to Lensly stays off until the check of an own pending send with this nonce is done (#1894).
-            val ownPending by produceState<Boolean?>(initialValue = null, now.send) {
+            val ownPending by produceState<OwnPendingCheck?>(initialValue = null, now.send) {
                 value = withContext(Dispatchers.IO) { runCatching { EvmOwnPending.replacesOwnPending(session, now.send) }.getOrNull() }
             }
             var ownPendingTicked by remember(now.send) { mutableStateOf(false) }
-            val confirmRow = if (ownPending == true) {
-                SendConfirm(EvmOwnPending.warning(now.send.nonce), EvmOwnPending.TICK, EvmOwnPending.HINT, ownPendingTicked) { ownPendingTicked = it }
-            } else {
-                null
+            val confirmRow = EvmOwnPending.warningOf(ownPending, now.send.nonce)?.let { text ->
+                SendConfirm(text, EvmOwnPending.TICK, EvmOwnPending.HINT, ownPendingTicked) { ownPendingTicked = it }
             }
             var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
             val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
-            val canShow = (ownPending == false || (ownPending == true && ownPendingTicked)) && feeRow?.ticked != false
+            val canShow = ownPending != null && confirmRow?.ticked != false && feeRow?.ticked != false
             SendReviewPage(
                 heading = reviewHeading(now.send, fromName, nameWithEnds(notes, now.send.to)),
                 toTitle = toName,
