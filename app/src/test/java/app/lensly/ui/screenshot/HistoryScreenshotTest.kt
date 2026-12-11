@@ -1,6 +1,18 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.LenslyScrim
+import app.lensly.ui.components.LenslySheetPanel
+import app.lensly.ui.home.HistoryDetailContent
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.BitcoinRecordOutput
 import app.lensly.app.sign.ReviewKind
@@ -86,6 +98,14 @@ class HistoryScreenshotTest {
         }
     }
 
+    /** HOME-19: the record sheet of a signed transfer, over the wallet's History. */
+    @Test
+    fun theRecordSheetOfASignedTransfer() = compose.snapshot("wallet_history_record") { RecordSheetOverHistory(sampleHistory()[0]) }
+
+    /** HOME-19: the record sheet of a refused request. */
+    @Test
+    fun theRecordSheetOfARefusedRequest() = compose.snapshot("wallet_history_record_refused") { RecordSheetOverHistory(sampleHistory()[1]) }
+
     /**
      * Signed sends of every chain app as History lists them (#3536): a Bitcoin record as the Bitcoin app writes it, then an Ether send, a USDC
      * transfer, a SOL transfer and an Algorand payment, each recorded from the review the real builder made. Each row shows its amount.
@@ -150,6 +170,29 @@ class HistoryScreenshotTest {
                 networks = sampleNetworks,
                 onBack = {},
             )
+        }
+    }
+}
+
+/** The History of a wallet under the veil, with the record sheet's content on a sheet panel at the bottom, as the sheet window draws it. */
+@Composable
+private fun RecordSheetOverHistory(record: ReviewRecord) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        WalletHistoryScreen(walletName = "Seed wallet", records = sampleHistory(), networks = sampleNetworks, onBack = {})
+        Box(modifier = Modifier.fillMaxSize().background(LenslyScrim))
+        LenslyClearTheme {
+            Box(modifier = Modifier.fillMaxSize().padding(top = 56.dp), contentAlignment = Alignment.BottomCenter) {
+                LenslySheetPanel {
+                    HistoryDetailContent(
+                        record = record,
+                        networks = sampleNetworks,
+                        addressBook = emptyList(),
+                        accounts = emptyMap(),
+                        onDismiss = {},
+                        onOpenAddress = null,
+                    )
+                }
+            }
         }
     }
 }

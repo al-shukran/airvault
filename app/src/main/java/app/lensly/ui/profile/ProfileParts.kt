@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -18,6 +17,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Build
@@ -47,12 +47,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.ProfileColour
 import app.lensly.app.ProfileIcon
 import app.lensly.app.VisualIdentity
+import app.lensly.ui.components.LenslyTextField
 import app.lensly.ui.components.ProfileIcons
 import app.lensly.ui.components.profileIconSections
 import app.lensly.ui.theme.LenslyProfileBlue
@@ -63,7 +63,10 @@ import app.lensly.ui.theme.LenslyProfileRed
 import app.lensly.ui.theme.LenslyProfileTeal
 import app.lensly.ui.theme.LenslyProfileViolet
 import app.lensly.ui.theme.LenslyProfileYellow
+import app.lensly.ui.home.ClearText
+import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.lenslyClearPalette
 import app.lensly.ui.wallet.WalletEyebrow
 
 /**
@@ -226,88 +229,52 @@ private fun Modifier.centredInTouchTarget(visual: Dp): Modifier = offset {
 }
 
 /**
- * The sixteen colours in two rows of eight, the chosen one ringed. [selected] is null while no colour is chosen, as in a batch
- * that keeps each account's colour. A tap calls [onPick].
+ * Lays a control out [visual] high, so a wrapped line of them keeps the drawn gap, and gives its press the [TOUCH_TARGET] height, centred
+ * on it.
+ */
+private fun Modifier.tallTouchTarget(visual: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = TOUCH_TARGET.roundToPx()))
+    val height = visual.roundToPx()
+    layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
+}
+
+/**
+ * The sixteen colours in two rows of eight, each in its own column, the chosen one ringed in ink with a gap of the page colour inside the
+ * ring. [selected] is null while no colour is chosen, as in a batch that keeps each account's colour. A tap calls [onPick].
  */
 @Composable
 internal fun ProfileColourRow(selected: ProfileColour?, onPick: (ProfileColour) -> Unit, modifier: Modifier = Modifier) {
+    val ring = MaterialTheme.colorScheme.onSurface
+    val page = MaterialTheme.colorScheme.background
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
     ) {
         ProfileColour.entries.chunked(COLOURS_PER_LINE).forEach { line ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
                 line.forEach { colour ->
                     val isSelected = colour == selected
-                    Box(
-                        modifier = Modifier
-                            .touchTarget(visual = 36.dp)
-                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(colour) })
-                            .semantics { contentDescription = colour.spokenName },
-                    ) {
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Box(
                             modifier = Modifier
-                                .centredInTouchTarget(36.dp)
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(colour.swatch())
-                                .then(if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Every icon, in six labelled sections of a grid of six, the chosen one on a lighter tile and ringed. The sections keep the set
- * readable once it is long, and the page scrolls, so all of them are reachable. [selected] is null while none is chosen. A tap
- * calls [onPick].
- */
-@Composable
-internal fun ProfileIconRow(selected: ProfileIcon?, onPick: (ProfileIcon) -> Unit, modifier: Modifier = Modifier) {
-    val tile = MaterialTheme.shapes.medium
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(LenslySpacing.sm),
-    ) {
-        profileIconSections.forEach { section ->
-            Column(verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs)) {
-                WalletEyebrow(section.label)
-                section.icons.chunked(ICONS_PER_LINE).forEach { line ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        line.forEach { icon ->
-                            val isSelected = icon == selected
+                                .touchTarget(visual = 36.dp)
+                                .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(colour) })
+                                .semantics { contentDescription = colour.spokenName },
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .touchTarget(visual = 44.dp)
-                                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(icon) })
-                                    .semantics { contentDescription = icon.spokenName },
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .centredInTouchTarget(44.dp)
-                                        .size(44.dp)
-                                        .clip(tile)
-                                        .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer)
-                                        .then(if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, tile) else Modifier),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = icon.glyph(),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
+                                    .centredInTouchTarget(36.dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(colour.swatch())
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(3.dp, ring, CircleShape).padding(3.dp).border(2.dp, page, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
                         }
                     }
                 }
@@ -316,11 +283,68 @@ internal fun ProfileIconRow(selected: ProfileIcon?, onPick: (ProfileIcon) -> Uni
     }
 }
 
+/** The corner of an icon tile. */
+private val IconTileShape = RoundedCornerShape(12.dp)
+
 /**
- * One text field of a profile editor: its name above, the count of its characters while it takes the keys, and its value in a
- * box. The box is outlined while it takes the keys, and empty text shows [placeholder] in muted type. A tap on the box calls
- * [onFocus], which makes it the field the keyboard types into. A field that takes the keys scrolls into view, so the keyboard
- * does not cover it.
+ * Every icon, in six labelled sections of a grid of six columns, each tile on the raised fill and the chosen one edged in ink. The sections
+ * keep the set readable once it is long, and the page scrolls, so all of them are reachable. [selected] is null while none is chosen. A
+ * tap calls [onPick].
+ */
+@Composable
+internal fun ProfileIconRow(selected: ProfileIcon?, onPick: (ProfileIcon) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
+        profileIconSections.forEach { section ->
+            WalletEyebrow(section.label, modifier = Modifier.padding(top = LenslySpacing.sm))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
+            ) {
+                section.icons.chunked(ICONS_PER_LINE).forEach { line ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        line.forEach { icon ->
+                            val isSelected = icon == selected
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .touchTarget(visual = 44.dp)
+                                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(icon) })
+                                        .semantics { contentDescription = icon.spokenName },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .centredInTouchTarget(44.dp)
+                                            .size(44.dp)
+                                            .clip(IconTileShape)
+                                            .background(colors.surfaceContainerHigh)
+                                            .then(if (isSelected) Modifier.border(2.dp, colors.onSurface, IconTileShape) else Modifier),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = icon.glyph(),
+                                            contentDescription = null,
+                                            tint = colors.onSurface,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        // A last line of fewer icons keeps the columns of the lines above.
+                        repeat(ICONS_PER_LINE - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One text field of a profile editor, as the kit's text field: its name above in the eyebrow style, the count of its characters at the end of
+ * that line while it takes the keys, and its value in a 52 dp box. The box is edged in ink while it takes the keys, and empty text shows
+ * [placeholder] in the secondary colour, unless the field takes the keys. A tap on the box calls [onFocus], which makes it the field the
+ * keyboard types into. A field that takes the keys scrolls into view, so the keyboard does not cover it. The field has 12 dp above it.
  */
 @Composable
 internal fun ProfileFieldRow(
@@ -332,46 +356,38 @@ internal fun ProfileFieldRow(
     onFocus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = MaterialTheme.shapes.large
     val scrollIntoView = remember { BringIntoViewRequester() }
     LaunchedEffect(focused) { if (focused) scrollIntoView.bringIntoView() }
-    Column(modifier = modifier.fillMaxWidth().bringIntoViewRequester(scrollIntoView)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WalletEyebrow(label)
-            Spacer(Modifier.weight(1f))
-            if (focused) WalletEyebrow("${value.length}/$maxLength")
-        }
-        Spacer(Modifier.height(LenslySpacing.xs))
+    LenslyTextField(
+        value = value,
+        modifier = modifier.padding(top = LenslySpacing.sm).bringIntoViewRequester(scrollIntoView),
+        label = label,
+        placeholder = if (focused) "" else placeholder,
+        focused = focused,
+        counter = if (focused) "${value.length}/$maxLength" else "",
+        onClick = onFocus,
+    )
+}
+
+/** A chip of a profile editor: a group to pick or to take away. A 40 dp capsule with a hairline edge, pressed in a 48 dp target. */
+@Composable
+internal fun ProfileChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = lenslyClearPalette()
+    Box(
+        modifier = modifier
+            .tallTouchTarget(visual = 40.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainer, shape)
-                .border(1.dp, if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, shape)
-                .clickable(role = Role.Button, onClick = onFocus)
-                .padding(horizontal = LenslySpacing.sm, vertical = LenslySpacing.sm),
-            contentAlignment = Alignment.CenterStart,
+                .heightIn(min = 40.dp)
+                .clip(LenslyPillShape)
+                .border(1.dp, palette.hairline, LenslyPillShape)
+                .padding(horizontal = 14.dp, vertical = LenslySpacing.xxs),
+            contentAlignment = Alignment.Center,
         ) {
-            when {
-                value.isNotEmpty() -> Text(
-                    text = if (focused) "${value}_" else value,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                else -> Text(
-                    text = if (focused) "_" else placeholder,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(text = text, style = ClearText.label, color = palette.ink)
         }
     }
 }

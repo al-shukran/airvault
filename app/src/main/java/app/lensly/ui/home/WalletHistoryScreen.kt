@@ -1,9 +1,10 @@
 package app.lensly.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,14 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,13 +25,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.RecordRow
 import app.airvault.core.model.isSingleLinePrintable
@@ -57,32 +58,24 @@ import app.lensly.app.sign.recordChainOf
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.DetailTopBar
-import app.lensly.ui.components.EmptyState
 import app.lensly.ui.components.LenslyIcons
-import app.lensly.ui.components.LumioIsland
-import app.lensly.ui.components.rememberKeyHaptics
-import app.lensly.ui.profile.ProfileAvatar
-import app.lensly.ui.sign.FactRow
-import app.lensly.ui.sign.MonoText
-import app.lensly.ui.sign.MutedText
+import app.lensly.ui.profile.swatch
 import app.lensly.ui.sign.ChainNetworkLogo
 import app.lensly.ui.sign.ReviewAddress
 import app.lensly.ui.sign.ReviewField
 import app.airvault.chains.bitcoin.signer.btcText
 import app.airvault.chains.bitcoin.signer.tenthsText
 import app.lensly.ui.sign.groupHex
-import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.LocalLumenPalette
-import app.lensly.ui.theme.LocalMonoFamily
-import app.lensly.ui.wallet.DisplayText
-import app.lensly.ui.wallet.WalletEyebrow
-import app.lensly.ui.wallet.WalletScaffold
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.lenslyClearPalette
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-
 
 private const val EMPTY_BODY =
     "Each request you review on this wallet is listed here, with what you decided. The list stays on this device."
@@ -109,24 +102,27 @@ fun WalletHistoryScreen(
     accounts: Map<String, InternalAccount> = emptyMap(),
     onOpenAddress: ((String, ChainId) -> Unit)? = null,
 ) {
-    val haptics = rememberKeyHaptics()
     var open by remember { mutableStateOf<ReviewRecord?>(null) }
-    WalletScaffold(
-        modifier = modifier,
-        scrollable = false,
-        topBar = { DetailTopBar(title = "History", onBack = onBack) },
-    ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
-        DisplayText(text = walletName.uppercase(), fontSize = 40.sp)
-        Spacer(Modifier.height(LenslySpacing.sm))
-        if (records.isEmpty()) {
-            EmptyState(icon = LenslyIcons.History, title = "No Reviews Yet", body = EMPTY_BODY)
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                records.groupBy { dayOf(it.atMs) }.forEach { (day, dayRecords) ->
-                    item(key = day.toString()) { DayHeader(day) }
-                    items(dayRecords) { record ->
-                        HistoryRow(record = record, networks = networks, onClick = { open = record })
+    LenslyClearTheme {
+        ClearScreen(
+            modifier = modifier,
+            topBar = { DetailTopBar(title = "History", onBack = onBack) },
+        ) {
+            Text(
+                text = walletName.uppercase(),
+                style = if (isLargeText()) ClearText.titleL else ClearText.titleXL,
+                color = lenslyClearPalette().ink,
+                modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs),
+            )
+            if (records.isEmpty()) {
+                ClearEmpty(title = "No Reviews Yet", body = EMPTY_BODY)
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    records.groupBy { dayOf(it.atMs) }.forEach { (day, dayRecords) ->
+                        item(key = day.toString()) { DayHeader(day) }
+                        itemsIndexed(dayRecords) { index, record ->
+                            HistoryRow(record = record, networks = networks, onClick = { open = record }, first = index == 0)
+                        }
                     }
                 }
             }
@@ -146,15 +142,39 @@ fun WalletHistoryScreen(
 
 @Composable
 internal fun DayHeader(day: LocalDate) {
-    WalletEyebrow(
-        text = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
-        modifier = Modifier.padding(top = LenslySpacing.md, bottom = LenslySpacing.xs),
-    )
+    ClearSection(title = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+}
+
+/** What a list with no record says, centred under the heading: a mark, a title and a line. */
+@Composable
+internal fun ClearEmpty(title: String, body: String) {
+    val palette = lenslyClearPalette()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 48.dp, bottom = ClearAirSpacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(imageVector = HomeIcons.History, contentDescription = null, tint = palette.ink2, modifier = Modifier.size(32.dp))
+        Text(
+            text = title,
+            style = ClearText.titleL,
+            color = palette.ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = ClearAirSpacing.md).semantics { heading() },
+        )
+        Text(
+            text = body,
+            style = ClearAirType.body.fullLine(),
+            color = palette.ink2,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
+        )
+    }
 }
 
 /**
- * One record: its outcome, its logo, what the request did with its amount, and the time. A row on the all-wallet Activity
- * screen also names its wallet, through [walletName], with that wallet's Visual Identity, through [walletIdentity].
+ * One record: its outcome, its logo, what the request did, and the time, with its amount at the end of the row, or under it at large text. A
+ * row on the all-wallet Activity screen also names its wallet, through [walletName], after a dot in that wallet's colour, through
+ * [walletIdentity]. The [first] row of a day has no hairline above it.
  */
 @Composable
 internal fun HistoryRow(
@@ -163,68 +183,47 @@ internal fun HistoryRow(
     onClick: () -> Unit,
     walletName: String? = null,
     walletIdentity: VisualIdentity? = null,
+    first: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = LenslySpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = outcomeIcon(record.outcome),
-            contentDescription = outcomeLabel(record.outcome),
-            tint = outcomeTint(record.outcome),
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(LenslySpacing.sm))
-        ChainNetworkLogo(chain = recordChainOf(record), networkName = record.networkName, networks = networks, size = 24.dp)
-        Spacer(Modifier.width(LenslySpacing.sm))
+    val palette = lenslyClearPalette()
+    val (markIcon, markTint) = outcomeMark(record.outcome)
+    val amount = shownAmount(record)
+    val large = isLargeText()
+    val amountText: @Composable () -> Unit = {
+        if (amount != null) Text(text = amount, style = ClearAirType.rowValue.fullLine(), color = palette.ink, softWrap = !large, maxLines = if (large) Int.MAX_VALUE else 1)
+    }
+    ClearRow(first = first, onClick = onClick) {
+        Box(modifier = Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            Icon(imageVector = markIcon, contentDescription = outcomeLabel(record.outcome), tint = markTint, modifier = Modifier.size(20.dp))
+        }
+        ChainNetworkLogo(chain = recordChainOf(record), networkName = record.networkName, networks = networks, size = 18.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = record.function ?: record.refusal ?: requestLabel(record),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = ClearText.rowTitle,
+                color = palette.ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (walletName == null) {
-                Text(
-                    text = timeOf(record.atMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(text = timeOf(record.atMs), style = ClearText.caption, color = palette.ink2)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    walletIdentity?.let { identity ->
-                        ProfileAvatar(identity = identity, size = 14.dp)
-                        Spacer(Modifier.width(LenslySpacing.xxs))
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    walletIdentity?.let { identity -> Box(Modifier.size(10.dp).clip(CircleShape).background(identity.colour.swatch())) }
                     Text(
                         text = walletName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = ClearText.caption,
+                        color = palette.ink2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(LenslySpacing.xxs))
-                    Text(
-                        text = "· ${timeOf(record.atMs)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text(text = "· ${timeOf(record.atMs)}", style = ClearText.caption, color = palette.ink2, softWrap = false)
                 }
             }
+            if (large) amountText()
         }
-        shownAmount(record)?.let { amount ->
-            Spacer(Modifier.width(LenslySpacing.sm))
-            Text(
-                text = amount,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.End,
-            )
-        }
+        if (!large) amountText()
     }
 }
 
@@ -242,82 +241,127 @@ internal fun HistoryDetailSheet(
     onDismiss: () -> Unit,
     onOpenAddress: ((String, ChainId) -> Unit)? = null,
 ) {
+    ClearSheet(onDismiss = onDismiss) {
+        HistoryDetailContent(record, networks, addressBook, accounts, onDismiss, onOpenAddress)
+    }
+}
+
+/** What the record sheet holds: the outcome, then every fact of [record]. A screenshot test draws it in place of the sheet window. */
+@Composable
+internal fun HistoryDetailContent(
+    record: ReviewRecord,
+    networks: List<NetworkEntry>,
+    addressBook: List<AddressBookEntry>,
+    accounts: Map<String, InternalAccount>,
+    onDismiss: () -> Unit,
+    onOpenAddress: ((String, ChainId) -> Unit)?,
+) {
     val chain = recordChainOf(record)
     val open = tapOf(chain, onOpenAddress, onDismiss)
     // Each address of the record shows the logo of the network the record names, as its row does.
     val logo: @Composable () -> Unit = { ChainNetworkLogo(chain = chain, networkName = record.networkName, networks = networks, size = 16.dp) }
-    OptionsSheet(onDismiss = onDismiss, scrollable = true) {
+    Column {
         OutcomeHero(record)
-        Spacer(Modifier.height(LenslySpacing.lg))
-        LumioIsland {
-            Column(modifier = Modifier.padding(horizontal = LenslySpacing.md)) {
-                FactRow("Network") { FactText(networkLine(record)) }
-                record.address?.let { address ->
-                    AddressFact(
-                        label = if (record.accountIndex == null) "Account" else "Account ${record.accountIndex}",
-                        value = address,
-                        chain = chain,
-                        book = addressBook,
-                        accounts = accounts,
-                        open = open,
-                        logo = logo,
-                    )
-                }
-                FactRow("Kind") { FactText(kindLabel(record.kind)) }
-                record.bitcoin?.let { facts -> BitcoinFacts(record, facts, addressBook, accounts, open, logo) }
-                record.function?.let { function -> FactRow("Function") { FactText(function) } }
-                record.to?.let { to ->
-                    AddressFact(label = "To", value = to, chain = chain, book = addressBook, accounts = accounts, open = open, logo = logo)
-                }
-                shownAmount(record)?.let { amount -> FactRow("Amount") { MonoText(amount) } }
-                record.tokenContract?.let { contract ->
-                    AddressFact(
-                        label = "Token Contract",
-                        value = contract,
-                        chain = chain,
-                        book = addressBook,
-                        accounts = accounts,
-                        open = open,
-                        logo = logo,
-                    )
-                }
-                if (record.fee.isNotEmpty()) FactRow("Fee") { LabelledRows(record.fee, chain, addressBook, accounts, open, logo) }
-                if (record.params.isNotEmpty()) FactRow("Details") { LabelledRows(record.params, chain, addressBook, accounts, open, logo) }
-                record.origin?.let { origin -> FactRow("Claimed by Request (Not Verified)") { FactText(historyOrigin(origin)) } }
-                record.refusal?.let { reason -> FactRow("Refusal Reason") { FactText(reason) } }
-                FactRow("Sign Data Hash (SHA-256)") { MonoText(groupHex(record.dataHash)) }
+        Column(modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.md)) {
+            RecordField("Network") { FactText(networkLine(record)) }
+            record.address?.let { address ->
+                AddressFact(
+                    label = if (record.accountIndex == null) "Account" else "Account ${record.accountIndex}",
+                    value = address,
+                    chain = chain,
+                    book = addressBook,
+                    accounts = accounts,
+                    open = open,
+                    logo = logo,
+                )
             }
+            RecordField("Kind") { FactText(kindLabel(record.kind)) }
+            record.bitcoin?.let { facts -> BitcoinFacts(record, facts, addressBook, accounts, open, logo) }
+            record.function?.let { function -> RecordField("Function") { FactText(function) } }
+            record.to?.let { to ->
+                AddressFact(label = "To", value = to, chain = chain, book = addressBook, accounts = accounts, open = open, logo = logo)
+            }
+            shownAmount(record)?.let { amount -> RecordField("Amount") { RecordMono(amount) } }
+            record.tokenContract?.let { contract ->
+                AddressFact(
+                    label = "Token Contract",
+                    value = contract,
+                    chain = chain,
+                    book = addressBook,
+                    accounts = accounts,
+                    open = open,
+                    logo = logo,
+                )
+            }
+            if (record.fee.isNotEmpty()) RecordField("Fee") { LabelledRows(record.fee, chain, addressBook, accounts, open, logo) }
+            if (record.params.isNotEmpty()) RecordField("Details") { LabelledRows(record.params, chain, addressBook, accounts, open, logo) }
+            record.origin?.let { origin -> RecordField("Claimed by Request (Not Verified)") { FactText(historyOrigin(origin)) } }
+            record.refusal?.let { reason -> RecordField("Refusal Reason") { FactText(reason) } }
+            RecordField("Sign Data Hash (SHA-256)") { Text(text = groupHex(record.dataHash), style = ClearText.address, color = lenslyClearPalette().ink) }
         }
     }
 }
 
-/** The outcome of a record as the sheet hero: its icon in a 56 dp disc, its label, and when it was made. */
+/**
+ * The outcome of a record as the head of the sheet: its mark in a 48 dp raised disc, its label in the outcome's colour, and when it was made,
+ * centred.
+ */
 @Composable
 private fun OutcomeHero(record: ReviewRecord) {
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = outcomeIcon(record.outcome),
-                contentDescription = null,
-                tint = outcomeTint(record.outcome),
-                modifier = Modifier.size(28.dp),
-            )
+    val palette = lenslyClearPalette()
+    val (markIcon, markTint) = outcomeMark(record.outcome)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xxs, bottom = ClearAirSpacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(modifier = Modifier.size(48.dp).clip(CircleShape).background(palette.raised), contentAlignment = Alignment.Center) {
+            Icon(imageVector = markIcon, contentDescription = null, tint = markTint, modifier = Modifier.size(24.dp))
         }
-        Spacer(Modifier.height(LenslySpacing.sm))
         Text(
             text = outcomeLabel(record.outcome),
-            style = MaterialTheme.typography.titleLarge,
-            color = outcomeTint(record.outcome),
+            style = ClearText.titleL,
+            color = markTint,
+            modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
-        Spacer(Modifier.height(LenslySpacing.xxs))
-        MutedText(dateTimeOf(record.atMs))
+        Text(text = dateTimeOf(record.atMs), style = ClearText.caption, color = palette.ink2)
     }
+}
+
+/**
+ * One labelled block of the record sheet: its [label] in the eyebrow style, then its [content], with a hairline under it. The block is 10 dp
+ * from the lines above and below.
+ */
+@Composable
+private fun RecordField(label: String, content: @Composable ColumnScope.() -> Unit) {
+    val palette = lenslyClearPalette()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(palette.hairline, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx())) }
+            .padding(vertical = 10.dp),
+    ) {
+        // The label is drawn in capitals and read as written, so a screen reader and a test find the words of the record.
+        Text(
+            text = label.uppercase(),
+            style = ClearText.eyebrow,
+            color = palette.ink2,
+            modifier = Modifier.semantics { text = AnnotatedString(label) },
+        )
+        Spacer(Modifier.height(ClearAirSpacing.xxs / 2))
+        content()
+    }
+}
+
+/** A value of the record in the monospace face, so each character can be compared by eye. */
+@Composable
+private fun RecordMono(text: String) {
+    Text(text = text, style = ClearAirType.rowValue.fullLine(), color = lenslyClearPalette().ink, modifier = Modifier.fillMaxWidth())
+}
+
+/** A note under a value, in the secondary colour. */
+@Composable
+private fun RecordMuted(text: String) {
+    Text(text = text, style = ClearText.caption, color = lenslyClearPalette().ink2)
 }
 
 /**
@@ -350,7 +394,7 @@ private fun AddressFact(
     open: ((String) -> Unit)?,
     logo: @Composable () -> Unit,
 ) {
-    FactRow(label) {
+    RecordField(label) {
         if (chain != null) {
             AddressBlock(address = value, chain = chain, book = book, accounts = accounts, open = open, logo = logo)
         } else {
@@ -383,7 +427,7 @@ private fun AddressBlock(
 
 @Composable
 private fun FactText(text: String) {
-    Text(text = text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    Text(text = text, style = ClearAirType.body.fullLine(), color = lenslyClearPalette().ink)
 }
 
 /**
@@ -408,32 +452,32 @@ private fun BitcoinFacts(
     open: ((String) -> Unit)?,
     logo: @Composable () -> Unit,
 ) {
-    record.accountIndex?.let { index -> FactRow("Account $index") { FactText(facts.scriptType) } }
+    record.accountIndex?.let { index -> RecordField("Account $index") { FactText(facts.scriptType) } }
     facts.outputs.forEachIndexed { index, output ->
-        FactRow("Output $index") {
+        RecordField("Output $index") {
             val address = output.address
             if (address != null) {
                 AddressBlock(address = address, chain = BITCOIN_FAMILY, book = book, accounts = accounts, open = open, logo = logo)
             } else {
-                MutedText("No address. The script is not paid to an address.")
+                RecordMuted("No address. The script is not paid to an address.")
                 ReviewField(label = "Script", value = output.script.orEmpty(), logo = logo, isAddress = false)
             }
-            MonoText(btcText(output.amountSats))
+            RecordMono(btcText(output.amountSats))
             if (output.isOwnChange) {
                 // The change goes to the account that signed, named the way every other own account is: "Your change · <name>".
-                MutedText(changeLine(accounts[addressKeyOf(facts.accountAddress)]))
+                RecordMuted(changeLine(accounts[addressKeyOf(facts.accountAddress)]))
             }
         }
     }
-    if (facts.outputsNotKept > 0) FactRow("More") { FactText("${facts.outputsNotKept} outputs not kept") }
-    FactRow("Fee") {
-        MonoText(facts.feeSats?.let { "$it sat (${btcText(it)})" } ?: "Unknown")
+    if (facts.outputsNotKept > 0) RecordField("More") { FactText("${facts.outputsNotKept} outputs not kept") }
+    RecordField("Fee") {
+        RecordMono(facts.feeSats?.let { "$it sat (${btcText(it)})" } ?: "Unknown")
     }
-    FactRow("Fee Rate") {
-        MonoText(feeRateText(facts.feeRateTenths))
+    RecordField("Fee Rate") {
+        RecordMono(feeRateText(facts.feeRateTenths))
     }
     facts.notices.forEach { notice ->
-        FactRow(if (notice.level == NoticeLevel.BLOCK) "Blocked" else "Warning") { FactText(notice.text) }
+        RecordField(if (notice.level == NoticeLevel.BLOCK) "Blocked" else "Warning") { FactText(notice.text) }
     }
 }
 
@@ -453,30 +497,25 @@ private fun LabelledRows(
     open: ((String) -> Unit)?,
     logo: @Composable () -> Unit,
 ) {
-    rows.forEachIndexed { index, row ->
-        if (index > 0) Spacer(Modifier.height(LenslySpacing.sm))
-        MutedText(row.label)
+    rows.forEach { row ->
+        Text(text = row.label, style = ClearText.small, color = lenslyClearPalette().ink2, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
         if (row.isAddress && chain != null) {
             AddressBlock(address = row.text, chain = chain, book = book, accounts = accounts, open = open, logo = logo)
         } else {
-            MonoText(row.text)
+            RecordMono(row.text)
         }
     }
 }
 
-/** The icon of an outcome, shared with the Home activity rows. */
-internal fun outcomeIcon(outcome: ReviewOutcome): ImageVector = when (outcome) {
-    ReviewOutcome.SIGNED -> Icons.Filled.Check
-    ReviewOutcome.REFUSED -> Icons.Filled.Warning
-    ReviewOutcome.CANCELLED -> Icons.Filled.Close
-}
-
-/** The colour of an outcome, shared with the Home activity rows. */
+/** The mark of an outcome and its colour: a tick in the gain colour, a triangle in the refusal colour, a cross in the secondary colour. */
 @Composable
-internal fun outcomeTint(outcome: ReviewOutcome): Color = when (outcome) {
-    ReviewOutcome.SIGNED -> LocalLumenPalette.current.positive
-    ReviewOutcome.REFUSED -> MaterialTheme.colorScheme.error
-    ReviewOutcome.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
+internal fun outcomeMark(outcome: ReviewOutcome): Pair<ImageVector, Color> {
+    val palette = lenslyClearPalette()
+    return when (outcome) {
+        ReviewOutcome.SIGNED -> LenslyIcons.ClearCheck to palette.gain
+        ReviewOutcome.REFUSED -> LenslyIcons.ClearWarning to palette.rose
+        ReviewOutcome.CANCELLED -> LenslyIcons.ClearCross to palette.ink2
+    }
 }
 
 /** The word for an outcome, shared with the Home activity rows. */

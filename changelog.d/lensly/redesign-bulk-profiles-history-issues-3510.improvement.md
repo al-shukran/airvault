@@ -1,0 +1,1 @@
+Bulk Generate, the account and wallet profiles, Activity, History and the record sheet take the new Lensly look: hairline rows on the page colour, outlined fields, ink capsules and the outline marks for signed, refused and cancelled reviews.
