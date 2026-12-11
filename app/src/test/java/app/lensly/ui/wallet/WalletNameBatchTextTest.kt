@@ -20,7 +20,7 @@ class WalletNameBatchTextTest {
     @get:Rule
     val compose = createComposeRule()
 
-    // ScreenHeadline shows its text in capitals, so the headline is matched as "Name Them" and "Name It".
+    // FlowTitle shows its text as written, so the headline is matched as "Name Them" and "Name It".
     @Test
     fun severalAccountsRenamedAtOnceShowThePluralHeadlineAndLine() {
         showNameScreen(batch = true)

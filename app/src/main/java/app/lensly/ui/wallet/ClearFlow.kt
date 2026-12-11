@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.LenslyCheckbox
@@ -85,11 +89,13 @@ internal fun FlowSteps(count: Int, filled: Int, barHeight: Dp, gap: Dp, modifier
 internal fun FlowOutlineButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = lenslyClearPalette()
     val shape = RoundedCornerShape(percent = 50)
+    val haptics = rememberKeyHaptics()
     Box(
         modifier = modifier
             .heightIn(min = 40.dp)
             .clip(shape)
             .border(1.dp, palette.hairline, shape)
+            .tapHaptic(haptics)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
@@ -134,4 +140,14 @@ internal fun FlowPanel(modifier: Modifier = Modifier, content: @Composable Colum
 internal fun CopiedCheck(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: String) {
     val haptics = rememberKeyHaptics()
     LenslyCheckbox(label = label, checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.tapHaptic(haptics))
+}
+
+/** The width of the widest of [texts] in [style] at the current text size, measured once for each style and text size. */
+@Composable
+internal fun widestTextWidth(texts: List<String>, style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    return remember(measurer, texts, style, density) {
+        with(density) { texts.maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }.toDp() }
+    }
 }

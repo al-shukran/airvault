@@ -1,6 +1,7 @@
 package app.lensly.ui.wallet
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -16,7 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.BannerTone
@@ -31,7 +33,7 @@ import app.lensly.ui.theme.lenslyClearPalette
 /** Words per row of the grid. The grid reads left to right, then down. */
 private const val GRID_COLUMNS = 2
 
-/** From this font scale the words take one column, so no word is cut. */
+/** From this font scale the words take one column, as the approved design asks. Below it they also take one when two would cut a word. */
 private const val ONE_COLUMN_FROM_FONT_SCALE = 1.5f
 
 /**
@@ -73,8 +75,8 @@ fun MnemonicDisplayScreen(
 }
 
 @Composable
-private fun WordGrid(words: List<String>) {
-    val columns = if (LocalDensity.current.fontScale >= ONE_COLUMN_FROM_FONT_SCALE) 1 else GRID_COLUMNS
+private fun WordGrid(words: List<String>) = BoxWithConstraints {
+    val columns = wordColumns(maxWidth)
     Column {
         words.chunked(columns).forEachIndexed { rowIndex, row ->
             Row(
@@ -111,17 +113,17 @@ private fun WordCell(
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = CELL_HEIGHT).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(NUMBER_GAP),
         ) {
             Text(
                 text = "%02d".format(number),
                 modifier = Modifier.widthIn(min = NUMBER_WIDTH),
-                style = ClearAirType.caption.copy(fontFamily = LocalMonoFamily.current),
+                style = numberStyle(),
                 color = palette.ink2,
             )
             Text(
                 text = word,
-                style = ClearAirType.address.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp, letterSpacing = 0.sp),
+                style = wordStyle(),
                 color = palette.ink,
                 maxLines = 1,
             )
@@ -130,6 +132,26 @@ private fun WordCell(
     }
 }
 
+/**
+ * How many words fit a row of [width]: [GRID_COLUMNS], or one from [ONE_COLUMN_FROM_FONT_SCALE] or when the widest word of the BIP39 list
+ * would not fit a cell of that row at the current text size.
+ */
+@Composable
+private fun wordColumns(width: Dp): Int {
+    val number = maxOf(NUMBER_WIDTH, widestTextWidth(listOf("24"), numberStyle()))
+    val cell = number + NUMBER_GAP + widestTextWidth(Bip39Wordlist.words, wordStyle())
+    val large = LocalDensity.current.fontScale >= ONE_COLUMN_FROM_FONT_SCALE
+    return if (!large && cell * GRID_COLUMNS + COLUMN_GAP * (GRID_COLUMNS - 1) <= width) GRID_COLUMNS else 1
+}
+
+/** The number of a word: the caption role in mono. */
+@Composable
+private fun numberStyle(): TextStyle = ClearAirType.caption.copy(fontFamily = LocalMonoFamily.current)
+
+/** A recovery word: the address face at 15 sp, in weight 500. */
+private fun wordStyle(): TextStyle = ClearAirType.address.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp, letterSpacing = 0.sp)
+
 private val CELL_HEIGHT = 40.dp
 private val COLUMN_GAP = 16.dp
 private val NUMBER_WIDTH = 18.dp
+private val NUMBER_GAP = 10.dp

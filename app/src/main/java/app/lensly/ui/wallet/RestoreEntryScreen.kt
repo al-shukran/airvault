@@ -78,6 +78,11 @@ private val SLOT_PADDING = 12.dp
 private val FIELD_HEIGHT = 52.dp
 private val SUGGESTION_HEIGHT = 56.dp
 private const val SUGGESTION_COLUMNS = 4
+private val SUGGESTION_GAP = 8.dp
+private val SUGGESTION_PADDING = 4.dp
+
+/** From this font scale the suggestions take two columns, as the approved design asks. */
+private const val TWO_SUGGESTION_COLUMNS_FROM_FONT_SCALE = 1.5f
 
 /** The help line under the word field, with the 4 dp above it. Its slot keeps its height when empty, so the word list does not move. */
 private val HELP_SLOT_HEIGHT = 22.dp
@@ -247,41 +252,58 @@ private fun PrefixField(prefix: String, placeholder: String, invalid: Boolean, f
     }
 }
 
-/** Suggestion pills above the keyboard, in four equal columns. The row keeps its height when empty, so the keyboard does not move. */
+/**
+ * Suggestion pills above the keyboard, in equal columns: four, two from [TWO_SUGGESTION_COLUMNS_FROM_FONT_SCALE], and fewer when the widest
+ * BIP39 word would not fit a pill, so a row wraps instead of cutting a word. The row keeps its height when empty, so the keyboard does not move.
+ */
 @Composable
 private fun SuggestionRow(
     suggestions: List<String>,
     onPick: (String) -> Unit,
 ) {
     val palette = lenslyClearPalette()
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = SUGGESTION_HEIGHT)
             .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        repeat(SUGGESTION_COLUMNS) { column ->
-            val word = suggestions.getOrNull(column)
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                if (word != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = SLOT_HEIGHT)
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(palette.raised)
-                            .clickable(role = Role.Button) { onPick(word) }
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = word, style = ClearAirType.label, color = palette.ink, maxLines = 1)
+        val columns = suggestionColumns(maxWidth)
+        Column(verticalArrangement = Arrangement.spacedBy(SUGGESTION_GAP)) {
+            suggestions.chunked(columns).forEach { row ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SUGGESTION_GAP)) {
+                    repeat(columns) { column ->
+                        val word = row.getOrNull(column)
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            if (word != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = SLOT_HEIGHT)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(palette.raised)
+                                        .clickable(role = Role.Button) { onPick(word) }
+                                        .padding(horizontal = SUGGESTION_PADDING),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(text = word, style = ClearAirType.label, color = palette.ink, maxLines = 1)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** How many suggestion pills fit a row of [width]: [SUGGESTION_COLUMNS], two at large text, halved until the widest BIP39 word fits a pill. */
+@Composable
+private fun suggestionColumns(width: Dp): Int {
+    val pill = widestTextWidth(Bip39Wordlist.words, ClearAirType.label) + SUGGESTION_PADDING * 2
+    val most = if (LocalDensity.current.fontScale >= TWO_SUGGESTION_COLUMNS_FROM_FONT_SCALE) 2 else SUGGESTION_COLUMNS
+    return generateSequence(most) { it / 2 }.takeWhile { it >= 1 }.firstOrNull { pill * it + SUGGESTION_GAP * (it - 1) <= width } ?: 1
 }
 
 /**

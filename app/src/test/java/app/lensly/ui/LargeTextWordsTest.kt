@@ -22,6 +22,7 @@ import app.lensly.ui.settings.ChangePasswordScreen
 import app.lensly.ui.settings.ChangePasswordState
 import app.lensly.ui.settings.ChangeStep
 import app.lensly.ui.theme.LumenTheme
+import app.lensly.ui.wallet.MnemonicDisplayScreen
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.RestoreEntryScreen
 import app.lensly.ui.wallet.RestoreState
@@ -38,7 +39,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The Lensly screens of #3524 at 200% text on a 360 dp phone: no word is cut, and the Set Duress Password keyboard stays on screen. A
+ * The Lensly screens of #3524 at 200% text on a 360 dp phone (and the recovery words and restore suggestions of #3506 in a narrow window too):
+ * no word is cut, and the Set Duress Password keyboard stays on screen. A
  * text is cut when a line is ellipsized, when its lines overflow the height it was given, or when a line ends inside a word.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -63,6 +65,41 @@ class LargeTextWordsTest {
         }
         LONG_WORDS.forEach { word -> nodes(word).forEach(::assertShownWhole) }
         (1..24).forEach { number -> nodes("%02d".format(number)).forEach(::assertShownWhole) }
+    }
+
+    @Test
+    fun theRestoreSuggestionsShowEveryWordWhole() = restoreSuggestions()
+
+    /** A narrow window below font scale 1.5: the suggestions still take only as many columns as their widest word allows. */
+    @Test
+    @Config(qualifiers = "w260dp-h800dp-port-420dpi")
+    fun theRestoreSuggestionsShowEveryWordWholeInANarrowWindow() = restoreSuggestions(fontScale = 1.3f)
+
+    @Test
+    fun theRecoveryWordsShowEveryWordWhole() = recoveryWords()
+
+    /** A narrow window below font scale 1.5: the words take one column when two would cut the widest word. */
+    @Test
+    @Config(qualifiers = "w260dp-h800dp-port-420dpi")
+    fun theRecoveryWordsShowEveryWordWholeInANarrowWindow() = recoveryWords(fontScale = 1.3f)
+
+    private fun restoreSuggestions(fontScale: Float = 2f) {
+        show(fontScale) {
+            RestoreEntryScreen(
+                state = RestoreState(prefix = "mu", suggestions = SUGGESTIONS),
+                onKey = {},
+                onBackspace = {},
+                onPickSuggestion = {},
+                onEditWord = {},
+                onSubmit = {},
+            )
+        }
+        SUGGESTIONS.forEach { word -> nodes(word).forEach(::assertShownWhole) }
+    }
+
+    private fun recoveryWords(fontScale: Float = 2f) {
+        show(fontScale) { MnemonicDisplayScreen(words = LONG_WORDS + LONG_WORDS, onWrittenDown = {}) }
+        LONG_WORDS.forEach { word -> nodes(word).forEach(::assertShownWhole) }
     }
 
     @Test
@@ -134,9 +171,9 @@ class LargeTextWordsTest {
         nodes("New Password", ignoreCase = true).forEach(::assertShownWhole)
     }
 
-    private fun show(content: @Composable () -> Unit) {
+    private fun show(fontScale: Float = 2f, content: @Composable () -> Unit) {
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale)) {
                 LumenTheme { content() }
             }
         }
@@ -157,6 +194,9 @@ class LargeTextWordsTest {
             "abandon", "whatever", "mushroom", "withdraw", "umbrella", "multiply",
             "wrestle", "hamster", "mammal", "maximum", "network", "however",
         )
+
+        /** Four BIP39 words that start with "mu", the longest of them 8 letters. */
+        val SUGGESTIONS = listOf("multiply", "mushroom", "muscle", "museum")
 
         val DELETE_WALLET = ShredCopy(
             title = "Delete Wallet",
