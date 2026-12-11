@@ -2,7 +2,9 @@ package app.lumio
 
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
+import app.lensly.core.vault.BLOB_VERSION
 import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FailureCapResult
 import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
@@ -18,6 +20,8 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.photoMarkHookForTesting
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
+import app.lumio.data.config.TransactionSettings
+import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.firstrun.NewPasswordProblem
@@ -100,6 +104,68 @@ class DuressPasswordTest {
         assertEquals(emptyList(), PairedWallets.list(decoy), "The decoy holds no paired wallet.")
         assertEquals(emptySet(), FinishSetupStore.read(decoy).done, "The decoy starts with nothing ticked.")
         decoy.close()
+    }
+
+    // The setup writes the decoy's transaction settings, which a promotion keeps when they cannot be read (#3572): a finished setup reads the defaults.
+    @Test
+    fun theDecoyOfAFinishedSetupReadsTheDefaultTransactionSettings() = runBlocking {
+        create()
+        TransactionSettingsStore.write(gate.openSession()!!, TransactionSettings(hideSpam = false, lastChanceSeconds = 300))
+
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
+        gate.lock()
+
+        val promoted = unlocked(unlockAfterDelay(DURESS))
+        try {
+            assertEquals(TransactionSettings(), TransactionSettingsStore.read(promoted))
+        } finally {
+            vault.awaitCleanup()
+            promoted.close()
+        }
+    }
+
+    // #3572: the claim of a promotion gives a deleted transaction-settings record a file, which read as never saved, so the pause fell to 60 s.
+    @Test
+    fun aTransactionSettingsRecordDeletedBeforeAPromotionReadsAsDamaged() = runBlocking {
+        create()
+        val file = setDuressKeepingTheDecoyRecordFile()
+        assertTrue(file.delete())
+
+        assertEquals(TransactionSettings.UNREADABLE, promotedTransactionSettings())
+        assertTrue(file.isFile, "the claim gives the record a file")
+    }
+
+    // #3572: a kill before the setup wrote the decoy's records leaves the spare's random bytes, which the claim reset to never saved.
+    @Test
+    fun aTransactionSettingsRecordThatAKillLeftUnwrittenReadsAsDamagedAfterAPromotion() = runBlocking {
+        create()
+        val file = setDuressKeepingTheDecoyRecordFile()
+        file.writeBytes(ByteArray(file.length().toInt()).also { java.security.SecureRandom().nextBytes(it); it[0] = BLOB_VERSION })
+
+        assertEquals(TransactionSettings.UNREADABLE, promotedTransactionSettings())
+    }
+
+    /** Sets [DURESS] with Lumio's decoy steps, and gives the file of the decoy's transaction-settings record. */
+    private suspend fun setDuressKeepingTheDecoyRecordFile(): File {
+        lateinit var file: File
+        val result = gate.setDuress(gate.openSession()!!, DURESS.toCharArray(), ::populateDecoy) { decoy ->
+            fillDecoyRecords(decoy)
+            file = decoy.vaultRecordFileForTesting(TransactionSettingsStore.RECORD)
+        }
+        assertEquals(DuressResult.Enabled, result)
+        gate.lock()
+        return file
+    }
+
+    /** Unlocks with [DURESS], which promotes the decoy, and reads its transaction settings. */
+    private suspend fun promotedTransactionSettings(): TransactionSettings {
+        val promoted = unlocked(unlockAfterDelay(DURESS))
+        try {
+            return TransactionSettingsStore.read(promoted)
+        } finally {
+            vault.awaitCleanup()
+            promoted.close()
+        }
     }
 
     @Test
