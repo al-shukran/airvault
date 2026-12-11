@@ -133,6 +133,34 @@ object AlgorandSlot {
     }
 
     /**
+     * The opt-in of [account] to the asset [assetId] in the slot of the send whose broadcasts are [attempts] (#3465): a transfer of zero units of it
+     * from the account to itself, at [fee] in microAlgos. It is refused as [cancelOf] is, and as a new opt-in is ([AsaSend.optIn]): a balance that
+     * cannot pay the fee and the minimum balance raised by [ASSET_MIN_BALANCE] for the new asset.
+     */
+    fun optInOf(attempts: List<SendAttempt>, account: Account, funds: AlgorandFunds, assetId: ULong, fee: BigInteger): AsaSendPlan {
+        require(assetId > 0UL) { "An asset ID is more than 0." }
+        val slot = slotOf(attempts, account, funds, fee)
+        val txn = transferIn(slot, account, funds, account.signer, assetId, BigInteger.ZERO, fee)
+        val bytes = AlgoTxnEncoder.encodeAssetTransfer(txn)
+        requireNetworkFee(bytes, funds, fee)
+        require(funds.balance >= fee + funds.minimum + BigInteger.valueOf(ASSET_MIN_BALANCE)) { AsaSend.NOT_ENOUGH_ALGO }
+        return AsaSendPlan(
+            network = account.network,
+            signer = account.signer,
+            fromAddress = account.address,
+            accountIndex = account.accountIndex,
+            fingerprint = account.fingerprint,
+            toAddress = account.address,
+            assetId = assetId,
+            amount = BigInteger.ZERO,
+            fee = fee,
+            txn = txn,
+            txnBytes = bytes,
+            sendId = slot.sendId,
+        )
+    }
+
+    /**
      * Where each of [attempts], the broadcasts of one send, stands at the network's last round [round], by attempt index. [reads] says where one
      * transaction ID stands, as AlgorandSend.landing reads it. Throws IllegalArgumentException when the attempts do not share one send and one slot,
      * and IllegalStateException when more than one reads as confirmed, which one slot cannot hold; nothing is marked then.
