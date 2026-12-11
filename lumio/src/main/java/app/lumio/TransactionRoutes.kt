@@ -19,11 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
+import app.lensly.app.InternalAccount
 import app.lensly.app.VaultGate
 import app.lensly.app.addressBookEntryFor
 import app.lensly.app.canonicalAddressOn
 import app.lensly.app.chainOfAddress
-import app.lensly.app.isAddressLikeName
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.PickerStop
@@ -90,7 +90,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 detail = page.detail,
                 accountNames = page.accounts.plainNames(),
                 unnamedAccount = remember(page) { unnamedFaceOf(page.wallet, page.detail.tx.account) },
-                addressLikeNamed = remember(page) { page.accounts.filterValues { isAddressLikeName(it.displayName) }.keys },
+                addressLikeNamed = remember(page) { addressLikeNamedOf(page.accounts) },
                 book = page.book,
                 backLabel = navController.backLabel(),
                 showBalance = display.showAssets,
@@ -273,3 +273,6 @@ private fun openExplorer(context: Context, url: String) {
         Toast.makeText(context, "No browser is installed.", Toast.LENGTH_SHORT).show()
     }
 }
+
+/** The keys of the own [accounts] whose line on the transaction page says why their name is not shown: a dropped Display Name or Auto-Name ([nameDropped], #3442). */
+internal fun addressLikeNamedOf(accounts: Map<String, InternalAccount>): Set<String> = accounts.filterValues { it.nameDropped() }.keys

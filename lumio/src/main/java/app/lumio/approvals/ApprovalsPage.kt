@@ -12,7 +12,8 @@ data class ApprovalNetwork(val chainId: Long, val name: String, val tokens: Int,
 
 /**
  * One EVM account whose approvals are checked, as its header shows it: its wallet, its [name], its account number [index] (null for none) and its
- * [address]. [addressLikeName]: its [name] is the Auto-Name in place of a Display Name that looks like part of an address, so the header says why (#3386).
+ * [address]. [addressLikeName]: its [name] stands in for a Display Name, or an Auto-Name, that looks like part of an address, so the header says why
+ * (#3386, #3442).
  */
 data class ApprovalAccount(val walletId: String, val walletName: String, val name: String, val index: Int?, val address: String, val addressLikeName: Boolean = false)
 
