@@ -358,7 +358,8 @@ internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
 
 /**
  * The one banner for every warning a review holds. Its colour is the highest severity among its rows, and its title counts them. A
- * row's check sits inside that row, under its text. With no warnings it shows a quiet green line instead.
+ * row's check sits inside that row, under its text. With no warnings it shows a quiet green line instead; [ReviewScreen] leaves that line
+ * out when a note of the review has a lookalike that [shownLookalike] gives, even one on an address no row draws (#3521).
  */
 @Composable
 internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
@@ -554,7 +555,7 @@ internal fun AddressNoteLines(notes: AddressNotes?, modifier: Modifier = Modifie
             NoteText(NOT_IN_ADDRESS_BOOK)
             if (beforeSigning && notes?.internal == null) {
                 NoteText(FIRST_TIME_CHECK)
-                notes?.lookalike?.let { LookalikeWarning(it) }
+                notes?.shownLookalike()?.let { LookalikeWarning(it) }
             }
         } else {
             if (notes.internal != null) {
@@ -571,6 +572,12 @@ internal fun AddressNoteLines(notes: AddressNotes?, modifier: Modifier = Modifie
         }
     }
 }
+
+/**
+ * The saved entry an address of a review looks like, when [AddressNoteLines] shows its warning before signing: only an address in no
+ * Address Book entry and no account of this device gets one. Null otherwise. [ReviewScreen] reads the same rule to leave out the green line.
+ */
+internal fun AddressNotes.shownLookalike(): AddressBookEntry? = lookalike?.takeIf { entry == null && internal == null }
 
 /**
  * The warning of an address that is not saved but looks like [saved]: the same first and last 4 characters. It names the saved entry and
