@@ -64,8 +64,9 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
         var shown by remember { mutableStateOf(false) }
         var problem by remember { mutableStateOf<NewPasswordProblem?>(null) }
         var busy by remember { mutableStateOf(false) }
-        // Leaving while the vault is made would cancel the step half way, with a vault on disk and no session.
-        BackHandler(enabled = busy) {}
+        // Leaving while the vault is made would cancel the step half way, with a vault on disk and no session. busy is read at the press, not
+        // from the last composition, so a Back in the frame the work starts is held too.
+        BackHandler { if (!busy) navController.popBackStack() }
         FirstRunPasswordScreen(
             password = password,
             repeat = repeat,
@@ -143,8 +144,9 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
     var shown by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<NewPasswordProblem?>(null) }
     var busy by remember { mutableStateOf(false) }
-    // Leaving while the set runs would leave the owner not knowing whether the password took.
-    BackHandler(enabled = busy) {}
+    // Leaving while the set runs would leave the owner not knowing whether the password took. busy is read at the press, not from the last
+    // composition, so a Back in the frame the set starts is held too.
+    BackHandler { if (!busy) navController.popBackStack() }
     FirstRunPasswordScreen(
         password = password,
         repeat = repeat,

@@ -1,0 +1,1 @@
+Pressing Back or the lock icon while Change Password or Duress Password checks the current password or makes the change no longer leaves the page and drops the result: the change finishes and its result is shown afterwards. Pressing Back just as the first run's Create Password or Duress Password step starts its work no longer leaves the step.

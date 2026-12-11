@@ -1,0 +1,140 @@
+package app.lumio
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.performTextInput
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.navigation
+import androidx.navigation.compose.rememberNavController
+import app.lensly.app.testVaultGate
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.navigation.LenslyRoute
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.ui.firstrun.FirstRunPasswordCopy
+import app.lumio.ui.firstrun.FirstRunStep
+import app.lumio.ui.kit.lumioComposable
+import java.io.File
+import kotlin.test.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private const val STRONG = "Vk8#Rw2!Lq6Zn4Tp9Xb"
+
+/**
+ * Back on the first run's Create Password and Duress Password steps does nothing while the vault is made or the Duress Password is set, judged
+ * at the press, so a Back in the frame the work starts is held too. Once nothing runs, Back returns one step as before.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LumioApp::class)
+class FirstRunPasswordBackTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
+    private val gate by lazy { testVaultGate(vault) }
+    private lateinit var nav: NavHostController
+
+    @Test
+    fun backInTheFrameTheVaultIsMadeStaysAndTheOutcomeOpensTheNextStep() {
+        show(start = FirstRunStep.PrepareLensly, open = FirstRunStep.CreatePassword)
+        type(STRONG, STRONG)
+        val next = clickOf(FirstRunPasswordCopy.Create.button)
+        next()
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(FirstRunStep.CreatePassword.route, route(), "Back in the frame the vault is made does not leave")
+
+        awaitUntil { route() == FirstRunStep.Duress.route }
+        assertEquals(FirstRunStep.Duress.route, route(), "the made vault opens the next step")
+    }
+
+    @Test
+    fun backOnCreatePasswordWithNothingRunningReturnsOneStep() {
+        show(start = FirstRunStep.PrepareLensly, open = FirstRunStep.CreatePassword)
+
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertEquals(FirstRunStep.PrepareLensly.route, route())
+    }
+
+    @Test
+    fun backInTheFrameTheDuressSetStartsStaysAndBackLeavesAfterIt() {
+        show(start = FirstRunStep.Duress, open = FirstRunStep.DuressPassword)
+        // Passwords that do not match end the set with a problem on the page, so the step stays and shows it.
+        type(STRONG, STRONG + "x")
+        val create = clickOf(FirstRunPasswordCopy.Duress.button)
+        create()
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(FirstRunStep.DuressPassword.route, route(), "Back in the frame the set starts does not leave")
+        settle()
+        assertEquals(FirstRunStep.DuressPassword.route, route())
+
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertEquals(FirstRunStep.Duress.route, route(), "Back returns one step once the set has ended")
+    }
+
+    /** Opens [open] above [start] in the real first-run graph. */
+    private fun show(start: FirstRunStep, open: FirstRunStep) {
+        compose.setContent {
+            ClearAirTheme {
+                nav = rememberNavController()
+                NavHost(navController = nav, startDestination = LenslyRoute.HIDDEN) {
+                    navigation(startDestination = start.route, route = LenslyRoute.HIDDEN) {
+                        firstRunRoutes(nav, gate, PairDraft(), home = LumioRoute.HOME)
+                        lumioComposable(LumioRoute.HOME) { Text("Home") }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigate(open.route) }
+        compose.waitForIdle()
+        assertEquals(open.route, route())
+    }
+
+    private fun type(password: String, repeat: String) {
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput(password)
+        fields[1].performTextInput(repeat)
+        settle()
+    }
+
+    private fun clickOf(text: String): () -> Boolean =
+        checkNotNull(compose.onNode(hasText(text) and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+    private fun route(): String? = nav.currentBackStackEntry?.destination?.route
+
+    private fun settle() {
+        Snapshot.sendApplyNotifications()
+        compose.waitForIdle()
+    }
+
+    /** Idles the UI until [done] holds; gives up quietly after 10 s, so the assertion after it names the failure. */
+    private fun awaitUntil(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            settle()
+            if (done()) return
+            Thread.sleep(5)
+        }
+    }
+}

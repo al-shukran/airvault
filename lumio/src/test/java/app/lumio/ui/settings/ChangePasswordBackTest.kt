@@ -31,10 +31,11 @@ import org.robolectric.RobolectricTestRunner
 private const val HOME = "test-settings"
 private const val CHANGE = "test-change"
 private const val BACK = "Back to Settings"
+private const val LOCK = "Lock"
 
 /**
- * Back while Change Password or Duress Password checks the current password or makes the change does not leave the page, and the outcome is
- * shown or routed when it ends (#3593). Back works as before once the outcome is in.
+ * Back or the lock icon while Change Password or Duress Password checks the current password or makes the change does not leave the page, and
+ * the outcome is shown or routed when it ends (#3593). Back and the lock icon work as before once the outcome is in.
  */
 @RunWith(RobolectricTestRunner::class)
 class ChangePasswordBackTest {
@@ -60,6 +61,47 @@ class ChangePasswordBackTest {
     }
 
     @Test
+    fun systemBackInTheFrameTheChangeStartsStillRoutesItsOutcome() {
+        show { withContext(NonCancellable) { PasswordChange.Locked } }
+        fill()
+        val submit = clickOf(compose.onNode(hasText(PasswordFormCopy.Change.button) and hasClickAction()).fetchSemanticsNode().config)
+        submit()
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(CHANGE, route(), "system Back in the frame the change starts does not leave")
+        settle()
+
+        awaitUntil { routed.isNotEmpty() }
+        assertEquals(listOf("locked"), routed, "the outcome of the change is routed, not dropped by the system Back")
+    }
+
+    @Test
+    fun lockInTheFrameTheChangeStartsStillRoutesItsOutcome() {
+        show { withContext(NonCancellable) { PasswordChange.Locked } }
+        fill()
+        val submit = clickOf(compose.onNode(hasText(PasswordFormCopy.Change.button) and hasClickAction()).fetchSemanticsNode().config)
+        val lock = clickOf(compose.onNodeWithContentDescription(LOCK).fetchSemanticsNode().config)
+        submit()
+        lock()
+        settle()
+
+        awaitUntil { routed.isNotEmpty() }
+        assertEquals(listOf("locked"), routed, "the outcome of the change is routed, not dropped by the lock icon")
+    }
+
+    @Test
+    fun lockLocksOnceTheCheckHasEnded() {
+        show { PasswordChange.WrongCurrent }
+        fill()
+        compose.onNode(hasText(PasswordFormCopy.Change.button) and hasClickAction()).performClick()
+        awaitUntil { showing(WRONG_CURRENT_PASSWORD) }
+
+        compose.onNodeWithContentDescription(LOCK).performClick()
+        settle()
+        assertEquals(HOME, route(), "the lock icon leaves once the check has ended")
+        assertEquals(listOf("lock"), routed)
+    }
+
+    @Test
     fun backDuringTheChangeStillRoutesTheErase() {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -72,7 +114,7 @@ class ChangePasswordBackTest {
             }
         }
         fill()
-        submitAndPressAllBacks(started)
+        submitAndPressEveryExit(started)
 
         release.complete(Unit)
         awaitUntil { routed.isNotEmpty() }
@@ -91,7 +133,7 @@ class ChangePasswordBackTest {
             }
         }
         fill()
-        submitAndPressAllBacks(started)
+        submitAndPressEveryExit(started)
 
         release.complete(Unit)
         awaitUntil { showing(WRONG_CURRENT_PASSWORD) }
@@ -147,8 +189,8 @@ class ChangePasswordBackTest {
         fields[2].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
     }
 
-    /** Submits, waits until the work runs, then presses the system Back and the top-bar Back; neither leaves. */
-    private fun submitAndPressAllBacks(started: CompletableDeferred<Unit>) {
+    /** Submits, waits until the work runs, then presses the system Back, the top-bar Back and the lock icon; none leaves. */
+    private fun submitAndPressEveryExit(started: CompletableDeferred<Unit>) {
         compose.onNode(hasText(PasswordFormCopy.Change.button) and hasClickAction()).performClick()
         awaitUntil { started.isCompleted }
         settle()
@@ -158,6 +200,9 @@ class ChangePasswordBackTest {
         compose.onNodeWithContentDescription(BACK).performClick()
         settle()
         assertEquals(CHANGE, route(), "the top-bar Back does not leave while the work runs")
+        compose.onNodeWithContentDescription(LOCK).performClick()
+        settle()
+        assertEquals(CHANGE, route(), "the lock icon does not leave while the work runs")
         assertEquals(emptyList(), routed)
     }
 
