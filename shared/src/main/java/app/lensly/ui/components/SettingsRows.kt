@@ -1,5 +1,7 @@
 package app.lensly.ui.components
 
+import app.lensly.ui.theme.fullLine
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -124,19 +126,20 @@ fun SettingsRow(
     modifier: Modifier = Modifier,
     divided: Boolean = true,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
     SettingsItem(divided) {
-        ListRow(onClick = onClick, enabled = enabled, modifier = modifier) {
+        ListRow(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = rowPadding(clear), minHeight = rowMinHeight(clear)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = rowText(MaterialTheme.typography.titleMedium, clear),
                     color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
                 if (description != null) {
-                    Spacer(Modifier.height(LenslySpacing.xxs))
+                    Spacer(Modifier.height(if (clear) CLEAR_ROW_TEXT_GAP else LenslySpacing.xxs))
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = rowText(MaterialTheme.typography.bodyMedium, clear),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -221,6 +224,7 @@ fun ListRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(vertical = LenslySpacing.md),
+    minHeight: Dp = Dp.Unspecified,
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -245,6 +249,7 @@ fun ListRow(
             .then(modifier)
             .then(tapModifier)
             .then(if (enabled) Modifier else Modifier.alpha(DISABLED_ROW_ALPHA))
+            .heightIn(min = minHeight)
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -359,3 +364,13 @@ fun TextAction(
         Text(text = text)
     }
 }
+
+/** The room above and below the text of a settings row under LenslyClearTheme, and the least height of a row. */
+private val CLEAR_ROW_TEXT_GAP = 2.dp
+
+internal fun rowPadding(clear: Boolean): PaddingValues = if (clear) PaddingValues(vertical = 10.dp) else PaddingValues(vertical = LenslySpacing.md)
+
+internal fun rowMinHeight(clear: Boolean): Dp = if (clear) 62.dp else Dp.Unspecified
+
+/** The text of a settings row keeps its whole line box under LenslyClearTheme, so it sits centred in its row. */
+internal fun rowText(style: TextStyle, clear: Boolean): TextStyle = if (clear) style.fullLine() else style
