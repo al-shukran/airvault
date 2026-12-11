@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.isolated
+import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -65,6 +66,16 @@ internal fun presignedNext(signedAt: String?, low: Boolean): String = when {
     low -> EvmCancelCopy.LOW_NEXT
     signedAt != null -> "Lensly signed this cancel with your send at ${signedAt}. Lumio sends it the moment you tap."
     else -> EvmCancelCopy.NEXT
+}
+
+/**
+ * The line of a cancel review that names the send's [recipient]: "To <address in groups> · <name>", with "Not in address book" when nothing names it.
+ * When a name before [recipientName] looks like part of an address ([nameDropped], [app.lumio.nameDropped]), the line's first line says why (#3437); with
+ * no name left, the address stands alone, as the dropped name can be an Address Book entry's.
+ */
+internal fun cancelSendTo(recipient: String, recipientName: String?, nameDropped: Boolean): String {
+    val name = recipientName?.let(::isolated) ?: "Not in address book".takeUnless { nameDropped }
+    return withAddressLikeReason(listOfNotNull("To ${groupAddress(recipient)}", name).joinToString(" · "), nameDropped)
 }
 
 internal interface CancelCopy {
@@ -135,7 +146,7 @@ internal interface CancelCopy {
  * What the review, the code and the sent page of an EVM cancel say (frames cancel-eth, cancel-usdc, cancel-qr, csent-eth), as text. [amount] is the send's
  * amount with its symbol, and [token] the symbol of the token it moves, null for the native coin [native]. [attempt] is the number of the send's attempt
  * shown, with its [sendMaxFee] and its fee cap per gas [sendGwei]. [recipient] is the send's recipient and [recipientName] its name, null when nothing
- * names it. [ownName] names the sending account and [ownLine] adds its place; [ownAddress] is its address, the cancel's recipient. [cancelFee] and
+ * names it; [nameDropped] says its only name looks like part of an address (#3437). [ownName] names the sending account and [ownLine] adds its place; [ownAddress] is its address, the cancel's recipient. [cancelFee] and
  * [cancelGwei] are the cancel's, and [above] says its fee
  * cap per gas is above the send's. [signedAt] is the clock time at which Lensly signed the cancel with the send (#2806, frames presign-cancel and
  * presign-low), null for a cancel Lensly signs now; [blocksGwei] is what blocks take per gas now, set only when that is above the stored cancel's fee cap.
@@ -164,6 +175,7 @@ internal class EvmCancelCopy(
     val blocksGwei: String? = null,
     override val pending: Int = 1,
     override val othersStopped: Boolean = false,
+    val nameDropped: Boolean = false,
 ) : CancelCopy {
     override val presigned: Boolean get() = signedAt != null
 
@@ -176,7 +188,7 @@ internal class EvmCancelCopy(
             (if (many) ". $ONE_OF_THE_ATTEMPTS" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Max fee ${sendMaxFee} · ${sendGwei} gwei"
-    override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
+    override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = "0 ${native}"
     override val cancelTo: String get() = "To ${isolated(ownLine)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
     val nonceValue: String get() = "Nonce ${nonce}"
@@ -250,7 +262,7 @@ internal class EvmCancelCopy(
 /**
  * What the review, the code and the sent page of an Algorand cancel say (frames cancel-algo, csent-algo), as text (#2797). [amount] is the send's
  * amount with its symbol, and [token] the symbol of the asset it moves, null for ALGO. [attempt] is the number of the send's attempt shown, with its
- * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on
+ * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it; [nameDropped] says its only name looks like part of an address (#3437). [ownName] names the sending account on
  * Lumio's own lines (`SendAccountName.label`, #3159). [leaseStart] is the start of the send's lease in base64, as the frame groups it ("K7f2 Qm9x"), and [lastValid] its last valid round. [cancelFee] is the cancel's fee, and [above] says it is above the
  * send's. [signedAt] is the time Lensly signed the cancel with the send (#2806), null for a cancel signed on Lensly now. [othersStopped] says the send
  * has more attempts than the one shown that are not cancels: they share its lease and rounds, so the cancel stops them too (#3382). [pending] is the
@@ -272,6 +284,7 @@ internal class AlgorandCancelCopy(
     val signedAt: String? = null,
     override val othersStopped: Boolean = false,
     override val pending: Int = 1,
+    val nameDropped: Boolean = false,
 ) : CancelCopy {
     /** The cancel Lensly signed with the send (#2806). Algorand makes no claim about the higher fee (design decision 5.4), so its fee is never low. */
     override val presigned: Boolean get() = signedAt != null
@@ -285,7 +298,7 @@ internal class AlgorandCancelCopy(
             (if (many) ". ${EvmCancelCopy.ONE_OF_THE_ATTEMPTS}" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Fee ${sendFeeText}"
-    override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
+    override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = "0 ALGO"
     override val cancelTo: String get() = "To ${isolated(ownName)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
     override val slotLabel: String get() = "Same Lease"
@@ -320,7 +333,7 @@ internal class AlgorandCancelCopy(
 /**
  * What the review, the code and the sent page of a Bitcoin cancel say (frames cancel-btc, csent-btc), as text (#2805 T4). [amount] is the send's amount
  * with its symbol, and [attempt] the number of the send's attempt shown, with its fee [sendFeeText] at [sendRate] sat/vB. [recipient] is the send's
- * recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines. The cancel spends the
+ * recipient and [recipientName] its name, null when nothing names it; [nameDropped] says its only name looks like part of an address (#3437). [ownName] names the sending account on Lumio's own lines. The cancel spends the
  * send's [coins] and pays [cancelAmount] back to the account, to its change address [backTo], at [cancelFee], [cancelRate] sat/vB; [above] says its
  * fee is above every attempt's. [lenslyAmount] and [lenslyFee] are the cancel's amount and fee as Lensly's review prints them. [coinsRow] is the send
  * review's Coins row value for the held coins among them, null when it spends none. [othersStopped] says the send has more attempts than the one
@@ -349,6 +362,7 @@ internal class BtcCancelCopy(
     val blocksRate: String? = null,
     override val othersStopped: Boolean = false,
     override val pending: Int = 1,
+    val nameDropped: Boolean = false,
 ) : CancelCopy {
     override val presigned: Boolean get() = signedAt != null
     override val low: Boolean get() = presigned && blocksRate != null
@@ -379,7 +393,7 @@ internal class BtcCancelCopy(
             (if (many) ". ${EvmCancelCopy.ONE_OF_THE_ATTEMPTS}" else ". Only one of the two can confirm.")
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Fee ${sendFeeText} · ${sendRate} sat/vB"
-    override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
+    override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = cancelAmount
     override val cancelTo: String get() = "${allCoins}, less the fee, to ${isolated(ownName)}, your own address"
     override val slotLabel: String get() = "Same Coins"
@@ -409,7 +423,7 @@ internal class BtcCancelCopy(
 /**
  * What the review, the code and the sent page of a Solana cancel say (frames cancel-sol, csent-sol), as text (#2805 T3). [amount] is the send's amount with
  * its symbol, and [token] the symbol of the token it moves, null for SOL. [attempt] is the number of the send's attempt shown, with its fee [sendFeeText].
- * [recipient] is the send's recipient and [recipientName] its name, null when nothing names it. [ownName] names the sending account on Lumio's own lines,
+ * [recipient] is the send's recipient and [recipientName] its name, null when nothing names it; [nameDropped] says its only name looks like part of an address (#3437). [ownName] names the sending account on Lumio's own lines,
  * and [ownAddress] is its address, the cancel's recipient. [nonceAccount] is the account's nonce account, whose
  * nonce value the send and the cancel both name. [cancelFee] is the cancel's whole fee and [priorityFee] its priority fee, null when the Priority Fee
  * switch is off. [lenslyMaxFee] is the cancel's max fee as Lensly's review prints it ("up to 5900 lamports"). [signedAt] is the time Lensly signed the
@@ -434,6 +448,7 @@ internal class SolanaCancelCopy(
     val signedAt: String? = null,
     override val othersStopped: Boolean = false,
     override val pending: Int = 1,
+    val nameDropped: Boolean = false,
 ) : CancelCopy {
     /** The cancel Lensly signed with the send (#2806). Solana has no replacement minimum, so its fee is never low for the leader's order. */
     override val presigned: Boolean get() = signedAt != null
@@ -443,7 +458,7 @@ internal class SolanaCancelCopy(
         get() = "Lumio sends 0 SOL to your own address with the same nonce as your send. " + if (many) ONE_OF_THE_ATTEMPTS_LANDS else "Only one of the two can land."
     override val eyebrow: String get() = "Your Send · Attempt ${attempt} · Pending"
     override val sendFee: String get() = "Fee ${sendFeeText}"
-    override val sendTo: String get() = "To ${groupAddress(recipient)} · " + (recipientName?.let(::isolated) ?: "Not in address book")
+    override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = "0 SOL"
     override val cancelTo: String get() = "To ${isolated(ownName)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
     override val slotLabel: String get() = EvmCancelCopy.SAME_NONCE

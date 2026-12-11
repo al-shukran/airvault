@@ -167,14 +167,13 @@ internal fun BtcCancelRoute(
                 val cancel = planAt(start)
                 val recipient = BtcCancel.sendOf(cancel, attempts)?.recipient.orEmpty()
                 val notes = addressNotesOf(recipient, BITCOIN_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
-                val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
                 val network = btcNetworkName(selected.network)
-                val copyOf = { plan: BtcSendPlan -> BtcCancel.copyOf(plan, attempts, own, recipientName, network) }
+                val copyOf = { plan: BtcSendPlan -> BtcCancel.copyOf(plan, attempts, own, notes, network) }
                 copyOf(cancel)
                 // The cancel Lensly signed with the send (#2806), when Lumio uses it; its fee is low now when the Normal stop is above its rate.
                 val stored = BtcCancel.stored(selected, spendable, attempts)
                 val storedCopy = stored?.let {
-                    runCatching { BtcCancel.copyOf(it.plan, attempts, own, recipientName, network, it.signedAtMs, stopRate(suggested, FeeStop.Normal)) }.getOrNull()
+                    runCatching { BtcCancel.copyOf(it.plan, attempts, own, notes, network, it.signedAtMs, stopRate(suggested, FeeStop.Normal)) }.getOrNull()
                 }
                 val kept = stored.takeIf { storedCopy != null }
                 BtcCancelLoad.Ready(cancel, planAt, least, suggested, copyOf, open.attempts, confirmed, kept, storedCopy, refused)

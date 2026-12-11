@@ -7,6 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
@@ -74,7 +76,7 @@ class EvmFeeSheetNonceInUseScreenshotTest {
         maxFeePerGas = BigInteger.valueOf(2_400_000_000L),
     )
 
-    private val inUse = NoncesInUse("PulsarNova #5", listOf(PendingNonce(41, evmPendingNonceLine(pendingSend, "Bob", ZoneOffset.UTC))))
+    private val inUse = NoncesInUse("PulsarNova #5", listOf(PendingNonce(41, evmPendingNonceLine(pendingSend, AddressNotes(null, AddressBookEntry("bob", bob, "Bob", null)), ZoneOffset.UTC))))
 
     @Composable
     private fun sheet() {

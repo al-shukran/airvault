@@ -94,7 +94,7 @@ class BtcFeeSheetScreenshotTest {
                 timing = "Usually 10–60 minutes for the first confirmation",
                 onApply = {},
                 onClose = {},
-                pending = PendingCoinsRow(pendingCoinsLine(pending, name = null, zone = ZoneOffset.UTC), minRate = 18.0),
+                pending = PendingCoinsRow(pendingCoinsLine(pending, notes = null, zone = ZoneOffset.UTC), minRate = 18.0),
                 replace = true,
             )
         }

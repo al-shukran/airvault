@@ -650,8 +650,8 @@ internal fun SendRoute(
             val inUse = remember(attempts, fee.suggested, ready.accounts, ready.wallet.addressBook) {
                 fee.suggested?.let { suggested ->
                     val pending = pendingNonceAttempts(attempts, evmNetwork(suggested.chain), suggested.confirmedNonce, suggested.nonce).map { (nonce, attempt) ->
-                        val name = attempt.recipient?.let { notesFor(it, ready.accounts, ready.wallet.addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                        PendingNonce(nonce, evmPendingNonceLine(attempt, name, ZoneId.systemDefault()))
+                        val notes = attempt.recipient?.let { notesFor(it, ready.accounts, ready.wallet.addressBook) }
+                        PendingNonce(nonce, evmPendingNonceLine(attempt, notes, ZoneId.systemDefault()))
                     }
                     NoncesInUse(accountLabelOf(ready, fromName), pending)
                 }
@@ -932,9 +932,11 @@ private fun attemptsFrom(attempts: List<SendAttempt>, network: NetworkId, confir
 
 /**
  * The line of a pending send in the fee sheet's list of nonces in use, as the approved frame us-sheet-eth writes it: "1,000 USDC to Bob · sent 14:02 ·
- * max fee 2.4 gwei". [name] is the recipient's name, else the short form of its address stands. A part the attempt did not keep is left out.
+ * max fee 2.4 gwei". The recipient's name comes from its [notes] ([notesName]), else the short form of its address stands. A part the attempt did not
+ * keep is left out. When a name before the one shown looks like part of an address ([nameDropped]), the line's first line says why (#3437).
  */
-internal fun evmPendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId): String {
+internal fun evmPendingNonceLine(attempt: SendAttempt, notes: AddressNotes?, zone: ZoneId): String {
+    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
     val amount = attempt.amount
     val asset = attempt.asset
     val what = if (amount != null && asset != null) "${groupedDigits(Amounts.format(amount, asset.decimals))} ${asset.symbol}" else null
@@ -942,7 +944,7 @@ internal fun evmPendingNonceLine(attempt: SendAttempt, name: String?, zone: Zone
     val head = listOfNotNull(what, to).joinToString(" ").takeIf { it.isNotEmpty() }
     val sent = "sent ${SENT_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}"
     val fee = attempt.maxFeePerGas?.let { "max fee ${EvmAdvanced.gwei(it)} gwei" }
-    return listOfNotNull(head, sent, fee).joinToString(" · ")
+    return withAddressLikeReason(listOfNotNull(head, sent, fee).joinToString(" · "), nameDropped(notes))
 }
 
 /** [exact], a plain decimal amount, with its whole part in groups of three, as the frame writes "1,000 USDC". Every digit stays. */
@@ -965,7 +967,7 @@ internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
 /**
  * Whether a name [notesName] would give looks like part of an address and is dropped (#3423): the Address Book entry's name, an account's Display
  * Name with no entry name before it, or the account's Auto-Name with neither before it (#3441). A name after the one shown is not counted. A page
- * that names the recipient through [nameWithAddress] or [sendSummary] says why when it is.
+ * that names the recipient through [nameWithAddress] or [sendSummary], a cancel review and a fee sheet's line of a pending send say why when it is (#3437).
  */
 internal fun nameDropped(notes: AddressNotes?): Boolean =
     listOf(notes?.entry?.name, notes?.internal?.displayName, notes?.internal?.autoName).takeWhile { plainNameOrNull(it) == null }.any(::isAddressLikeName)

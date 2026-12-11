@@ -2,6 +2,7 @@ package app.lumio.btc
 
 import app.airvault.chains.bitcoin.signer.BtcCancelShape
 import app.airvault.chains.bitcoin.signer.BtcPsbt
+import app.lensly.app.AddressNotes
 import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFeeRate
 import app.lensly.core.btc.BtcUnsignedPsbt
@@ -16,6 +17,8 @@ import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.tx.PresignedCancel
 import app.lumio.data.tx.SendAttempt
+import app.lumio.nameDropped
+import app.lumio.notesName
 import app.lumio.send.SendAccountName
 import app.lumio.send.SubmitFailure
 import app.lumio.send.algorand.AlgorandCancel
@@ -221,14 +224,14 @@ object BtcCancel {
 
     /**
      * The words of [cancel], the cancel of the send whose broadcasts are [attempts]: the attempt it takes the place of ([sendOf]), its amount, recipient
-     * and fee, the cancel's amount, coins and fee against the send's, and the Coins row of its held coins. [own] names the sending account, [recipientName] the recipient, null when nothing names it, and
+     * and fee, the cancel's amount, coins and fee against the send's, and the Coins row of its held coins. [own] names the sending account, [recipientNotes] what the device and the Address Book say of the recipient ([app.lumio.notesName], [app.lumio.nameDropped]), null when nothing names it, and
      * [network] the network. Throws IllegalArgumentException when the send's attempt does not hold what the review shows.
      */
     internal fun copyOf(
         cancel: BtcSendPlan,
         attempts: List<SendAttempt>,
         own: SendAccountName,
-        recipientName: String?,
+        recipientNotes: AddressNotes?,
         network: String,
         signedAtMs: Long? = null,
         blocksRate: Double? = null,
@@ -243,7 +246,7 @@ object BtcCancel {
             sendFeeText = btcText(sendFee),
             sendRate = rateText(sendFee, sendVsize),
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
-            recipientName = recipientName,
+            recipientName = recipientNotes?.let(::notesName)?.takeIf { it.isNotEmpty() },
             ownName = own.label,
             backTo = cancel.recipient,
             coins = cancel.coins.size,
@@ -259,6 +262,7 @@ object BtcCancel {
             blocksRate = blocksRate?.takeIf { signedAtMs != null && isLow(cancel, it) }?.let { "${it.roundToLong()}" },
             othersStopped = othersStopped(attempts),
             pending = attempts.size,
+            nameDropped = nameDropped(recipientNotes),
         )
     }
 
