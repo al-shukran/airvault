@@ -61,9 +61,17 @@ object PendingPhotoKey {
      * that has no pair to open it. The caller zeroes the result.
      */
     fun read(layout: VaultLayout, keys: KeystoreBackend): ByteArray? = synchronized(lock) {
-        val privateKey = if (layout.pendingKeyFile.isFile) openPair(layout, keys) else null
+        val privateKey = readWithoutErasing(layout, keys)
         if (privateKey == null) erase(layout, keys)
         privateKey
+    }
+
+    /**
+     * The private half of the pending pair, or null when there is none or it cannot be verified. Unlike [read] it erases nothing, so a
+     * Keystore error while it reads leaves the pair and its photos on disk. The caller zeroes the result.
+     */
+    fun readWithoutErasing(layout: VaultLayout, keys: KeystoreBackend): ByteArray? = synchronized(lock) {
+        if (layout.pendingKeyFile.isFile) openPair(layout, keys) else null
     }
 
     /**

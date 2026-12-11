@@ -266,6 +266,24 @@ class Vault constructor(
      * Why this build may not create a vault, or null when it may. A build whose packaged manifest allows backup is refused, because
      * its vault could leave the device. The text names [appName], and holds no secret (see [BackupExclusion.refusal]).
      */
+    /**
+     * True only when this device is known never to create a vault: this build allows backup, or a probe that ran to its end found a
+     * Keystore that [KeystorePolicy] refuses. A probe that stopped on a Keystore error proves nothing, so it gives false. Like [canCreate],
+     * it is meaningful only while no vault exists.
+     */
+    fun canNeverCreate(): Boolean {
+        if (backupAllowed) return true
+        val security = deviceSecurity()
+        return !security.probeFailed &&
+            KeystorePolicy.verdict(security.hardwareBacked, BuildConfig.DEBUG, deviceIsEmulator()) == KeystoreVerdict.Refused
+    }
+
+    /**
+     * The private half of the photo key pair of photos taken before the first setup, or null. It only reads: a pair that cannot be verified,
+     * as after a Keystore error, stays on disk with its photos (see [PendingPhotoKey.readWithoutErasing]). The caller zeroes the result.
+     */
+    fun readPendingPhotoKey(): ByteArray? = PendingPhotoKey.readWithoutErasing(layout, keys)
+
     fun refusal(appName: String): String? = if (backupAllowed) BackupExclusion.refusal(appName) else null
 
     /**

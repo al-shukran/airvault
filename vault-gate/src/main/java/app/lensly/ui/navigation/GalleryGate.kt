@@ -2,9 +2,11 @@ package app.lensly.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -113,13 +115,31 @@ private const val NUL = 0.toChar()
 private val FIXED_PASS = KdfParams(memoryKiB = KdfCalibration.DEFAULT_MEMORY_KIB, iterations = 1)
 
 /**
+ * Whether no vault can ever exist on this device: there is none before setup, and [Vault.canNeverCreate] is true. Any doubt keeps the
+ * gate: vault files that exist or are partial, a device that may create a vault, a Keystore probe that failed, and a check that throws.
+ * It reads the Keystore, so the caller runs it off the main thread.
+ */
+private fun noVaultCanEverExist(vault: Vault): Boolean =
+    try {
+        vault.isBeforeSetup() && vault.canNeverCreate()
+    } catch (e: Exception) {
+        false
+    }
+
+/**
  * The gallery as the camera opens it. It asks for a vault password first, then shows the folder that the password opens. A wrong
  * password clears the field and says nothing, as the hidden area's gate does. Each visit asks again, and leaving the screen drops the
  * photos. Before the first setup there is no vault, so every password is refused as a wrong one: the gate looks and acts as it does after
- * setup, and no photo is read, counted or shown.
+ * setup, and no photo is read, counted or shown. On a device that can never hold a vault (see [noVaultCanEverExist]) no password is asked
+ * for, and the photos taken so far open at once; reading them erases nothing. Until the device has answered, the gate is shown and no photo
+ * is read. A password typed then never replaces photos that opened meanwhile.
  */
 @Composable
-fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
+fun GalleryGate(
+    vault: Vault,
+    onBack: () -> Unit,
+    onErased: () -> Unit,
+) {
     val context = LocalContext.current
     val layout = VaultLayout.of(context)
     val scope = rememberCoroutineScope()
@@ -127,6 +147,11 @@ fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
     var length by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var store by remember { mutableStateOf<PhotoStore?>(null) }
+    // Null until the device has answered.
+    val noVault by produceState<Boolean?>(null, vault) {
+        value = withContext(Dispatchers.IO) { noVaultCanEverExist(vault) }
+    }
+
     // Leaving the gallery zeroes its photo key, so no key outlives the screen that held it.
     DisposableEffect(Unit) {
         onDispose {
@@ -135,11 +160,22 @@ fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
         }
     }
 
+    LaunchedEffect(noVault) {
+        if (noVault == true) {
+            val loaded = withContext(NonCancellable + Dispatchers.IO) {
+                PhotoStore.of(layout, side = 0, privateKey = vault.readPendingPhotoKey())
+            }
+            // The screen may have been left while the key was read. Then no screen holds it, so it is zeroed here.
+            if (isActive && store == null) store = loaded else loaded.close()
+        }
+    }
+
     val opened = store
-    if (opened != null) {
-        GalleryScreen(store = opened, onBack = onBack)
-    } else {
-        HiddenBackdrop {
+    when {
+        opened != null -> GalleryScreen(store = opened, onBack = onBack)
+        // The photos of a device with no vault are being read; no password screen is shown for them.
+        noVault == true -> HiddenBackdrop {}
+        else -> HiddenBackdrop {
             UnlockScreen(
                 length = length,
                 busy = busy,
@@ -160,8 +196,9 @@ fun GalleryGate(vault: Vault, onBack: () -> Unit, onErased: () -> Unit) {
                     busy = true
                     scope.launch {
                         val loaded = galleryStoreFor(vault, layout, password, onErased)
-                        // The screen may have been left while the password was checked. Then no screen holds the key, so it is zeroed here.
-                        if (isActive) store = loaded else loaded?.close()
+                        // The screen may have been left while the password was checked, or photos opened meanwhile. Then no screen
+                        // holds this key, so it is zeroed here, and the photos on screen stay.
+                        if (isActive && store == null) store = loaded else loaded?.close()
                         busy = false
                     }
                 },
