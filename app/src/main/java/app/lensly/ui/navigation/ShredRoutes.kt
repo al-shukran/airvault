@@ -2,6 +2,7 @@ package app.lensly.ui.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -14,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.DeleteWalletPorts
 import app.lensly.ui.flow.RemoveDuressPorts
 import app.lensly.ui.flow.ShredFlow
@@ -101,17 +103,19 @@ internal fun ShredRoute(
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
     val awaitingPassword = (step as? ShredStep.Password)?.busy == false
-    // Back does not leave while the password check or the erase runs, or before its outcome is routed: the outcome is read
-    // only here, so leaving would drop it (#3574). The step is read when Back is pressed, since a recomposition comes later.
-    val back: () -> Unit = {
-        val running = when (val now = flow.state.value) {
+    // Back and the lock icon do not leave while the password check or the erase runs, or before its outcome is routed: the
+    // outcome is read only here, so leaving would drop it (#3574). The step is read at the press, since a recomposition comes later.
+    val running = {
+        when (val now = flow.state.value) {
             is ShredStep.Password -> now.busy
             is ShredStep.Confirm -> now.busy
             is ShredStep.Ended -> true
         }
-        if (!running) navController.popBackStack()
     }
+    val back: () -> Unit = { if (!running()) navController.popBackStack() }
     BackHandler(onBack = back)
+    val vaultLock = LocalVaultLock.current
+    val lock: (() -> Unit)? = remember(vaultLock, flow) { vaultLock?.let { leave -> { if (!running()) leave() } } }
 
     DisposableEffect(flow) {
         onDispose { password.clear() }
@@ -125,29 +129,31 @@ internal fun ShredRoute(
         }
     }
 
-    ShredScreen(
-        step = step,
-        copy = copy,
-        passwordLength = length,
-        onKey = { c ->
-            if (awaitingPassword && password.append(c)) length = password.length
-        },
-        onBackspace = {
-            if (awaitingPassword) {
-                password.backspace()
-                length = password.length
-            }
-        },
-        onSubmit = submit@{
-            if (!awaitingPassword || password.isEmpty()) return@submit
-            val entered = password.toCharArray()
-            password.clear()
-            length = 0
-            scope.launch { flow.submitPassword(entered) }
-        },
-        onConfirm = { scope.launch { flow.confirm() } },
-        onBack = back,
-    )
+    CompositionLocalProvider(LocalVaultLock provides lock) {
+        ShredScreen(
+            step = step,
+            copy = copy,
+            passwordLength = length,
+            onKey = { c ->
+                if (awaitingPassword && password.append(c)) length = password.length
+            },
+            onBackspace = {
+                if (awaitingPassword) {
+                    password.backspace()
+                    length = password.length
+                }
+            },
+            onSubmit = submit@{
+                if (!awaitingPassword || password.isEmpty()) return@submit
+                val entered = password.toCharArray()
+                password.clear()
+                length = 0
+                scope.launch { flow.submitPassword(entered) }
+            },
+            onConfirm = { scope.launch { flow.confirm() } },
+            onBack = back,
+        )
+    }
 }
 
 /** What Home says after a wallet was deleted but its Keystore key was not. Short, and not an error. */

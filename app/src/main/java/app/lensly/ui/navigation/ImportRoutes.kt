@@ -137,8 +137,8 @@ private fun KeyBackupRoute(
     RequireDraft(navController, ready = save is SaveState.Saved || draft.singleKey != null)
     val session = rememberOpenSession(navController, gate) ?: return
     val saving = save == SaveState.Saving
-    // Back is ignored while the save runs, and the button reads "Saving…" until it ends.
-    BackHandler(enabled = saving) {}
+    // Back is ignored while the save runs, and the button reads "Saving…" until it ends. The state is read at the press (#3574).
+    BackHandler { if (model.saveState.value != SaveState.Saving) navController.popBackStack() }
     FollowSave(navController, gate, save)
     val key = draft.singleKey ?: return
     var copied by remember { mutableStateOf(false) }

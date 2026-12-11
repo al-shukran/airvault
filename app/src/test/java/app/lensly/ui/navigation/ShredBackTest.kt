@@ -2,6 +2,7 @@ package app.lensly.ui.navigation
 
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,6 +26,7 @@ import app.lensly.ui.flow.ShredFlow
 import app.lensly.ui.flow.ShredOutcome
 import app.lensly.ui.flow.ShredPorts
 import app.lensly.ui.flow.ShredStep
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.passwordAcceptedForTest
 import app.lensly.ui.theme.LumenTheme
 import app.lensly.ui.wallet.ShredCopy
@@ -57,8 +59,8 @@ private val COPY = ShredCopy(
 )
 
 /**
- * Back while a destructive action runs (Wipe, Delete Wallet, Remove Duress Password) does not drop its outcome: the screen
- * stays until the erase ends, and the outcome is routed as without the press (#3574).
+ * Back or the lock icon while a destructive action runs (Wipe, Delete Wallet, Remove Duress Password) does not drop its outcome:
+ * the screen stays until the erase ends, and the outcome is routed as without the press (#3574).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h914dp-port-mdpi")
@@ -81,6 +83,33 @@ class ShredBackTest {
     @Test
     fun topBarBackDuringTheEraseStillRoutesItsOutcome() {
         backDuringTheEraseStillRoutesItsOutcome { compose.onNodeWithContentDescription("Back").performClick() }
+    }
+
+    @Test
+    fun lockIconDuringTheEraseStillRoutesItsOutcome() {
+        backDuringTheEraseStillRoutesItsOutcome { compose.onNodeWithContentDescription("Lock the vault").performClick() }
+    }
+
+    /** Between the end of the erase and its routing, Back still does not leave. Here the routing does not move, to hold that frame. */
+    @Test
+    fun backAfterTheEraseEndedDoesNotLeaveBeforeTheRouting() {
+        val flow = ShredFlow(
+            object : ShredPorts {
+                override suspend fun checkPassword(password: CharArray): ShredCheck = passwordAcceptedForTest()
+
+                override suspend fun erase(accepted: PasswordAccepted): ShredOutcome = ShredOutcome.ERASED
+            },
+        )
+        runBlocking { flow.submitPassword("password".toCharArray()) }
+        show(flow, route = false)
+        compose.onNodeWithText(COPY.action, ignoreCase = true).performClick()
+        awaitStep(flow) { it is ShredStep.Ended }
+        settle()
+        assertEquals(ShredOutcome.ERASED, routed, "the outcome reached the routing")
+
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertEquals(SHRED, nav.currentBackStackEntry?.destination?.route, "Back does not leave once the erase has ended")
     }
 
     @Test
@@ -109,6 +138,9 @@ class ShredBackTest {
         compose.onNodeWithContentDescription("Back").performClick()
         settle()
         assertEquals(SHRED, nav.currentBackStackEntry?.destination?.route, "Back does not leave during the check")
+        compose.onNodeWithContentDescription("Lock the vault").performClick()
+        settle()
+        assertEquals(SHRED, nav.currentBackStackEntry?.destination?.route, "the lock icon does not leave during the check")
 
         checked.complete(Unit)
         awaitStep(flow) { it is ShredStep.Ended }
@@ -145,27 +177,32 @@ class ShredBackTest {
         assertEquals(HOME, nav.currentBackStackEntry?.destination?.route)
     }
 
-    /** Opens [flow] on the shred screen, above a home screen that its erased outcome returns to. */
-    private fun show(flow: ShredFlow) {
+    /**
+     * Opens [flow] on the shred screen, above a home screen that its erased outcome returns to unless [route] is false. The lock
+     * icon locks the vault and returns to the camera, as in the hidden area.
+     */
+    private fun show(flow: ShredFlow, route: Boolean = true) {
         val gate = gate()
         compose.setContent {
             LumenTheme {
                 nav = rememberNavController()
                 val controller = remember { nav }
-                NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
-                    composable(LenslyRoute.CAMERA) {}
-                    composable(HOME) {}
-                    composable(SHRED) {
-                        ShredRoute(
-                            navController = controller,
-                            gate = gate,
-                            flow = flow,
-                            copy = COPY,
-                            onErased = { outcome ->
-                                routed = outcome
-                                controller.popBackStack(HOME, inclusive = false)
-                            },
-                        )
+                CompositionLocalProvider(LocalVaultLock provides { leaveHidden(controller, gate) }) {
+                    NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
+                        composable(LenslyRoute.CAMERA) {}
+                        composable(HOME) {}
+                        composable(SHRED) {
+                            ShredRoute(
+                                navController = controller,
+                                gate = gate,
+                                flow = flow,
+                                copy = COPY,
+                                onErased = { outcome ->
+                                    routed = outcome
+                                    if (route) controller.popBackStack(HOME, inclusive = false)
+                                },
+                            )
+                        }
                     }
                 }
             }

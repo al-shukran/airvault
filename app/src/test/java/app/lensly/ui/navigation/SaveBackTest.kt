@@ -3,6 +3,7 @@ package app.lensly.ui.navigation
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -163,6 +164,67 @@ class SaveBackTest {
         release.complete(Unit)
         awaitSave(model) { it is SaveState.Saved }
         assertTrue(finished, "the write ran to its end")
+    }
+
+    @Test
+    fun backInTheFrameANameSaveStartsIsIgnored() {
+        val model = openHome()
+        model.draft.setTypedWords(artWords)
+        // The name screen opens with its keyboard up, which takes the first Back: it is closed first, so the route's own Back is tested.
+        backInTheFrameTheSaveStartsIsIgnored(model, HiddenRoute.NAME, closeKeyboard = true) {
+            model.save("WALLET") { _, _, _, _ -> it.await() }
+        }
+    }
+
+    @Test
+    fun backInTheFrameAPassphraseBackupSaveStartsIsIgnored() {
+        val model = openHome()
+        model.draft.setTypedWords(artWords)
+        model.draft.setPassphrase("correct horse")
+        backInTheFrameTheSaveStartsIsIgnored(model, HiddenRoute.PASSPHRASE_BACKUP) {
+            model.save("WALLET") { _, _, _, _ -> it.await() }
+        }
+    }
+
+    @Test
+    fun backInTheFrameAKeyBackupSaveStartsIsIgnored() {
+        val model = openHome()
+        model.draft.setSingleKey(ByteArray(32) { (it + 1).toByte() })
+        backInTheFrameTheSaveStartsIsIgnored(model, HiddenRoute.KEY_BACKUP) {
+            model.saveSingleKey("WALLET") { _, _ -> it.await() }
+        }
+    }
+
+    /**
+     * Opens [route], then starts the save with [start] and presses Back on the main thread before any recomposition, as a Back
+     * in the same frame as the tap does. The screen stays, and the save's outcome is still routed when it ends (#3574).
+     */
+    private fun backInTheFrameTheSaveStartsIsIgnored(
+        model: WalletDraftViewModel,
+        route: String,
+        closeKeyboard: Boolean = false,
+        start: (CompletableDeferred<String>) -> Unit,
+    ) {
+        compose.runOnIdle { nav.navigate(route) }
+        compose.waitForIdle()
+        if (closeKeyboard) {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            Snapshot.sendApplyNotifications()
+            compose.waitForIdle()
+            assertEquals(route, nav.currentBackStackEntry?.destination?.route, "the first Back closes the keyboard")
+        }
+        val walletId = CompletableDeferred<String>()
+        compose.runOnIdle {
+            start(walletId)
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        Snapshot.sendApplyNotifications()
+        compose.waitForIdle()
+        assertEquals(route, nav.currentBackStackEntry?.destination?.route, "Back in the frame the save starts does not leave")
+
+        walletId.complete("00000000-0000-4000-8000-00000000000a")
+        awaitSave(model) { it is SaveState.Saved }
+        assertNotEquals(route, nav.currentBackStackEntry?.destination?.route, "the saved wallet is routed")
     }
 
     /** Shows the hidden graph with an open vault, so HOME composes, and returns the flow's draft model. */
