@@ -1,7 +1,14 @@
 package app.lensly.ui.screenshot
 
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -27,6 +34,7 @@ import app.lensly.app.WalletReviewRecord
 import app.lensly.app.sign.ReviewKind
 import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.sign.ReviewRecord
+import app.lensly.app.visualIdentity
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.registry.FeeModel
@@ -35,7 +43,13 @@ import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.update.RegistryUpdateException
 import app.lensly.core.wallet.BulkCap
+import app.lensly.ui.components.DialogConfirm
+import app.lensly.ui.components.LenslyDialogPanel
+import app.lensly.ui.components.LenslyScrim
+import app.lensly.ui.components.LenslySheetPanel
+import app.lensly.ui.home.AccountOptionsContent
 import app.lensly.ui.home.AlgorandAccountsScreen
+import app.lensly.ui.home.AppOptionsContent
 import app.lensly.ui.home.AppUnreadableScreen
 import app.lensly.ui.home.BitcoinAccountsScreen
 import app.lensly.ui.home.BulkGenerateScreen
@@ -48,10 +62,15 @@ import app.lensly.ui.home.HomeReadiness
 import app.lensly.ui.home.ImportState
 import app.lensly.ui.home.RegistryImportScreen
 import app.lensly.ui.home.SolanaAccountsScreen
+import app.lensly.ui.home.WalletAppsScreen
+import app.lensly.ui.home.WalletContextOptions
 import app.lensly.ui.home.WalletDetailScreen
 import app.lensly.ui.home.WalletHomeScreen
+import app.lensly.ui.home.WalletOptionsContent
 import app.lensly.ui.home.WalletsScreen
 import app.lensly.ui.home.refusalReason
+import app.lensly.ui.home.uninstallBody
+import app.lensly.ui.home.uninstallTitle
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.LenslyClearTheme
 import fr.acinq.bitcoin.ByteVector
@@ -247,19 +266,7 @@ class HomeScreensScreenshotTest {
     }
 
     @Test
-    fun walletsListWithFiveWallets() = compose.snapshot("wallets_five_wallets", settleMs = SETTLE_MS) {
-        val wallets = sampleWallets()
-        WalletsScreen(
-            wallets = wallets,
-            profiles = sampleHomeProfiles,
-            accounts = wallets.associate { it.id to it.accountCount },
-            onOpen = {},
-            onEdit = {},
-            onPair = {},
-            onAdd = {},
-            onBack = {},
-        )
-    }
+    fun walletsListWithFiveWallets() = compose.clearSnapshot("wallets_five_wallets", settleMs = SETTLE_MS) { walletsFive() }
 
     /**
      * The Wallets list with the Bitcoin record of the first wallet unreadable: its row names the App under its count line (#3045). The
@@ -312,82 +319,201 @@ class HomeScreensScreenshotTest {
     ) { appUnreadablePage() }
 
     @Test
-    fun walletDetailWithApps() = compose.snapshot("wallet_detail_apps") {
-        detailWallet(
-            wallet = sampleWallets()[0],
-            bitcoinAccounts = sampleBitcoinAccounts.size,
-            walletProfile = WalletProfile(
-                colour = ProfileColour.ORANGE,
-                icon = ProfileIcon.HOME,
-                label = "Everyday",
-                groups = listOf("Work"),
-            ),
-        )
-    }
+    fun walletDetailWithApps() = compose.clearSnapshot("wallet_detail_apps") { detailWithApps() }
 
     @Test
-    fun walletDetailSingleKey() = compose.snapshot("wallet_detail_single_key") {
+    fun walletDetailSingleKey() = compose.clearSnapshot("wallet_detail_single_key") {
         detailWallet(wallet = sampleWallets()[2], bitcoinAccounts = 0)
     }
 
     @Test
-    fun ethereumAppWhileAddressesDerive() = compose.snapshot("ethereum_app_deriving") {
+    fun ethereumAppWhileAddressesDerive() = compose.clearSnapshot("ethereum_app_deriving") {
         ethereumApp(wallet = sampleWallets()[0], addresses = null)
     }
 
     @Test
-    fun ethereumAppWithAccounts() = compose.snapshot("ethereum_app_accounts") {
+    fun ethereumAppWithAccounts() = compose.clearSnapshot("ethereum_app_accounts") {
         ethereumApp(wallet = sampleWallets()[0], addresses = sampleAddresses, profiles = sampleProfiles)
     }
 
     @Test
-    fun ethereumAppAddingAnAccount() = compose.snapshot("ethereum_app_adding") {
+    fun ethereumAppAddingAnAccount() = compose.clearSnapshot("ethereum_app_adding") {
         ethereumApp(wallet = sampleWallets()[0].copy(accountCount = 4), addresses = sampleAddresses)
     }
 
     @Test
-    fun bitcoinAppWithAccounts() = compose.snapshot("bitcoin_app_accounts") {
+    fun bitcoinAppWithAccounts() = compose.clearSnapshot("bitcoin_app_accounts") {
         bitcoinApp(wallet = sampleWallets()[0], accounts = sampleBitcoinAccounts)
     }
 
     @Test
-    fun bitcoinAppSingleKey() = compose.snapshot("bitcoin_app_single_key") {
+    fun bitcoinAppSingleKey() = compose.clearSnapshot("bitcoin_app_single_key") {
         bitcoinApp(wallet = sampleWallets()[2], accounts = emptyList())
     }
 
     @Test
-    fun solanaAppWithAccounts() = compose.snapshot("solana_app_accounts") {
+    fun solanaAppWithAccounts() = compose.clearSnapshot("solana_app_accounts") {
         solanaApp(wallet = sampleWallets()[0], addresses = sampleSolanaAddresses)
     }
 
     @Test
-    fun algorandAppWithAccounts() = compose.snapshot("algorand_app_accounts") {
+    fun algorandAppWithAccounts() = compose.clearSnapshot("algorand_app_accounts") {
         algorandApp(wallet = sampleWallets()[0], addresses = sampleAlgorandAddresses)
     }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun ethereumAppWithAccountsNight() = compose.snapshot("ethereum_app_accounts_night") {
+    fun ethereumAppWithAccountsNight() = compose.clearSnapshot("ethereum_app_accounts_night") {
         ethereumApp(wallet = sampleWallets()[0], addresses = sampleAddresses, profiles = sampleProfiles)
     }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun bitcoinAppWithAccountsNight() = compose.snapshot("bitcoin_app_accounts_night") {
+    fun bitcoinAppWithAccountsNight() = compose.clearSnapshot("bitcoin_app_accounts_night") {
         bitcoinApp(wallet = sampleWallets()[0], accounts = sampleBitcoinAccounts)
     }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun solanaAppWithAccountsNight() = compose.snapshot("solana_app_accounts_night") {
+    fun solanaAppWithAccountsNight() = compose.clearSnapshot("solana_app_accounts_night") {
         solanaApp(wallet = sampleWallets()[0], addresses = sampleSolanaAddresses)
     }
 
     @Test
     @Config(qualifiers = NIGHT_QUALIFIERS)
-    fun algorandAppWithAccountsNight() = compose.snapshot("algorand_app_accounts_night") {
+    fun algorandAppWithAccountsNight() = compose.clearSnapshot("algorand_app_accounts_night") {
         algorandApp(wallet = sampleWallets()[0], addresses = sampleAlgorandAddresses)
     }
+
+    /** The Wallets list, the wallet page and the account lists at 200% text on a 360 dp phone, and by night (2026-12-11 look, #3509). */
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletsListWithFiveWalletsNight() = compose.clearSnapshot("wallets_five_wallets_night", settleMs = SETTLE_MS) { walletsFive() }
+
+    @Test
+    fun walletsListWithFiveWalletsAtLargeText() = compose.clearSnapshot("wallets_five_wallets_stress", settleMs = SETTLE_MS, stress = true) { walletsFive() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletsListWithFiveWalletsAtLargeTextNight() =
+        compose.clearSnapshot("wallets_five_wallets_night_stress", settleMs = SETTLE_MS, stress = true) { walletsFive() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletDetailWithAppsNight() = compose.clearSnapshot("wallet_detail_apps_night") { detailWithApps() }
+
+    @Test
+    fun walletDetailWithAppsAtLargeText() = compose.clearSnapshot("wallet_detail_apps_stress", stress = true) { detailWithApps() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletDetailWithAppsAtLargeTextNight() = compose.clearSnapshot("wallet_detail_apps_night_stress", stress = true) { detailWithApps() }
+
+    @Test
+    fun walletDetailSingleKeyAtLargeText() = compose.clearSnapshot("wallet_detail_single_key_stress", stress = true) {
+        detailWallet(wallet = sampleWallets()[2], bitcoinAccounts = 0)
+    }
+
+    @Test
+    fun ethereumAppWithAccountsAtLargeText() = compose.clearSnapshot("ethereum_app_accounts_stress", stress = true) {
+        ethereumApp(wallet = sampleWallets()[0], addresses = sampleAddresses, profiles = sampleProfiles)
+    }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun ethereumAppWithAccountsAtLargeTextNight() = compose.clearSnapshot("ethereum_app_accounts_night_stress", stress = true) {
+        ethereumApp(wallet = sampleWallets()[0], addresses = sampleAddresses, profiles = sampleProfiles)
+    }
+
+    @Test
+    fun bitcoinAppWithAccountsAtLargeText() = compose.clearSnapshot("bitcoin_app_accounts_stress", stress = true) {
+        bitcoinApp(wallet = sampleWallets()[0], accounts = sampleBitcoinAccounts)
+    }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun bitcoinAppWithAccountsAtLargeTextNight() = compose.clearSnapshot("bitcoin_app_accounts_night_stress", stress = true) {
+        bitcoinApp(wallet = sampleWallets()[0], accounts = sampleBitcoinAccounts)
+    }
+
+    @Test
+    fun solanaAppWithAccountsAtLargeText() = compose.clearSnapshot("solana_app_accounts_stress", stress = true) {
+        solanaApp(wallet = sampleWallets()[0], addresses = sampleSolanaAddresses)
+    }
+
+    @Test
+    fun algorandAppWithAccountsAtLargeText() = compose.clearSnapshot("algorand_app_accounts_stress", stress = true) {
+        algorandApp(wallet = sampleWallets()[0], addresses = sampleAlgorandAddresses)
+    }
+
+    /** Manage apps (HOME-6) and its uninstall dialog (HOME-7), by day, by night and at large text. */
+    @Test
+    fun manageApps() = compose.clearSnapshot("wallet_apps") { manageAppsPage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun manageAppsNight() = compose.clearSnapshot("wallet_apps_night") { manageAppsPage() }
+
+    @Test
+    fun manageAppsAtLargeText() = compose.clearSnapshot("wallet_apps_stress", stress = true) { manageAppsPage() }
+
+    @Test
+    fun uninstallDialog() = compose.clearSnapshot("wallet_apps_uninstall") { uninstallDialogPage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun uninstallDialogNight() = compose.clearSnapshot("wallet_apps_uninstall_night") { uninstallDialogPage() }
+
+    @Test
+    fun uninstallDialogAtLargeText() = compose.clearSnapshot("wallet_apps_uninstall_stress", stress = true) { uninstallDialogPage() }
+
+    /** The sheets, drawn in place of their windows over the page they open on: wallet context (Wallets), wallet options and its warning (HOME-5), App options (HOME-8) and account options (HOME-13). */
+    @Test
+    fun walletContextSheet() = compose.clearSnapshot("wallets_context_sheet") { walletContextSheetPage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletContextSheetNight() = compose.clearSnapshot("wallets_context_sheet_night") { walletContextSheetPage() }
+
+    @Test
+    fun walletOptionsSheet() = compose.clearSnapshot("wallet_options_sheet") { walletOptionsSheetPage(confirming = false) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletOptionsSheetNight() = compose.clearSnapshot("wallet_options_sheet_night") { walletOptionsSheetPage(confirming = false) }
+
+    @Test
+    fun walletOptionsSheetAtLargeText() = compose.clearSnapshot("wallet_options_sheet_stress", stress = true) { walletOptionsSheetPage(confirming = false) }
+
+    @Test
+    fun walletSecretWarning() = compose.clearSnapshot("wallet_options_reveal") { walletOptionsSheetPage(confirming = true) }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun walletSecretWarningNight() = compose.clearSnapshot("wallet_options_reveal_night") { walletOptionsSheetPage(confirming = true) }
+
+    @Test
+    fun walletSecretWarningAtLargeText() = compose.clearSnapshot("wallet_options_reveal_stress", stress = true) { walletOptionsSheetPage(confirming = true) }
+
+    @Test
+    fun appOptionsSheet() = compose.clearSnapshot("app_options_sheet") { appOptionsSheetPage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun appOptionsSheetNight() = compose.clearSnapshot("app_options_sheet_night") { appOptionsSheetPage() }
+
+    @Test
+    fun appOptionsSheetAtLargeText() = compose.clearSnapshot("app_options_sheet_stress", stress = true) { appOptionsSheetPage() }
+
+    @Test
+    fun accountOptionsSheet() = compose.clearSnapshot("account_options_sheet") { accountOptionsSheetPage() }
+
+    @Test
+    @Config(qualifiers = NIGHT_QUALIFIERS)
+    fun accountOptionsSheetNight() = compose.clearSnapshot("account_options_sheet_night") { accountOptionsSheetPage() }
+
+    @Test
+    fun accountOptionsSheetAtLargeText() = compose.clearSnapshot("account_options_sheet_stress", stress = true) { accountOptionsSheetPage() }
 
     @Test
     fun bulkGenerateWithoutACount() = compose.snapshot("bulk_generate_empty") {
@@ -625,6 +751,100 @@ class HomeScreensScreenshotTest {
         refusal = refusal,
         dataHash = "00",
     )
+
+    @Composable
+    private fun walletsFive() {
+        val wallets = sampleWallets()
+        WalletsScreen(
+            wallets = wallets,
+            profiles = sampleHomeProfiles,
+            accounts = wallets.associate { it.id to it.accountCount },
+            onOpen = {},
+            onEdit = {},
+            onPair = {},
+            onAdd = {},
+            onBack = {},
+        )
+    }
+
+    @Composable
+    private fun detailWithApps() = detailWallet(
+        wallet = sampleWallets()[0],
+        bitcoinAccounts = sampleBitcoinAccounts.size,
+        walletProfile = WalletProfile(colour = ProfileColour.ORANGE, icon = ProfileIcon.HOME, label = "Everyday", groups = listOf("Work")),
+    )
+
+    @Composable
+    private fun manageAppsPage() = WalletAppsScreen(
+        accounts = mapOf(WalletApp.BITCOIN to 4, WalletApp.ETHEREUM to 3, WalletApp.SOLANA to 0, WalletApp.ALGORAND to 0),
+        onBack = {},
+        onInstall = {},
+        onUninstall = {},
+    )
+
+    /** [under] with [panel] over it on the scrim, the way a sheet window sits on its page. */
+    @Composable
+    private fun SheetOver(under: @Composable () -> Unit, panel: @Composable ColumnScope.() -> Unit) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            under()
+            Box(
+                modifier = Modifier.fillMaxSize().background(LenslyScrim).padding(top = 56.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) { LenslySheetPanel(content = panel) }
+        }
+    }
+
+    @Composable
+    private fun uninstallDialogPage() {
+        Box(modifier = Modifier.fillMaxSize()) {
+            manageAppsPage()
+            Box(
+                modifier = Modifier.fillMaxSize().background(LenslyScrim).padding(start = 24.dp, end = 24.dp, top = 48.dp, bottom = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LenslyDialogPanel(
+                    title = uninstallTitle(WalletApp.BITCOIN),
+                    body = uninstallBody(4),
+                    dismissLabel = "Cancel",
+                    confirmLabel = "Uninstall",
+                    onDismiss = {},
+                    onConfirm = {},
+                    confirm = DialogConfirm.RoseText,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun walletContextSheetPage() = SheetOver(under = { walletsFive() }) {
+        WalletContextOptions(wallet = sampleWallets()[0], onOpen = {}, onEdit = {}, onPair = {})
+    }
+
+    @Composable
+    private fun walletOptionsSheetPage(confirming: Boolean) = SheetOver(under = { detailWithApps() }) {
+        WalletOptionsContent(
+            name = sampleWallets()[0].name,
+            identity = visualIdentity(ProfileColour.ORANGE, ProfileIcon.HOME, 0),
+            singleKey = false,
+            confirmingSecret = confirming,
+        )
+    }
+
+    @Composable
+    private fun appOptionsSheetPage() = SheetOver(under = { ethereumApp(wallet = sampleWallets()[0], addresses = sampleAddresses, profiles = sampleProfiles) }) {
+        AppOptionsContent(app = WalletApp.ETHEREUM, onGenerate = {}, onSelect = {}, onPair = {}, onScan = {})
+    }
+
+    @Composable
+    private fun accountOptionsSheetPage() = SheetOver(under = { ethereumApp(wallet = sampleWallets()[0], addresses = sampleAddresses, profiles = sampleProfiles) }) {
+        AccountOptionsContent(
+            name = "Main",
+            identity = visualIdentity(ProfileColour.ORANGE, ProfileIcon.HOME, 0),
+            address = sampleAddresses[0],
+            onExport = {},
+            onEdit = {},
+        )
+    }
 
     @Composable
     private fun walletsWithAnUnreadableApp() {

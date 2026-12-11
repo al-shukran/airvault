@@ -1,46 +1,30 @@
 package app.lensly.ui.home
 
-import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lensly.app.VisualIdentity
 import app.lensly.app.WalletApp
@@ -48,23 +32,20 @@ import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
 import app.lensly.app.visualIdentity
-import app.lensly.ui.components.AddressText
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.DetailTopBar
 import app.lensly.ui.components.InlineBanner
-import app.lensly.ui.components.IslandDivider
-import app.lensly.ui.components.LenslyIcons
-import app.lensly.ui.components.LumioIsland
-import app.lensly.ui.components.LumioRow
+import app.lensly.ui.components.KitIcons
+import app.lensly.ui.components.PillButton
+import app.lensly.ui.components.lumioPress
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
-import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.wallet.WALLET_GUTTER
-import app.lensly.ui.wallet.WalletPill
-import app.lensly.ui.wallet.WalletPillStyle
-import app.lensly.ui.wallet.WalletScaffold
-
+import app.lensly.ui.theme.ClearAirCapsule
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** Why a Single Key wallet offers no add or generate action. The sentence is the spec's wording. */
 internal const val SINGLE_KEY_ONE_ACCOUNT =
@@ -86,7 +67,8 @@ private const val PRIVATE_KEY_WARNING =
  * uninstalled. A wallet with no installed App says so and offers that screen.
  *
  * The wallet's options open from the overflow icon or a long press on the header. They hold [onEditWallet], [onHistory],
- * [onShowSecret] behind a warning, and [onDeleteWallet]. Generating, selecting, pairing and signing are on each App.
+ * [onShowSecret] behind a warning, and [onDeleteWallet]. Generating, selecting, pairing and signing are on each App. The page is drawn in
+ * [LenslyClearTheme], the 2026-12-11 look, whatever theme surrounds it.
  */
 @Composable
 fun WalletDetailScreen(
@@ -102,20 +84,21 @@ fun WalletDetailScreen(
     onEditWallet: () -> Unit,
     onDeleteWallet: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = LenslyClearTheme {
     val haptic = LocalHapticFeedback.current
+    val palette = lenslyClearPalette()
     var optionsOpen by remember { mutableStateOf(false) }
     val identity: VisualIdentity = visualIdentity(walletProfile.colour, walletProfile.icon, walletPosition)
 
-    WalletScaffold(
+    ClearScreen(
         modifier = modifier,
-        scrollable = false,
         topBar = {
             DetailTopBar(
                 title = "Wallet",
                 onBack = onBack,
                 onOptions = { optionsOpen = true },
                 optionsLabel = "Wallet options",
+                optionsIcon = HomeIcons.More,
             )
         },
     ) {
@@ -131,93 +114,75 @@ fun WalletDetailScreen(
                                     optionsOpen = true
                                 },
                             )
-                        },
+                        }
+                        .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.md),
                 ) {
-                    Spacer(Modifier.height(LenslySpacing.lg))
                     Text(
-                        text = if (wallet.deviceGenerated) "Device-Generated Wallet" else "Wallet",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = (if (wallet.deviceGenerated) "Device-Generated Wallet" else "Wallet").uppercase(),
+                        style = ClearText.eyebrow,
+                        color = palette.ink2,
                     )
-                    Spacer(Modifier.height(LenslySpacing.xs))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ProfileAvatar(identity = identity, size = 56.dp)
-                        Spacer(Modifier.width(LenslySpacing.md))
-                        Text(
-                            text = wallet.name,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(text = wallet.name, modifier = Modifier.weight(1f), style = ClearText.titleXL, color = palette.ink)
                     }
-                    Spacer(Modifier.height(LenslySpacing.sm))
                     Text(
                         text = if (wallet.kind == WalletKind.SINGLE_KEY) {
                             "Single Key"
                         } else {
                             "Master ${wallet.masterFingerprintHex.orEmpty().uppercase()}"
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = ClearAirSpacing.sm),
+                        style = ClearText.caption,
+                        color = palette.ink2,
                     )
                     val tags = listOfNotNull(walletProfile.label) + walletProfile.groups
                     if (tags.isNotEmpty()) {
-                        Spacer(Modifier.height(LenslySpacing.xxs))
                         Text(
                             text = tags.joinToString(" · "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp),
+                            style = ClearText.caption,
+                            color = palette.ink2,
                         )
                     }
                 }
             }
-            item(key = "apps-header") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(LenslySpacing.lg))
-                    Text(
-                        text = "Apps",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(LenslySpacing.xs))
-                }
-            }
+            item(key = "apps-header") { ClearSection(title = "Apps") }
             item(key = "apps") {
                 // An App whose record cannot be read keeps its row and its place, so it can be set up again (#3045).
                 val installed = WalletApp.entries.filter { (accounts[it] ?: 0) > 0 || it in wallet.unreadableApps }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (installed.isEmpty()) {
-                        InlineBanner(title = "No Apps Installed", message = "Install an app to add accounts.", tone = BannerTone.Info)
-                        Spacer(Modifier.height(LenslySpacing.xs))
+                        InlineBanner(
+                            title = "No Apps Installed",
+                            message = "Install an app to add accounts.",
+                            tone = BannerTone.Info,
+                            modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs),
+                        )
                     }
-                    LumioIsland {
-                        installed.forEachIndexed { index, app ->
-                            if (index > 0) IslandDivider()
-                            if (app in wallet.unreadableApps) {
-                                UnreadableAppRow(app = app, onClick = { onOpenApp(app) })
-                            } else {
-                                AppRow(app = app, count = accounts.getValue(app), onClick = { onOpenApp(app) })
-                            }
+                    installed.forEachIndexed { index, app ->
+                        if (app in wallet.unreadableApps) {
+                            UnreadableAppRow(app = app, first = index == 0, onClick = { onOpenApp(app) })
+                        } else {
+                            AppRow(app = app, count = accounts.getValue(app), first = index == 0, onClick = { onOpenApp(app) })
                         }
-                        // A Single Key wallet has only its Ethereum account, so its Apps cannot change.
-                        if (wallet.kind != WalletKind.SINGLE_KEY) {
-                            if (installed.isNotEmpty()) IslandDivider()
-                            ManageAppsRow(onClick = onManageApps)
-                        }
+                    }
+                    // A Single Key wallet has only its Ethereum account, so its Apps cannot change.
+                    if (wallet.kind != WalletKind.SINGLE_KEY) {
+                        ManageAppsRow(first = installed.isEmpty(), onClick = onManageApps)
                     }
                 }
             }
             item(key = "tip") {
                 Text(
                     text = "Tip: press and hold the wallet name for its options",
-                    modifier = Modifier.padding(top = LenslySpacing.md, bottom = LenslySpacing.xs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, bottom = ClearAirSpacing.md),
+                    style = ClearText.caption,
+                    color = palette.ink2,
                 )
             }
         }
@@ -249,37 +214,50 @@ fun WalletDetailScreen(
     }
 }
 
+/** The 36 dp column the logo of an App sits in, centred, at the lead of a row. */
+@Composable
+private fun AppLead(app: WalletApp) {
+    Box(modifier = Modifier.width(36.dp), contentAlignment = Alignment.Center) { AppIcon(app = app, size = 28.dp) }
+}
+
 /** One App of the wallet: its logo, its name, and how many accounts it holds. A tap on the row calls [onClick]. */
 @Composable
-private fun AppRow(app: WalletApp, count: Int, onClick: () -> Unit) {
+private fun AppRow(app: WalletApp, count: Int, first: Boolean, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
-    LumioRow(
-        title = app.label,
-        description = accountCountLabel(count),
-        leading = { AppIcon(app = app, size = 32.dp) },
-        onClick = onClick,
-        modifier = Modifier.tapHaptic(haptics),
-    )
+    val palette = lenslyClearPalette()
+    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, hairlineInset = LEAD_ROW_HAIRLINE_INSET, onClick = onClick) {
+        AppLead(app)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = app.label, style = ClearText.rowTitle, color = palette.ink)
+            Text(text = accountCountLabel(count), style = ClearText.caption, color = palette.ink2)
+        }
+        ClearChevron()
+    }
 }
 
 /** An App whose record cannot be read: its logo and its name, and a caution line in place of its account count. A tap calls [onClick]. */
 @Composable
-private fun UnreadableAppRow(app: WalletApp, onClick: () -> Unit) {
+private fun UnreadableAppRow(app: WalletApp, first: Boolean, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
-    LumioRow(
-        title = app.label,
-        leading = { AppIcon(app = app, size = 32.dp) },
-        onClick = onClick,
-        modifier = Modifier.tapHaptic(haptics),
-        supporting = { UnreadableAppLine(text = UNREADABLE_APP_ROW, gap = 6.dp) },
-    )
+    val palette = lenslyClearPalette()
+    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, hairlineInset = LEAD_ROW_HAIRLINE_INSET, onClick = onClick) {
+        AppLead(app)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = app.label, style = ClearText.rowTitle, color = palette.ink)
+            UnreadableAppLine(text = UNREADABLE_APP_ROW, gap = 6.dp)
+        }
+        ClearChevron()
+    }
 }
 
 /** The row that opens the Apps screen, where the wallet's Apps are installed and uninstalled. */
 @Composable
-private fun ManageAppsRow(onClick: () -> Unit) {
+private fun ManageAppsRow(first: Boolean, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
-    LumioRow(title = "Manage Apps", onClick = onClick, modifier = Modifier.tapHaptic(haptics))
+    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, onClick = onClick) {
+        Text(text = "Manage Apps", modifier = Modifier.weight(1f), style = ClearText.rowTitle, color = lenslyClearPalette().ink)
+        ClearChevron()
+    }
 }
 
 /**
@@ -297,137 +275,102 @@ private fun WalletOptionsSheet(
     onShowSecret: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val secretLabel = if (singleKey) "Show Private Key" else "Show Secret Phrase"
     var confirmingSecret by remember { mutableStateOf(false) }
-    OptionsSheet(onDismiss = onDismiss) {
-        SheetHeader(name = name, identity = identity, address = null)
-        if (confirmingSecret) {
-            SecretWarning(
-                title = secretLabel,
-                message = if (singleKey) PRIVATE_KEY_WARNING else PHRASE_WARNING,
-                onCancel = { confirmingSecret = false },
-                onReveal = onShowSecret,
-            )
-        } else {
-            SheetOption(icon = Icons.Filled.Edit, label = "Edit Wallet Profile", onClick = onEdit)
-            SheetOption(icon = LenslyIcons.History, label = "History", onClick = onHistory)
-            SheetOption(
-                icon = Icons.Filled.Warning,
-                label = secretLabel,
-                onClick = { confirmingSecret = true },
-                destructive = true,
-            )
-            SheetOption(icon = Icons.Filled.Delete, label = "Delete Wallet", onClick = onDelete, destructive = true)
-        }
-    }
-}
-
-/** The warning before a secret. Cancel goes back to the options. Reveal opens the secret route, which asks for the App Password. */
-@Composable
-private fun SecretWarning(title: String, message: String, onCancel: () -> Unit, onReveal: () -> Unit) {
-    Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-    Spacer(Modifier.height(LenslySpacing.sm))
-    InlineBanner(title = "Keep It Private", message = message, tone = BannerTone.Warning)
-    Spacer(Modifier.height(LenslySpacing.md))
-    Row(horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs)) {
-        WalletPill(
-            text = "Cancel",
-            onClick = onCancel,
-            modifier = Modifier.weight(1f),
-            style = WalletPillStyle.Outline,
-        )
-        WalletPill(
-            text = "Reveal",
-            onClick = onReveal,
-            modifier = Modifier.weight(1f),
-            style = WalletPillStyle.Accent,
+    ClearSheet(onDismiss = onDismiss) {
+        WalletOptionsContent(
+            name = name,
+            identity = identity,
+            singleKey = singleKey,
+            confirmingSecret = confirmingSecret,
+            onEdit = onEdit,
+            onHistory = onHistory,
+            onAskSecret = { confirmingSecret = true },
+            onCancelSecret = { confirmingSecret = false },
+            onShowSecret = onShowSecret,
+            onDelete = onDelete,
         )
     }
 }
 
 /**
- * A Lensly-styled sheet of options. It closes on a swipe down, a tap outside it, or Back. The content goes in the gutter, with
- * the sheet's own bottom padding. With [scrollable] the content scrolls when it is taller than the sheet, and it does not stretch past
- * either end.
+ * What the wallet options sheet holds under its handle: the wallet's name over the four options, or, once Show Secret is chosen, the warning that
+ * comes before the secret. A screenshot draws it in place of the sheet window.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OptionsSheet(onDismiss: () -> Unit, scrollable: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        // A sheet's content does not stretch past its end. The stretch read as a bounce when a swipe went up past the last row.
-        CompositionLocalProvider(LocalOverscrollFactory provides null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = WALLET_GUTTER)
-                    .padding(bottom = LenslySpacing.lg)
-                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                content = content,
-            )
-        }
+internal fun ColumnScope.WalletOptionsContent(
+    name: String,
+    identity: VisualIdentity,
+    singleKey: Boolean,
+    confirmingSecret: Boolean,
+    onEdit: () -> Unit = {},
+    onHistory: () -> Unit = {},
+    onAskSecret: () -> Unit = {},
+    onCancelSecret: () -> Unit = {},
+    onShowSecret: () -> Unit = {},
+    onDelete: () -> Unit = {},
+) {
+    val secretLabel = if (singleKey) "Show Private Key" else "Show Secret Phrase"
+    SheetHeader(name = name, lead = { ProfileAvatar(identity = identity, size = 36.dp) })
+    if (confirmingSecret) {
+        SecretWarning(
+            title = secretLabel,
+            message = if (singleKey) PRIVATE_KEY_WARNING else PHRASE_WARNING,
+            onCancel = onCancelSecret,
+            onReveal = onShowSecret,
+        )
+    } else {
+        SheetOption(icon = HomeIcons.Pencil, label = "Edit Wallet Profile", onClick = onEdit, divider = false)
+        SheetOption(icon = HomeIcons.History, label = "History", onClick = onHistory)
+        SheetOption(icon = KitIcons.Warning, label = secretLabel, onClick = onAskSecret, destructive = true)
+        SheetOption(icon = HomeIcons.Trash, label = "Delete Wallet", onClick = onDelete, destructive = true)
     }
+    Spacer(Modifier.height(12.dp))
 }
 
-/** The look and the name of what the sheet is about. An account also shows its full address, in groups of four. */
+/**
+ * The warning before a secret. Cancel goes back to the options. Reveal opens the secret route, which asks for the App Password. At large text the
+ * two buttons stack, with Reveal first.
+ */
 @Composable
-internal fun SheetHeader(name: String, identity: VisualIdentity, address: String?) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = LenslySpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ProfileAvatar(identity = identity, size = 40.dp)
-        Spacer(Modifier.width(LenslySpacing.sm))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (address != null) {
-                Spacer(Modifier.height(LenslySpacing.xxs))
-                AddressText(
-                    address = address,
-                    icon = false,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+private fun SecretWarning(title: String, message: String, onCancel: () -> Unit, onReveal: () -> Unit) {
+    Column(modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, bottom = ClearAirSpacing.md)) {
+        Text(text = title, style = ClearText.titleL, color = lenslyClearPalette().ink)
+        InlineBanner(
+            title = "Keep It Private",
+            message = message,
+            tone = BannerTone.Warning,
+            modifier = Modifier.padding(top = ClearAirSpacing.sm),
+        )
+        val cancel: @Composable (Modifier) -> Unit = { OutlineCapsule(text = "Cancel", onClick = onCancel, modifier = it) }
+        val reveal: @Composable (Modifier) -> Unit = { PillButton(text = "Reveal", onClick = onReveal, modifier = it, accent = true) }
+        if (isLargeText()) {
+            Column(modifier = Modifier.padding(top = ClearAirSpacing.md), verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
+                reveal(Modifier.fillMaxWidth())
+                cancel(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(modifier = Modifier.padding(top = ClearAirSpacing.md), horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
+                cancel(Modifier.weight(1f))
+                reveal(Modifier.weight(1f))
             }
         }
     }
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(bottom = LenslySpacing.xs),
-    )
 }
 
-/** One option in a sheet: its icon and its label, in a row that takes a tap. [destructive] puts both in the error colour. */
+/** The outlined capsule of a pair of buttons: at least 52 dp high, a 1 dp edge in the glyph colour, and the button role in the ink colour. */
 @Composable
-internal fun SheetOption(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    destructive: Boolean = false,
-) {
+private fun OutlineCapsule(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = lenslyClearPalette()
     val haptics = rememberKeyHaptics()
-    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .border(1.dp, palette.ink3, ClearAirCapsule)
             .tapHaptic(haptics)
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
+            .lumioPress(scale = 0.97f, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(LenslySpacing.md))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint)
+        Text(text = text, style = ClearAirType.button, color = palette.ink)
     }
 }

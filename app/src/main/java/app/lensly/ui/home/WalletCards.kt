@@ -2,11 +2,11 @@ package app.lensly.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,14 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -29,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -42,15 +35,16 @@ import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
 import app.lensly.app.visualIdentity
-import app.lensly.ui.components.LenslyIcons
-import app.lensly.ui.components.LumioRow
+import app.lensly.ui.components.ClearAirGlyphs
 import app.lensly.ui.components.PillChip
 import app.lensly.ui.components.WalletArt
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** The test tag of every wallet card, so a test can count the cards on screen. */
 internal const val WALLET_CARD_TAG = "wallet-card"
@@ -154,10 +148,10 @@ internal fun WalletCard(
 }
 
 /**
- * One wallet as a row of an island, on the Home wallet list and the Wallets list: its avatar, its name, and under the name its accounts, a
- * Single Key label when it is one, and its master fingerprint when [showFingerprint] is set. Under that, one caution line for each App of
- * [unreadableApps], in [WalletApp] order (#3045). A tap calls [onClick]; a long press calls [onLongPress] when it is set. The row carries the
- * card's test tag, so a test counts the wallets on screen the same way.
+ * One wallet as a row of the Wallets list: its avatar, its name, and under the name its accounts, a Single Key label when it
+ * is one, and its master fingerprint when [showFingerprint] is set. Under that, one caution line for each App of [unreadableApps], in [WalletApp]
+ * order (#3045). A tap calls [onClick]; a long press calls [onLongPress] when it is set. The row carries the card's test tag, so a test counts the
+ * wallets on screen the same way. It is a hairline row on the page, as the 2026-12-11 look draws it, so it is drawn under LenslyClearTheme.
  */
 @Composable
 internal fun WalletRow(
@@ -177,33 +171,34 @@ internal fun WalletRow(
     val kind = if (wallet.kind == WalletKind.SINGLE_KEY) "Single key" else null
     val fingerprint = if (showFingerprint) wallet.masterFingerprintHex?.let { "master ${it.uppercase()}" } else null
     val details = listOfNotNull(kind, accountCountLabel(accounts), fingerprint).joinToString(" · ")
-    LumioRow(
-        title = wallet.name,
-        description = details,
-        leading = { ProfileAvatar(identity = identity, size = 40.dp) },
-        onClick = onClick,
-        onLongClick = onLongPress?.let { open ->
-            {
-                feedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                open()
-            }
-        },
+    val longClick: (() -> Unit)? = onLongPress?.let { open ->
+        {
+            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            open()
+        }
+    }
+    val palette = lenslyClearPalette()
+    ClearRow(
         modifier = Modifier.testTag(WALLET_CARD_TAG).tapHaptic(haptics),
-        supporting = if (unreadable.isEmpty()) null else {
-            {
-                unreadable.forEach { app ->
-                    UnreadableAppLine(text = unreadableAppLine(app), gap = 6.dp)
-                }
-            }
-        },
-    )
+        first = position == 0,
+        hairlineInset = LEAD_ROW_HAIRLINE_INSET,
+        onClick = onClick,
+        onLongClick = longClick,
+    ) {
+        ProfileAvatar(identity = identity, size = 36.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = wallet.name, style = ClearText.rowTitle, color = palette.ink)
+            Text(text = details, style = ClearText.caption, color = palette.ink2)
+            unreadable.forEach { app -> UnreadableAppLine(text = unreadableAppLine(app), gap = 6.dp) }
+        }
+        ClearChevron()
+    }
 }
 
 /**
- * The context sheet of a wallet, opened by a long press on its card: Open, Edit wallet profile and Pair this wallet. Each
- * action closes the sheet first, then calls its callback with the wallet's id.
+ * The context sheet of a wallet, opened by a long press on its row: Open, Edit wallet profile and Pair this wallet. Each action closes the sheet
+ * first, then calls its callback with the wallet's id. The sheet is drawn in [LenslyClearTheme], the 2026-12-11 look, whatever theme surrounds it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WalletContextSheet(
     wallet: WalletMeta,
@@ -211,51 +206,35 @@ internal fun WalletContextSheet(
     onOpen: (String) -> Unit,
     onEdit: (String) -> Unit,
     onPair: (String) -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = LenslySpacing.md, end = LenslySpacing.md, bottom = LenslySpacing.lg),
-        ) {
-            Text(
-                text = wallet.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(LenslySpacing.sm))
-            SheetAction(icon = Icons.AutoMirrored.Filled.ArrowForward, label = "Open") {
-                onDismiss()
-                onOpen(wallet.id)
-            }
-            SheetAction(icon = Icons.Filled.Edit, label = "Edit Wallet Profile") {
-                onDismiss()
-                onEdit(wallet.id)
-            }
-            SheetAction(icon = LenslyIcons.QrCode, label = "Pair This Wallet") {
-                onDismiss()
-                onPair(wallet.id)
-            }
-        }
-    }
+) = ClearSheet(onDismiss = onDismiss) {
+    WalletContextOptions(
+        wallet = wallet,
+        onOpen = {
+            onDismiss()
+            onOpen(wallet.id)
+        },
+        onEdit = {
+            onDismiss()
+            onEdit(wallet.id)
+        },
+        onPair = {
+            onDismiss()
+            onPair(wallet.id)
+        },
+    )
 }
 
-/** One row of the context sheet: its icon, its label, and a tap that runs [onClick] and the key haptic. */
+/** What the context sheet holds under its handle: the wallet's name over the three options. A screenshot draws it in place of the sheet window. */
 @Composable
-private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val haptics = rememberKeyHaptics()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .tapHaptic(haptics)
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(LenslySpacing.md))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-    }
+internal fun ColumnScope.WalletContextOptions(wallet: WalletMeta, onOpen: () -> Unit, onEdit: () -> Unit, onPair: () -> Unit) {
+    Text(
+        text = wallet.name,
+        style = ClearText.rowTitle,
+        color = lenslyClearPalette().ink,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+    )
+    SheetOption(icon = ClearAirGlyphs.Arrow, label = "Open", onClick = onOpen)
+    SheetOption(icon = HomeIcons.Pencil, label = "Edit Wallet Profile", onClick = onEdit)
+    SheetOption(icon = HomeIcons.Qr, label = "Pair This Wallet", onClick = onPair)
+    Spacer(Modifier.height(12.dp))
 }

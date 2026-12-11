@@ -1,8 +1,9 @@
 package app.lensly.ui.home
 
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,16 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
-import app.lensly.ui.components.IslandDivider
-import app.lensly.ui.components.LenslyScreen
-import app.lensly.ui.components.LumioIsland
-import app.lensly.ui.components.LumioTextAction
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.components.DetailTopBar
+import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.LenslyClearTheme
 
 /**
- * The Wallets list, reached from the See all link on Home or from the dock: every wallet as a row of one island, in the same order
- * as Home, with Add Wallet as a text action under it. A long press opens the same context sheet as on Home. [wallets] is null until
- * the list has been read.
+ * The Wallets list, reached from the See all link on Home or from the dock: every wallet as a row, in the same order as Home, with Add Wallet as a
+ * text action under them. A long press opens the same context sheet as on Home. [wallets] is null until the list has been read. The page is drawn in
+ * [LenslyClearTheme], the 2026-12-11 look, whatever theme surrounds it.
  */
 @Composable
 fun WalletsScreen(
@@ -35,25 +36,15 @@ fun WalletsScreen(
     modifier: Modifier = Modifier,
     profiles: Map<String, WalletProfile> = emptyMap(),
     accounts: Map<String, Int> = emptyMap(),
-) {
+) = LenslyClearTheme {
+    val haptics = rememberKeyHaptics()
     var sheetWallet by remember { mutableStateOf<WalletMeta?>(null) }
-    LenslyScreen(
-        title = "Wallets",
-        modifier = modifier,
-        onBack = onBack,
-        scrollable = false,
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = LenslySpacing.md),
-        ) {
+    ClearScreen(modifier = modifier, topBar = { DetailTopBar(title = "Wallets", onBack = onBack) }) {
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (wallets != null) {
                 item(key = "wallets") {
-                    LumioIsland {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         wallets.forEachIndexed { position, wallet ->
-                            if (position > 0) IslandDivider()
                             WalletRow(
                                 wallet = wallet,
                                 profile = profiles[wallet.id] ?: WalletProfile(),
@@ -68,12 +59,15 @@ fun WalletsScreen(
                     }
                 }
                 item(key = "add") {
-                    LumioTextAction(
+                    Spacer(Modifier.height(ClearAirSpacing.xs))
+                    ClearTextAction(
                         text = "Add Wallet",
                         onClick = onAdd,
                         modifier = Modifier
-                            .padding(top = LenslySpacing.xs)
+                            .fillMaxWidth()
+                            .tapHaptic(haptics)
                             .testTag(ADD_WALLET_TAG),
+                        inset = ClearAirSpacing.gutter,
                     )
                 }
             }

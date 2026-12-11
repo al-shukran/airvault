@@ -3,8 +3,12 @@ package app.lensly.ui.components
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
@@ -12,16 +16,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.airvault.core.model.AddressGroups
@@ -46,7 +56,9 @@ internal const val ADDRESS_COPIED = "Address copied"
  * the address shortened or grouped. The copy button and a long press on the text copy it to the clipboard, and a short toast confirms
  * it. [icon] puts the Ethereum logo before the address, which every EVM chain shares; it is off by default, so no other chain shows that
  * logo. [onClick], when set, runs on a tap of the text, for an address that sits in a row which is itself tapped. The clip is marked
- * sensitive and cleared after a minute, as every copy in Lensly is.
+ * sensitive and cleared after a minute, as every copy in Lensly is. [iconSize] draws the logo as a look asks. With [tightText] the text takes presses
+ * only where it is drawn, so a press next to it reaches the row it is in. With [stacked] the address takes the whole width and the logo and the
+ * copy button sit on a line under it, which is how the 2026-12-11 Lensly look lays an account's address out at large text.
  */
 @Composable
 fun AddressText(
@@ -58,35 +70,39 @@ fun AddressText(
     icon: Boolean = false,
     textAlign: TextAlign = TextAlign.Start,
     onClick: (() -> Unit)? = null,
+    iconSize: Dp = 16.dp,
+    stacked: Boolean = false,
+    tightText: Boolean = false,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (icon) {
-            AddressIcon(size = 16.dp, modifier = Modifier.testTag(ADDRESS_ICON_TAG))
-            Spacer(Modifier.width(LenslySpacing.xs))
+    val viewConfiguration = LocalViewConfiguration.current
+    val textConfiguration = remember(viewConfiguration, tightText) {
+        if (tightText) NoTouchSlop(viewConfiguration) else viewConfiguration
+    }
+    val text: @Composable (Modifier) -> Unit = { textModifier ->
+        CompositionLocalProvider(LocalViewConfiguration provides textConfiguration) {
+            Text(
+                text = shown,
+                style = style,
+                color = color,
+                textAlign = textAlign,
+                modifier = textModifier
+                    .testTag(ADDRESS_TEXT_TAG)
+                    .combinedClickable(
+                        role = if (onClick != null) Role.Button else null,
+                        onClick = onClick ?: {},
+                        onLongClickLabel = COPY_ADDRESS_LABEL,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            copyAddress(context, address)
+                        },
+                    ),
+            )
         }
-        Text(
-            text = shown,
-            style = style,
-            color = color,
-            textAlign = textAlign,
-            modifier = Modifier
-                .weight(1f)
-                .testTag(ADDRESS_TEXT_TAG)
-                .combinedClickable(
-                    role = if (onClick != null) Role.Button else null,
-                    onClick = onClick ?: {},
-                    onLongClickLabel = COPY_ADDRESS_LABEL,
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        copyAddress(context, address)
-                    },
-                ),
-        )
-        // Under LenslyClearTheme the copy button sits 8 dp from the address and draws the approved outline glyph.
-        val clear = LocalLenslyClearPalette.current != null
-        if (clear) Spacer(Modifier.width(8.dp))
+    }
+    val clear = LocalLenslyClearPalette.current != null
+    val copy: @Composable () -> Unit = {
         IconButton(onClick = { copyAddress(context, address) }) {
             Icon(
                 imageVector = if (clear) ClearAirGlyphs.Copy else LenslyIcons.Copy,
@@ -96,6 +112,35 @@ fun AddressText(
             )
         }
     }
+    if (stacked) {
+        Column(modifier = modifier) {
+            text(Modifier.fillMaxWidth())
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (icon) AddressIcon(size = iconSize, modifier = Modifier.testTag(ADDRESS_ICON_TAG)) else Spacer(Modifier)
+                copy()
+            }
+        }
+    } else {
+        Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+            if (icon) {
+                AddressIcon(size = iconSize, modifier = Modifier.testTag(ADDRESS_ICON_TAG))
+                Spacer(Modifier.width(LenslySpacing.xs))
+            }
+            text(Modifier.weight(1f))
+            // Under LenslyClearTheme the copy button sits 8 dp from the address and draws the approved outline glyph.
+            if (clear) Spacer(Modifier.width(8.dp))
+            copy()
+        }
+    }
+}
+
+/** A view configuration whose touch target is no wider than what is drawn, so a control keeps no invisible margin that takes a press from its neighbour. */
+private class NoTouchSlop(private val base: ViewConfiguration) : ViewConfiguration by base {
+    override val minimumTouchTargetSize: DpSize get() = DpSize.Zero
 }
 
 /**
