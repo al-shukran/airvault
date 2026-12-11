@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -88,7 +89,7 @@ fun PasswordStep(
             // Reserved height, so the keyboard does not move while the progress row comes and goes. A wrong password shows
             // nothing, as at the gate, except the warning near the erase.
             Box(
-                modifier = Modifier.fillMaxWidth().height(PROGRESS_SLOT_HEIGHT),
+                modifier = Modifier.fillMaxWidth().heightIn(min = PROGRESS_SLOT_HEIGHT),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {

@@ -1,11 +1,16 @@
 package app.lensly.ui.settings
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -120,25 +125,31 @@ fun ChangePasswordScreen(
             onBack = { if (!state.busy) onBack() },
             scrollable = false,
         ) {
-            WalletEyebrow("Step ${state.step.ordinal + 1} of 3", modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.xs))
-            Spacer(Modifier.height(LenslySpacing.sm))
-            // A fixed height keeps the hint chip in the same place on every step.
-            Box(modifier = Modifier.fillMaxWidth().height(HEADLINE_HEIGHT)) {
-                ScreenHeadline(text = headline(state.step, copy))
+            // The part above the keyboard scrolls when large text makes it taller than its space, so the keyboard stays on screen. At least
+            // as tall as that space, so its weighted spacers place the field as before when it fits (#3524).
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)) {
+                    WalletEyebrow("Step ${state.step.ordinal + 1} of 3", modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.xs))
+                    Spacer(Modifier.height(LenslySpacing.sm))
+                    // A fixed height keeps the hint chip in the same place on every step.
+                    Box(modifier = Modifier.fillMaxWidth().height(HEADLINE_HEIGHT)) {
+                        ScreenHeadline(text = headline(state.step, copy))
+                    }
+                    PillChip(text = hint(state.step, copy))
+                    copy.warning?.let {
+                        Spacer(Modifier.height(LenslySpacing.sm))
+                        InlineBanner(message = it, tone = BannerTone.Warning)
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    PasswordField(length = state.length, onClick = { focused = true })
+                    Spacer(Modifier.height(LenslySpacing.sm))
+                    StatusSlot(state = state, copy = copy)
+
+                    Spacer(Modifier.weight(1f))
+                }
             }
-            PillChip(text = hint(state.step, copy))
-            copy.warning?.let {
-                Spacer(Modifier.height(LenslySpacing.sm))
-                InlineBanner(message = it, tone = BannerTone.Warning)
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            PasswordField(length = state.length, onClick = { focused = true })
-            Spacer(Modifier.height(LenslySpacing.sm))
-            StatusSlot(state = state, copy = copy)
-
-            Spacer(Modifier.weight(1f))
 
             BottomSlot(visible = focused) {
                 SecureKeyboard(
@@ -160,7 +171,7 @@ fun ChangePasswordScreen(
 @Composable
 private fun StatusSlot(state: ChangePasswordState, copy: ChangeCopy) {
     Box(
-        modifier = Modifier.fillMaxWidth().height(STATUS_HEIGHT),
+        modifier = Modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT),
         contentAlignment = Alignment.Center,
     ) {
         val error = state.error
