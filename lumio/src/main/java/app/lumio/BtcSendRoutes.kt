@@ -113,6 +113,7 @@ import app.lumio.ui.send.stopRate
 import app.lumio.ui.send.rememberSendOffline
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -205,6 +206,8 @@ internal fun BtcSendRoute(
     readFeeEstimates: (suspend () -> Map<Int, Double>?)? = null,
     readStoredAttempts: (suspend () -> List<SendAttempt>)? = null,
     replaceSendId: String? = null,
+    io: CoroutineContext = Dispatchers.IO,
+    compute: CoroutineContext = Dispatchers.Default,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -220,7 +223,7 @@ internal fun BtcSendRoute(
     val scope = rememberCoroutineScope()
     // The account [account] of the wallet, on the side the owner chose: a mainnet send never opens a testnet account, and a testnet send never a mainnet one.
     val load by produceState<BtcSendLoad?>(initialValue = null, session, walletId, account, mode) {
-        value = withContext(Dispatchers.IO) {
+        value = withContext(io) {
             bitcoinSendAccount(session, walletId, account, mode)?.let { BtcSendLoad.Ready(it) } ?: BtcSendLoad.Missing
         }
     }
@@ -308,7 +311,7 @@ internal fun BtcSendRoute(
             if (readFeeEstimates != null) {
                 readFeeEstimates()
             } else {
-                withContext(Dispatchers.IO) { app.scheduler.run(FeeEstimates(network.networkId()), Priority.FOREGROUND) }
+                withContext(io) { app.scheduler.run(FeeEstimates(network.networkId()), Priority.FOREGROUND) }
             }
         }.getOrNull()
         val suggestion = BtcSend.feeSuggestion(estimates)
@@ -327,7 +330,7 @@ internal fun BtcSendRoute(
     LaunchedEffect(onSendPage) {
         if (!onSendPage) return@LaunchedEffect
         if (spendable == null) {
-            runCatching { withContext(Dispatchers.IO) { readSpendable() to readAttempts() } }
+            runCatching { withContext(io) { readSpendable() to readAttempts() } }
                 .onSuccess { (pool, stored) ->
                     attempts = stored
                     spendable = pool
@@ -344,14 +347,14 @@ internal fun BtcSendRoute(
         replaceMinRate = null
         if (!onSendPage || pool == null) return@LaunchedEffect
         val chosen = chosenCoins(pool)
-        val outcome = withContext(Dispatchers.Default) { planTyped(selected.account, pool, recipient, amount, feeRate, chosen, replacing) }
+        val outcome = withContext(compute) { planTyped(selected.account, pool, recipient, amount, feeRate, chosen, replacing) }
         planned = outcome
         // A coin choice that cannot pay is refused in words here, as is a send that spends a pending send's coins; a wrong amount or fee is shown by its own field.
         coinRefusal = if (chosen != null || replacing != null) outcome?.exceptionOrNull()?.message else null
         // The automatic choice's own words can name a Pending Send that Lumio has no attempt for, so the page shows words true in every case instead.
         autoRefusal = if (outcome?.exceptionOrNull() is CoinChoiceShort) AUTO_CHOICE_SHORT_WORDS else null
         replaceMinRate = replaceable?.let { attempt ->
-            withContext(Dispatchers.Default) {
+            withContext(compute) {
                 runCatching {
                     BtcSend.replacementRate(
                         selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), attempt, chosen,
@@ -415,7 +418,7 @@ internal fun BtcSendRoute(
         busy = true
         notice = null
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
+            val outcome = withContext(io) {
                 runCatching {
                     val to = BtcSendInput.recipient(recipient, network)
                     val sats = BtcSendInput.amountSats(amount)
@@ -519,7 +522,7 @@ internal fun BtcSendRoute(
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
-            val signed = withContext(Dispatchers.IO) {
+            val signed = withContext(io) {
                 runCatching { BtcSend.signed(current.plan, ur) to BtcCancel.signedCancel(current.cancel, ur, System.currentTimeMillis()) }
             }
             scanBusy = false
@@ -535,7 +538,7 @@ internal fun BtcSendRoute(
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signedTx ->
-                            withContext(Dispatchers.IO) {
+                            withContext(io) {
                                 BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
                                     attempts.recordBtcBroadcast(current.plan, txid, cancel = cancel)
                                 }
