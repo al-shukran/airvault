@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import app.lensly.app.isolated
+import app.lensly.app.withAddressLikeReason
 import app.lumio.data.net.NetworkId
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
@@ -30,6 +31,7 @@ private const val COUNT_STEP_MS = 1_000L
  * skips the wait. [lastChanceSeconds] is the length of that countdown, from the Transactions settings. At zero there is no countdown: the page waits, and only "Send Now"
  * sends.
  * [headline] and [timing] say what the network is doing, and [onSent] is told the id the network reported. [summary] is the line under the heading of On Its Way.
+ * [nameDropped] says the recipient's name looks like part of an address and is not shown: Last Chance and On Its Way then say why (#3423).
  * [arrival] watches the sent transaction until it lands, and then the page says so, or until the network refuses it, and then the page says that instead.
  * Null watches nothing, and the page stays on its way.
  * [onStop] ends the send before anything is sent, [onDone] leaves the sent or failed transaction, and [onReview] is where a failure that cannot be
@@ -60,6 +62,7 @@ internal fun SignedSendSteps(
     offline: String?,
     onLock: () -> Unit,
     summary: String = "$amount to $recipient",
+    nameDropped: Boolean = false,
     onCancel: (() -> Unit)?,
     onPendingSend: (() -> Unit)? = null,
     droppedWords: DroppedSend = DroppedSend.SEND,
@@ -92,6 +95,7 @@ internal fun SignedSendSteps(
                 offline = offline,
                 onBack = onStop,
                 onLock = onLock,
+                nameDropped = nameDropped,
             )
         }
         is SubmitState.Sent -> {
@@ -129,7 +133,7 @@ internal fun SignedSendSteps(
             } else {
                 SendOnItsWayPage(
                     headline = arrival?.arrivedHeadline?.takeIf { landing == Landing.LANDED } ?: headline,
-                    summary = summary,
+                    summary = withAddressLikeReason(summary, nameDropped),
                     network = network,
                     timing = timing,
                     recipient = recipient,

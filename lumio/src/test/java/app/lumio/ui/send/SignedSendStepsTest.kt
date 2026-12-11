@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.isolated
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -52,6 +53,8 @@ class SignedSendStepsTest {
         onStop: () -> Unit = {},
         arrival: ArrivalWatch? = null,
         droppedWords: DroppedSend = DroppedSend.SEND,
+        recipient: String = "FelixStone",
+        nameDropped: Boolean = false,
     ) {
         compose.setContent {
             LumenTheme {
@@ -60,7 +63,7 @@ class SignedSendStepsTest {
                         machine = machine,
                         headline = "Your MON Is on Its Way",
                         amount = "0.25 MON",
-                        recipient = "FelixStone",
+                        recipient = recipient,
                         address = "0x1020000000000000000000000000000000001234",
                         network = "Monad Testnet",
                         timing = "About 1 second",
@@ -78,6 +81,7 @@ class SignedSendStepsTest {
                         onLock = {},
                         onCancel = {},
                         droppedWords = droppedWords,
+                        nameDropped = nameDropped,
                     )
                 }
             }
@@ -243,6 +247,44 @@ class SignedSendStepsTest {
         compose.mainClock.advanceTimeBy(1_000L)
         compose.waitForIdle()
         assertEquals(1, broadcasts.get())
+    }
+
+    private val lastMoment = "Changed your mind? This is the last moment you can stop it. After this, no one can."
+
+    /**
+     * #3423: the recipient's name looks like part of an address, so the pages show its address alone. Last Chance starts its note under the sentence
+     * with why, and On Its Way its line under the heading.
+     */
+    @Test
+    fun lastChanceAndOnItsWaySayWhyTheRecipientsNameIsNotShown() {
+        compose.mainClock.autoAdvance = false
+        val grouped = "0x1020 0000 0000 0000 0000 0000 0000 0000 0000 1234"
+        show(machine(AtomicInteger()), seconds = 0, recipient = grouped, nameDropped = true)
+        compose.waitForIdle()
+        shows("Lumio waits for Send Now to send 0.25 MON to $grouped.")
+        shows("$ADDRESS_LIKE_NAME_REASON\n$lastMoment")
+
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.waitForIdle()
+        shows("Your MON Is on Its Way")
+        shows("$ADDRESS_LIKE_NAME_REASON\n0.25 MON to $grouped")
+    }
+
+    /** #3423: a name that shows needs no reason on either page. */
+    @Test
+    fun aShownNameAddsNoReason() {
+        compose.mainClock.autoAdvance = false
+        show(machine(AtomicInteger()), seconds = 0)
+        compose.waitForIdle()
+        shows(lastMoment)
+        compose.onAllNodesWithText(ADDRESS_LIKE_NAME_REASON, substring = true).assertCountEquals(0)
+
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.waitForIdle()
+        shows("0.25 MON to FelixStone")
+        compose.onAllNodesWithText(ADDRESS_LIKE_NAME_REASON, substring = true).assertCountEquals(0)
     }
 
     /** A sent transaction whose watch reads [landing] on [network] at once. */

@@ -923,12 +923,13 @@ internal fun BtcSendRoute(
             onLock = onLock,
         )
         is BtcSendStep.Submit -> {
-            val toName = nameWithAddress(addressNotesOf(current.plan.recipient, BITCOIN_FAMILY, own, addressBook), current.plan.recipient)
+            val toNotes = addressNotesOf(current.plan.recipient, BITCOIN_FAMILY, own, addressBook)
             SignedSendSteps(
                 machine = current.machine,
                 headline = "Your BTC Is on Its Way",
                 amount = btcText(current.plan.amountSats),
-                recipient = toName,
+                recipient = nameWithAddress(toNotes, current.plan.recipient),
+                nameDropped = nameDropped(toNotes),
                 address = current.plan.recipient,
                 network = btcNetworkName(network),
                 timing = BTC_TIMING,
