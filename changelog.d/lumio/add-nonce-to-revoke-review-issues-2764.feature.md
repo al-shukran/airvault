@@ -1,1 +1,2 @@
-Token Approvals revokes now have the network fee sheet with its Nonce field, so a revoke can take the nonce of a pending send, as an EVM send can. A revoke that takes a pending send's nonce shows on that send's Pending Send as "The revoke".
+Token Approvals revokes now have the network fee sheet with its Nonce field, so a revoke can take the nonce of a pending send, as an EVM send can. A revoke that takes a pending send's nonce shows on that send's Pending Send as "The revoke". The revoke review shows the nonce and fee warnings of the sheet, as a send's review does.
+An EVM send given a pending send's nonce now shows on that send's Pending Send as its replacement.

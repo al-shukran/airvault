@@ -451,13 +451,15 @@ internal fun SendRoute(
                 onSuccess = { paired ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
+                    // A new send at the nonce of a send Lumio stored takes that send's slot, so it is stored, and the sent page leads, under that send.
+                    val stored = withContext(Dispatchers.IO) { runCatching { store.attempts.attemptsOf(scanning.send.from) }.getOrDefault(emptyList()) }
+                    val (send, sendKind) = inPendingSlot(stored, scanning.send, kind)
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
-                                val send = scanning.send
                                 // The cancel Lensly signed with the send is stored with its attempt, never broadcast with it (#2806).
-                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, kind, sent.value.raw) {
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, sendKind, sent.value.raw) {
                                     EvmSend.broadcast(reads, sent)
                                 }
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
@@ -466,7 +468,7 @@ internal fun SendRoute(
                         describe = ::evmFailure,
                     )
                     notice = null
-                    step = SendStep.Signed(scanning.send, machine)
+                    step = SendStep.Signed(send, machine)
                 },
             )
         }
@@ -1197,6 +1199,26 @@ internal suspend fun TxAttemptStore.recordEvmBroadcast(
             presignedCancel = cancel?.let(::presignedCancelOf), raw = raw,
         )
     }
+}
+
+/**
+ * The ID of the send, other than [send]'s own, whose attempt among [attempts], the account's stored attempts, uses [send]'s nonce on its chain: the
+ * pending send whose slot [send] takes (#2764). Null when no stored attempt uses that nonce.
+ */
+internal fun slotSendIdOf(attempts: List<SendAttempt>, send: PreparedSend): String? {
+    val key = TxStore.networkKey(evmNetwork(send.chain))
+    return attempts.firstOrNull { it.chain == key && (it.slot as? AttemptSlot.Evm)?.nonce == send.nonce && it.sendId != send.sendId }?.sendId
+}
+
+/**
+ * [send] and its attempt [kind] as Lumio stores them (#2764): a new send (kind SEND) at the nonce of a pending send that [attempts], the account's stored
+ * attempts, hold takes that send's slot, so it carries that send's ID and is its REPLACE attempt, as a Bitcoin, Solana or Algorand send in a pending
+ * send's slot is. Pending Send of that send then lists it. Any other send, and a cancel or a replacement, stays as it is.
+ */
+internal fun inPendingSlot(attempts: List<SendAttempt>, send: PreparedSend, kind: AttemptKind): Pair<PreparedSend, AttemptKind> {
+    if (kind != AttemptKind.SEND) return send to kind
+    val id = slotSendIdOf(attempts, send) ?: return send to kind
+    return send.inSlot(id, send.nonce, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas)) to AttemptKind.REPLACE
 }
 
 /**

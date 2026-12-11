@@ -19,6 +19,9 @@ object EvmOwnPending {
     /** The hint under Show to Lensly while the box is not ticked. */
     const val HINT = "Tick the box to show this send."
 
+    /** [HINT] on a revoke's review (#2764). */
+    const val REVOKE_HINT = "Tick the box to show this revoke."
+
     /** The warning of a send with [nonce] that an own pending send also uses. */
     fun warning(nonce: Long): String = "This send uses nonce $nonce, the same as a send you made that is still pending. It can replace that send."
 

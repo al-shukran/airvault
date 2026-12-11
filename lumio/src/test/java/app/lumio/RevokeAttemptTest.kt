@@ -13,11 +13,11 @@ import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.TxStore
 import app.lumio.evm.EvmChain
-import app.lumio.evm.EvmRevoke
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.PreparedSend
 import app.lumio.evm.SendPreparation
 import app.lumio.evm.SendKind
+import app.lumio.send.cancel.EvmFee
 import app.lumio.tokens.Token
 import app.lumio.transactions.EvmPendingSend
 import app.lumio.transactions.EvmReplace
@@ -27,6 +27,7 @@ import java.math.BigInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -38,7 +39,7 @@ import org.robolectric.RuntimeEnvironment
 
 /**
  * A revoke at the nonce of a pending send Lumio stored is stored as that send's next attempt, kind REVOKE (#2764). A revoke at any other nonce stores no
- * attempt. Either way its nonce is recorded as sent. The readers of the attempts skip a revoke where a send is meant: a replacement starts from the send,
+ * attempt. No revoke nonce is recorded as a sent send's, so no send review calls a revoke "a send you made". The readers of the attempts skip a revoke where a send is meant: a replacement starts from the send,
  * and the fee sheet's nonces in use name the send.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -50,7 +51,6 @@ class RevokeAttemptTest {
     private val usdc = Token(1L, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6)
     private val from = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
     private val spender = "0x1111111111111111111111111111111111111111"
-    private val wallet = "11111111-2222-4333-8444-555555555555"
     private val raw = byteArrayOf(2, 3)
     private lateinit var database: LumioDatabase
     private lateinit var session: VaultSession
@@ -106,25 +106,25 @@ class RevokeAttemptTest {
         val revokeTxid = "0x" + "b".repeat(64)
         store.recordEvmBroadcast(pending, sentTxid)
 
-        assertEquals(revokeTxid, recordedRevoke(session, wallet, send(7, SendKind.REVOKE, usdc), revokeTxid, store, raw) { revokeTxid })
+        assertEquals(revokeTxid, recordedRevoke(send(7, SendKind.REVOKE, usdc), revokeTxid, store, raw) { revokeTxid })
 
         val stored = store.attempts(pending.sendId)
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.REVOKE), stored.map { it.kind })
         assertEquals(revokeTxid, stored.last().txid)
-        assertTrue(EvmSentNonces.holds(session, 1L, from, 7))
     }
 
     @Test
-    fun aRevokeAtAnotherNonceStoresNoAttemptButItsNonceIsRecordedAsSent() = runBlocking {
+    fun aRevokeAtAnotherNonceStoresNoAttemptAndNoSentNonce() = runBlocking {
         val pending = send(7, token = usdc, value = BigInteger.TEN.pow(6))
         store.recordEvmBroadcast(pending, "0x" + "a".repeat(64))
         val revokeTxid = "0x" + "c".repeat(64)
 
-        recordedRevoke(session, wallet, send(9, SendKind.REVOKE, usdc), revokeTxid, store, raw) { revokeTxid }
+        recordedRevoke(send(9, SendKind.REVOKE, usdc), revokeTxid, store, raw) { revokeTxid }
 
         assertEquals(listOf(AttemptKind.SEND), store.attempts(pending.sendId).map { it.kind })
         assertTrue(store.attemptsOf(from).none { it.kind == AttemptKind.REVOKE })
-        assertTrue(EvmSentNonces.holds(session, 1L, from, 9))
+        // A send at nonce 9 must not be told it can replace "a send you made" when only a revoke used it (#2764 review).
+        assertFalse(EvmSentNonces.holds(session, 1L, from, 9))
     }
 
     @Test
@@ -154,7 +154,9 @@ class RevokeAttemptTest {
     @Test
     fun aRevokeStoredUnderASendKeepsItsPayload() {
         val revoke = send(7, SendKind.REVOKE, usdc)
-        assertTrue(revoke.payload.contentEquals(EvmRevoke.inSend(revoke, "send-1").payload))
+        val stored = revoke.inSlot("send-1", revoke.nonce, EvmFee(revoke.maxFeePerGas, revoke.maxPriorityFeePerGas))
+        assertTrue(revoke.payload.contentEquals(stored.payload))
+        assertEquals("send-1", stored.sendId)
     }
 
     @Test

@@ -71,10 +71,4 @@ object EvmRevoke {
      * costs ([ESTIMATE_TOO_HIGH]). A failed estimate most likely means the call reverts, so it could fail and still cost a fee.
      */
     class NoEstimate(val words: String?, cause: Throwable? = null) : Exception(words ?: "The endpoint gave no gas estimate for this revoke.", cause)
-
-    /** [send] with its ID set to [sendId], the send whose attempts a revoke at its nonce joins (#2764). Its transaction and signature are the same. */
-    internal fun inSend(send: PreparedSend, sendId: String): PreparedSend = PreparedSend(
-        send.chain, send.index, send.from, send.to, send.valueWei, send.nonce, send.gasLimit, send.maxFeePerGas, send.maxPriorityFeePerGas,
-        send.balanceWei, send.token, send.tokenBalance, sendId = sendId, confirmedNonce = send.confirmedNonce, kind = send.kind,
-    )
 }

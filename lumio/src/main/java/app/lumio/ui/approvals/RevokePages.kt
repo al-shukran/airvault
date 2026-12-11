@@ -87,6 +87,8 @@ internal fun RevokeReviewPage(
     confirms: List<SendConfirm> = emptyList(),
     /** False until the ticks the confirms ask for are given. */
     canShow: Boolean = true,
+    /** The warnings of the fee sheet for [current]: a nonce of a pending transaction, a nonce above the pending count, a far higher fee. */
+    warnings: List<String> = emptyList(),
 ) {
     val palette = LocalClearAirPalette.current
     val ready = review as? RevokeReview.Ready
@@ -114,6 +116,16 @@ internal fun RevokeReviewPage(
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
                 )
                 ClearAirPrimaryButton(text = RevokeCopy.SHOW, onClick = onShow, enabled = offline == null && canShow)
+                // The hint of the first unticked box, under Show to Lensly, as on a send's review.
+                confirms.firstOrNull { !it.ticked }?.let { waits ->
+                    Text(
+                        text = waits.hint,
+                        style = ClearAirType.small,
+                        color = palette.ink2,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = ClearAirSpacing.xs),
+                    )
+                }
             } else {
                 ClearAirPrimaryButton(text = RevokeCopy.TRY_AGAIN, onClick = onTryAgain)
             }
@@ -142,6 +154,10 @@ internal fun RevokeReviewPage(
             )
         }
         (current ?: send)?.let { RevokeFact(RevokeCopy.MAX_FEE, copy.maxFee(it), null, mono = true, last = true, onClick = onFee.takeIf { ready != null }) }
+        warnings.forEach { warning ->
+            Spacer(Modifier.height(ClearAirSpacing.xs))
+            ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)
+        }
         confirms.forEach { SendConfirmRow(it) }
         if (ready != null) {
             Row(

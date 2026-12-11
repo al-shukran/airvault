@@ -3,11 +3,16 @@ package app.lumio
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
@@ -36,6 +41,7 @@ import app.lumio.data.net.Networks
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.PreparedSend
 import app.lumio.evm.SendKind
 import app.lumio.send.NoArrivalNotice
@@ -149,6 +155,7 @@ class RevokeFlowTest {
         failure: (Int) -> Exception? = { null },
         onLeave: () -> Unit = {},
         copy: RevokeCopy = this.copy,
+        ownPending: (PreparedSend) -> Boolean = { false },
     ) {
         compose.setContent {
             LumenTheme {
@@ -163,6 +170,8 @@ class RevokeFlowTest {
                             sent += signed.value.send
                             txid
                         },
+                        attempts = { emptyList() },
+                        ownPending = ownPending,
                         watches = watches,
                         watch = { revoke, id -> watches.watch(key, NetworkId(Networks.evm(chain.chainId), chain.testnet), id, network, revoke) },
                         explorerUrl = { null },
@@ -179,6 +188,44 @@ class RevokeFlowTest {
     }
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * A revoke at the nonce of an own pending send shows the revoke's warning, and Show to Lensly stays off until its box is ticked, as on a send's
+     * review (#2764 review).
+     */
+    @Test
+    fun aRevokeAtAnOwnPendingSendsNonceNeedsTheTickBeforeShowToLensly() {
+        showFlow(revoke(), AtomicInteger(), ownPending = { true })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmOwnPending.revokeWarning(12)) }
+        compose.onNodeWithText(EvmOwnPending.REVOKE_HINT).assertExists()
+        compose.onNodeWithText(RevokeCopy.SHOW).assertIsNotEnabled()
+        compose.onNodeWithText(EvmOwnPending.TICK).performScrollTo().performClick()
+        compose.onNodeWithText(RevokeCopy.SHOW).assertIsEnabled()
+    }
+
+    /**
+     * A nonce typed in the fee sheet shows its warning on the revoke review once the sheet closes, as on a send's review, so the nonce Lensly will sign
+     * is on the review; the own pending check is asked about the revoke with that nonce (#2764 review).
+     */
+    @Test
+    fun aNonceTypedInTheSheetWarnsOnTheReviewAndIsCheckedForAnOwnPendingSend() {
+        val asked = CopyOnWriteArrayList<Long>()
+        showFlow(revoke(), AtomicInteger(), ownPending = { asked += it.nonce; false })
+        compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
+
+        compose.onNodeWithText(RevokeCopy.MAX_FEE).performClick()
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNode(hasSetTextAction() and hasText("12")).performTextReplacement("11")
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+        // The sheet is closed, so the warning is the review's (a status mark: "! " and the sentence).
+        val warning = "! Nonce 11 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."
+        compose.waitUntil(timeoutMillis = 5_000) { shown(warning) }
+        compose.onNodeWithText("Fee and Nonce").assertDoesNotExist()
+        compose.waitUntil(timeoutMillis = 5_000) { asked.lastOrNull() == 11L }
+    }
 
     @Test
     fun theSignRequestCarriesTheRevokesOwnPayload() {
