@@ -1,16 +1,16 @@
 package app.lensly.ui.profile
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,12 +34,14 @@ import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
+import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.home.ClearText
+import app.lensly.ui.home.ClearTextAction
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.lenslyClearPalette
 import app.lensly.ui.wallet.WalletEyebrow
-import app.lensly.ui.wallet.WalletPill
-import app.lensly.ui.wallet.WalletPillSize
-import app.lensly.ui.wallet.WalletPillStyle
 
 /**
  * The profile editor of one account: its Display Name, label and group, then its colour and icon. The field that takes the keys
@@ -69,20 +71,18 @@ fun AccountProfileScreen(
 ) {
     val focused = draft.focus != null
     val unfocus = { onFocus(null) }
-    KeyboardHost(focused = focused, onUnfocus = unfocus) {
+    LenslyClearTheme {
+        KeyboardHost(focused = focused, onUnfocus = unfocus) {
         LenslyScreen(
             title = "Account Profile",
             modifier = modifier,
+            keyboardFooter = true,
             bottomAction = {
                 ProfileBottom(focused = focused, onKey = onKey, onBackspace = onBackspace, onUnfocus = unfocus, onSave = onSave)
             },
         ) {
             ProfileHeader(identity = VisualIdentity(draft.colour, draft.icon), title = draft.name.ifEmpty { autoName })
-            if (error != null) {
-                Spacer(Modifier.height(LenslySpacing.md))
-                InlineBanner(message = error, tone = BannerTone.Error)
-            }
-            Spacer(Modifier.height(LenslySpacing.lg))
+            if (error != null) InlineBanner(message = error, tone = BannerTone.Error, modifier = Modifier.padding(top = LenslySpacing.sm))
             ProfileFieldRow(
                 label = "Name",
                 value = draft.name,
@@ -91,7 +91,6 @@ fun AccountProfileScreen(
                 maxLength = DISPLAY_NAME_MAX_LENGTH,
                 onFocus = { onFocus(ProfileField.NAME) },
             )
-            Spacer(Modifier.height(LenslySpacing.md))
             ProfileFieldRow(
                 label = "Label",
                 value = draft.label,
@@ -100,7 +99,6 @@ fun AccountProfileScreen(
                 maxLength = PROFILE_TEXT_MAX_LENGTH,
                 onFocus = { onFocus(ProfileField.LABEL) },
             )
-            Spacer(Modifier.height(LenslySpacing.md))
             ProfileFieldRow(
                 label = "Group",
                 value = draft.group,
@@ -110,33 +108,16 @@ fun AccountProfileScreen(
                 onFocus = { onFocus(ProfileField.GROUP) },
             )
             if (groups.isNotEmpty()) {
-                Spacer(Modifier.height(LenslySpacing.xs))
                 ChipLine {
-                    groups.forEach { group ->
-                        WalletPill(
-                            text = group,
-                            onClick = { onPickGroup(group) },
-                            style = WalletPillStyle.Outline,
-                            size = WalletPillSize.Compact,
-                        )
-                    }
+                    groups.forEach { group -> ProfileChip(text = group, onClick = { onPickGroup(group) }) }
                 }
             }
-            Spacer(Modifier.height(LenslySpacing.lg))
-            WalletEyebrow("Colour")
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ProfileColourRow(selected = draft.colour, onPick = onPickColour)
+            ColourAndIcon(colour = draft.colour, icon = draft.icon, onPickColour = onPickColour, onPickIcon = onPickIcon)
+            Spacer(Modifier.height(LenslySpacing.sm))
+            if (draft.name.isNotEmpty()) ClearTextAction(text = "Reset Name", onClick = onResetName)
+            ClearTextAction(text = "Reset Style", onClick = onResetStyle)
             Spacer(Modifier.height(LenslySpacing.md))
-            WalletEyebrow("Icon")
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ProfileIconRow(selected = draft.icon, onPick = onPickIcon)
-            Spacer(Modifier.height(LenslySpacing.lg))
-            ChipLine {
-                if (draft.name.isNotEmpty()) {
-                    WalletPill(text = "Reset Name", onClick = onResetName, style = WalletPillStyle.Outline, size = WalletPillSize.Compact)
-                }
-                WalletPill(text = "Reset Style", onClick = onResetStyle, style = WalletPillStyle.Outline, size = WalletPillSize.Compact)
-            }
+        }
         }
     }
 }
@@ -164,20 +145,18 @@ fun WalletProfileScreen(
     val full = draft.groups.size >= WALLET_MAX_GROUPS
     val focused = draft.focus != null
     val unfocus = { onFocus(null) }
-    KeyboardHost(focused = focused, onUnfocus = unfocus) {
+    LenslyClearTheme {
+        KeyboardHost(focused = focused, onUnfocus = unfocus) {
         LenslyScreen(
             title = "Wallet Profile",
             modifier = modifier,
+            keyboardFooter = true,
             bottomAction = {
                 ProfileBottom(focused = focused, onKey = onKey, onBackspace = onBackspace, onUnfocus = unfocus, onSave = onSave)
             },
         ) {
             ProfileHeader(identity = VisualIdentity(draft.colour, draft.icon), title = draft.name)
-            if (error != null) {
-                Spacer(Modifier.height(LenslySpacing.md))
-                InlineBanner(message = error, tone = BannerTone.Error)
-            }
-            Spacer(Modifier.height(LenslySpacing.lg))
+            if (error != null) InlineBanner(message = error, tone = BannerTone.Error, modifier = Modifier.padding(top = LenslySpacing.sm))
             ProfileFieldRow(
                 label = "Name",
                 value = draft.name,
@@ -186,7 +165,6 @@ fun WalletProfileScreen(
                 maxLength = DISPLAY_NAME_MAX_LENGTH,
                 onFocus = { onFocus(ProfileField.NAME) },
             )
-            Spacer(Modifier.height(LenslySpacing.md))
             ProfileFieldRow(
                 label = "Label",
                 value = draft.label,
@@ -195,7 +173,6 @@ fun WalletProfileScreen(
                 maxLength = PROFILE_TEXT_MAX_LENGTH,
                 onFocus = { onFocus(ProfileField.LABEL) },
             )
-            Spacer(Modifier.height(LenslySpacing.md))
             ProfileFieldRow(
                 label = "Group",
                 value = draft.pendingGroup,
@@ -205,31 +182,16 @@ fun WalletProfileScreen(
                 onFocus = { onFocus(ProfileField.GROUP) },
             )
             if (draft.groups.isNotEmpty()) {
-                Spacer(Modifier.height(LenslySpacing.xs))
                 ChipLine {
-                    draft.groups.forEach { group ->
-                        WalletPill(
-                            text = group,
-                            onClick = { onRemoveGroup(group) },
-                            style = WalletPillStyle.Outline,
-                            size = WalletPillSize.Compact,
-                        )
-                    }
+                    draft.groups.forEach { group -> ProfileChip(text = group, onClick = { onRemoveGroup(group) }) }
                 }
-                WalletEyebrow("Tap a group to take the wallet out of it")
+                WalletEyebrow("Tap a group to take the wallet out of it", modifier = Modifier.padding(top = LenslySpacing.xs))
             }
-            Spacer(Modifier.height(LenslySpacing.lg))
-            WalletEyebrow("Colour")
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ProfileColourRow(selected = draft.colour, onPick = onPickColour)
+            ColourAndIcon(colour = draft.colour, icon = draft.icon, onPickColour = onPickColour, onPickIcon = onPickIcon)
+            Spacer(Modifier.height(LenslySpacing.sm))
+            ClearTextAction(text = "Reset Style", onClick = onResetStyle)
             Spacer(Modifier.height(LenslySpacing.md))
-            WalletEyebrow("Icon")
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ProfileIconRow(selected = draft.icon, onPick = onPickIcon)
-            Spacer(Modifier.height(LenslySpacing.lg))
-            ChipLine {
-                WalletPill(text = "Reset Style", onClick = onResetStyle, style = WalletPillStyle.Outline, size = WalletPillSize.Compact)
-            }
+        }
         }
     }
 }
@@ -258,38 +220,30 @@ fun StyleAccountsScreen(
 ) {
     val focused = edits.focus != null
     val unfocus = { onFocus(null) }
-    KeyboardHost(focused = focused, onUnfocus = unfocus) {
+    LenslyClearTheme {
+        KeyboardHost(focused = focused, onUnfocus = unfocus) {
         LenslyScreen(
             title = "Account Style",
             modifier = modifier,
+            keyboardFooter = true,
             bottomAction = {
                 ProfileBottom(focused = focused, onKey = onKey, onBackspace = onBackspace, onUnfocus = unfocus, onSave = onSave)
             },
         ) {
-            Text(
-                text = "Set for $count accounts",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(LenslySpacing.xs))
-            Text(
-                text = "Pick what to set. Each account keeps what is not set here.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (error != null) {
-                Spacer(Modifier.height(LenslySpacing.md))
-                InlineBanner(message = error, tone = BannerTone.Error)
+            Column(modifier = Modifier.padding(top = LenslySpacing.xs)) {
+                val palette = lenslyClearPalette()
+                Text(text = "Set for $count accounts", style = ClearText.rowTitle, color = palette.ink)
+                Text(
+                    text = "Pick what to set. Each account keeps what is not set here.",
+                    style = ClearText.caption,
+                    color = palette.ink2,
+                )
             }
-            Spacer(Modifier.height(LenslySpacing.lg))
-            WalletEyebrow("Colour")
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ProfileColourRow(selected = edits.colour, onPick = onPickColour)
-            Spacer(Modifier.height(LenslySpacing.md))
-            WalletEyebrow("Icon")
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ProfileIconRow(selected = edits.icon, onPick = onPickIcon)
-            Spacer(Modifier.height(LenslySpacing.lg))
+            if (error != null) InlineBanner(message = error, tone = BannerTone.Error, modifier = Modifier.padding(top = LenslySpacing.sm))
+            WalletEyebrow("Colour", modifier = Modifier.padding(top = LenslySpacing.sm))
+            ProfileColourRow(selected = edits.colour, onPick = onPickColour, modifier = Modifier.padding(top = LenslySpacing.xs))
+            WalletEyebrow("Icon", modifier = Modifier.padding(top = LenslySpacing.md))
+            ProfileIconRow(selected = edits.icon, onPick = onPickIcon, modifier = Modifier.padding(top = LenslySpacing.xs))
             ProfileFieldRow(
                 label = "Label",
                 value = edits.label.shown(),
@@ -298,16 +252,7 @@ fun StyleAccountsScreen(
                 maxLength = PROFILE_TEXT_MAX_LENGTH,
                 onFocus = { onFocus(StyleField.LABEL) },
             )
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ChipLine {
-                WalletPill(
-                    text = "Clear Label",
-                    onClick = { onClear(StyleField.LABEL) },
-                    style = WalletPillStyle.Outline,
-                    size = WalletPillSize.Compact,
-                )
-            }
-            Spacer(Modifier.height(LenslySpacing.md))
+            ClearTextAction(text = "Clear Label", onClick = { onClear(StyleField.LABEL) })
             ProfileFieldRow(
                 label = "Group",
                 value = edits.group.shown(),
@@ -316,23 +261,17 @@ fun StyleAccountsScreen(
                 maxLength = PROFILE_TEXT_MAX_LENGTH,
                 onFocus = { onFocus(StyleField.GROUP) },
             )
-            Spacer(Modifier.height(LenslySpacing.xs))
-            ChipLine {
-                WalletPill(
-                    text = "Clear Group",
-                    onClick = { onClear(StyleField.GROUP) },
-                    style = WalletPillStyle.Outline,
-                    size = WalletPillSize.Compact,
-                )
-                WalletPill(text = "Reset Style", onClick = onResetStyle, style = WalletPillStyle.Outline, size = WalletPillSize.Compact)
-            }
+            ClearTextAction(text = "Clear Group", onClick = { onClear(StyleField.GROUP) })
+            ClearTextAction(text = "Reset Style", onClick = onResetStyle)
+            Spacer(Modifier.height(LenslySpacing.md))
+        }
         }
     }
 }
 
 /**
  * The foot of a profile editor. While a field takes the keys, the keyboard is up, and its DONE hides it, since a profile saves with
- * SAVE and DONE does not. While the keyboard is hidden, SAVE takes its place.
+ * SAVE and DONE does not. While the keyboard is hidden, SAVE takes its place, in line with the page gutter.
  */
 @Composable
 private fun ColumnScope.ProfileBottom(
@@ -346,38 +285,55 @@ private fun ColumnScope.ProfileBottom(
         SecureKeyboard(onKey = onKey, onBackspace = onBackspace, onDone = onUnfocus)
     }
     BottomSlot(visible = !focused) {
-        WalletPill(text = "Save", onClick = onSave, modifier = Modifier.fillMaxWidth(), style = WalletPillStyle.Primary)
+        PillButton(
+            text = "Save",
+            onClick = onSave,
+            modifier = Modifier.fillMaxWidth().padding(start = LenslySpacing.xxs, end = LenslySpacing.xxs, top = LenslySpacing.xs),
+            accent = true,
+        )
     }
 }
 
 /** The avatar and the name of the thing being edited, at the top of its editor. */
 @Composable
 private fun ProfileHeader(identity: VisualIdentity, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ProfileAvatar(identity = identity, size = 48.dp)
+    Row(modifier = Modifier.padding(top = LenslySpacing.xs, bottom = LenslySpacing.xxs), verticalAlignment = Alignment.CenterVertically) {
+        ProfileAvatar(identity = identity, size = 40.dp)
         Spacer(Modifier.width(LenslySpacing.sm))
         Text(
             text = title,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = ClearText.rowTitle,
+            color = lenslyClearPalette().ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** A line of pills that scrolls sideways when the pills are wider than the screen, so no pill is cut off. */
+/** The colour and the icon pickers, each under its heading. */
 @Composable
-private fun ChipLine(content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+private fun ColumnScope.ColourAndIcon(
+    colour: ProfileColour?,
+    icon: ProfileIcon?,
+    onPickColour: (ProfileColour) -> Unit,
+    onPickIcon: (ProfileIcon) -> Unit,
+) {
+    WalletEyebrow("Colour", modifier = Modifier.padding(top = LenslySpacing.md))
+    ProfileColourRow(selected = colour, onPick = onPickColour, modifier = Modifier.padding(top = LenslySpacing.xs))
+    WalletEyebrow("Icon", modifier = Modifier.padding(top = LenslySpacing.md))
+    ProfileIconRow(selected = icon, onPick = onPickIcon, modifier = Modifier.padding(top = LenslySpacing.xs))
+}
+
+/** The chips of a profile editor, 8 dp apart, onto a new line when they do not fit. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChipLine(content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+        verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
+    ) { content() }
 }
 
 /** The text a batch field shows: what is typed, or nothing while the field keeps or clears each account's text. */
