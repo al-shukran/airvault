@@ -1,5 +1,6 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lensly.app.HideDelay
 import app.lensly.core.registry.ProxyPolicy
@@ -8,12 +9,15 @@ import app.lensly.ui.settings.Catalog
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.settings.SettingsScreen
 import app.lensly.ui.shippedRegistry
+import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
 
 /** Settings with its values read, and while the saved lockout and the catalog are still being read. */
 @RunWith(RobolectricTestRunner::class)
@@ -24,7 +28,7 @@ class SettingsScreenshotTest {
     val compose = createComposeRule()
 
     @Test
-    fun settingsLoaded() = compose.snapshot("settings_loaded") {
+    fun settingsLoaded() = compose.snapshot("settings_loaded", theme = CLEAR_THEME) {
         val registry = shippedRegistry()
         SettingsScreen(
             bulkCap = BulkCap.HUNDRED,
@@ -52,7 +56,7 @@ class SettingsScreenshotTest {
     }
 
     @Test
-    fun settingsLoading() = compose.snapshot("settings_loading") {
+    fun settingsLoading() = compose.snapshot("settings_loading", theme = CLEAR_THEME) {
         SettingsScreen(
             bulkCap = null,
             onBulkCap = {},

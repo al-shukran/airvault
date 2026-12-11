@@ -135,7 +135,8 @@ enum class DialogConfirm { Text, RoseText, RedButton }
 
 /**
  * The face of a dialog: the sheet colour with 24 dp corners, [title] and [body], then [content] if any (option rows, for example), which scroll
- * together, and the actions, which wrap onto a second line when they do not fit beside each other. [LenslyDialog] shows it in a dialog window.
+ * together, and the actions, which wrap onto a second line when they do not fit beside each other. An empty [body] leaves the body out, and an empty
+ * [confirmLabel] leaves the confirm action out (a dialog of options that apply when chosen). [LenslyDialog] shows it in a dialog window.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -160,7 +161,7 @@ fun LenslyDialogPanel(
     ) {
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Text(text = title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
-            Text(text = body, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = 12.dp))
+            if (body.isNotEmpty()) Text(text = body, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = 12.dp))
             content?.invoke(this)
         }
         FlowRow(
@@ -169,7 +170,7 @@ fun LenslyDialogPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DialogAction(dismissLabel, palette.ink, onDismiss, Modifier.align(Alignment.CenterVertically))
-            when (confirm) {
+            if (confirmLabel.isNotEmpty()) when (confirm) {
                 DialogConfirm.Text -> DialogAction(confirmLabel, palette.ink, onConfirm, Modifier.align(Alignment.CenterVertically))
                 DialogConfirm.RoseText -> DialogAction(confirmLabel, palette.rose, onConfirm, Modifier.align(Alignment.CenterVertically))
                 DialogConfirm.RedButton -> DestructiveButton(text = confirmLabel, onClick = onConfirm)

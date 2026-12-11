@@ -1,5 +1,13 @@
 package app.lensly.ui.settings
 
+import androidx.compose.ui.unit.Dp
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.components.PinnedFieldLayout
+import app.lensly.ui.components.KitIcons
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,7 +39,7 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.LoadingState
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.components.PillChip
+import app.lensly.ui.components.ClearHintChip
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
@@ -125,6 +133,9 @@ fun ChangePasswordScreen(
             onBack = { if (!state.busy) onBack() },
             scrollable = false,
         ) {
+            if (LocalLenslyClearPalette.current != null) {
+                ClearBody(state = state, copy = copy, onFocus = { focused = true }, modifier = Modifier.weight(1f).fillMaxWidth())
+            } else {
             // The part above the keyboard scrolls when large text makes it taller than its space, so the keyboard stays on screen. At least
             // as tall as that space, so its weighted spacers place the field as before when it fits (#3524).
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -135,7 +146,7 @@ fun ChangePasswordScreen(
                     Box(modifier = Modifier.fillMaxWidth().height(HEADLINE_HEIGHT)) {
                         ScreenHeadline(text = headline(state.step, copy))
                     }
-                    PillChip(text = hint(state.step, copy))
+                    ClearHintChip(text = hint(state.step, copy))
                     copy.warning?.let {
                         Spacer(Modifier.height(LenslySpacing.sm))
                         InlineBanner(message = it, tone = BannerTone.Warning)
@@ -149,6 +160,7 @@ fun ChangePasswordScreen(
 
                     Spacer(Modifier.weight(1f))
                 }
+            }
             }
 
             BottomSlot(visible = focused) {
@@ -164,14 +176,53 @@ fun ChangePasswordScreen(
     }
 }
 
+/** The text size from which a screen puts large-text rules in force (decision D3 of the 2026-12-11 foundation). */
+private const val LARGE_TEXT_SCALE = 1.5f
+
+/**
+ * The body of the change under LenslyClearTheme: the step line, the headline, the hint chip and the warning, which scroll, above the password
+ * field and its status line, which stay. At normal text the status line has a place of its own, so the field does not move when it comes and
+ * goes, and at large text it takes only what it shows. At large text the warning comes above the chip, so it shows in full.
+ */
+@Composable
+private fun ClearBody(state: ChangePasswordState, copy: ChangeCopy, onFocus: () -> Unit, modifier: Modifier) {
+    val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val warning: @Composable ColumnScope.() -> Unit = {
+        copy.warning?.let { InlineBanner(message = it, tone = BannerTone.Warning) }
+    }
+    PinnedFieldLayout(
+        modifier = modifier,
+        top = {
+            WalletEyebrow("Step ${state.step.ordinal + 1} of 3", modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.xs))
+            Spacer(Modifier.height(LenslySpacing.sm))
+            ScreenHeadline(text = headline(state.step, copy))
+            Spacer(Modifier.height(LenslySpacing.md))
+            if (large && copy.warning != null) {
+                warning()
+                Spacer(Modifier.height(LenslySpacing.md))
+            }
+            ClearHintChip(text = hint(state.step, copy))
+            if (!large && copy.warning != null) {
+                Spacer(Modifier.height(LenslySpacing.md))
+                warning()
+            }
+        },
+        field = {
+            PasswordField(length = state.length, onClick = onFocus)
+            Spacer(Modifier.height(LenslySpacing.xs))
+            StatusSlot(state = state, copy = copy, minHeight = if (large) 0.dp else STATUS_HEIGHT)
+        },
+    )
+}
+
 /**
  * The reserved line under the password field. It holds a progress row while the vault works, or the banner for a
  * refused password. It has one height, so the keyboard does not move when either comes and goes.
  */
 @Composable
-private fun StatusSlot(state: ChangePasswordState, copy: ChangeCopy) {
+private fun StatusSlot(state: ChangePasswordState, copy: ChangeCopy, minHeight: Dp = STATUS_HEIGHT) {
     Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT),
+        modifier = Modifier.fillMaxWidth().heightIn(min = minHeight),
         contentAlignment = Alignment.Center,
     ) {
         val error = state.error
@@ -195,10 +246,11 @@ private fun ChangedContent(copy: ChangeCopy, onDone: () -> Unit, modifier: Modif
             PillButton(text = "Done", onClick = onDone, accent = true, modifier = Modifier.fillMaxWidth())
         },
     ) {
+        val clear = LocalLenslyClearPalette.current != null
         WalletEyebrow("Complete", modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.xs))
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(if (clear) 20.dp else LenslySpacing.lg))
         Icon(
-            imageVector = Icons.Filled.Check,
+            imageVector = if (clear) KitIcons.Check else Icons.Filled.Check,
             contentDescription = null,
             tint = LocalLumenPalette.current.positive,
             modifier = Modifier.size(48.dp),
@@ -208,7 +260,7 @@ private fun ChangedContent(copy: ChangeCopy, onDone: () -> Unit, modifier: Modif
         Spacer(Modifier.height(LenslySpacing.md))
         Text(
             text = copy.changedText,
-            style = MaterialTheme.typography.bodyLarge,
+            style = if (clear) ClearAirType.body.fullLine() else MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }

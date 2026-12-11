@@ -177,7 +177,7 @@ private val WIPE_COPY = ShredCopy(
     action = "Wipe",
 )
 
-private val REMOVE_DURESS_COPY = ShredCopy(
+internal val REMOVE_DURESS_COPY = ShredCopy(
     title = "Duress Password",
     prompt = "Enter your Application Password to remove the Duress Password.",
     warningTitle = "Cannot Be Recovered",

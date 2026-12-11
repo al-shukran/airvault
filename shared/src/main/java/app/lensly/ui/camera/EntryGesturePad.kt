@@ -1,5 +1,10 @@
 package app.lensly.ui.camera
 
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.ClearAirType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,6 +27,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import java.util.Locale
 
+
+/** The room the bottom controls take under LenslyClearTheme, and where in the rest the zoom level sits. */
+private val PAD_CONTROLS_HEIGHT = 150.dp
+private const val PAD_LEVEL_AT = 0.55f
 
 /** The lowest and highest zoom the practice surface simulates. */
 private const val PAD_MIN_ZOOM = 1f
@@ -82,11 +91,21 @@ fun EntryGesturePad(
             onViewfinderBounds = { touch.viewfinder = it },
             onControlPlaced = { region, coords -> touch.placeControl(region, coords) },
         )
+        val clear = LocalLenslyClearPalette.current != null
         Text(
             text = String.format(Locale.US, "%.1fx", zoom),
-            style = MaterialTheme.typography.labelMedium,
+            style = if (clear) ClearAirType.label.fullLine() else MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.Center),
+            modifier = if (clear) {
+                // The approved Lensly look puts the level at 55% of the viewfinder, which is the pad above its bottom controls.
+                Modifier.align(Alignment.TopCenter).layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                    val region = (constraints.maxHeight - PAD_CONTROLS_HEIGHT.roundToPx()).coerceAtLeast(0)
+                    layout(placeable.width, placeable.height) { placeable.place(0, (region * PAD_LEVEL_AT).toInt()) }
+                }
+            } else {
+                Modifier.align(Alignment.Center)
+            },
         )
     }
 }

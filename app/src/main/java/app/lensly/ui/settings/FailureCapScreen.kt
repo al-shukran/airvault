@@ -1,5 +1,9 @@
 package app.lensly.ui.settings
 
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -155,18 +159,19 @@ private fun ChooseContent(
             )
         },
     ) {
+        val clear = LocalLenslyClearPalette.current != null
         StepHeader(step = 1, count = STEP_COUNT)
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(if (clear) LenslySpacing.md else LenslySpacing.lg))
         Text(
             text = "When someone enters a wrong Application Password, Lensly makes them wait before the next try. Each wrong try " +
                 "doubles the wait: 10 s, 20 s, 40 s… This setting sets the longest wait.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = bodyText(clear),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(LenslySpacing.xs))
         Text(
             text = "During the first 7 days after setup, no wait is longer than 10 s.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = bodyText(clear),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SettingsIsland("Wait") {
@@ -183,6 +188,11 @@ private fun ChooseContent(
                 WaitSteps(choice = shown)
             }
         }
+        if (clear) {
+            // The hairline that closes the wait block sits on the edge of the next section.
+            Spacer(Modifier.height(CLEAR_RULE_GAP))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
         SettingsIsland("Erase") {
             SliderSetting(
                 title = "Erase After",
@@ -197,7 +207,7 @@ private fun ChooseContent(
         Text(
             text = "After this many wrong tries in a row, Lensly erases this vault. It warns you " +
                 "${FailureLimits.WARN_TRIES_LEFT} tries before that. This cannot be turned off.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = bodyText(clear),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -208,28 +218,30 @@ private val ERASE_OPTIONS: List<Int> = (FailureLimits.MIN_WIPE_AFTER..FailureLim
 
 /**
  * The waits after the first wrong tries under [choice], one bar to each. The bars grow toward the longest wait, and a bar at the
- * cap is drawn in the accent colour. They move when the choice changes. The row reads as one line to a screen reader.
+ * cap is drawn in the accent colour; under LenslyClearTheme the bars at the longest wait shown are drawn in the spark, as the approved frame
+ * draws them. They move when the choice changes. The row reads as one line to a screen reader.
  */
 @Composable
 private fun WaitSteps(choice: FailureCapChoice) {
     val steps = waitSteps(choice)
     val cap = choice.capMs
+    val clear = LocalLenslyClearPalette.current != null
     val tallest = steps.max()
     val description = "Waits after wrong tries: " + steps.joinToString(", ") { formatWait(it) }
     Column(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
         Text(
-            text = "Wait after Each Wrong Try",
-            style = MaterialTheme.typography.labelSmall,
+            text = if (clear) "Wait after Each Wrong Try".uppercase() else "Wait after Each Wrong Try",
+            style = if (clear) ClearAirType.eyebrow.fullLine() else MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(LenslySpacing.xs))
         Row(
-            modifier = Modifier.fillMaxWidth().height(STEPS_AREA),
+            modifier = Modifier.fillMaxWidth().height(if (clear) CLEAR_STEPS_AREA else STEPS_AREA),
             horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
             verticalAlignment = Alignment.Bottom,
         ) {
             for (wait in steps) {
-                WaitBar(wait = wait, tallest = tallest, atCap = wait == cap, modifier = Modifier.weight(1f).fillMaxHeight())
+                WaitBar(wait = wait, tallest = tallest, atCap = wait == if (clear) tallest else cap, modifier = Modifier.weight(1f).fillMaxHeight())
             }
         }
     }
@@ -242,20 +254,28 @@ private fun WaitBar(wait: Long, tallest: Long, atCap: Boolean, modifier: Modifie
         targetValue = BAR_MIN + (BAR_MAX - BAR_MIN) * (wait.toFloat() / tallest),
         label = "wait-bar",
     )
+    val clear = LocalLenslyClearPalette.current
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = formatWait(wait),
-            style = MaterialTheme.typography.labelSmall,
+            style = if (clear != null) ClearAirType.small.fullLine() else MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(LenslySpacing.xxs))
+        Spacer(Modifier.height(if (clear != null) 3.dp else LenslySpacing.xxs))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
                 .clip(MaterialTheme.shapes.extraSmall)
-                .background(if (atCap) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
+                .background(
+                    when {
+                        // The approved Lensly look draws the bars at the longest wait in the spark.
+                        clear != null -> if (atCap) clear.spark else clear.raised
+                        atCap -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                ),
         )
     }
 }
@@ -284,3 +304,13 @@ private const val STEP_COUNT = 2
 private val BAR_MAX: Dp = 56.dp
 private val STEPS_AREA: Dp = 80.dp
 private val BAR_MIN: Dp = 6.dp
+
+/** The area of the waits under LenslyClearTheme: a 18 dp label, 3 dp, and the tallest bar. */
+private val CLEAR_STEPS_AREA: Dp = 77.dp
+
+/** The space above the hairline that closes the wait block under LenslyClearTheme. */
+private val CLEAR_RULE_GAP: Dp = 11.dp
+
+/** The size of the page's own text: the body role under LenslyClearTheme, with the whole line of the frames. */
+@Composable
+private fun bodyText(clear: Boolean) = if (clear) MaterialTheme.typography.bodyMedium.fullLine() else MaterialTheme.typography.bodyMedium
