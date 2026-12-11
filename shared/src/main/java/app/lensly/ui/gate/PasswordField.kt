@@ -153,7 +153,7 @@ fun GateStatusLine(
         modifier = modifier
             .fillMaxWidth()
             // A line that wraps at large text grows the row instead of losing its last words (#3524).
-            .heightIn(min = STATUS_HEIGHT),
+            .heightIn(min = if (LocalLenslyClearPalette.current != null) CLEAR_STATUS_HEIGHT else STATUS_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (working) {
@@ -178,6 +178,7 @@ private val DOT_PITCH = 18.dp
 private val DASH_WIDTH = 16.dp
 private val DASH_HEIGHT = 2.dp
 private val STATUS_HEIGHT = 24.dp
+private val CLEAR_STATUS_HEIGHT = 18.dp
 private val CLEAR_FIELD_HEIGHT = 56.dp
 private val CLEAR_FIELD_EDGE = 2.dp
 private val CLEAR_FIELD_CORNER = 16.dp

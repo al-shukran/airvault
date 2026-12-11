@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalReducedMotion
 
 private const val PROGRESS_DOTS = 7
@@ -33,7 +34,8 @@ fun DotProgress(
 ) {
     val phase = if (LocalReducedMotion.current) 0f else rememberUnlockPhase()
     val width = PROGRESS_PITCH * (PROGRESS_DOTS - 1) + PROGRESS_DOT_DIAMETER
-    val colors = MaterialTheme.colorScheme
+    // Under the Lensly look the dots are amber, as the approved gate pages draw them.
+    val dotColor = LocalLenslyClearPalette.current?.spark ?: MaterialTheme.colorScheme.onSurface
     Canvas(
         modifier = modifier
             .size(width = width, height = PROGRESS_DOT_DIAMETER)
@@ -48,7 +50,7 @@ fun DotProgress(
             val distance = minOf(raw, PROGRESS_DOTS - raw)
             val alpha = (1f - distance / 2.5f).coerceIn(0.15f, 1f)
             drawCircle(
-                color = colors.onSurface.copy(alpha = alpha),
+                color = dotColor.copy(alpha = alpha),
                 radius = radius,
                 center = Offset(radius + i * pitch, centerY),
             )

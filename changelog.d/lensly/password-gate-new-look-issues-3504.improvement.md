@@ -1,0 +1,1 @@
+The password pages, the unlock page, the Not Available page and the check before a signature take the new look, with amber and cream colours on the keyboard and the progress dots; the words and the way each page works stay the same.

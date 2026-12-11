@@ -1,6 +1,8 @@
 package app.lensly.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.labelCase
 import java.util.concurrent.atomic.AtomicBoolean
@@ -75,6 +78,9 @@ private val KEY_SHAPE = RoundedCornerShape(KEY_CORNER)
 private val GLYPH_SIZE = 18.dp
 private val LETTER_TEXT_SIZE = 22.sp
 private const val DISABLED_ALPHA = 0.4f
+
+/** The glyph of the backspace key under the Lensly look: dark ink on the amber key, in both themes. */
+private val CLEAR_BACKSPACE_GLYPH = Color(0xFF2B2530)
 private const val HELD_DONE_ALPHA = 0.35f
 private const val PRESSED_DARKEN = 0.25f
 
@@ -346,11 +352,29 @@ private fun RowScope.SwitchKey(
         onClick = onClick,
         slots = slots,
     ) {
-        Text(
+        SwitchLabel(label)
+    }
+}
+
+/**
+ * The label of a switch key. Under the Lensly look at a large font size it shrinks until it fits inside its key, the one change of text the
+ * look makes to the keyboard. Otherwise it is set as before.
+ */
+@Composable
+private fun SwitchLabel(label: String) {
+    val style = MaterialTheme.typography.labelLarge
+    val color = MaterialTheme.colorScheme.onSurface
+    if (LocalLenslyClearPalette.current != null && LocalDensity.current.fontScale > 1f) {
+        BasicText(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = style.copy(color = color),
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+            modifier = Modifier.padding(horizontal = 2.dp),
         )
+    } else {
+        Text(text = label, style = style, color = color)
     }
 }
 
@@ -652,15 +676,16 @@ private fun RowScope.BackspaceKey(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val clear = LocalLenslyClearPalette.current
     Key(
         description = "Backspace",
-        background = MaterialTheme.colorScheme.primary,
+        background = clear?.spark ?: MaterialTheme.colorScheme.primary,
         enabled = enabled,
         onClick = onClick,
         slots = slots,
         repeating = true,
     ) {
-        BackspaceGlyph(color = MaterialTheme.colorScheme.onPrimary)
+        BackspaceGlyph(color = if (clear != null) CLEAR_BACKSPACE_GLYPH else MaterialTheme.colorScheme.onPrimary)
     }
 }
 
@@ -672,16 +697,17 @@ private fun RowScope.DoneKey(
     trail: Float = 0f,
     held: Boolean = false,
 ) {
+    val clear = LocalLenslyClearPalette.current
     Key(
         description = "Done",
-        background = MaterialTheme.colorScheme.onSurface,
+        background = clear?.primary ?: MaterialTheme.colorScheme.onSurface,
         enabled = enabled && !held,
         onClick = onClick,
         slots = slots,
         trail = trail,
         disabledAlpha = if (held) HELD_DONE_ALPHA else DISABLED_ALPHA,
     ) {
-        EnterGlyph(color = MaterialTheme.colorScheme.background)
+        EnterGlyph(color = clear?.onPrimary ?: MaterialTheme.colorScheme.background)
     }
 }
 
