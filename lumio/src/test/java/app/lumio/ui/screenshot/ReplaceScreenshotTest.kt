@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import app.lumio.transactions.BtcPendingFrames
 import app.lumio.transactions.ReplaceFrames
 import app.lumio.transactions.ReplaceView
+import app.lumio.transactions.SolanaPendingFrames
 import app.lumio.ui.send.ReplaceEditPage
 import app.lumio.ui.send.ReplaceReviewPage
 import org.junit.Rule
@@ -19,7 +20,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The goldens of Replace Send (#2764 T3), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
- * the light one: the replacement as it starts (redit-eth) and its review (rreview-eth), and the same of a Bitcoin send (redit-btc, rreview-btc, #2764 T4).
+ * the light one: the replacement as it starts (redit-eth) and its review (rreview-eth), and the same of a Bitcoin send (redit-btc, rreview-btc, #2764 T4)
+ * and of a Solana send (redit-sol, rreview-sol, #2764 T5).
  * Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -117,4 +119,32 @@ class ReplaceScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun rreviewBtcLargeFontLight() = compose.lumioSnapshot("rreview_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Review(BtcPendingFrames.rreviewBtc(), "Replace Your Send with 0.73 BTC to Lena Park?") }
+
+    @Test
+    fun reditSol() = compose.lumioSnapshot("redit_sol") { Edit(SolanaPendingFrames.reditSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun reditSolLight() = compose.lumioSnapshot("redit_sol_light") { Edit(SolanaPendingFrames.reditSol()) }
+
+    @Test
+    fun reditSolLargeFont() = compose.lumioSnapshot("redit_sol_font_1_3", frame = small, fontScale = 1.3f) { Edit(SolanaPendingFrames.reditSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun reditSolLargeFontLight() = compose.lumioSnapshot("redit_sol_font_1_3_light", frame = small, fontScale = 1.3f) { Edit(SolanaPendingFrames.reditSol()) }
+
+    @Test
+    fun rreviewSol() = compose.lumioSnapshot("rreview_sol") { Review(SolanaPendingFrames.rreviewSol(), "Replace Your Send with 2,400 SOL to Lena Park?") }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun rreviewSolLight() = compose.lumioSnapshot("rreview_sol_light") { Review(SolanaPendingFrames.rreviewSol(), "Replace Your Send with 2,400 SOL to Lena Park?") }
+
+    @Test
+    fun rreviewSolLargeFont() = compose.lumioSnapshot("rreview_sol_font_1_3", frame = small, fontScale = 1.3f) { Review(SolanaPendingFrames.rreviewSol(), "Replace Your Send with 2,400 SOL to Lena Park?") }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun rreviewSolLargeFontLight() = compose.lumioSnapshot("rreview_sol_font_1_3_light", frame = small, fontScale = 1.3f) { Review(SolanaPendingFrames.rreviewSol(), "Replace Your Send with 2,400 SOL to Lena Park?") }
 }

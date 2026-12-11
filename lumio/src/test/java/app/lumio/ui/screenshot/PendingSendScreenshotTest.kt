@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 import app.lumio.transactions.BtcPendingFrames
 import app.lumio.transactions.PendingSendFrames
 import app.lumio.transactions.PendingSendView
+import app.lumio.transactions.SolanaPendingFrames
 import app.lumio.ui.send.PendingSendPage
 import org.junit.Rule
 import org.junit.Test
@@ -19,7 +20,8 @@ import org.robolectric.annotation.GraphicsMode
  * The goldens of Pending Send (#2764 T1), with the approved frames' sample data, at 411 dp and 100 % and at 360 dp and 130 %, in the dark theme and
  * the light one: an ETH send (pend-eth), a USDC send (pend-usdc), and an ETH send with its cancel out (cancelling-eth, #2805 T6), and the outcomes (#2764 T2): the cancel confirmed
  * (cancelled-eth) and the send confirmed before it (late-eth); and a Bitcoin send (#2764 T4): pending (pend-btc), its cancel confirmed after a replacement
- * (history-btc), and the send confirmed before its cancel (late-btc). Recorded with `record-goldens.yml`.
+ * (history-btc), and the send confirmed before its cancel (late-btc); and a Solana send (#2764 T5): pending (pend-sol), its cancel landed (cancelled-sol),
+ * and the send landed before its cancel (late-sol). Recorded with `record-goldens.yml`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -155,4 +157,46 @@ class PendingSendScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun lateBtcLargeFontLight() = compose.lumioSnapshot("late_btc_font_1_3_light", frame = small, fontScale = 1.3f) { Page(BtcPendingFrames.lateBtc()) }
+
+    @Test
+    fun pendSol() = compose.lumioSnapshot("pend_sol") { Page(SolanaPendingFrames.pendSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendSolLight() = compose.lumioSnapshot("pend_sol_light") { Page(SolanaPendingFrames.pendSol()) }
+
+    @Test
+    fun pendSolLargeFont() = compose.lumioSnapshot("pend_sol_font_1_3", frame = small, fontScale = 1.3f) { Page(SolanaPendingFrames.pendSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pendSolLargeFontLight() = compose.lumioSnapshot("pend_sol_font_1_3_light", frame = small, fontScale = 1.3f) { Page(SolanaPendingFrames.pendSol()) }
+
+    @Test
+    fun cancelledSol() = compose.lumioSnapshot("cancelled_sol") { Page(SolanaPendingFrames.cancelledSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelledSolLight() = compose.lumioSnapshot("cancelled_sol_light") { Page(SolanaPendingFrames.cancelledSol()) }
+
+    @Test
+    fun cancelledSolLargeFont() = compose.lumioSnapshot("cancelled_sol_font_1_3", frame = small, fontScale = 1.3f) { Page(SolanaPendingFrames.cancelledSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelledSolLargeFontLight() = compose.lumioSnapshot("cancelled_sol_font_1_3_light", frame = small, fontScale = 1.3f) { Page(SolanaPendingFrames.cancelledSol()) }
+
+    @Test
+    fun lateSol() = compose.lumioSnapshot("late_sol") { Page(SolanaPendingFrames.lateSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateSolLight() = compose.lumioSnapshot("late_sol_light") { Page(SolanaPendingFrames.lateSol()) }
+
+    @Test
+    fun lateSolLargeFont() = compose.lumioSnapshot("late_sol_font_1_3", frame = small, fontScale = 1.3f) { Page(SolanaPendingFrames.lateSol()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun lateSolLargeFontLight() = compose.lumioSnapshot("late_sol_font_1_3_light", frame = small, fontScale = 1.3f) { Page(SolanaPendingFrames.lateSol()) }
 }

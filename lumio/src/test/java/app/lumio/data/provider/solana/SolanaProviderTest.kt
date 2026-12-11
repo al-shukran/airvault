@@ -208,8 +208,8 @@ class SolanaProviderTest {
 
         assertEquals(
             listOf(
-                SolanaTx(firstSignature, slot = 10, blockTimeS = 1_700_000_000, failed = false, lamportDelta = 1_000_000_000, recentBlockhash = null),
-                SolanaTx(secondSignature, slot = 9, blockTimeS = null, failed = true, lamportDelta = -5_000, recentBlockhash = null),
+                SolanaTx(firstSignature, slot = 10, blockTimeS = 1_700_000_000, failed = false, lamportDelta = 1_000_000_000, recentBlockhash = null, fee = 5_000),
+                SolanaTx(secondSignature, slot = 9, blockTimeS = null, failed = true, lamportDelta = -5_000, recentBlockhash = null, fee = 5_000),
             ),
             call(SolanaAddressHistory(devnet, address, limit = 2)),
         )
@@ -236,6 +236,15 @@ class SolanaProviderTest {
         server.enqueue(answer(transaction(listOf(address), listOf(1L), listOf(1L), blockhash = blockhash)))
 
         assertEquals(blockhash, call(SolanaAddressHistory(devnet, address, limit = 1)).single().recentBlockhash)
+    }
+
+    /** #2764 T5: the cancel-sol note says what the cancel cost, so a history row carries the fee its transaction paid, from the answer's meta. */
+    @Test
+    fun aHistoryRowCarriesTheFeeItsTransactionPaid() {
+        server.enqueue(answer("""[{"signature":"$firstSignature","slot":3,"err":null,"blockTime":null}]"""))
+        server.enqueue(answer(transaction(listOf(address), listOf(1L), listOf(1L)).replace("\"fee\":5000", "\"fee\":105000")))
+
+        assertEquals(105_000L, call(SolanaAddressHistory(devnet, address, limit = 1)).single().fee)
     }
 
     @Test
