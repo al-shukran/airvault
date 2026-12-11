@@ -2,16 +2,21 @@ package app.lensly.core.vault
 
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.camera.holds
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import java.io.File
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.ProviderException
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import javax.crypto.AEADBadTagException
 import javax.crypto.SecretKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -187,6 +192,93 @@ class PendingPhotoKeyTest {
     }
 
     @Test
+    fun aKeystoreErrorThatFailsTheCreateKeepsThePendingKeyAndTheCreateCanBeRetried() {
+        // A create that fails on a Keystore error removed every vault key, the pending photo key with them, so the next read erased the photos.
+        val photo = Random(22).nextBytes(300)
+        shoot(photo)
+        val flaky = FlakyKeys(keys).apply { atSlotKey = { throw ProviderException("The Keystore is busy.") } }
+
+        assertEquals(CreateResult.DeviceUnsupported, runBlocking { Vault(layout, flaky, clock, KDF).create(APP.toCharArray()) })
+
+        assertNotNull(keys.pendingPhotoKey(), "a failed create removed the pending photo key")
+        assertOnlyPhotoOpens(photo, pendingPrivateKey())
+        createVault()
+        val session = unlockedSession()
+        try {
+            assertOnlyPhotoOpens(photo, session.getVaultRecord(VaultRecordNames.PHOTO_KEY))
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun aShotTakenWhileTheVaultIsCreatedIsAdopted() {
+        // The create read the pending pair before its slow steps, and a pair made by a shot after that read was erased as "no pair".
+        val photo = Random(23).nextBytes(300)
+        val flaky = FlakyKeys(keys).apply { atSlotKey = { shoot(photo) } }
+
+        assertEquals(CreateResult.Created, runBlocking { Vault(layout, flaky, clock, KDF).create(APP.toCharArray()) })
+
+        val session = unlockedSession()
+        try {
+            assertOnlyPhotoOpens(photo, session.getVaultRecord(VaultRecordNames.PHOTO_KEY))
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun aFailedStoreOfTheAdoptedPairUndoesTheCreateAndErasesNothing() {
+        // The pair was stored after the commit, and a store that failed erased the pair and its photos.
+        val photo = Random(24).nextBytes(300)
+        shoot(photo)
+        val flaky = FlakyKeys(keys).apply { atHeaderMac = { layout.vaultRecords.setWritable(false) } }
+        try {
+            assertFailsWith<IOException> { runBlocking { Vault(layout, flaky, clock, KDF).create(APP.toCharArray()) } }
+        } finally {
+            layout.vaultRecords.setWritable(true)
+        }
+
+        assertFalse(layout.exists())
+        assertOnlyPhotoOpens(photo, pendingPrivateKey())
+    }
+
+    @Test
+    fun aReadErrorOnThePendingFileErasesNothing() {
+        // A pending file that could not be read was taken for a pair that does not open, and the shot erased the photos.
+        val photo = Random(26).nextBytes(300)
+        shoot(photo)
+        layout.pendingKeyFile.setReadable(false)
+        try {
+            PendingPhotoKey.ensure(layout, keys)
+        } finally {
+            layout.pendingKeyFile.setReadable(true)
+        }
+
+        assertOnlyPhotoOpens(photo, pendingPrivateKey())
+    }
+
+    @Test
+    fun theGallerysReadGivesNullOnAKeystoreErrorThatMayPassAndErasesNothing() {
+        val photo = Random(25).nextBytes(300)
+        shoot(photo)
+        val flaky = FlakyKeys(keys).apply { failNextPendingRead = true }
+
+        assertNull(Vault(layout, flaky, clock, KDF).readPendingPhotoKey())
+
+        assertOnlyPhotoOpens(photo, pendingPrivateKey())
+    }
+
+    @Test
+    fun onlyAnInvalidatedKeyOrABlobThatDoesNotOpenCountsAsAPairThatCannotBeOpened() {
+        assertNull(PendingPhotoKey.openedOrNull<ByteArray> { throw KeyPermanentlyInvalidatedException() })
+        assertNull(PendingPhotoKey.openedOrNull<ByteArray> { throw AEADBadTagException() })
+        assertNull(PendingPhotoKey.openedOrNull<ByteArray> { throw IllegalArgumentException() })
+        assertFailsWith<VaultException> { PendingPhotoKey.openedOrNull<ByteArray> { throw GeneralSecurityException("busy") } }
+        assertFailsWith<VaultException> { PendingPhotoKey.openedOrNull<ByteArray> { throw ProviderException("busy") } }
+    }
+
+    @Test
     fun aShotAfterAnErasedPairMakesANewPair() {
         shoot(Random(9).nextBytes(300))
         keys.deletePendingPhotoKey()
@@ -276,9 +368,25 @@ class PendingPhotoKeyTest {
 
     private fun filesUnder(dir: File): List<File> = dir.walkTopDown().filter { it.isFile }.toList()
 
-    /** The test's keystore, whose next read of the pending photo key fails with a Keystore error that may pass. */
+    /** The test's keystore, whose next read of the pending photo key can fail with a Keystore error that may pass, and with two hooks into a create. */
     private class FlakyKeys(private val inner: MemoryKeystore) : VaultKeys by inner {
         var failNextPendingRead = false
+
+        /** Runs once, when a create makes its slot key: after the hardware key and before any vault file. A throw fails that step. */
+        var atSlotKey: (() -> Unit)? = null
+
+        /** Runs once, at the next header MAC: in a create, after the vault records are written and before the header is. */
+        var atHeaderMac: (() -> Unit)? = null
+
+        override fun createSlotKey() {
+            atSlotKey?.also { atSlotKey = null }?.invoke()
+            inner.createSlotKey()
+        }
+
+        override fun headerMac(message: ByteArray): ByteArray {
+            atHeaderMac?.also { atHeaderMac = null }?.invoke()
+            return inner.headerMac(message)
+        }
 
         override fun pendingPhotoKey(): SecretKey? {
             if (failNextPendingRead) {

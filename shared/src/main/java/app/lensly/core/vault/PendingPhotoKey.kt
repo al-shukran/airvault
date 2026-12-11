@@ -70,7 +70,7 @@ object PendingPhotoKey {
     /**
      * The private half of the pending pair, or null when there is none or it cannot be verified. A pair that cannot be verified is erased,
      * and so is a photo folder that has no pair to open it. The caller zeroes the result. A Keystore error that may pass throws
-     * [VaultException] and erases nothing.
+     * [VaultException] and erases nothing, as does an error reading the pair's files.
      */
     fun read(layout: VaultLayout, keys: KeystoreBackend): ByteArray? = synchronized(lock) {
         val privateKey = readWithoutErasing(layout, keys)
@@ -117,41 +117,50 @@ object PendingPhotoKey {
 
     /**
      * The private half when the pending pair opens and matches `0.bin`, or null when there is no pair, its Keystore key is gone, or it does
-     * not open or match. Throws [VaultException] for a Keystore error that may pass.
+     * not open or match. Throws [VaultException] for a Keystore error or a read error that may pass.
      */
     private fun openPair(layout: VaultLayout, keys: KeystoreBackend): ByteArray? {
         if (!layout.pendingKeyFile.isFile) return null
         val wrapKey = keystoreCall { keys.pendingPhotoKey() } ?: return null
-        val blob = try {
-            layout.pendingKeyFile.readBytes()
-        } catch (e: IOException) {
-            return null
-        }
-        val privateKey = try {
-            Aead.openWithKeystore(wrapKey, AAD, blob)
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            // The Keystore key was invalidated, so it can no longer open the pair.
-            return null
-        } catch (e: AEADBadTagException) {
-            // The key is there and does not open this blob.
-            return null
+        val blob = readOrThrow(layout.pendingKeyFile)
+        val privateKey = openedOrNull { Aead.openWithKeystore(wrapKey, AAD, blob) } ?: return null
+        try {
+            val publicKey = layout.photoKeyFile(side = 0)
+            val matches = privateKey.size == MediaEnvelope.KEY_BYTES && publicKey.isFile &&
+                MediaEnvelope.publicKeyOf(privateKey).contentEquals(readOrThrow(publicKey))
+            if (matches) return privateKey
         } catch (e: IllegalArgumentException) {
-            return null
-        } catch (e: GeneralSecurityException) {
-            throw VaultException("The Keystore could not complete a key operation.", e)
-        } catch (e: ProviderException) {
-            throw VaultException("The Keystore could not complete a key operation.", e)
+            // Not a private key of the photo key's form, so it opens nothing.
+        } catch (e: Throwable) {
+            privateKey.fill(0)
+            throw e
         }
-        val matches = try {
-            privateKey.size == MediaEnvelope.KEY_BYTES &&
-                MediaEnvelope.publicKeyOf(privateKey).contentEquals(layout.photoKeyFile(side = 0).readBytes())
-        } catch (e: IOException) {
-            false
-        } catch (e: IllegalArgumentException) {
-            false
-        }
-        if (matches) return privateKey
         privateKey.fill(0)
         return null
+    }
+
+    /**
+     * Runs [open], the opening of the pending pair under its Keystore key. Null when the pair cannot be opened: the key was invalidated, the
+     * blob does not open under it, or what it holds is not of the pair's form. Any other Keystore error may pass and throws [VaultException].
+     */
+    internal inline fun <T> openedOrNull(open: () -> T): T? = try {
+        open()
+    } catch (e: KeyPermanentlyInvalidatedException) {
+        null
+    } catch (e: AEADBadTagException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    } catch (e: GeneralSecurityException) {
+        throw VaultException("The Keystore could not complete a key operation.", e)
+    } catch (e: ProviderException) {
+        throw VaultException("The Keystore could not complete a key operation.", e)
+    }
+
+    /** The bytes of [file], which exists. A read error may pass, so it throws [VaultException] and is never taken for a pair that does not open. */
+    private fun readOrThrow(file: File): ByteArray = try {
+        file.readBytes()
+    } catch (e: IOException) {
+        throw VaultException("The pending photo key could not be read.", e)
     }
 }
