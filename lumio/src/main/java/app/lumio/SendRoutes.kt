@@ -905,10 +905,11 @@ private fun accountLabelOf(ready: SendContext, fromName: String): String =
 /**
  * The nonces in use at an EVM account on [network] that an attempt of Lumio holds, each with that attempt, highest nonce first (#2988). A nonce is in use
  * from [confirmed], the confirmed count, up to below [pending], the pending count, both read with the send; a nonce below is in a block, and the endpoint
- * holds no transaction at or above [pending]. Of several attempts with one nonce (a send and its replacement) the one sent last stands for it.
+ * holds no transaction at or above [pending]. Of several attempts with one nonce (a send and its replacement) the one sent last stands for it. A revoke
+ * (#2764) stands for no nonce: the send at that nonce does.
  */
 internal fun pendingNonceAttempts(attempts: List<SendAttempt>, network: NetworkId, confirmed: Long, pending: Long): List<Pair<Long, SendAttempt>> =
-    attemptsFrom(attempts, network, confirmed)
+    attemptsFrom(attempts.filterNot { it.kind == AttemptKind.REVOKE }, network, confirmed)
         .filterKeys { it < pending }
         .map { (nonce, same) -> nonce to same.maxBy { it.sentAtMs } }
         .sortedByDescending { it.first }

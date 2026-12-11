@@ -158,7 +158,7 @@ class RevokeFlowTest {
                         key = key,
                         load = review,
                         fingerprint = fingerprint,
-                        broadcast = { signed ->
+                        broadcast = { _, signed ->
                             failure(broadcasts.incrementAndGet())?.let { throw it }
                             sent += signed.value.send
                             txid
