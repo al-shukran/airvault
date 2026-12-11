@@ -38,7 +38,9 @@ import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.labelCase
@@ -165,7 +167,7 @@ val WALLET_GUTTER = 16.dp
 
 /**
  * Small muted label above a headline, such as "SEED CEREMONY". A label that may be long can be cut with [maxLines] and
- * [overflow].
+ * [overflow]. Under LenslyClearTheme it is the eyebrow of the 2026-12-11 Lensly look, in the secondary ink.
  */
 @Composable
 fun WalletEyebrow(
@@ -174,10 +176,11 @@ fun WalletEyebrow(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
     Text(
         text = text.uppercase(),
         modifier = modifier,
-        style = MaterialTheme.typography.labelMedium,
+        style = if (clear) ClearAirType.eyebrow else MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines,
         overflow = overflow,

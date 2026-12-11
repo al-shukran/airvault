@@ -91,6 +91,7 @@ object KitIcons {
     val Warning: ImageVector by lazy { outline("KitWarning", "M12 4l9 16H3zM12 10v4M12 17.2v.1") }
     val Cross: ImageVector by lazy { outline("KitCross", "M7 7l10 10M17 7L7 17") }
     val Check: ImageVector by lazy { outline("KitCheck", "M5 12.5l4.5 4.5L19 7.5", stroke = 2.4f) }
+    val Arrow: ImageVector by lazy { outline("KitArrow", "M5 12h14M13 6l6 6-6 6") }
 }
 
 /**
