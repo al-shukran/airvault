@@ -39,6 +39,9 @@ private const val TEST_PASSPHRASE = "TREZOR"
 private const val TEST_KEY_HEX = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 private const val NAME_AT_LIMIT = "Cold storage, family vault 2026!"
 
+/** The last word settles the phrase and the keyboard goes down: the clock runs on until its exit has finished, as it does in the app. */
+private const val KEYBOARD_DOWN_MS = 1_000L
+
 /** Every screen of the wallet flow's second half, in each state it can show, rendered once for visual review. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = SCREENSHOT_QUALIFIERS)
@@ -108,12 +111,14 @@ class WalletPartBScreenshotTest {
     fun restoreInvalidChecksumScreen() = restore(
         "restore_invalid_checksum_screen",
         RestoreState(words = INVALID_WORDS, activeIndex = 24, invalidChecksum = true),
+        settleMs = KEYBOARD_DOWN_MS,
     )
 
     @Test
     fun restoreCompleteScreen() = restore(
         "restore_complete_screen",
         RestoreState(words = TEST_WORDS, activeIndex = 24),
+        settleMs = KEYBOARD_DOWN_MS,
     )
 
     /** The longest BIP39 words (8 letters) in the widest tiles, at the default font scale and at 1.3x. */
@@ -206,7 +211,8 @@ class WalletPartBScreenshotTest {
         )
     }
 
-    private fun restore(name: String, state: RestoreState, fontScale: Float = 1f) = compose.snapshot(name, fontScale = fontScale) {
+    private fun restore(name: String, state: RestoreState, fontScale: Float = 1f, settleMs: Long = 0L) =
+        compose.snapshot(name, settleMs = settleMs, fontScale = fontScale) {
         RestoreEntryScreen(
             state = state,
             onKey = {},

@@ -1,5 +1,7 @@
 package app.lensly.ui.settings
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
@@ -8,6 +10,7 @@ import app.lensly.ui.components.IslandDivider
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.RadioRow
 import app.lensly.ui.components.SettingsIsland
+import app.lensly.ui.theme.ClearAirSpacing
 
 /**
  * The Bitcoin policies, in two islands of radio rows: how input amounts are verified, and whether a Bitcoin request must carry
@@ -51,6 +54,7 @@ fun BitcoinPolicyScreen(
                 )
             }
         }
+        Spacer(Modifier.height(ClearAirSpacing.md))
     }
 }
 

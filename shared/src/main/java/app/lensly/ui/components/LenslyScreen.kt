@@ -22,7 +22,9 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
 /**
  * Standard screen frame: the [DetailTopBar] with Back and the [title], then the content with the page gutter. The content scrolls when it
  * is taller than the space left, unless [scrollable] is false. [bottomAction] is pinned under the content. Safe insets apply on every edge.
- * Under LenslyClearTheme the page gutter is 20 dp (or [gutter]) and the pinned action has 8 dp above it and 16 dp below.
+ * Under LenslyClearTheme the page gutter is 20 dp (or [gutter]) and the pinned action has 8 dp above it and 16 dp below. With [keyboardFooter] set,
+ * [bottomAction] holds the in-app keyboard: it is 16 dp in from the sides and 16 dp above the bottom edge, and what else the footer holds sits 4 dp
+ * further in to line up with the page gutter.
  */
 @Composable
 fun LenslyScreen(
@@ -30,6 +32,7 @@ fun LenslyScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    keyboardFooter: Boolean = false,
     bottomAction: (@Composable ColumnScope.() -> Unit)? = null,
     gutter: Dp = if (LocalLenslyClearPalette.current != null) ClearAirSpacing.gutter else LenslySpacing.md,
     content: @Composable ColumnScope.() -> Unit,
@@ -55,7 +58,8 @@ fun LenslyScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (clear) Modifier.padding(start = gutter, end = gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
+                        if (clear && keyboardFooter) Modifier.padding(start = ClearAirSpacing.md, end = ClearAirSpacing.md, bottom = ClearAirSpacing.md)
+                        else if (clear) Modifier.padding(start = gutter, end = gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
                         else Modifier.padding(horizontal = gutter, vertical = LenslySpacing.md),
                     ),
                 content = bottomAction,

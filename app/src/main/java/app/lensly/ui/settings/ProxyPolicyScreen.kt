@@ -14,7 +14,9 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.RadioRow
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SettingsIsland
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.StepHeader
 
@@ -118,13 +120,13 @@ private fun ChooseContent(
         },
     ) {
         StepHeader(step = 1, count = STEP_COUNT)
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.gutter))
         ScreenHeadline(text = "Proxies")
-        Spacer(Modifier.height(LenslySpacing.sm))
+        Spacer(Modifier.height(ClearAirSpacing.xs))
         Text(
             text = "A proxy is a contract whose code can be replaced. Its approved meaning can change when that happens, so " +
                 "Lensly needs a rule for it. A change here applies to the next request you sign.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = ClearAirType.small.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SettingsIsland("Policy") {
@@ -139,6 +141,7 @@ private fun ChooseContent(
                 )
             }
         }
+        Spacer(Modifier.height(ClearAirSpacing.md))
     }
 }
 

@@ -1,47 +1,30 @@
 package app.lensly.ui.wallet
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.components.ScreenHeadline
-import app.lensly.ui.components.pressFeedback
-import app.lensly.ui.components.rememberKeyHaptics
-import app.lensly.ui.components.tapHaptic
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.lenslyClearPalette
 
 /**
  * The write-down of a Single Key import, the last step before the wallet is saved. The key is shown once, in groups of
  * four, so it can be copied onto a backup by hand. Lensly keeps an encrypted copy, but that copy is not a backup. The
- * owner confirms that the copy exists, and only then can CREATE WALLET be pressed. While [saving] is true, the button reads
- * "Saving…" and stays off.
+ * owner confirms that the copy exists, and only then can Create Wallet be pressed. While [saving] is true, the button reads
+ * "Saving…" and stays off. It takes the Lensly look approved on 2026-12-11.
  */
 @Composable
 fun KeyBackupScreen(
@@ -52,17 +35,19 @@ fun KeyBackupScreen(
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
     saving: Boolean = false,
-) {
+) = LenslyClearTheme {
+    val palette = lenslyClearPalette()
     LenslyScreen(
         title = "Key Backup",
         modifier = modifier,
         bottomAction = {
-            Column(verticalArrangement = Arrangement.spacedBy(LenslySpacing.sm)) {
+            Column {
                 CopiedCheck(
                     checked = copied,
                     onCheckedChange = onCopiedChange,
                     label = "I copied the key onto my backup",
                 )
+                Spacer(Modifier.height(8.dp))
                 PillButton(
                     text = if (saving) "Saving…" else "Create Wallet",
                     onClick = onCreate,
@@ -73,77 +58,37 @@ fun KeyBackupScreen(
             }
         },
     ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
-        WalletEyebrow("Single Key, Shown Once")
-        Spacer(Modifier.height(LenslySpacing.xs))
-        ScreenHeadline(text = "Write Down")
-        Spacer(Modifier.height(LenslySpacing.sm))
+        Spacer(Modifier.height(12.dp))
+        FlowEyebrow("Single Key, Shown Once")
+        Spacer(Modifier.height(4.dp))
+        FlowTitle("Write Down")
+        Spacer(Modifier.height(16.dp))
         InlineBanner(message = "Never photograph this key.", tone = BannerTone.Warning)
-        Spacer(Modifier.height(LenslySpacing.md))
-        Text(
-            text = "This is the only time the key is shown. Lensly cannot make it again, and the encrypted copy on " +
+        Spacer(Modifier.height(12.dp))
+        FlowSmall(
+            "This is the only time the key is shown. Lensly cannot make it again, and the encrypted copy on " +
                 "this device is not a backup. Copy the key onto your backup now.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(LenslySpacing.lg))
-        WalletPanel {
-            WalletEyebrow("Private Key")
-            HashLines(hex = hex, modifier = Modifier.hiddenFromAccessibility("Private Key Hidden"))
-        }
-        if (errorMessage != null) {
-            Spacer(Modifier.height(LenslySpacing.md))
-            InlineBanner(message = errorMessage, tone = BannerTone.Error)
-        }
-        Spacer(Modifier.height(LenslySpacing.md))
-    }
-}
-
-/**
- * The owner's explicit confirmation of a write-down, with [label] as its text. The row is one tap target, and the box
- * fills with a check mark when it is ticked. It is a checkbox for screen readers too.
- */
-@Composable
-internal fun CopiedCheck(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: String) {
-    val interaction = remember { MutableInteractionSource() }
-    val haptics = rememberKeyHaptics()
-    val box = MaterialTheme.shapes.extraSmall
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressFeedback(interaction, enabled = true)
-            .tapHaptic(haptics)
-            .toggleable(
-                value = checked,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            )
-            .padding(vertical = LenslySpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .border(1.dp, if (checked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, box)
-                .background(if (checked) MaterialTheme.colorScheme.onSurface else Color.Transparent, box),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.background,
-                    modifier = Modifier.size(18.dp),
-                )
+        Spacer(Modifier.height(16.dp))
+        FlowPanel {
+            FlowEyebrow("Private Key")
+            Column(
+                modifier = Modifier.padding(top = 4.dp).hiddenFromAccessibility("Private Key Hidden"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (line in formatHexLines(hex)) {
+                    Text(
+                        text = line,
+                        style = ClearAirType.rowValue.copy(fontFamily = LocalMonoFamily.current, fontWeight = FontWeight.Normal),
+                        color = palette.ink,
+                    )
+                }
             }
         }
-        Spacer(Modifier.width(LenslySpacing.sm))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        if (errorMessage != null) {
+            Spacer(Modifier.height(12.dp))
+            InlineBanner(message = errorMessage, tone = BannerTone.Error)
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }

@@ -1,18 +1,9 @@
 package app.lensly.ui.home
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,12 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lensly.app.BitcoinAccountRecord
 import app.lensly.app.SINGLE_KEY_NO_BITCOIN
@@ -38,15 +26,14 @@ import app.lensly.app.autoAccountName
 import app.lensly.app.visualIdentity
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
-import app.lensly.ui.components.AddressText
 import app.lensly.ui.components.BannerTone
-import app.lensly.ui.components.InlineBanner
-import app.lensly.ui.components.LumioTextAction
-import app.lensly.ui.components.PillChip
+import app.lensly.ui.components.FilterChips
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** The name of a Script Type, as the filter and the rows show it. */
 private fun scriptName(scriptType: ScriptType): String = when (scriptType) {
@@ -76,6 +63,7 @@ private fun networkBadge(network: BtcNetwork): String = if (network == BtcNetwor
  * screen on this App through [onGenerate]. A Single Key wallet has no seed, so it has no Bitcoin accounts and no generate action, and a
  * note says why. The App's options hold [onPair] and [onScan], and generating again.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BitcoinAccountsScreen(
     wallet: WalletMeta,
@@ -86,9 +74,10 @@ fun BitcoinAccountsScreen(
     onScan: () -> Unit,
     onEditAccount: (Int) -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = LenslyClearTheme {
     val haptics = rememberKeyHaptics()
     val haptic = LocalHapticFeedback.current
+    val palette = lenslyClearPalette()
     val listState = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf<ScriptType?>(null) }
     var sheetOpen by remember { mutableStateOf(false) }
@@ -114,44 +103,51 @@ fun BitcoinAccountsScreen(
         listState = listState,
         modifier = modifier,
         beforeAccounts = {
-            ScriptFilter(chosen = filter, onChoose = { filter = it })
+            // "All" first, then one chip for each Script Type, in the order of the enum.
+            FilterChips(
+                items = listOf("All") + ScriptType.entries.map { scriptFilterLabel(it) },
+                selected = if (filter == null) 0 else ScriptType.entries.indexOf(filter) + 1,
+                onSelect = { chosen -> filter = if (chosen == 0) null else ScriptType.entries[chosen - 1] },
+            )
         },
         footer = {
             if (singleKey) {
-                InlineBanner(message = SINGLE_KEY_NO_BITCOIN, tone = BannerTone.Info)
+                FooterNote(message = SINGLE_KEY_NO_BITCOIN, tone = BannerTone.Info)
             } else {
-                LumioTextAction(text = "Generate Accounts", onClick = onGenerate, modifier = Modifier.tapHaptic(haptics))
-                Text(
-                    text = "Tip: press and hold an account for options. Pair This Wallet to export its Bitcoin accounts",
-                    modifier = Modifier.padding(top = LenslySpacing.xs, bottom = LenslySpacing.xs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ClearTextAction(
+                    text = "Generate Accounts",
+                    onClick = onGenerate,
+                    modifier = Modifier.fillMaxWidth().tapHaptic(haptics),
+                    inset = ClearAirSpacing.gutter,
                 )
+                FooterTip("Tip: press and hold an account for options. Pair This Wallet to export its Bitcoin accounts")
             }
         },
         accounts = {
-            // Each row learns whether a divider goes above it: every row does except the first of the island.
-            var placed = 0
+            // Each row learns whether a hairline goes above it: every row does except the first of the list and the first of a group.
+            var previousRow = false
             if (shown.isEmpty()) {
                 item(key = "empty") {
                     AccountRow(divider = false) {
                         Text(
                             text = if (accounts.isEmpty()) "No Bitcoin accounts yet." else "No accounts of this script type.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = ClearText.small,
+                            color = palette.ink2,
                         )
                     }
                 }
             }
             sections.forEach { section ->
                 if (grouped) {
-                    val divider = placed++ > 0
+                    val divider = previousRow || section !== sections.first()
                     item(key = "group-${section.group.orEmpty()}") {
                         GroupHeader(name = section.group ?: "Ungrouped", count = section.indices.size, divider = divider)
                     }
+                    previousRow = false
                 }
                 section.indices.forEach { position ->
-                    val divider = placed++ > 0
+                    val divider = previousRow
+                    previousRow = true
                     val account = accounts[position]
                     val openAccount = { accountSheet = position }
                     val longPress: () -> Unit = {
@@ -164,32 +160,17 @@ fun BitcoinAccountsScreen(
                             modifier = Modifier.animateItem(),
                             onClick = openAccount,
                             onLongClick = longPress,
-                            leading = { ProfileAvatar(identity = accountIdentity(position), size = 32.dp) },
+                            avatar = { ProfileAvatar(identity = accountIdentity(position), size = 36.dp) },
+                            below = {
+                                ClearTag(text = scriptRowLabel(account.scriptType))
+                                AccountAddress(address = account.firstReceiveAddress, icon = false, onClick = openAccount)
+                            },
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = accountName(position),
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                PillChip(text = networkBadge(account.network))
-                            }
-                            account.profile.label?.let { label ->
-                                Spacer(Modifier.height(LenslySpacing.xxs))
-                                PillChip(text = label)
-                            }
-                            Spacer(Modifier.height(LenslySpacing.xxs))
-                            PillChip(text = scriptRowLabel(account.scriptType))
-                            Spacer(Modifier.height(LenslySpacing.xxs))
-                            AddressText(
-                                address = account.firstReceiveAddress,
-                                icon = false,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                onClick = openAccount,
-                            )
+                            Text(text = accountName(position), style = ClearText.rowTitle, color = palette.ink)
+                            account.profile.label?.let { label -> ClearTag(text = label) }
+                            // The network sits at the end of the first line, and on a line of its own when the line is too short for it.
+                            Spacer(Modifier.weight(1f))
+                            ClearTag(text = networkBadge(account.network))
                         }
                     }
                 }
@@ -228,48 +209,6 @@ fun BitcoinAccountsScreen(
                 accountSheet = null
                 onEditAccount(position)
             },
-        )
-    }
-}
-
-/**
- * The script filter: "All" and one choice per Script Type, in words under the heading. The chosen one is bright and the others dim, and the
- * row scrolls sideways when the labels do not fit.
- */
-@Composable
-private fun ScriptFilter(chosen: ScriptType?, onChoose: (ScriptType?) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(LenslySpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilterText(text = "All", chosen = chosen == null, onClick = { onChoose(null) })
-        ScriptType.entries.forEach { scriptType ->
-            FilterText(
-                text = scriptFilterLabel(scriptType),
-                chosen = chosen == scriptType,
-                onClick = { onChoose(scriptType) },
-            )
-        }
-    }
-}
-
-/** One choice of the script filter: a line of text with a 48 dp touch target, bright while it is the chosen one. */
-@Composable
-private fun FilterText(text: String, chosen: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .selectable(selected = chosen, role = Role.RadioButton, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
         )
     }
 }

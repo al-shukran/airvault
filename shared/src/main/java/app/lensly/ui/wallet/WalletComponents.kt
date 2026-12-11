@@ -170,7 +170,7 @@ val WALLET_GUTTER = 16.dp
 
 /**
  * Small muted label above a headline, such as "SEED CEREMONY". A label that may be long can be cut with [maxLines] and
- * [overflow]. Under LenslyClearTheme it takes the eyebrow role.
+ * [overflow]. Under LenslyClearTheme it is the eyebrow of the 2026-12-11 Lensly look, in the secondary ink.
  */
 @Composable
 fun WalletEyebrow(
@@ -179,10 +179,11 @@ fun WalletEyebrow(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
     Text(
         text = text.uppercase(),
         modifier = modifier,
-        style = if (LocalLenslyClearPalette.current != null) MaterialTheme.typography.labelSmall.fullLine() else MaterialTheme.typography.labelMedium,
+        style = if (clear) ClearAirType.eyebrow else MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines,
         overflow = overflow,
