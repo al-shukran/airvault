@@ -225,7 +225,7 @@ private fun AppLead(app: WalletApp) {
 private fun AppRow(app: WalletApp, count: Int, first: Boolean, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
     val palette = lenslyClearPalette()
-    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, hairlineInset = LEAD_HAIRLINE_INSET, onClick = onClick) {
+    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, hairlineInset = LEAD_ROW_HAIRLINE_INSET, onClick = onClick) {
         AppLead(app)
         Column(modifier = Modifier.weight(1f)) {
             Text(text = app.label, style = ClearText.rowTitle, color = palette.ink)
@@ -240,7 +240,7 @@ private fun AppRow(app: WalletApp, count: Int, first: Boolean, onClick: () -> Un
 private fun UnreadableAppRow(app: WalletApp, first: Boolean, onClick: () -> Unit) {
     val haptics = rememberKeyHaptics()
     val palette = lenslyClearPalette()
-    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, hairlineInset = LEAD_HAIRLINE_INSET, onClick = onClick) {
+    ClearRow(modifier = Modifier.tapHaptic(haptics), first = first, hairlineInset = LEAD_ROW_HAIRLINE_INSET, onClick = onClick) {
         AppLead(app)
         Column(modifier = Modifier.weight(1f)) {
             Text(text = app.label, style = ClearText.rowTitle, color = palette.ink)

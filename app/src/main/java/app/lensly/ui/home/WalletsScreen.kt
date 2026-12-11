@@ -15,8 +15,8 @@ import androidx.compose.ui.platform.testTag
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
 import app.lensly.ui.components.DetailTopBar
-import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslyClearTheme
 

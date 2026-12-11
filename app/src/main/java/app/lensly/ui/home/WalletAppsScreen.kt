@@ -1,6 +1,5 @@
 package app.lensly.ui.home
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +80,7 @@ fun WalletAppsScreen(
 @Composable
 private fun AppStateRow(app: WalletApp, state: String, action: String, first: Boolean, onAction: () -> Unit) {
     val palette = lenslyClearPalette()
-    ClearRow(first = first, hairlineInset = LEAD_HAIRLINE_INSET) {
+    ClearRow(first = first, hairlineInset = LEAD_ROW_HAIRLINE_INSET) {
         Box(modifier = Modifier.width(36.dp), contentAlignment = Alignment.Center) { AppIcon(app = app, size = 28.dp) }
         Column(modifier = Modifier.weight(1f)) {
             Text(text = app.label, style = ClearText.rowTitle, color = palette.ink)

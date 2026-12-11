@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,7 +82,7 @@ private const val ROW_PRESS_SCALE = 0.98f
 private const val ACTION_PRESS_SCALE = 0.97f
 
 /** The inset of the hairline above a row that has a 36 dp lead: the gutter, the lead and the gap. */
-internal val LEAD_HAIRLINE_INSET = 68.dp
+internal val LEAD_ROW_HAIRLINE_INSET = 68.dp
 
 /** The height of a row with a lead, and of a menu row of a sheet. */
 private val LEAD_ROW_HEIGHT = 62.dp

@@ -2,7 +2,6 @@ package app.lensly.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -15,14 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -30,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -44,10 +36,6 @@ import app.lensly.app.WalletMeta
 import app.lensly.app.WalletProfile
 import app.lensly.app.visualIdentity
 import app.lensly.ui.components.ClearAirGlyphs
-import app.lensly.ui.components.KitIcons
-import app.lensly.ui.components.LenslyIcons
-import app.lensly.ui.components.LenslySheet
-import app.lensly.ui.components.LumioRow
 import app.lensly.ui.components.PillChip
 import app.lensly.ui.components.WalletArt
 import app.lensly.ui.components.pressFeedback
@@ -56,7 +44,6 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.lenslyClearPalette
 
 /** The test tag of every wallet card, so a test can count the cards on screen. */
@@ -161,11 +148,10 @@ internal fun WalletCard(
 }
 
 /**
- * One wallet as a row of the Home wallet list and the Wallets list: its avatar, its name, and under the name its accounts, a Single Key label when it
+ * One wallet as a row of the Wallets list: its avatar, its name, and under the name its accounts, a Single Key label when it
  * is one, and its master fingerprint when [showFingerprint] is set. Under that, one caution line for each App of [unreadableApps], in [WalletApp]
  * order (#3045). A tap calls [onClick]; a long press calls [onLongPress] when it is set. The row carries the card's test tag, so a test counts the
- * wallets on screen the same way. Under LenslyClearTheme it is a hairline row on the page, as the 2026-12-11 look draws it, and it keeps its island
- * row everywhere else.
+ * wallets on screen the same way. It is a hairline row on the page, as the 2026-12-11 look draws it, so it is drawn under LenslyClearTheme.
  */
 @Composable
 internal fun WalletRow(
@@ -191,40 +177,22 @@ internal fun WalletRow(
             open()
         }
     }
-    val palette = LocalLenslyClearPalette.current
-    if (palette != null) {
-        ClearRow(
-            modifier = Modifier.testTag(WALLET_CARD_TAG).tapHaptic(haptics),
-            first = position == 0,
-            hairlineInset = LEAD_HAIRLINE_INSET,
-            onClick = onClick,
-            onLongClick = longClick,
-        ) {
-            ProfileAvatar(identity = identity, size = 36.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = wallet.name, style = ClearText.rowTitle, color = palette.ink)
-                Text(text = details, style = ClearText.caption, color = palette.ink2)
-                unreadable.forEach { app -> UnreadableAppLine(text = unreadableAppLine(app), gap = 6.dp) }
-            }
-            ClearChevron()
-        }
-        return
-    }
-    LumioRow(
-        title = wallet.name,
-        description = details,
-        leading = { ProfileAvatar(identity = identity, size = 40.dp) },
+    val palette = lenslyClearPalette()
+    ClearRow(
+        modifier = Modifier.testTag(WALLET_CARD_TAG).tapHaptic(haptics),
+        first = position == 0,
+        hairlineInset = LEAD_ROW_HAIRLINE_INSET,
         onClick = onClick,
         onLongClick = longClick,
-        modifier = Modifier.testTag(WALLET_CARD_TAG).tapHaptic(haptics),
-        supporting = if (unreadable.isEmpty()) null else {
-            {
-                unreadable.forEach { app ->
-                    UnreadableAppLine(text = unreadableAppLine(app), gap = 6.dp)
-                }
-            }
-        },
-    )
+    ) {
+        ProfileAvatar(identity = identity, size = 36.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = wallet.name, style = ClearText.rowTitle, color = palette.ink)
+            Text(text = details, style = ClearText.caption, color = palette.ink2)
+            unreadable.forEach { app -> UnreadableAppLine(text = unreadableAppLine(app), gap = 6.dp) }
+        }
+        ClearChevron()
+    }
 }
 
 /**
