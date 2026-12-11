@@ -134,7 +134,7 @@ internal fun SignWalletRoute(
 /**
  * The review of [ready] as the sign route shows it. It takes the prepared request whole, so the label of the hold comes from what the hold signs:
  * "Hold to Sign Both" when [AppPrepared.Ready.signsCancel] is set (#2806). [addressBookUnread] says the Address Book could not be read for
- * [addressNotes] (#3533).
+ * [addressNotes] (#3533). It has no default, so a caller cannot leave out the mark it was given (#3541).
  */
 @Composable
 internal fun AppReviewStep(
@@ -146,7 +146,7 @@ internal fun AppReviewStep(
     onApprove: () -> Unit,
     onReject: () -> Unit,
     onOpenAddress: (String, ChainId) -> Unit,
-    addressBookUnread: Boolean = ready.addressBookUnread,
+    addressBookUnread: Boolean,
 ) {
     ReviewScreen(
         review = ready.review,

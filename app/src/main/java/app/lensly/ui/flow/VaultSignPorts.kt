@@ -246,26 +246,23 @@ internal class VaultSignPorts(
     )
 
     /** The notes of a review's addresses, and whether the Address Book could not be read, so no lookalike check was made (#3533). */
-    private class ReadNotes(val notes: Map<String, AddressNotes>, val bookUnread: Boolean)
+    internal class ReadNotes(val notes: Map<String, AddressNotes>, val bookUnread: Boolean)
 
     /**
      * The notes of [addresses] that a review of wallet [walletId] shows: what the Address Book and the vault's accounts say of each, on every
      * chain. A damaged Address Book shows as none, so the review still opens, and is reported as unread, so the review does not read as
-     * checked (#3533). The read signs nothing.
+     * checked (#3533). Only the book's own read sets that mark: a vault that is closed or damaged during the read throws [WalletUnavailable],
+     * and the request is refused as the wallet's, since the wallet and not the book could not be read (#3541). The read signs nothing.
      */
-    private fun addressNotesFor(walletId: String, addresses: Collection<String>, chain: ChainId): ReadNotes {
+    internal fun addressNotesFor(walletId: String, addresses: Collection<String>, chain: ChainId): ReadNotes {
         if (addresses.isEmpty()) return ReadNotes(emptyMap(), bookUnread = false)
-        return try {
-            readWallet { session ->
-                val book = try {
-                    AddressBookStore(session).load()
-                } catch (e: VaultException) {
-                    null
-                }
-                ReadNotes(addressNotesOf(addresses, chain, internalAccountsOf(WalletStore(session), walletId), book.orEmpty()), book == null)
+        return readWallet { session ->
+            val book = try {
+                AddressBookStore(session).load()
+            } catch (e: VaultException) {
+                null
             }
-        } catch (e: WalletUnavailable) {
-            ReadNotes(emptyMap(), bookUnread = true)
+            ReadNotes(addressNotesOf(addresses, chain, internalAccountsOf(WalletStore(session), walletId), book.orEmpty()), book == null)
         }
     }
 

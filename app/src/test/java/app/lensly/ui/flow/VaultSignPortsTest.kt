@@ -28,6 +28,7 @@ import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
 import app.lensly.app.export.partsOf
+import app.lensly.app.EVM_FAMILY
 import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
@@ -834,6 +835,24 @@ class VaultSignPortsTest {
         } finally {
             session.close()
         }
+    }
+
+    /**
+     * Only the Address Book's own read marks it unread (#3541). A vault that is locked, or whose session is closed, at the notes read is the
+     * wallet's failure: the read throws [WalletUnavailable], which the sign flow refuses as "The wallet could not be read", and no review
+     * blames the Address Book for it.
+     */
+    @Test
+    fun aVaultUnreadableAtTheNotesReadIsTheWalletsFailureNotTheBooks() {
+        val addresses = listOf("0x9858EfFD232B4033E47d90003D41EC34EcaEda95")
+        val lockedVault = Vault(VaultLayout(File(tmp.root, "locked")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        val locked = VaultSignPorts(context, testVaultGate(lockedVault))
+        assertFailsWith<WalletUnavailable> { locked.addressNotesFor("any", addresses, EVM_FAMILY) }
+
+        val (session, id) = sessionWithWallet()
+        val ports = VaultSignPorts(context, holderOf(session))
+        session.close()
+        assertFailsWith<WalletUnavailable> { ports.addressNotesFor(id, addresses, EVM_FAMILY) }
     }
 
     /** Claimed inputs of two vault wallets are one request that no single signature covers, so it is refused as several accounts, for either wallet. */

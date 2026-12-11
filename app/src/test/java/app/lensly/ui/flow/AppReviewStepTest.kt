@@ -102,7 +102,7 @@ class AppReviewStepTest {
     private fun show(ready: AppPrepared.Ready) {
         compose.setContent {
             LumenTheme {
-                AppReviewStep(ready, ready.addressNotes, emptyList(), emptySet(), { _, _ -> }, {}, {}, { _, _ -> })
+                AppReviewStep(ready, ready.addressNotes, emptyList(), emptySet(), { _, _ -> }, {}, {}, { _, _ -> }, ready.addressBookUnread)
             }
         }
         compose.waitForIdle()
