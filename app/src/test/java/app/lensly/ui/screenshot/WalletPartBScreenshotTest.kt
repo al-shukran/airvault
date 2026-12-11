@@ -151,6 +151,13 @@ class WalletPartBScreenshotTest {
     )
 
     @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun showSecretWordsScreenNight() = showSecret(
+        "show_secret_words_screen_night",
+        revealed(RevealedSecret.ofMnemonic(Mnemonic.of(TEST_WORDS), null), RevealPart.WORDS, index = 2, secondsLeft = 45),
+    )
+
+    @Test
     fun showSecretPassphraseScreen() = showSecret(
         "show_secret_passphrase_screen",
         revealed(RevealedSecret.ofMnemonic(Mnemonic.of(TEST_WORDS), TEST_PASSPHRASE), RevealPart.PASSPHRASE, index = 0, secondsLeft = 8),

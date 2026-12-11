@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.DotProgress
@@ -32,6 +33,7 @@ import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 
 /**
  * The App Password step, shared by every flow that asks for the App Password again: Show Secret, Delete Wallet, Wipe, the Hidden Entry
@@ -125,12 +127,14 @@ fun StepHeader(step: Int, count: Int) {
  * TalkBack reads it as "[filled] of [count]".
  */
 @Composable
-fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier) {
+fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier, gap: Dp = SEGMENT_GAP) {
+    // Under LenslyClearTheme the unlit bars are the line colour, and the lit ones the ink.
+    val unlit = LocalLenslyClearPalette.current?.hairline ?: MaterialTheme.colorScheme.surfaceContainerHighest
     Row(
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentDescription = "$filled of $count" },
-        horizontalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
+        horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         repeat(count) { index ->
             Box(
@@ -138,7 +142,7 @@ fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier) {
                     .weight(1f)
                     .height(SEGMENT_HEIGHT)
                     .clip(LenslyPillShape)
-                    .background(if (index < filled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest),
+                    .background(if (index < filled) MaterialTheme.colorScheme.onSurface else unlit),
             )
         }
     }

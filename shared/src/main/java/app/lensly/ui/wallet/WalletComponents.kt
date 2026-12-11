@@ -193,14 +193,16 @@ fun WalletEyebrow(
 @Composable
 fun WalletWarningChip(text: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(percent = 50)
+    // Under LenslyClearTheme the chip is the label role with 10 x 2 dp padding.
+    val clear = LocalLenslyClearPalette.current != null
     Box(
         modifier = modifier
             .border(1.dp, LocalLumenPalette.current.warning, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = if (clear) 10.dp else 12.dp, vertical = if (clear) 2.dp else 6.dp),
     ) {
         Text(
             text = labelCase(text),
-            style = MaterialTheme.typography.labelSmall,
+            style = if (clear) MaterialTheme.typography.labelMedium.fullLine() else MaterialTheme.typography.labelSmall,
             color = LocalLumenPalette.current.warning,
         )
     }
