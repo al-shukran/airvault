@@ -7,18 +7,17 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,11 +35,13 @@ import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.TokenEntry
 import app.lensly.ui.components.ChainIcon
 import app.lensly.ui.components.LenslyScreen
+import app.lensly.ui.components.LenslySegmentedControl
 import app.lensly.ui.components.ListRow
-import app.lensly.ui.components.PillChip
 import app.lensly.ui.components.RowArrow
 import app.lensly.ui.components.settingsIslandItems
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 
 
 /** The filters of the Networks screen: every network, the mainnets, or the testnets. */
@@ -86,76 +87,68 @@ fun NetworksScreen(
         CatalogIntro(
             text = "Lensly can sign for these networks offline. Others are signed with a warning.",
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = LenslySpacing.md),
-            horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
-        ) {
-            for (option in NetworkFilter.entries) {
-                FilterChip(
-                    selected = option == filter,
-                    onClick = { filter = option },
-                    label = { Text(option.label) },
-                )
-            }
-        }
-        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = LenslySpacing.md)) {
+        LenslySegmentedControl(
+            options = NetworkFilter.entries,
+            selected = filter,
+            label = { it.label },
+            onSelect = { filter = it },
+            modifier = Modifier.padding(top = ClearAirSpacing.md),
+        )
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             settingsIslandItems(title = "Networks", rows = shown, key = { it.chainId }) { index, network ->
                 StaggeredReveal(index) {
                     NetworkRow(
                         network = network,
+                        first = index == 0,
                         tokenCount = tokenCounts[network.chainId] ?: 0,
                         expanded = network.chainId in expanded,
                         onToggle = { expanded = expanded.toggled(network.chainId) },
                     )
                 }
             }
+            item { Spacer(Modifier.height(ClearAirSpacing.md)) }
         }
     }
 }
 
-/** The line under a catalog screen's title: what the list means. */
-@Composable
-internal fun CatalogIntro(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = LenslySpacing.md),
-    )
-}
-
-/** One network as a row. A tap toggles the part that shows the fee model and the token count. */
+/**
+ * One network as a row: its logo, name, chain ID and native symbol, a Testnet tag, and an arrow. A tap toggles the part that shows the fee model
+ * and the token count. A hairline above every row but the first starts under the logo.
+ */
 @Composable
 private fun NetworkRow(
     network: NetworkEntry,
+    first: Boolean,
     tokenCount: Int,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().testTag("network-card-${network.chainId}")) {
+        if (!first) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = TEXT_INSET))
         ListRow(
             onClick = onToggle,
-            modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            modifier = Modifier.heightIn(min = 62.dp).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            contentPadding = PaddingValues(vertical = 10.dp),
         ) {
             ChainIcon(network = network, size = NETWORK_ICON_SIZE)
-            Spacer(Modifier.width(LenslySpacing.sm))
+            Spacer(Modifier.width(ClearAirSpacing.sm))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = network.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = ClearAirType.rowTitle.fullLine(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = "Chain ID ${network.chainId} · ${network.nativeSymbol}",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = ClearAirType.caption.fullLine(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (network.testnet) {
-                    Spacer(Modifier.height(LenslySpacing.xs))
-                    PillChip(text = "Testnet")
+                    Spacer(Modifier.height(ClearAirSpacing.xxs))
+                    CatalogTag(text = "Testnet", testnet = true)
                 }
             }
-            Spacer(Modifier.width(LenslySpacing.sm))
+            Spacer(Modifier.width(ClearAirSpacing.sm))
             RowArrow()
         }
         AnimatedVisibility(
@@ -163,32 +156,27 @@ private fun NetworkRow(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = LenslySpacing.md)) {
-                Text(
-                    text = "Fee Model",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(modifier = Modifier.fillMaxWidth().padding(start = TEXT_INSET, bottom = ClearAirSpacing.sm)) {
+                CatalogEyebrow("Fee Model")
                 Text(
                     text = network.feeModel.plainName(),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = ClearAirType.small.fullLine(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.height(LenslySpacing.xs))
-                Text(
-                    text = "Supported Tokens",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.height(ClearAirSpacing.xs))
+                CatalogEyebrow("Supported Tokens")
                 Text(
                     text = "$tokenCount ${if (tokenCount == 1) "token" else "tokens"}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = ClearAirType.small.fullLine(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
     }
 }
+
+/** Where a network's text starts, and so where its hairline and its opened part start: the logo and the gap after it. */
+private val TEXT_INSET = NETWORK_ICON_SIZE + ClearAirSpacing.sm
 
 /**
  * Fades [content] in when it first shows. The first rows start one after another, so the list arrives in a short wave.

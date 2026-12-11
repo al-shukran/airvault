@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -226,7 +227,19 @@ fun LenslyDialog(
  */
 @Composable
 fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val palette = lenslyClearPalette()
+    val colors = MaterialTheme.colorScheme
+    FilterChips(count = items.size, selected = selected, onSelect = onSelect, modifier = modifier) { index, chosen ->
+        Text(text = items[index], style = ClearAirType.label, color = if (chosen) colors.onPrimary else colors.onSurface, maxLines = 1)
+    }
+}
+
+/**
+ * [FilterChips] whose chips hold [chip] (a logo, for example) in place of a text. [chip] gets the index of the chip and whether it is the chosen
+ * one. A chip with no text names itself for a screen reader with a content description of its own.
+ */
+@Composable
+fun FilterChips(count: Int, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, chip: @Composable (index: Int, chosen: Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -235,7 +248,7 @@ fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
     ) {
-        items.forEachIndexed { index, item ->
+        repeat(count) { index ->
             val chosen = index == selected
             Box(
                 modifier = Modifier
@@ -247,12 +260,12 @@ fun FilterChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     modifier = Modifier
                         .heightIn(min = 36.dp)
                         .clip(ClearAirCapsule)
-                        .background(if (chosen) palette.primary else Color.Transparent)
-                        .border(1.dp, if (chosen) palette.primary else palette.hairline, ClearAirCapsule)
+                        .background(if (chosen) colors.primary else Color.Transparent)
+                        .border(1.dp, if (chosen) colors.primary else colors.outlineVariant, ClearAirCapsule)
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = item, style = ClearAirType.label, color = if (chosen) palette.onPrimary else palette.ink, maxLines = 1)
+                    chip(index, chosen)
                 }
             }
         }
