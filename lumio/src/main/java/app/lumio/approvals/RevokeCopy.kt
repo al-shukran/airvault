@@ -70,8 +70,11 @@ class RevokeCopy(
     /** The label of the Allowance row, which names Permit2 for an allowance held inside it. */
     val allowanceLabel: String get() = if (permit2) PERMIT2_ALLOWANCE else ALLOWANCE
 
-    /** The line above Show to Lensly. Lensly reads a Permit2 revoke as it reads a token's own revoke (#3407), so both have it. */
-    val next: String get() = NEXT
+    /**
+     * The line above Show to Lensly. Lensly reads a Permit2 revoke only from the version after 1.3.0 on (#3407), and Lumio pairs with 1.3.0, which
+     * shows it as an unknown call, so a Permit2 revoke says what each does.
+     */
+    val next: String get() = if (permit2) PERMIT2_NEXT else NEXT
     fun maxFee(send: PreparedSend): String = EvmFormat.amount(send.maxFeeWei, coinDecimals, coin)
 
     val readFailedBody: String get() = "Lumio could not read what this revoke needs from $network, so it did not build it. Nothing was signed or sent."
@@ -124,6 +127,9 @@ class RevokeCopy(
         const val FROM = "From"
         const val ALLOWANCE = "Allowance"
         const val PERMIT2_ALLOWANCE = "Permit2 Allowance"
+        const val PERMIT2_NEXT =
+            "Lensly 1.3.0 cannot read this call to Permit2. It warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse. " +
+                "Later versions show this spender, token and new allowance of 0 next."
         const val MAX_FEE = "Max Fee"
         const val READ_FAILED_TITLE = "Lumio Could Not Prepare This Revoke"
         const val NO_ESTIMATE_TITLE = "Lumio Did Not Build This Revoke"

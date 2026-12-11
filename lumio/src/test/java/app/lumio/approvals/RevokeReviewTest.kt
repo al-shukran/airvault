@@ -106,18 +106,22 @@ class RevokeReviewTest {
     }
 
     /**
-     * #3407: Lensly reads a Permit2 revoke, so the line above Show to Lensly is the token revoke's. A mismatched reply asks for the call to Permit2,
-     * which every Lensly version shows for it (#3341), and Nothing to Revoke says what Permit2 lets the spender move, which an expired allowance
-     * also leaves at none.
+     * #3407: Lensly reads a Permit2 revoke from the version after 1.3.0 on, and Lumio pairs with 1.3.0, which shows it as an unknown call. So the line
+     * above Show to Lensly says what each does, and never that every Lensly shows the spender and the 0. A mismatched reply asks for the call to
+     * Permit2, which every Lensly version shows for it (#3341), and Nothing to Revoke says what Permit2 lets the spender move, which an expired
+     * allowance also leaves at none.
      */
     @Test
-    fun aPermit2RevokeSaysLenslyShowsTheSpenderTokenAndZero() {
+    fun aPermit2RevokeSaysWhatLensly130AndLaterVersionsShow() {
         val copy = RevokeCopy(
             symbol = "USDT", tokenName = "Tether USD", decimals = 6, network = "Ethereum", chainId = 1L, coin = "ETH", coinDecimals = 18,
             spender = "Unknown Spender", source = SpenderSource.UNKNOWN, spenderAddress = "0x9c2B7a41E0d83F5a61c7D4b0e2A9F13c58E6d70B",
             account = "PulsarNova", index = 5, walletName = "Air 1", owner = "0x10203040506070809000a0b0c0d0e0f08191122B", permit2 = true,
         )
-        assertEquals("Lensly shows this spender, token and new allowance of 0 next.", copy.next)
+        assertEquals(
+            "Lensly 1.3.0 cannot read this call to Permit2. It warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse. Later versions show this spender, token and new allowance of 0 next.",
+            copy.next,
+        )
         assertEquals(
             "On Lensly, check that it shows a call to Permit2 0x0000 0000 0022 D473 030F 116d DEE9 F6B4 3aC7 8BA3, then scan its reply again.",
             copy.mismatchNext,
