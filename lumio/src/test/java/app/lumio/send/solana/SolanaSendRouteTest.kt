@@ -175,7 +175,10 @@ class SolanaSendRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
+        // The balance line is drawn when the read lands, as in the other tests that type an amount: the amount is typed and Review clicked after it.
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
         typeIntoFirstField("0.1")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Review").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shownAny(PREPARE_FAILED) || shownAny("Show to Lensly") }
 
