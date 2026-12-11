@@ -84,6 +84,13 @@ object VaultRecordNames {
 
     val KNOWN: List<String> = FILE_BYTES.keys.toList()
 
+    /**
+     * The records that the claim of a promoted vault keeps as they are when they do not authenticate, instead of resetting them to no
+     * value: the settings. Their store reads a record that cannot be read as its strictest values and no value as its defaults, so a
+     * reset would relax a saved value (#3554).
+     */
+    val KEPT_WHEN_UNREADABLE: Set<String> = setOf("settings")
+
     /** The size of the file of record [name] while it holds no more than expected. */
     fun fileBytesOf(name: String): Int = FILE_BYTES.getValue(name)
 
