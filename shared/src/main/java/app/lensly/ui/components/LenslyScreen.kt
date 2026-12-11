@@ -14,11 +14,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 
 /**
  * Standard screen frame: the [DetailTopBar] with Back and the [title], then the content with the page gutter. The content scrolls when it
  * is taller than the space left, unless [scrollable] is false. [bottomAction] is pinned under the content. Safe insets apply on every edge.
+ * Under LenslyClearTheme the page gutter is 20 dp and the pinned action has 8 dp above it and 16 dp below.
  */
 @Composable
 fun LenslyScreen(
@@ -29,6 +32,8 @@ fun LenslyScreen(
     bottomAction: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val clear = LocalLenslyClearPalette.current != null
+    val gutter = if (clear) ClearAirSpacing.gutter else LenslySpacing.md
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -41,14 +46,17 @@ fun LenslyScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = LenslySpacing.md),
+                .padding(horizontal = gutter),
             content = content,
         )
         if (bottomAction != null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.md),
+                    .then(
+                        if (clear) Modifier.padding(start = gutter, end = gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
+                        else Modifier.padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.md),
+                    ),
                 content = bottomAction,
             )
         }
