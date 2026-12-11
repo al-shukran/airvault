@@ -794,7 +794,9 @@ internal fun SendRoute(
             notice = scanNotice,
             onText = { text -> onSignatureText(now, text) },
             onBack = { step = SendStep.Show(now.send, now.requestId, now.parts, now.cancel) },
-            onCancel = { step = SendStep.Declined(now.send) },
+            // In the replace flow the way out is Go Back, to the review, here as on Show to Lensly (#2805).
+            onCancel = { step = if (replaceSendId != null) SendStep.Review(now.send) else SendStep.Declined(now.send) },
+            leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             onLock = onLock,
         )
