@@ -80,7 +80,7 @@ data class AppSettings(
  * then the Bitcoin fee rate limit in sat/vB and the fee share limit in per cent (two ints), then the unknown-call policy code (a byte), in the
  * same DataOutputStream style as the wallet records.
  *
- * A missing record reads as the defaults. A damaged record or an unknown version reads as [AppSettings.UNREADABLE]: each setting that guards
+ * A record that holds no value (never saved) reads as the defaults. A damaged, deleted or unknown-version record reads as [AppSettings.UNREADABLE]: each setting that guards
  * signing or adding accounts at its strictest value, so a bad setting never blocks the vault and never relaxes a saved value.
  * Inside a record that reads, a field that cannot be read reads as its strictest value too: a cap the app does not offer reads as the
  * smallest cap, an unknown proxy code as Refuse All Proxies, and fee limits outside the range [BtcFeeThresholds.of] accepts as the lowest
@@ -90,9 +90,12 @@ data class AppSettings(
  */
 class SettingsStore(private val session: VaultSession) {
 
-    /** The saved settings, the defaults when none were saved, or [AppSettings.UNREADABLE] when the saved record cannot be read. */
+    /**
+     * The saved settings, the defaults when none were saved, or [AppSettings.UNREADABLE] when the saved record cannot be read. A vault
+     * starts with a settings record that holds no value, so a missing record file was deleted and reads as [AppSettings.UNREADABLE] too.
+     */
     fun load(): AppSettings = try {
-        session.getVaultRecord(NAME)?.let { decode(it) } ?: AppSettings()
+        session.getVaultRecord(NAME, missingIsDamage = true)?.let { decode(it) } ?: AppSettings()
     } catch (e: VaultException) {
         AppSettings.UNREADABLE
     }

@@ -762,12 +762,19 @@ class VaultSession constructor(
         VaultRecordNames.rewriteAll(layout.vaultRecords)
     }
 
-    /** The vault record [name], or null if it has never been stored. */
-    fun getVaultRecord(name: String): ByteArray? = synchronized(this) {
+    /**
+     * The vault record [name], or null if it has never been stored. With [missingIsDamage], a missing file throws [VaultException]
+     * instead of reading as never stored: a vault starts with a file for each known name (see [VaultRecordNames]), so in a vault made
+     * that way a missing file was deleted.
+     */
+    fun getVaultRecord(name: String, missingIsDamage: Boolean = false): ByteArray? = synchronized(this) {
         val key = requireOpen()
         requireRecordName(name)
         val file = vaultRecordFile(key, name)
-        if (!file.isFile) return@synchronized null
+        if (!file.isFile) {
+            if (missingIsDamage) throw VaultException("Vault record '$name' is missing.")
+            return@synchronized null
+        }
         val plain = try {
             Aead.open(key, VaultRecordNames.aad(name), decodeBlob(file.readBytes()))
         } catch (e: AEADBadTagException) {

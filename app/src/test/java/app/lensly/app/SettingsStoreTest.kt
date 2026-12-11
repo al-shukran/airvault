@@ -6,7 +6,12 @@ import app.airvault.chains.bitcoin.signer.SIGNING_SOURCE_SETTING
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.UnknownCallPolicy
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.BulkCap
@@ -15,6 +20,8 @@ import java.io.DataOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -48,7 +55,7 @@ class SettingsStoreTest {
         file.writeBytes(bytes)
     }
 
-    private fun open(): VaultSession = VaultSession(VaultLayout(tmp.root), keys, vaultKey.copyOf())
+    private fun open(): VaultSession = openVaultSession(VaultLayout(tmp.root), vaultKey, keys)
 
     /** The settings record the store writes now, with the fields given and the others at their defaults. */
     private fun currentRecord(
@@ -168,8 +175,38 @@ class SettingsStoreTest {
 
     @Test
     fun aVaultWithNoSavedSettingsReadsEveryDefault() {
-        // A missing record is not a damaged one: every setting reads as its default, the less strict ones included.
+        // A record that holds no value is not a damaged one: every setting reads as its default, the less strict ones included.
         assertEquals(AppSettings(), withVault { SettingsStore(it).load() })
+    }
+
+    @Test
+    fun aDeletedSettingsRecordReadsAsTheStrictestSettings() {
+        // A vault starts with a settings record, so a missing file was deleted: it must not read as never saved and relax a saved value.
+        withVault { session ->
+            SettingsStore(session).save(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE).withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY))
+            assertTrue(session.vaultRecordFileForTesting("settings").delete())
+
+            assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
+        }
+    }
+
+    @Test
+    fun aNewVaultReadsTheDefaultsAndItsDeletedSettingsRecordReadsAsTheStrictest() {
+        // The vault itself, not a test folder: it starts with a settings record that holds no value.
+        val password = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        val vault = Vault(VaultLayout(tmp.newFolder("vault")), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        runBlocking {
+            assertEquals(CreateResult.Created, vault.create(password.toCharArray()))
+            val session = (vault.unlock(password.toCharArray()) as UnlockResult.Unlocked).session
+            try {
+                assertEquals(AppSettings(), SettingsStore(session).load())
+                assertTrue(session.vaultRecordFileForTesting("settings").delete())
+
+                assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
+            } finally {
+                session.close()
+            }
+        }
     }
 
     @Test
