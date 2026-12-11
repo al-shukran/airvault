@@ -50,7 +50,6 @@ import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
-import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.lenslyClearPalette
 
 /** The test tags of the Home sections, the carousel and the readiness tiles. */
@@ -186,7 +185,7 @@ internal fun ReadinessSection(
         ReadinessRow(
             label = "Catalog",
             value = readiness.catalogSequence?.let { "Sequence $it" } ?: "Built-in",
-            status = LocalLumenPalette.current.positive,
+            status = lenslyClearPalette().gain,
             tag = READINESS_CATALOG_TAG,
             first = false,
             onClick = onCatalog,
@@ -438,15 +437,15 @@ private fun OutcomeMark(outcome: ReviewOutcome) {
     }
 }
 
-/** A count is ready when the catalog holds any of it. */
+/** A count is ready when the catalog holds any of it. The dot is the gain colour when ready and the spark when not. */
 @Composable
-private fun countStatus(count: Int): Color = if (count > 0) LocalLumenPalette.current.positive else LocalLumenPalette.current.warning
+private fun countStatus(count: Int): Color = lenslyClearPalette().let { if (count > 0) it.gain else it.spark }
 
 /** A lockout under [SHORT_LOCKOUT_MS] warns. The default and the longer caps are ready. */
 @Composable
 private fun lockoutStatus(choice: FailureCapChoice): Color {
     val cap = choice.capMs
-    return if (cap != null && cap < SHORT_LOCKOUT_MS) LocalLumenPalette.current.warning else LocalLumenPalette.current.positive
+    return lenslyClearPalette().let { if (cap != null && cap < SHORT_LOCKOUT_MS) it.spark else it.gain }
 }
 
 /** One line under a heading, for a list with nothing in it yet. */
