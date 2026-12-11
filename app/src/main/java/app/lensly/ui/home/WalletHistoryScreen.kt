@@ -216,7 +216,7 @@ internal fun HistoryRow(
                 }
             }
         }
-        record.amount?.let { amount ->
+        shownAmount(record)?.let { amount ->
             Spacer(Modifier.width(LenslySpacing.sm))
             Text(
                 text = amount,
@@ -269,7 +269,7 @@ internal fun HistoryDetailSheet(
                 record.to?.let { to ->
                     AddressFact(label = "To", value = to, chain = chain, book = addressBook, accounts = accounts, open = open, logo = logo)
                 }
-                record.amount?.let { amount -> FactRow("Amount") { MonoText(amount) } }
+                shownAmount(record)?.let { amount -> FactRow("Amount") { MonoText(amount) } }
                 record.tokenContract?.let { contract ->
                     AddressFact(
                         label = "Token Contract",
