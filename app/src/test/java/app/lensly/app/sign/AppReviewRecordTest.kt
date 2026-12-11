@@ -13,6 +13,8 @@ import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmRequestParser
 import app.airvault.chains.evm.signer.EvmReviewBuilder
 import app.airvault.chains.evm.signer.EvmReviewResult
+import app.airvault.chains.evm.signer.TxType
+import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.RecordRow
@@ -27,7 +29,9 @@ import app.lensly.core.parse.InProcessParser
 import app.lensly.core.ur.PathStep
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.home.activitySummary
 import app.lensly.ui.shippedRegistry
+import java.math.BigInteger
 import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -159,6 +163,70 @@ class AppReviewRecordTest {
         assertTrue(record.params.none { it.label == "detail (Detail)" || it.label == "groups (Group[])" || it.label == "[0] (Group)" })
     }
 
+    /** A signed EVM call keeps the function its review named, and History names it; a review that named no function stays a "Request" (#3523). */
+    @Test
+    fun aSignedEvmCallRecordsTheFunctionItsReviewNamed() {
+        val transfer = evmCallRecord("a9059cbb" + "00".repeat(12) + EVM_RECIPIENT.removePrefix("0x") + "%064x".format(1_000_000))
+
+        assertEquals("transfer(address,uint256)", transfer.function)
+        assertTrue(transfer.params.none { it.label == "Function" }, "the function is kept once, as its own field: ${transfer.params}")
+        assertEquals("Signed · transfer(address,uint256)", activitySummary(transfer))
+
+        // A call Lensly cannot decode is refused before a review, so the signed record of a review that names no function is a native transfer.
+        val native = evmCallRecord("")
+
+        assertNull(native.function)
+        assertEquals("Signed · Request", activitySummary(native))
+    }
+
+    /** The Review Record of a signed legacy EVM transaction with [calldata] in hex, as the real review builder reviews it. */
+    private fun evmCallRecord(calldata: String): ReviewRecord {
+        val tx = UnsignedTx(
+            type = TxType.LEGACY_EIP155,
+            chainId = BigInteger.ONE,
+            nonce = BigInteger.valueOf(7),
+            to = EVM_TOKEN,
+            value = BigInteger.ZERO,
+            data = "0x$calldata",
+            gasLimit = BigInteger.valueOf(60_000),
+            gasPrice = BigInteger.valueOf(2_000_000_000),
+            maxPriorityFeePerGas = null,
+            maxFeePerGas = null,
+        )
+        val request = EthSignRequest(
+            requestId = REQUEST_ID,
+            signData = checkNotNull(tx.encode()),
+            dataType = DataType.TRANSACTION,
+            chainId = 1,
+            derivationPath = EVM_PATH,
+            sourceFingerprint = 0x1234_5678,
+            address = null,
+            origin = null,
+        )
+        val review = assertIs<EvmReviewResult.Ok>(
+            EvmReviewBuilder(shippedRegistry(), InProcessParser::decodeCall).review(EvmRequestParser.parsedOf(request), EVM_OWNER),
+        ).review
+        val appRequest = appRequestOf(request)
+        val reviewed = AppPrepared.Ready(
+            walletId = WALLET,
+            request = appRequest,
+            review = review,
+            accountIndex = 0,
+            signer = SigningAccount(name = "Test 0", walletName = "Test", address = EVM_OWNER),
+            addressChain = ChainId("eip155:1"),
+            counterparties = emptyList(),
+            addressNotes = emptyMap(),
+            acceptance = acceptedRequest(),
+        )
+        return appReviewRecordOf(
+            AppReviewEntry(WALLET, ReviewOutcome.SIGNED, appRequest, reviewed, acknowledged = emptyList(), refusal = null),
+            atMs = 1L,
+            origin = null,
+            dataHash = "00",
+            displayName = "Ethereum",
+        )
+    }
+
     @Test
     fun aRefusalBeforeAReviewRecordsTheReasonWithoutAnAccount() {
         val record = appReviewRecordOf(
@@ -236,6 +304,8 @@ class AppReviewRecordTest {
         val REQUEST_ID = ByteArray(16) { 0x11 }
         val PATH = listOf(PathStep(44, true), PathStep(283, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
         const val EVM_OWNER = "0x0bf93ea5a1fa4ce3dd22c7ffd314462d3869777f"
+        const val EVM_TOKEN = "0x1111111111111111111111111111111111111111"
+        const val EVM_RECIPIENT = "0x2222222222222222222222222222222222222222"
         val EVM_PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
 
         /** A typed Order with an empty array at the top level (items), in a struct (detail.tags) and in an array item (groups[0].ids). */

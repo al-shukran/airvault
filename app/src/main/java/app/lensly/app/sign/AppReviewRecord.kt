@@ -10,6 +10,7 @@ import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.FieldPath
 import app.airvault.core.model.RecordRow
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.recordFacts
@@ -76,6 +77,9 @@ class AppReviewEntry(
     val refusal: String?,
 )
 
+/** The field of the function an EVM review names for the whole call. A call inside a batch names its own field, which the record keeps as a row. */
+private val FUNCTION_FIELD = FieldPath("evm.data.function")
+
 /**
  * The most rows a Review Record keeps. The history holds at most 256 rows, so a longer review keeps its first rows and a note of how many it
  * left out. Every chain app's record is bounded the same way.
@@ -85,11 +89,16 @@ private const val MAX_RECORD_ROWS = 200
 /**
  * The Review Record of [entry], written at [atMs] (spec 8.6). Its facts are the review's [recordFacts]: the network, the rows the owner read,
  * and the checks ticked. [origin] is the origin the request names, [dataHash] the hash of its data, and [displayName] the name of its chain app,
- * which names the network of a request refused before any review.
+ * which names the network of a request refused before any review. Its function is the one the review named for the call (#3523): the record keeps
+ * it as its own field, in place of its row, so History can name the call. A call the review named no function for keeps none.
  */
 fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHash: String, displayName: String): ReviewRecord {
     val reviewed = entry.reviewed
     val facts = reviewed?.review?.recordFacts(entry.acknowledged)
+    val functionRow = reviewed?.review?.let { review -> (review.facts + review.sections.flatMap { it.rows }).firstOrNull { it.field == FUNCTION_FIELD } }
+    val function = functionRow?.value?.text()
+    val rows = facts?.let { it.facts + it.rows }.orEmpty()
+    val functionAt = if (function == null) -1 else rows.indexOfFirst { it.label == functionRow?.label && it.text == function && !it.isAddress }
     val record = ReviewRecord(
         atMs = atMs,
         outcome = entry.outcome,
@@ -97,12 +106,12 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
         networkName = facts?.network?.name ?: displayName,
         accountIndex = reviewed?.accountIndex,
         address = reviewed?.signer?.address,
-        function = null,
+        function = function,
         to = null,
         amount = null,
         tokenContract = null,
         fee = emptyList(),
-        params = keptRows(facts?.let { it.facts + it.rows }.orEmpty()),
+        params = keptRows(if (functionAt < 0) rows else rows.filterIndexed { index, _ -> index != functionAt }),
         origin = origin,
         refusal = entry.refusal,
         dataHash = dataHash,
