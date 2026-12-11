@@ -16,7 +16,8 @@ data class EvmSentNonce(val wallet: String, val chainId: Long, val account: Stri
  * new send reads it to tell when the send uses the nonce of an own send that is still pending, and so can replace it. A nonce below the account's
  * confirmed count is used up, whichever transaction used it, so [dropConfirmed] drops it. At most [MAX_PER_ACCOUNT] nonces are kept for each account
  * on each chain, the oldest dropped first. A vault with no record, as Lumio 1.1.0 left it, reads as no send. A record that does not parse, or fails
- * authentication, reads as empty, so a damaged record never stops the vault from opening. [dropWallet] drops the sends of a deleted pairing.
+ * authentication, reads as empty, so a damaged record never stops the vault from opening, but [holds] answers null for it: it cannot show a nonce
+ * clean (#3576). [dropWallet] drops the sends of a deleted pairing.
  *
  * The record is read and written on each change, never cached, so two callers never hold different copies of it.
  */
@@ -33,18 +34,21 @@ object EvmSentNonces {
     private val LOCK = Any()
 
     /** The sends that [session] stores, oldest first: empty when none is stored, or when the record does not parse or fails authentication. */
-    fun read(session: VaultSession): List<EvmSentNonce> {
+    fun read(session: VaultSession): List<EvmSentNonce> = load(session) ?: emptyList()
+
+    /** The sends that [session] stores, oldest first: empty when none is stored, null when the record does not parse or fails authentication. */
+    private fun load(session: VaultSession): List<EvmSentNonce>? {
         val bytes = try {
             session.getVaultRecord(RECORD)
         } catch (e: VaultException) {
-            null
+            return null
         } ?: return emptyList()
         return try {
             json.decodeFromString(listSerializer, bytes.decodeToString())
         } catch (e: SerializationException) {
-            emptyList()
+            null
         } catch (e: IllegalArgumentException) {
-            emptyList()
+            null
         }
     }
 
@@ -59,9 +63,12 @@ object EvmSentNonces {
         write(session, next.filterNot { it in dropped })
     }
 
-    /** True when a send from [account] on chain [chainId] with [nonce] is recorded, whichever paired wallet sent it. */
-    fun holds(session: VaultSession, chainId: Long, account: String, nonce: Long): Boolean =
-        read(session).any { it.chainId == chainId && it.account == account.lowercase() && it.nonce == nonce }
+    /**
+     * True when a send from [account] on chain [chainId] with [nonce] is recorded, whichever paired wallet sent it. Null when the record does not parse
+     * or fails authentication, so nothing shows that no such send is recorded (#3576).
+     */
+    fun holds(session: VaultSession, chainId: Long, account: String, nonce: Long): Boolean? =
+        load(session)?.any { it.chainId == chainId && it.account == account.lowercase() && it.nonce == nonce }
 
     /** Drops the nonces of [account] on chain [chainId] below [confirmedCount]: the network has used them up. */
     fun dropConfirmed(session: VaultSession, chainId: Long, account: String, confirmedCount: Long) = synchronized(LOCK) {
