@@ -79,7 +79,6 @@ fun CreatePasswordScreen(
     busy: Boolean = false,
 ) {
     val confirming = state.step == CreateStep.Confirm
-    val colors = MaterialTheme.colorScheme
     val error = state.error
     val hint = if (!confirming && error == null && state.length in 1 until MIN_PASSWORD_LENGTH) {
         "${MIN_PASSWORD_LENGTH - state.length} more to reach $MIN_PASSWORD_LENGTH"
@@ -95,6 +94,8 @@ fun CreatePasswordScreen(
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
 
     GatePage {
+        // Read inside the page, so the colours come from the dark theme the page sets and never from the caller's.
+        val colors = MaterialTheme.colorScheme
         KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
             Column(
                 modifier = modifier
