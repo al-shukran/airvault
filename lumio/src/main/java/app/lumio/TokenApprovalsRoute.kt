@@ -15,7 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.app.autoAccountName
+import app.lensly.app.InternalAccount
 import app.lensly.app.isAddressLikeName
+import app.lensly.app.plainName
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.registry.Registry
 import app.lensly.core.vault.VaultSession
@@ -46,6 +48,7 @@ import app.lumio.pair.sharedAddressBook
 import app.lumio.tokens.CustomTokenStore
 import app.lumio.tokens.Token
 import app.lumio.ui.approvals.TokenApprovalsScreen
+import app.lumio.ui.transactions.AccountFace
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.chainIconOf
 import app.lumio.ui.home.tokenIcon
@@ -104,11 +107,15 @@ internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, listed:
 
 /**
  * The EVM accounts of [wallets] as their headers show them. A name goes through [plainNameOrNull], as on Send: one with nothing visible left, or one
- * that reads as an address, gives way to the account's Auto-Name, and direction characters are removed. One that reads as an address is marked
- * ([ApprovalAccount.addressLikeName]), so its header says why (#3386).
+ * that reads as an address, gives way to the account's Auto-Name, then to "Account" ([AccountFace.UNKNOWN]) when the Auto-Name reads as an address too
+ * (a wallet named before the check), and direction characters are removed. A dropped name is marked ([ApprovalAccount.addressLikeName], [nameDropped]),
+ * so its header says why (#3386, #3442).
  */
 internal fun approvalAccountsOf(wallets: List<PairedWallet>): List<ApprovalAccount> = wallets.flatMap { wallet ->
-    wallet.evmAccounts.map { ApprovalAccount(wallet.id, wallet.name, plainNameOrNull(it.name) ?: autoAccountName(wallet.autoNameBase, it.index), it.index, it.address, isAddressLikeName(it.name)) }
+    wallet.evmAccounts.map {
+        val own = InternalAccount(it.name, autoAccountName(wallet.autoNameBase, it.index), null)
+        ApprovalAccount(wallet.id, wallet.name, own.plainName() ?: AccountFace.UNKNOWN.title, it.index, it.address, own.nameDropped())
+    }
 }
 
 /**
@@ -122,14 +129,14 @@ internal fun approvalNamesOf(wallets: List<PairedWallet>): Map<String, String> =
 
 /**
  * The lower-case addresses whose name Lumio holds is not shown on a spender's row because it looks like part of an address (#3386): an own account
- * whose Display Name does (its Auto-Name shows), and an address book entry whose name does when no other entry and no own account names that address.
+ * whose Display Name, or Auto-Name with no Display Name, does ([nameDropped], #3442), and an address book entry whose name does when no other entry and no own account names that address.
  */
 internal fun approvalAddressLikeOf(wallets: List<PairedWallet>): Set<String> {
     val own = ownAccountsOf(wallets).mapKeys { it.key.lowercase() }
     val book = sharedAddressBook(wallets)
     val named = book.filter { plainNameOrNull(it.name) != null }.map { it.address.lowercase() }.toSet() + own.keys
     return book.filter { isAddressLikeName(it.name) }.map { it.address.lowercase() }.filterNot { it in named }.toSet() +
-        own.filterValues { isAddressLikeName(it.displayName) }.keys
+        own.filterValues { it.nameDropped() }.keys
 }
 
 /**

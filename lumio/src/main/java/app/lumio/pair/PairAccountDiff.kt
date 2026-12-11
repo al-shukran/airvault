@@ -5,14 +5,14 @@ import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.lensly.app.autoAccountName
 import app.lensly.app.export.PairingPayload
-import app.lensly.app.isAddressLikeName
-import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.toHex
 import app.lumio.data.net.Networks
+import app.lumio.droppedBefore
+import app.lumio.ui.transactions.AccountFace
 
 /**
  * One account that a pairing of an already-paired wallet adds or removes: its [name], its app ([chain]), its derivation [path], and its [address]
@@ -114,8 +114,12 @@ object PairAccountDiff {
     /** The name an account row shows and whether its own name looks like part of an address (#3386). */
     private class ShownName(val text: String, val addressLike: Boolean)
 
-    /** The name an account row shows: its name as plain text, or its Auto-Name when the name has nothing visible left or looks like part of an address. */
-    private fun shownName(name: String, auto: String): ShownName = ShownName(plainNameOrNull(name) ?: plainNameOf(auto), isAddressLikeName(name))
+    /**
+     * The name an account row shows: its name as plain text, or its Auto-Name when the name has nothing visible left or looks like part of an address,
+     * or "Account" ([AccountFace.UNKNOWN]) when the Auto-Name looks like part of an address too (a wallet named before the check). The row says why
+     * when a name before the one shown was dropped so ([droppedBefore], #3442).
+     */
+    private fun shownName(name: String, auto: String): ShownName = ShownName(plainNameOrNull(name) ?: plainNameOrNull(auto) ?: AccountFace.UNKNOWN.title, droppedBefore(name, auto))
 
     /** A path as m/44'/60'/0'/0/0, a hardened step with its mark. */
     private fun pathText(steps: List<PathStep>): String = "m/" + steps.joinToString("/") { if (it.hardened) "${it.index}'" else "${it.index}" }

@@ -1,6 +1,7 @@
 package app.lumio.send
 
 import androidx.compose.ui.text.AnnotatedString
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.autoAccountName
 import app.lumio.data.net.Networks
 import app.lumio.pair.PairFixtures
@@ -55,13 +56,33 @@ class SendAccountNameTest {
     /** The Auto-Name as a stored record keeps it (empty) or reads it back (cut), and a wallet stored without names, are each the Auto-Name. */
     @Test
     fun aCutOrEmptyAutoNameAndAWalletWithoutNamesGiveTheFullAutoName() {
-        val base = "W".repeat(80)
+        // A long base of words: a run of 40 letters such as "WWW…" looks like part of an address and is dropped (#3442).
+        val base = "Savings ".repeat(10).trim()
         val cut = PairRecords.cutAutoName(base, 0)
         for (names in listOf(listOf<String?>(cut), listOf<String?>(""), emptyList())) {
             val name = sendAccountNameOf(walletOf(names, names, base), names, 0)
             assertEquals(autoAccountName(base, 0), name.label, "stored ${names}")
             assertNull(name.lenslyName, "stored ${names}")
         }
+    }
+
+    /**
+     * #3442: an Auto-Name of a wallet named before the address-like-name check ("0x71C7656E 1"), or a carried name that looks like part of an
+     * address, is dropped as every other place drops it: the Auto-Name stands in, else "Account N". The lines under the name (the Amount page's
+     * From row, an opt-in's To row) say why.
+     */
+    @Test
+    fun anAddressLikeNameIsDroppedAndItsLinesSayWhy() {
+        val old = walletOf(emptyList(), emptyList(), "0x71C7656E")
+        val dropped = sendAccountNameOf(old, old.algorandNames, 1)
+        assertEquals("Account 2", dropped.label)
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\n12 ALGO available", dropped.line("12 ALGO available"))
+        val carried = sendAccountNameOf(walletOf(listOf(ADDRESS_LIKE), emptyList()), listOf(ADDRESS_LIKE), 0)
+        assertEquals("$BASE 0", carried.label)
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\nYour account", carried.line("Your account"))
+        val plain = sendAccountNameOf(walletOf(emptyList(), emptyList()), emptyList(), 1)
+        assertEquals("$BASE 1", plain.label)
+        assertEquals("12 ALGO available", plain.line("12 ALGO available"))
     }
 
     @Test
@@ -82,5 +103,6 @@ class SendAccountNameTest {
 
     private companion object {
         const val BASE = "Demo"
+        const val ADDRESS_LIKE = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
     }
 }

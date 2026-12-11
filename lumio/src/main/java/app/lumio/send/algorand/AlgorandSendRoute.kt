@@ -29,6 +29,7 @@ import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.placeMark
+import app.lensly.app.withAddressLikeReason
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
@@ -66,6 +67,7 @@ import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
+import app.lumio.nameDropped
 import app.lumio.notesName
 import app.lumio.isFirstTime
 import app.lumio.lookalikeWarnings
@@ -668,7 +670,7 @@ internal fun AlgorandSendRoute(
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = recipient,
                 fromTitle = fromName,
-                fromDetail = values.balance ?: "Reading the network",
+                fromDetail = accountName.line(values.balance ?: "Reading the network"),
                 asset = selected.symbol.takeIf { assets.size > 1 },
                 onAsset = if (assets.size > 1) { { assetSheet = true } } else null,
                 amount = amount,
@@ -707,9 +709,7 @@ internal fun AlgorandSendRoute(
             loaded?.let { read ->
                 val rows = remember(leaseSends, read, own, wallet.addressBook) {
                     leaseSends.map { send ->
-                        pendingLeaseRow(send, read.params.lastRound, ZoneId.systemDefault()) { to ->
-                            addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                        }
+                        pendingLeaseRow(send, read.params.lastRound, ZoneId.systemDefault()) { to -> addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook) }
                     }
                 }
                 AlgorandLeaseSheet(
@@ -746,15 +746,13 @@ internal fun AlgorandSendRoute(
             val canShow = balance != null && feeRow?.ticked != false
             // A send placed in a pending send's lease is planned under that send's ID: only then does the review show the card, rows and attempts.
             val slot = remember(reviewedSlot, current.plan, own, wallet.addressBook) {
-                algorandSlotReviewOf(reviewedSlot, current.plan.sendId, ZoneId.systemDefault()) { to ->
-                    addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook)?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                }
+                algorandSlotReviewOf(reviewedSlot, current.plan.sendId, ZoneId.systemDefault()) { to -> addressNotesOf(to, ALGORAND_FAMILY, own, wallet.addressBook) }
             }
             SendReviewPage(
                 heading = algorandReviewHeading(current.plan, selected, notes),
                 toTitle = toName,
                 toIndex = if (optIn) null else notes?.internal?.placeMark(),
-                toDetail = if (optIn) "Your account" else notes?.let(::notesDetail).orEmpty(),
+                toDetail = if (optIn) accountName.line("Your account") else notes?.let(::notesDetail).orEmpty(),
                 toAddress = toAddress,
                 validLine = "Address is valid on $networkLabel",
                 firstTime = if (!optIn && isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
@@ -929,30 +927,31 @@ internal fun algorandSlotReviewOf(
     reviewed: Pair<List<SendAttempt>, Map<Int, AlgorandSlot.AttemptLanding>>?,
     sendId: String,
     zone: ZoneId,
-    names: (String) -> String?,
+    notes: (String) -> AddressNotes?,
 ): AlgorandSlotReview? =
-    reviewed?.takeIf { (attempts, _) -> attempts.first().sendId == sendId }?.let { (attempts, landing) -> algorandSlotReview(attempts, landing, zone, names) }
+    reviewed?.takeIf { (attempts, _) -> attempts.first().sendId == sendId }?.let { (attempts, landing) -> algorandSlotReview(attempts, landing, zone, notes) }
 
 /**
  * The [AlgorandSlotReview] of the pending send whose broadcasts are [send], each standing as [landing] says at the review's read. The card names the
  * send's newest attempt that is not a cancel, the transaction the new send competes with (as #3253 decided for cancels): its amount, its recipient by
- * [names] or else the short form of the address, its fee and the time it was sent in [zone]. With more than one attempt the card counts every signed
+ * the name its [notes] give ([notesName]) or else the short form of the address, its fee and the time it was sent in [zone]. When a name before the one
+ * shown looks like part of an address ([nameDropped]), the card's line and the line of each attempt that names the recipient say why first (#3444). With more than one attempt the card counts every signed
  * one and names no amount that reaches a recipient, since any of them can be the one that confirms.
  * Only an attempt the read finds pending is marked "Pending" with the round it can confirm until. A part an attempt does not hold is left out.
  */
-internal fun algorandSlotReview(send: List<SendAttempt>, landing: Map<Int, AlgorandSlot.AttemptLanding>, zone: ZoneId, names: (String) -> String?): AlgorandSlotReview {
+internal fun algorandSlotReview(send: List<SendAttempt>, landing: Map<Int, AlgorandSlot.AttemptLanding>, zone: ZoneId, notes: (String) -> AddressNotes?): AlgorandSlotReview {
     val slot = send.first().slot as AttemptSlot.Algorand
     val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val until = roundText(slot.lastValid)
     val newest = AlgorandCancel.sendOf(send) ?: send.maxBy { it.index }
     val what = slotAmountOf(newest)
-    val to = slotRecipientOf(newest, names)
+    val to = slotRecipientOf(newest, notes)
     val title = listOfNotNull("Send", what, to?.let { "to $it" }).joinToString(" ")
     val reaches = if (what != null && to != null) ", and $what reaches $to." else "."
     val card = SlotCard(
         eyebrow = "REPLACES YOUR PENDING SEND · SAME LEASE",
         title = title,
-        line = "Attempt ${newest.index + 1} · Fee ${AlgorandFormat.amount(newest.plannedFee)} · sent ${clockOf(newest, zone)}",
+        line = withAddressLikeReason("Attempt ${newest.index + 1} · Fee ${AlgorandFormat.amount(newest.plannedFee)} · sent ${clockOf(newest, zone)}", recipientDropped(newest, notes)),
         sentence = if (send.size == 1) {
             "Both are signed. Only one can confirm, until round $until. If your send confirms first, this one is refused and costs nothing$reaches"
         } else {
@@ -961,12 +960,12 @@ internal fun algorandSlotReview(send: List<SendAttempt>, landing: Map<Int, Algor
     )
     val attempts = send.map { attempt ->
         val pending = landing[attempt.index] == AlgorandSlot.AttemptLanding.PENDING
-        val line = listOfNotNull(slotAmountOf(attempt), slotRecipientOf(attempt, names)?.let { "to $it" }).joinToString(" ")
+        val line = listOfNotNull(slotAmountOf(attempt), slotRecipientOf(attempt, notes)?.let { "to $it" }).joinToString(" ")
         SlotAttempt(
             number = attempt.index + 1,
             kind = if (attempt.kind == AttemptKind.CANCEL) "Cancel" else "Send",
             lines = listOfNotNull(
-                line.takeIf { it.isNotEmpty() },
+                line.takeIf { it.isNotEmpty() }?.let { withAddressLikeReason(it, recipientDropped(attempt, notes)) },
                 "Fee ${AlgorandFormat.amount(attempt.plannedFee)}",
                 "Sent ${clockOf(attempt, zone)} · ${hashLineText(attempt.txid)}",
             ),
@@ -989,9 +988,12 @@ private fun slotAmountOf(attempt: SendAttempt): String? {
     return "${AlgorandAssets.text(amount, asset.decimals)} ${asset.symbol}"
 }
 
-/** The recipient of [attempt] by its name in [names], isolated, or else the short form of its address. */
-private fun slotRecipientOf(attempt: SendAttempt, names: (String) -> String?): String? =
-    attempt.recipient?.let { names(it)?.let(::isolated) ?: AddressGroups.compact(it) }
+/** The recipient of [attempt] by the name its [notes] give ([notesName]), isolated, or else the short form of its address. */
+private fun slotRecipientOf(attempt: SendAttempt, notes: (String) -> AddressNotes?): String? =
+    attempt.recipient?.let { to -> notes(to)?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let(::isolated) ?: AddressGroups.compact(to) }
+
+/** Whether [attempt] names a recipient whose name before the one shown looks like part of an address ([nameDropped], #3444). */
+private fun recipientDropped(attempt: SendAttempt, notes: (String) -> AddressNotes?): Boolean = nameDropped(attempt.recipient?.let(notes))
 
 private fun clockOf(attempt: SendAttempt, zone: ZoneId): String = PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))
 
@@ -1001,14 +1003,14 @@ private fun clockOf(attempt: SendAttempt, zone: ZoneId): String = PENDING_CLOCK.
  * by [names], the start of its lease, its valid rounds, and the sentence on its last valid round, with about how many minutes remain until it at
  * [ROUND_SECONDS] a round.
  */
-internal fun pendingLeaseRow(send: List<SendAttempt>, lastRound: Long, zone: ZoneId, names: (String) -> String?): PendingLeaseRow {
+internal fun pendingLeaseRow(send: List<SendAttempt>, lastRound: Long, zone: ZoneId, notes: (String) -> AddressNotes?): PendingLeaseRow {
     val first = send.first()
     val slot = first.slot as AttemptSlot.Algorand
     val lease = checkNotNull(slot.lease) { "This send has no lease." }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val minutes = Math.round((slot.lastValid - lastRound) * ROUND_SECONDS / SECONDS_PER_MINUTE).coerceAtLeast(1L)
     return PendingLeaseRow(
         sendId = checkNotNull(first.sendId),
-        line = (AlgorandCancel.sendOf(send) ?: first).let { shown -> pendingLeaseLine(shown, shown.recipient?.let(names), zone) },
+        line = (AlgorandCancel.sendOf(send) ?: first).let { shown -> pendingLeaseLine(shown, shown.recipient?.let(notes), zone) },
         lease = "${AlgorandCancel.leaseStartOf(lease)} …",
         rounds = "${roundText(slot.firstValid)} – ${roundText(slot.lastValid)}",
         note = leaseNote(roundText(slot.lastValid), minutes),
@@ -1016,17 +1018,19 @@ internal fun pendingLeaseRow(send: List<SendAttempt>, lastRound: Long, zone: Zon
 }
 
 /**
- * The line of a pending send in the Lease sheet: its amount and asset, to [name] or else the short form of its recipient, and the time [attempt] was sent
- * in [zone], as "250 ALGO to Lena Park · sent 14:02". A part the attempt does not hold is left out.
+ * The line of a pending send in the Lease sheet: its amount and asset, to the name its recipient's [notes] give ([notesName]) or else the short form of
+ * its recipient, and the time [attempt] was sent in [zone], as "250 ALGO to Lena Park · sent 14:02". A part the attempt does not hold is left out. When a
+ * name before the one shown looks like part of an address ([nameDropped]), the line says why first (#3444).
  */
-internal fun pendingLeaseLine(attempt: SendAttempt, name: String?, zone: ZoneId): String {
+internal fun pendingLeaseLine(attempt: SendAttempt, notes: AddressNotes?, zone: ZoneId): String {
+    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
     val sent = "sent ${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}"
     val amount = attempt.amount
     val asset = attempt.asset
     val what = if (amount != null && asset != null) "${AlgorandAssets.text(amount, asset.decimals)} ${asset.symbol}" else null
     val to = attempt.recipient?.let { "to ${name?.let(::isolated) ?: AddressGroups.compact(it)}" }
     val head = listOfNotNull(what, to).joinToString(" ")
-    return if (head.isEmpty()) sent else "$head · $sent"
+    return withAddressLikeReason(if (head.isEmpty()) sent else "$head · $sent", nameDropped(notes))
 }
 
 /** A round number as the Lease sheet shows it, in groups of three: "47,812,340". */

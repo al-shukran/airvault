@@ -122,6 +122,21 @@ class PairAccountDiffTest {
         )
     }
 
+    /**
+     * #3442: a wallet named before the address-like-name check ("0x71C7656E", Lensly 1.3.0) has Auto-Names that look like part of an address. A row
+     * whose only name is such an Auto-Name, stored or scanned, is titled "Account" and says why.
+     */
+    @Test
+    fun anAddressLikeAutoNameShowsAccountAndIsMarked() {
+        val stored = wallet(evm = 2).copy(name = "0x71C7656E", autoNameBase = "0x71C7656E")
+
+        val removed = PairAccountDiff.diff(stored, PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "0x71C7656E 0")), base = "0x71C7656E")).removed
+        val added = PairAccountDiff.diff(wallet(evm = 1), PairFixtures.payloadOf(listOf(evm(0), PairFixtures.ethereumAccount(1, "0x71C7656E 1")), base = "0x71C7656E")).added
+
+        assertEquals(listOf(DiffAccount(PairChain.EVM, "Account", "m/44'/60'/1'/0/0", PairFixtures.address(PairFixtures.seed, 1), addressLikeName = true)), removed)
+        assertEquals(listOf(DiffAccount(PairChain.EVM, "Account", "m/44'/60'/1'/0/0", PairFixtures.address(PairFixtures.seed, 1), addressLikeName = true)), added)
+    }
+
     private fun evm(index: Int): PairingAccount = PairFixtures.ethereumAccount(index, "Demo $index")
 
     /** The pairing of the demo seed's fingerprint that carries [accounts]. */

@@ -16,6 +16,10 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.evm.EvmChain
 import app.lumio.evm.PreparedSend
+import app.lumio.send.algorand.AlgorandSlot
+import app.lumio.send.algorand.algorandSlotReview
+import app.lumio.send.algorand.pendingLeaseLine
+import app.lumio.send.algorand.pendingLeaseRow
 import app.lumio.send.solana.pendingNonceLine
 import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.send.cancelSendTo
@@ -157,6 +161,26 @@ class AddressLikeRecipientLinesTest {
         val sol = attempt(TxAsset(contract = null, symbol = "SOL", name = "Solana", decimals = 9), 12_500_000_000L, solTo, AttemptSlot.Solana("ab"))
         val solLine = { to: String -> "12.5 SOL to $to · sent 14:02" }
         assertLineSaysWhy({ pendingNonceLine(sol, it, ZoneOffset.UTC) }, solLine(AddressGroups.compact(solTo)), solLine)
+    }
+
+    /**
+     * #3444: the Algorand Lease sheet's row and the review card of a send placed in a pending send's lease take the recipient's notes, and say why on the
+     * row's line, the card's line and the first line of each attempt that names the recipient.
+     */
+    @Test
+    fun theAlgorandLeaseLinesSayWhy() {
+        val algoTo = "IJBEEQSCK3RTYHWJ6GHBQ5MJ2NV3XUCDLW4PGY7KZFAOS6TERV2Q5XH4AM"
+        val lease = AttemptSlot.Algorand("ab".repeat(32), 47_811_340L, 47_812_340L)
+        val algo = attempt(TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6), 250_000_000L, algoTo, lease)
+        val algoLine = { to: String -> "250 ALGO to $to · sent 14:02" }
+        val compact = AddressGroups.compact(algoTo)
+        assertLineSaysWhy({ pendingLeaseLine(algo, it, ZoneOffset.UTC) }, algoLine(compact), algoLine)
+        assertLineSaysWhy({ notes -> pendingLeaseRow(listOf(algo), 47_811_000L, ZoneOffset.UTC) { notes }.line }, algoLine(compact), algoLine)
+
+        fun review(notes: AddressNotes?) = algorandSlotReview(listOf(algo), mapOf(0 to AlgorandSlot.AttemptLanding.PENDING), ZoneOffset.UTC) { notes }
+        val cardLine = "Attempt 1 · Fee 0.000627 ALGO · sent 14:02"
+        assertLineSaysWhy({ review(it).card.line }, cardLine) { cardLine }
+        assertLineSaysWhy({ review(it).attempts.attempts.single().lines.first() }, "250 ALGO to $compact") { "250 ALGO to $it" }
     }
 
     /** The line as read: its word joiners dropped and its no-break spaces as spaces. */

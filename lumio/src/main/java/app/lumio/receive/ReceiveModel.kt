@@ -51,7 +51,8 @@ internal data class ReceiveNetwork(
 
 /**
  * An account that can receive. [name], [label] and [group] are for the owner to read: the share text never has them. [addressLikeName] is true when
- * the account's Display Name or label looks like part of an address and is not shown, so its line says why (#3386).
+ * the account's Display Name, the wallet's Auto-Name base standing in for it (#3442), or its label looks like part of an address and is not shown, so its
+ * line says why (#3386).
  */
 internal data class ReceiveAccount(
     val name: String,
