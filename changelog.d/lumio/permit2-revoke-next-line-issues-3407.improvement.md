@@ -1,0 +1,1 @@
+A Permit2 revoke on Token Approvals now says above Show to Lensly that Lensly 1.3.0 cannot read the call and warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse, and that later versions show the spender, the token and the new allowance of 0.

@@ -28,6 +28,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.datatypes.Address
+import org.web3j.abi.datatypes.generated.Uint160
+import org.web3j.abi.datatypes.generated.Uint48
 import org.web3j.utils.Numeric
 
 /**
@@ -146,7 +150,12 @@ class EvmSignedBytesFromRowTextTest {
         val values = HashMap<FieldPath, Any>()
         for (row in shown) {
             if (row.field == ACCESS_LIST || ARGUMENT.matches(row.field.value)) continue
-            val contract = callTargets[row.field.value.substringBeforeLast('.')] ?: to
+            // Permit2's revoke shows its amount in the token it names (#3407), which is its token row, not the contract it calls.
+            val contract = if (row.field == PERMIT2_AMOUNT) {
+                addressOf(shown.single { it.field == PERMIT2_TOKEN }.text)
+            } else {
+                callTargets[row.field.value.substringBeforeLast('.')] ?: to
+            }
             check(values.put(row.field, readValue(row.field.value, row.text, chainId, contract)) == null) { "${row.field} is shown twice" }
         }
         val entries = shown.filter { it.field == ACCESS_LIST }
@@ -180,11 +189,11 @@ class EvmSignedBytesFromRowTextTest {
         if (BATCH_VALUE.matches(field)) return nativeOf(text, chainId)
         return when (BATCH_CALL.replace(field, "evm.data")) {
             "evm.type" -> txTypeOf(text)
-            "evm.nonce", "evm.gasLimit", "evm.data.tokenId" -> uintOf(text)
-            "evm.to", "evm.data.to", "evm.data.from", "evm.data.spender", "evm.data.operator", "evm.data.target" -> addressOf(text)
+            "evm.nonce", "evm.gasLimit", "evm.data.tokenId", "evm.data.expiration" -> uintOf(text)
+            "evm.to", "evm.data.to", "evm.data.from", "evm.data.spender", "evm.data.operator", "evm.data.target", "evm.data.token" -> addressOf(text)
             "evm.value" -> nativeOf(text, chainId)
             "evm.gasPrice", "evm.maxFeePerGas", "evm.maxPriorityFeePerGas" -> gweiOf(text)
-            "evm.data.value", "evm.data.addedValue", "evm.data.subtractedValue" -> tokenAmountOf(text, tokenOf(chainId, to))
+            "evm.data.value", "evm.data.addedValue", "evm.data.subtractedValue", "evm.data.amount" -> tokenAmountOf(text, tokenOf(chainId, to))
             "evm.data.function" -> text.also { check(FUNCTION_TEXT.matches(it)) { "\"$it\" is not a function" } }
             "evm.data.approved" -> booleanOf(text)
             "evm.data.allowFailure" -> booleanOf(text)
@@ -306,6 +315,7 @@ class EvmSignedBytesFromRowTextTest {
         val function = values[FieldPath("$prefix.function")] as String?
         if (function != null) {
             MulticallShape.entries.firstOrNull { it.signature == function }?.let { return batchOf(values, it) }
+            if (function == PERMIT2_APPROVE) return permit2ApproveOf(values, prefix)
             decodedCallOf(values, prefix, function)?.let { return checkNotNull(it.encode()) { "a decoded call does not encode" } }
         }
         val calldata = required(values, "$prefix.calldata") as ByteArray
@@ -334,6 +344,20 @@ class EvmSignedBytesFromRowTextTest {
             "safeTransferFrom" -> ContractCall.SafeTransferFrom(address("from"), address("to"), amount("tokenId"))
             else -> null
         }
+    }
+
+    /**
+     * Permit2's `approve(address,address,uint160,uint48)` (#3407), encoded by web3j from the token, spender, amount and expiration rows under
+     * [prefix], so a changed amount or expiration rebuilds other bytes.
+     */
+    private fun permit2ApproveOf(values: Map<FieldPath, Any>, prefix: String): ByteArray {
+        val arguments = listOf(
+            Address(required(values, "$prefix.token") as String),
+            Address(required(values, "$prefix.spender") as String),
+            Uint160(required(values, "$prefix.amount") as BigInteger),
+            Uint48(required(values, "$prefix.expiration") as BigInteger),
+        )
+        return Numeric.hexStringToByteArray(WhitelistEntry.selectorOf(PERMIT2_APPROVE) + FunctionEncoder.encodeConstructor(arguments))
     }
 
     /** The calldata of the batch [shape] whose calls the rows under `evm.data.call[i]` show, each call read from its own rows. */
@@ -400,6 +424,7 @@ class EvmSignedBytesFromRowTextTest {
         "an operator grant on an NFT" to transaction(to = NFT, data = ContractCall.SetApprovalForAll(SPENDER, true).encode()!!),
         "an NFT transfer" to transaction(to = NFT, data = ContractCall.SafeTransferFrom(SENDER, SPENDER, BigInteger.valueOf(42)).encode()!!),
         "a call the review cannot read" to transaction(to = NFT, data = UNKNOWN_CALLDATA),
+        "Permit2's revoke" to transaction(to = PERMIT2, data = PERMIT2_REVOKE),
         "an approved call the signed list approves" to transaction(to = NFT, data = recordCalldata(NOTE)),
         "a Multicall3 batch" to transaction(to = MULTICALL3_ADDRESS, value = TEN_MILLI_ETHER, data = BATCH),
         "a Multicall3 batch whose transfer has a value argument" to transaction(
@@ -435,6 +460,16 @@ class EvmSignedBytesFromRowTextTest {
 
     private companion object {
         const val USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+        const val PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+        const val PERMIT2_APPROVE = "approve(address,address,uint160,uint48)"
+        val PERMIT2_TOKEN = FieldPath("evm.data.token")
+        val PERMIT2_AMOUNT = FieldPath("evm.data.amount")
+
+        /** The revoke Lumio's Token Approvals builds: USDC for the spender, amount 0, expiration 0. */
+        val PERMIT2_REVOKE: ByteArray = Numeric.hexStringToByteArray(
+            "0x87517c45" + "000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" +
+                "0000000000000000000000001111111111111111111111111111111111111111" + "00".repeat(64),
+        )
         const val SPENDER = "0x1111111111111111111111111111111111111111"
         const val ALTERED_SPENDER = "0x2111111111111111111111111111111111111111"
         const val NFT = "0x2222222222222222222222222222222222222222"

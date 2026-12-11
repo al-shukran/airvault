@@ -70,7 +70,10 @@ class RevokeCopy(
     /** The label of the Allowance row, which names Permit2 for an allowance held inside it. */
     val allowanceLabel: String get() = if (permit2) PERMIT2_ALLOWANCE else ALLOWANCE
 
-    /** The line above Show to Lensly. Lensly cannot read a call to Permit2 yet, so a Permit2 revoke says what Lensly does with it instead. */
+    /**
+     * The line above Show to Lensly. Lensly reads a Permit2 revoke only from the version after 1.3.0 on (#3407), and Lumio pairs with 1.3.0, which
+     * shows it as an unknown call, so a Permit2 revoke says what each does.
+     */
     val next: String get() = if (permit2) PERMIT2_NEXT else NEXT
     fun maxFee(send: PreparedSend): String = EvmFormat.amount(send.maxFeeWei, coinDecimals, coin)
 
@@ -104,7 +107,7 @@ class RevokeCopy(
     val unknownBody: String get() = "Your revoke may have reached the network. Until it confirms, $mayStillMove"
 
     // The pages a send shares, in a revoke's words (D4 section 5).
-    /** Lensly cannot read a call to Permit2 yet, so for a Permit2 revoke it shows the call to Permit2 and its raw data, not the spender and the 0. */
+    /** A Permit2 revoke is checked by the contract Lensly shows it calls, Permit2, which every Lensly version shows for it. */
     val mismatchNext: String get() = if (permit2) {
         "On Lensly, check that it shows a call to Permit2 ${groupAddress(Permit2.ADDRESS)}, then scan its reply again."
     } else {
@@ -125,7 +128,8 @@ class RevokeCopy(
         const val ALLOWANCE = "Allowance"
         const val PERMIT2_ALLOWANCE = "Permit2 Allowance"
         const val PERMIT2_NEXT =
-            "Lensly cannot read this call to Permit2 yet. It warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse."
+            "Lensly 1.3.0 cannot read this call to Permit2. It warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse. " +
+                "Later versions show this spender, token and new allowance of 0 next."
         const val MAX_FEE = "Max Fee"
         const val READ_FAILED_TITLE = "Lumio Could Not Prepare This Revoke"
         const val NO_ESTIMATE_TITLE = "Lumio Did Not Build This Revoke"

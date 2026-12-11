@@ -11,7 +11,7 @@ The tables have no two entries that a reader could confuse: the call names and t
 the batch shape signatures, the pairs of batch function name and deadline flag, the transaction type texts, the offchain format texts
 and the three Create Token Account texts. `boolText_injective` says that the two booleans show different texts.
 `authorityTypeText_injective` says that two different type numbers never show the same text, so the four named types and the
-numbered fallback are told apart. `tokenOrNft_not_name` says that the title `transferFrom (token or NFT)`, which `EvmReview.kt` gives
+numbered fallback are told apart. `permit2RevokeTitle_not_name` says that the title of Permit2's revoke is no call's name. `tokenOrNft_not_name` says that the title `transferFrom (token or NFT)`, which `EvmReview.kt` gives
 an unknown contract's `transferFrom`, is no call's name.
 
 The tables are transcribed below. The last command of this file reads the Kotlin files and fails if they no longer contain the
@@ -70,6 +70,12 @@ def contractCalls : List CallRow :=
 theorem names_nodup : (contractCalls.map (·.name)).Nodup := by decide
 
 theorem signatures_nodup : (contractCalls.map (·.signature)).Nodup := by decide
+
+/-- `EvmReview.kt` titles Permit2's revoke (#3407, `Permit2Revoke.kt`) `approve (Permit2)`, a call that `ContractCall.decode` does not read. -/
+def permit2RevokeTitle : String := "approve (Permit2)"
+
+/-- The title of Permit2's revoke is no call's name, so it is not read as the ERC-20 `approve` or any other decoded call. -/
+theorem permit2RevokeTitle_not_name : permit2RevokeTitle ∉ contractCalls.map (·.name) := by decide
 
 /-- `EvmReview.kt` titles a `TransferFrom` of a contract it does not know `${call.name} (token or NFT)`. For `transferFrom` that
 title is no call's name. -/
@@ -235,6 +241,8 @@ def transcribed : List (String × String) :=
     ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt",
       "            if (shape.hasAllowFailure) add(ParamRow(\"allowFailure (bool)\", DisplayValue.Text(boolText(checkNotNull(inner.allowFailure))), \"allowFailure\"))\n"),
     ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", txTypeWhen),
+    ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt",
+      s!"private const val PERMIT2_REVOKE_TITLE = \"{permit2RevokeTitle}\""),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", formatWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt",
       "textRow(\"Create Token Account\", createFormText(instruction.form), Fields.idempotent),"),

@@ -24,6 +24,11 @@ internal sealed interface CalldataRead {
         override val calldata: ByteArray get() = checked.calldata
     }
 
+    /** Permit2's revoke ([Permit2Revoke]), shown by its four arguments. */
+    class Permit2(val revoke: Permit2Revoke) : CalldataRead {
+        override val calldata: ByteArray get() = revoke.calldata
+    }
+
     /** A call Lensly does not read, shown by its calldata in full. */
     class Unread(override val calldata: ByteArray) : CalldataRead
 
@@ -44,6 +49,7 @@ internal fun CalldataRead.paths(prefix: String): List<FieldPath> = when (this) {
     is CalldataRead.Call -> (listOf("function") + checked.call.argumentNames).map { FieldPath("$prefix.$it") }
     is CalldataRead.Approved ->
         (listOf("function", "selector", "calldata") + checked.arguments.indices.map { "arg[$it]" }).map { FieldPath("$prefix.$it") }
+    is CalldataRead.Permit2 -> listOf("function", "token", "spender", "amount", "expiration").map { FieldPath("$prefix.$it") }
     is CalldataRead.Unread -> listOf(FieldPath("$prefix.selector"), FieldPath("$prefix.calldata"))
     is CalldataRead.Batch -> buildList {
         add(FieldPath("$prefix.function"))

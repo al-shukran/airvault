@@ -166,8 +166,10 @@ sealed class ContractCall(val name: String, val signature: String) {
 }
 
 /**
- * Whether a transaction whose data is [calldata] shows the Calldata Hash row: the data is not empty and [ContractCall.decode] cannot read it.
- * Lensly shows the row for such a call unless the signed whitelist approves it, and Lumio shows it under this condition, so a send that Lensly
- * reads shows no hash row on either app.
+ * Whether Lumio's send review shows the Calldata Hash row for a transaction whose data is [calldata]: the data is not empty and
+ * [ContractCall.decode] cannot read it. Lensly shows the row for such a call unless the signed whitelist approves it or, from the version after
+ * 1.3.0 on, it is Permit2's revoke ([Permit2Revoke]). Lumio's send review builds only native and token sends, which Lensly reads, so a send it
+ * builds shows no hash row on either app. This is not Lensly's condition for any other call, and it cannot be: Lensly 1.3.0 shows the row for
+ * Permit2's revoke and later versions do not, so no review whose call Lensly may read outside [ContractCall.decode] uses it.
  */
 fun showsCalldataHash(calldata: ByteArray): Boolean = calldata.isNotEmpty() && ContractCall.decode(calldata) == null

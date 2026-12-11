@@ -1,6 +1,7 @@
 package app.lumio.evm
 
 import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.Permit2Revoke
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.lensly.core.wallet.toHex
@@ -20,10 +21,12 @@ import mockwebserver3.RecordedRequest
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.web3j.utils.Numeric
 
 /** The revoke of an ERC-20 approval (#2762 T3): approve(spender, 0) to the token contract, of value 0, with nothing else in it. */
 class EvmRevokeTest {
@@ -174,6 +177,10 @@ class EvmRevokeTest {
         assertEquals(PERMIT2, tx.to)
         assertEquals(BigInteger.ZERO, tx.value)
         assertEquals(PERMIT2_REVOKE_CALLDATA, tx.data)
+        // #3407: Lensly reads this exact transaction as Permit2's revoke of the token for the spender, not as an unknown call.
+        val read = assertNotNull(Permit2Revoke.of(checkNotNull(tx.to), tx.value, Numeric.hexStringToByteArray(tx.data)))
+        assertEquals(usdc.contract, read.token)
+        assertEquals(spender, read.spender)
         assertEquals(send.maxFeeWei, send.maxCostWei)
         val estimated = paramsOf("eth_estimateGas")
         assertEquals(PERMIT2, estimated["to"])
