@@ -1,5 +1,6 @@
 package app.lensly.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +101,17 @@ internal fun ShredRoute(
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
     val awaitingPassword = (step as? ShredStep.Password)?.busy == false
+    // Back does not leave while the password check or the erase runs, or before its outcome is routed: the outcome is read
+    // only here, so leaving would drop it (#3574). The step is read when Back is pressed, since a recomposition comes later.
+    val back: () -> Unit = {
+        val running = when (val now = flow.state.value) {
+            is ShredStep.Password -> now.busy
+            is ShredStep.Confirm -> now.busy
+            is ShredStep.Ended -> true
+        }
+        if (!running) navController.popBackStack()
+    }
+    BackHandler(onBack = back)
 
     DisposableEffect(flow) {
         onDispose { password.clear() }
@@ -134,7 +146,7 @@ internal fun ShredRoute(
             scope.launch { flow.submitPassword(entered) }
         },
         onConfirm = { scope.launch { flow.confirm() } },
-        onBack = { navController.popBackStack() },
+        onBack = back,
     )
 }
 
