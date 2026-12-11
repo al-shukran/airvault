@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,8 +24,11 @@ import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
+import app.lensly.ui.components.ScanFrame as KitScanFrame
 import app.lensly.ui.navigation.PickerStop
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import kotlin.math.roundToInt
 
 /**
@@ -88,13 +92,20 @@ fun ScanFrame(
             )
         },
     ) {
-        viewport(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(MaterialTheme.shapes.extraLarge),
-        )
-        Spacer(Modifier.height(LenslySpacing.md))
+        if (LocalLenslyClearPalette.current != null) {
+            // The approved Lensly look: 4 dp under the top bar, a black viewport with 24 dp corners, and 12 dp before the status note.
+            Spacer(Modifier.height(ClearAirSpacing.xxs))
+            KitScanFrame(modifier = Modifier.fillMaxWidth().weight(1f)) { viewport(Modifier.fillMaxSize()) }
+            Spacer(Modifier.height(ClearAirSpacing.sm))
+        } else {
+            viewport(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.extraLarge),
+            )
+            Spacer(Modifier.height(LenslySpacing.md))
+        }
         if (progress != null) {
             ScanProgress(progress = progress)
             Spacer(Modifier.height(LenslySpacing.sm))

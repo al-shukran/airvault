@@ -2,19 +2,17 @@ package app.lensly.ui.home
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,11 +45,11 @@ import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.sign.ReviewRecord
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
-import app.lensly.ui.theme.LenslyPillShape
+import app.lensly.ui.theme.ClearAirCapsule
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslyProfileBlue
-import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
-import app.lensly.ui.wallet.WALLET_GUTTER
+import app.lensly.ui.theme.lenslyClearPalette
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -170,8 +170,8 @@ internal const val HOME_CHART_TAG = "home-chart"
 /** The height of the bars. */
 private val CHART_HEIGHT = 120.dp
 
-/** The height of the empty chart card, which is the chart's card at a compact height. */
-private val EMPTY_CHART_HEIGHT = 120.dp
+/** The least height of the empty chart, which is the dashed line and its words between two hairlines. */
+private val EMPTY_CHART_HEIGHT = 96.dp
 
 /** The share of a day's slot a bar fills. The rest is the gap between two bars. */
 private const val BAR_FILL = 0.62f
@@ -181,7 +181,7 @@ private const val BAR_FILL = 0.62f
 private fun statusColour(key: String): Color = when (key) {
     ReviewOutcome.SIGNED.name -> LocalLumenPalette.current.positive
     ReviewOutcome.REFUSED.name -> MaterialTheme.colorScheme.error
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> lenslyClearPalette().ink3
 }
 
 /** The colour of an App segment: the first three in turn, and Other in grey. */
@@ -197,7 +197,7 @@ private fun segmentColour(breakdown: ChartBreakdown, index: Int, key: String): C
 /**
  * SIGNING ACTIVITY: the records of the last [ChartWindow] as stacked bars, one per day, drawn on the canvas. The heading carries the
  * window toggle. Under the bars sit the legend, with each segment's count, and the breakdown toggle. A tap on the bars and the legend
- * opens the Activity screen through [onOpen].
+ * opens the Activity screen through [onOpen]. The chart has no card: it sits on the page between the gutters.
  *
  * [records] is null until the read finishes, and then the heading alone shows. With no record at all, a calm line says that the
  * activity will appear here.
@@ -211,35 +211,36 @@ internal fun ActivityChartSection(
 ) {
     var window by rememberSaveable { mutableStateOf(ChartWindow.MONTH) }
     var breakdown by rememberSaveable { mutableStateOf(ChartBreakdown.STATUS) }
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = WALLET_GUTTER)) {
+    Column(modifier = modifier.fillMaxWidth()) {
         SectionHeader(title = "Signing Activity") {
             if (!records.isNullOrEmpty()) {
                 SegmentedToggle(options = ChartWindow.entries, selected = window, label = { it.label }, onSelect = { window = it })
             }
         }
-        Spacer(Modifier.height(LenslySpacing.xs))
         if (records != null) {
-            if (records.isEmpty()) {
-                ChartPlaceholder()
-            } else {
-                val chart = remember(records, nowMs, window, breakdown) {
-                    activityChart(records, nowMs, window, breakdown, ZoneId.systemDefault())
+            Column(modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs)) {
+                if (records.isEmpty()) {
+                    ChartPlaceholder()
+                } else {
+                    val chart = remember(records, nowMs, window, breakdown) {
+                        activityChart(records, nowMs, window, breakdown, ZoneId.systemDefault())
+                    }
+                    ChartBody(
+                        chart = chart,
+                        window = window,
+                        breakdown = breakdown,
+                        onOpen = onOpen,
+                        onBreakdown = { breakdown = it },
+                    )
                 }
-                ChartCard(
-                    chart = chart,
-                    window = window,
-                    breakdown = breakdown,
-                    onOpen = onOpen,
-                    onBreakdown = { breakdown = it },
-                )
             }
         }
     }
 }
 
-/** The card around the chart: the tappable bars and legend, then the breakdown toggle. */
+/** The chart on the page: the tappable bars, dates and legend, then the breakdown toggle. */
 @Composable
-private fun ChartCard(
+private fun ChartBody(
     chart: ActivityChart,
     window: ChartWindow,
     breakdown: ChartBreakdown,
@@ -247,45 +248,31 @@ private fun ChartCard(
     onBreakdown: (ChartBreakdown) -> Unit,
 ) {
     val haptics = rememberKeyHaptics()
-    val shape = MaterialTheme.shapes.large
+    val ink2 = lenslyClearPalette().ink2
     val summary = chartSummary(chart, window, breakdown)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(LenslySpacing.md),
+            .testTag(HOME_CHART_TAG)
+            .semantics(mergeDescendants = true) { contentDescription = summary }
+            .tapHaptic(haptics)
+            .clickable(role = Role.Button, onClickLabel = "Open Activity", onClick = onOpen),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(HOME_CHART_TAG)
-                .semantics(mergeDescendants = true) { contentDescription = summary }
-                .tapHaptic(haptics)
-                .clickable(role = Role.Button, onClickLabel = "Open Activity", onClick = onOpen),
-        ) {
-            ChartBars(chart = chart, breakdown = breakdown)
-            Spacer(Modifier.height(LenslySpacing.xs))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = dayLabel(chart.days.first().date),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "Today",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(LenslySpacing.sm))
-            ChartLegend(segments = chart.segments, breakdown = breakdown)
+        ChartBars(chart = chart, breakdown = breakdown)
+        Row(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xs)) {
+            Text(text = dayLabel(chart.days.first().date), style = HomeType.caption, color = ink2)
+            Spacer(Modifier.weight(1f))
+            Text(text = "Today", style = HomeType.caption, color = ink2)
         }
-        Spacer(Modifier.height(LenslySpacing.sm))
-        SegmentedToggle(options = ChartBreakdown.entries, selected = breakdown, label = { it.label }, onSelect = onBreakdown)
+        ChartLegend(segments = chart.segments, breakdown = breakdown, modifier = Modifier.padding(top = ClearAirSpacing.xs))
     }
+    SegmentedToggle(
+        options = ChartBreakdown.entries,
+        selected = breakdown,
+        label = { it.label },
+        onSelect = onBreakdown,
+        modifier = Modifier.padding(top = ClearAirSpacing.sm),
+    )
 }
 
 /** The bars, one per day, each stacked from the bottom in the order of the segments, over a baseline. */
@@ -328,33 +315,39 @@ private const val LEGEND_COLUMNS = 2
 
 /** The legend: a dot, the name and the count of each segment, in the order of the segments, [LEGEND_COLUMNS] to a row. */
 @Composable
-private fun ChartLegend(segments: List<ChartSegment>, breakdown: ChartBreakdown) {
-    Column(verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
+private fun ChartLegend(segments: List<ChartSegment>, breakdown: ChartBreakdown, modifier: Modifier = Modifier) {
+    val palette = lenslyClearPalette()
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xxs)) {
         segments.withIndex().toList().chunked(LEGEND_COLUMNS).forEach { row ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 row.forEach { (index, segment) ->
-                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(segmentColour(breakdown, index, segment.key)),
                         )
-                        Spacer(Modifier.width(LenslySpacing.xs))
-                        Text(
-                            text = segment.label,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = " ${segment.count}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
+                        Row(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = segment.label,
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = HomeType.small,
+                                color = palette.ink2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = " ${segment.count}",
+                                style = HomeType.small.copy(fontWeight = FontWeight.Bold),
+                                color = palette.ink,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 if (row.size < LEGEND_COLUMNS) Spacer(Modifier.weight((LEGEND_COLUMNS - row.size).toFloat()))
@@ -364,72 +357,68 @@ private fun ChartLegend(segments: List<ChartSegment>, breakdown: ChartBreakdown)
 }
 
 /**
- * The line that stands in for the chart before any record: a dashed baseline, and the words that say the activity will appear here.
+ * The line that stands in for the chart before any record: a dashed line above, a hairline below, and the words that say the activity will appear
+ * here between them.
  */
 @Composable
 private fun ChartPlaceholder() {
-    val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.large
-    Column(
+    val palette = lenslyClearPalette()
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(EMPTY_CHART_HEIGHT)
-            .clip(shape)
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.outlineVariant, shape)
-            .padding(LenslySpacing.md),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .heightIn(min = EMPTY_CHART_HEIGHT)
+            .drawBehind {
+                val stroke = 1.dp.toPx()
+                drawLine(
+                    color = palette.hairline,
+                    start = Offset(0f, stroke / 2f),
+                    end = Offset(size.width, stroke / 2f),
+                    strokeWidth = stroke,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+                )
+                drawRect(color = palette.hairline, topLeft = Offset(0f, size.height - stroke), size = Size(size.width, stroke))
+            }
+            .padding(ClearAirSpacing.sm),
+        contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            drawLine(
-                color = colors.outlineVariant,
-                start = Offset(0f, size.height / 2f),
-                end = Offset(size.width, size.height / 2f),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx())),
-            )
-        }
         Text(
             text = "No signatures yet — your activity chart appears here",
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
+            style = HomeType.small,
+            color = palette.ink2,
             textAlign = TextAlign.Center,
         )
     }
 }
 
-/** A segmented control: the options in a pill, the chosen one lit. Each option is a tab with its own haptic tap. */
+/** A segmented control: the options on a raised track, the chosen one on the sheet fill. Each option is a tab with its own haptic tap. */
 @Composable
-private fun <T> SegmentedToggle(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> SegmentedToggle(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberKeyHaptics()
+    val palette = lenslyClearPalette()
     Row(
-        modifier = Modifier
-            .clip(LenslyPillShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, LenslyPillShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+        modifier = modifier
+            .clip(ClearAirCapsule)
+            .background(palette.raised)
             .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEach { option ->
             val isSelected = option == selected
             // The label sits in a Box that centres it both ways: a Text given a minimum height would hang at the top of its segment.
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 36.dp)
-                    .clip(LenslyPillShape)
-                    .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                    .heightIn(min = 36.dp)
+                    .clip(ClearAirCapsule)
+                    .background(if (isSelected) palette.sheet else Color.Transparent)
                     .semantics { this.selected = isSelected }
                     .tapHaptic(haptics)
                     .clickable(role = Role.Tab, onClick = { onSelect(option) })
-                    .padding(horizontal = LenslySpacing.sm),
+                    .padding(horizontal = ClearAirSpacing.sm),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label(option),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = HomeType.label,
+                    color = if (isSelected) palette.ink else palette.ink2,
                     textAlign = TextAlign.Center,
                 )
             }

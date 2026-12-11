@@ -1,19 +1,26 @@
 package app.lensly.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.update.RegistryPackage
@@ -25,11 +32,10 @@ import app.lensly.ui.components.DotProgress
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.TokenIcon
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
-import app.lensly.ui.wallet.DisplayText
-import app.lensly.ui.wallet.WalletEyebrow
-import app.lensly.ui.wallet.WalletScaffold
 
 /** What the import screen shows: nothing chosen yet, a package being checked, an accepted package, or a refusal. */
 sealed interface ImportState {
@@ -88,80 +94,107 @@ fun RegistryImportScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    WalletScaffold(
-        modifier = modifier,
-        footer = {
-            PillButton(
-                text = "Choose File",
-                onClick = onChooseFile,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = LenslySpacing.md),
-                accent = true,
-                enabled = state !is ImportState.Checking,
-            )
-        },
-        topBar = { DetailTopBar(title = "Update Catalog", onBack = onBack) },
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
-        WalletEyebrow("Offline Catalog")
-        Spacer(Modifier.height(LenslySpacing.xs))
-        DisplayText(text = "Catalog", fontSize = 40.sp)
-        Spacer(Modifier.height(LenslySpacing.md))
-        Text(
-            text = "Insert removable storage with a signed package.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(LenslySpacing.xs))
-        Text(
-            text = "A package adds networks and tokens, and sets the approved contracts. It cannot change or remove the " +
-                "built-in networks and tokens.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(LenslySpacing.lg))
-        when (state) {
-            ImportState.Idle -> Unit
-            ImportState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                DotProgress(description = "Checking the Package")
-                Spacer(Modifier.width(LenslySpacing.sm))
-                WalletEyebrow("Checking the Package")
-            }
-            is ImportState.Installed -> InstalledResult(state)
-            is ImportState.Refused -> InlineBanner(
-                message = state.reason,
-                tone = BannerTone.Error,
-                title = "Refused",
+        DetailTopBar(title = "Update Catalog", onBack = onBack)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs),
+        ) {
+            Eyebrow("Offline Catalog")
+            Text(
+                text = "Catalog",
+                style = ClearAirType.titleXL,
+                color = colors.onSurface,
+                modifier = Modifier.padding(top = ClearAirSpacing.xxs),
             )
+            Text(
+                text = "Insert removable storage with a signed package.",
+                style = ClearAirType.body,
+                color = colors.onSurface,
+                modifier = Modifier.padding(top = ClearAirSpacing.sm),
+            )
+            Text(
+                text = "A package adds networks and tokens, and sets the approved contracts. It cannot change or remove the " +
+                    "built-in networks and tokens.",
+                style = ClearAirType.small,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = ClearAirSpacing.xs),
+            )
+            when (state) {
+                ImportState.Idle -> Unit
+                ImportState.Checking -> CheckingRow(modifier = Modifier.padding(top = ClearAirSpacing.md))
+                is ImportState.Installed -> InstalledResult(state, modifier = Modifier.padding(top = ClearAirSpacing.gutter))
+                is ImportState.Refused -> InlineBanner(
+                    message = state.reason,
+                    tone = BannerTone.Error,
+                    modifier = Modifier.padding(top = ClearAirSpacing.md),
+                    title = "Refused",
+                )
+            }
+            Spacer(Modifier.height(ClearAirSpacing.md))
         }
+        PillButton(
+            text = "Choose File",
+            onClick = onChooseFile,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md),
+            accent = true,
+            enabled = state !is ImportState.Checking,
+        )
+    }
+}
+
+/** A small muted label above a block, in capitals. */
+@Composable
+private fun Eyebrow(text: String, modifier: Modifier = Modifier) {
+    Text(text = text.uppercase(), style = ClearAirType.eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+}
+
+/** The progress dots in the spark, and what is being checked. */
+@Composable
+private fun CheckingRow(modifier: Modifier = Modifier) {
+    val spark = LocalLenslyClearPalette.current?.spark ?: LocalLumenPalette.current.warning
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        DotProgress(description = "Checking the Package", color = spark, diameter = 5.dp, pitch = 9.dp)
+        Spacer(Modifier.width(ClearAirSpacing.sm))
+        Text(text = "Checking the Package", style = ClearAirType.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun InstalledResult(state: ImportState.Installed) {
-    Text(
-        text = "INSTALLED · SEQUENCE ${state.sequence}",
-        style = MaterialTheme.typography.labelLarge,
-        color = LocalLumenPalette.current.positive,
-    )
-    Spacer(Modifier.height(LenslySpacing.xxs))
-    Text(
-        text = "+${state.networks.size} NETWORKS  +${state.tokens.size} TOKENS",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(LenslySpacing.md))
-    NetworkList(networks = state.networks)
-    TokenList(tokens = state.tokens, chains = state.chains)
+private fun InstalledResult(state: ImportState.Installed, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = "INSTALLED · SEQUENCE ${state.sequence}",
+            style = ClearAirType.eyebrow,
+            color = LocalLumenPalette.current.positive,
+        )
+        Text(
+            text = "+${state.networks.size} NETWORKS  +${state.tokens.size} TOKENS",
+            style = ClearAirType.rowValue,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = ClearAirSpacing.xxs),
+        )
+        NetworkList(networks = state.networks)
+        TokenList(tokens = state.tokens, chains = state.chains)
+    }
 }
 
 @Composable
 private fun NetworkList(networks: List<NetworkEntry>) {
     if (networks.isEmpty()) return
-    Column(modifier = Modifier.padding(bottom = LenslySpacing.sm)) {
-        WalletEyebrow("Networks")
-        Spacer(Modifier.height(LenslySpacing.xs))
+    Column {
+        Eyebrow("Networks", modifier = Modifier.padding(top = ClearAirSpacing.md))
         networks.forEach { network ->
             LogoLine(text = "${network.name} · chain ${network.chainId}") {
                 ChainIcon(network = network, size = 20.dp)
@@ -173,9 +206,8 @@ private fun NetworkList(networks: List<NetworkEntry>) {
 @Composable
 private fun TokenList(tokens: List<TokenEntry>, chains: List<NetworkEntry>) {
     if (tokens.isEmpty()) return
-    Column(modifier = Modifier.padding(bottom = LenslySpacing.sm)) {
-        WalletEyebrow("Tokens")
-        Spacer(Modifier.height(LenslySpacing.xs))
+    Column {
+        Eyebrow("Tokens", modifier = Modifier.padding(top = ClearAirSpacing.sm))
         tokens.forEach { token ->
             LogoLine(text = "${token.symbol} · chain ${token.chainId}") {
                 TokenIcon(token = token, size = 20.dp, chain = chains.firstOrNull { it.chainId == token.chainId })
@@ -184,18 +216,18 @@ private fun TokenList(tokens: List<TokenEntry>, chains: List<NetworkEntry>) {
     }
 }
 
-/** One catalog entry: its logo, then its label. */
+/** One catalog entry: its logo, then its label, in a row at least 40 dp high. */
 @Composable
 private fun LogoLine(text: String, logo: @Composable () -> Unit) {
     Row(
-        modifier = Modifier.padding(vertical = LenslySpacing.xxs),
+        modifier = Modifier.heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         logo()
-        Spacer(Modifier.width(LenslySpacing.xs))
+        Spacer(Modifier.width(ClearAirSpacing.xs))
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = ClearAirType.small,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }

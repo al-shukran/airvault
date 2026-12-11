@@ -1,5 +1,6 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -10,15 +11,19 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
+import app.lensly.ui.qr.ScanFrame
 import app.lensly.ui.settings.AddressBookField
 import app.lensly.ui.settings.AddressBookFormScreen
 import app.lensly.ui.settings.AddressBookScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
 
 private const val CAROL_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7"
 
@@ -64,25 +69,44 @@ class AddressBookScreenshotTest {
     val compose = createComposeRule()
 
     @Test
-    fun addressBookList() = compose.snapshot("address_book_list") { ListSnapshot() }
+    fun addressBookList() = compose.snapshot("address_book_list", theme = CLEAR_THEME) { ListSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun addressBookListNight() = compose.snapshot("address_book_list_night") { ListSnapshot() }
+    fun addressBookListNight() = compose.snapshot("address_book_list_night", theme = CLEAR_THEME) { ListSnapshot() }
 
     @Test
-    fun addressBookFormAdd() = compose.snapshot("address_book_form_add") { FormAddSnapshot() }
-
-    @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun addressBookFormAddNight() = compose.snapshot("address_book_form_add_night") { FormAddSnapshot() }
-
-    @Test
-    fun addressBookFormEdit() = compose.snapshot("address_book_form_edit") { FormEditSnapshot() }
+    fun addressBookFormAdd() = compose.snapshot("address_book_form_add", theme = CLEAR_THEME) { FormAddSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun addressBookFormEditNight() = compose.snapshot("address_book_form_edit_night") { FormEditSnapshot() }
+    fun addressBookFormAddNight() = compose.snapshot("address_book_form_add_night", theme = CLEAR_THEME) { FormAddSnapshot() }
+
+    @Test
+    fun addressBookFormEdit() = compose.snapshot("address_book_form_edit", theme = CLEAR_THEME) { FormEditSnapshot() }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun addressBookFormEditNight() = compose.snapshot("address_book_form_edit_night", theme = CLEAR_THEME) { FormEditSnapshot() }
+
+    // AB-3, Add by Scanning (#3511): the camera viewport is black, as the approved frame draws it.
+    @Test
+    fun addressBookScan() = compose.snapshot("address_book_scan", theme = CLEAR_THEME) { ScanSnapshot() }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun addressBookScanNight() = compose.snapshot("address_book_scan_night", theme = CLEAR_THEME) { ScanSnapshot() }
+
+    @Composable
+    private fun ScanSnapshot() {
+        ScanFrame(
+            title = "Add by Scanning",
+            progress = null,
+            statusText = "Hold the camera over the code that Lumio shows.",
+            onCancel = {},
+            viewport = { modifier -> Box(modifier) },
+        )
+    }
 
     @Composable
     private fun ListSnapshot() {
