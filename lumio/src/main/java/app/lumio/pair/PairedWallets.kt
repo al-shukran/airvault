@@ -48,6 +48,9 @@ data class PairedAccount(val index: Int, val address: String, val name: String?,
  * [bitcoinUsed] holds the highest used index of each Bitcoin account, in account order, as [BtcUsedIndexes] keeps it. It sets how far [bitcoinKeys] reach.
  * [signsCancel] is true when the wallet's pairing announced that its Lensly signs a cancel with every send (#2806). A wallet paired before that, or by a
  * Lensly that does not announce it, holds false until it is paired again.
+ * [addressBookUnread] is true when the wallet's Address Book is unknown: the books record failed authentication or did not parse, or a pairing wrote
+ * over such a record and this wallet's book was lost with it. Its [addressBook] is then empty, and a send review warns that the recipient was not
+ * checked for a lookalike (#3581).
  */
 data class PairedWallet(
     val id: String,
@@ -66,6 +69,7 @@ data class PairedWallet(
     val bookRank: Int = -1,
     val bitcoinUsed: List<BtcUsed> = emptyList(),
     val signsCancel: Boolean = false,
+    val addressBookUnread: Boolean = false,
 ) {
     /**
      * The address keys of each Bitcoin account, from [BtcAddressKeys]: its addresses out to the window of its [bitcoinUsed]. They are read when the wallet
@@ -232,17 +236,19 @@ object PairedWallets {
 
     /**
      * The paired wallets, oldest first, each with its Address Book. A folder with no META record is left out, and so is one whose pairing record
-     * does not read in full, which is kept as it is (see [readOrNull]). A book record that does not read is wiped, and the pairings are kept.
+     * does not read in full, which is kept as it is (see [readOrNull]). A book record that does not read is kept as it is, and every wallet reads with
+     * [PairedWallet.addressBookUnread] (#3581).
      */
     fun list(session: VaultSession): List<PairedWallet> = BtcAddressKeys.inOneRead { listInOneRead(session) }
 
     private fun listInOneRead(session: VaultSession): List<PairedWallet> {
-        val books = try {
-            PairAddressBooks.load(session)
+        // A record that does not read is kept, not wiped: every book is unknown, and no review may take it as an empty one (#3581).
+        val stored = try {
+            PairAddressBooks.read(session)
         } catch (e: VaultException) {
-            PairAddressBooks.clear(session)
-            emptyMap()
+            null
         }
+        val books = stored?.books.orEmpty()
         // The wallets are read once per write: each read costs a Keystore call, and every screen asks for them. A scan raises an account's highest used
         // index without a wallet write, and a vault record write does not move the write count, so the indexes are read at each list and compared.
         val ids = session.listWallets()
@@ -255,7 +261,9 @@ object PairedWallets {
                 synchronized(kept) { if (forgets == forgotten) kept[session] = Kept(writes, ids, used, it) }
             }
         val rank = books.keys.withIndex().associate { it.value to it.index }
-        return wallets.map { it.copy(addressBook = books[it.id].orEmpty(), bookRank = rank[it.id] ?: -1) }.sortedBy { it.createdAtMs }
+        return wallets.map {
+            it.copy(addressBook = books[it.id].orEmpty(), bookRank = rank[it.id] ?: -1, addressBookUnread = stored == null || it.id in stored.lost)
+        }.sortedBy { it.createdAtMs }
     }
 
     /** The wallets read at a write count and highest used indexes, for the session that read them. A closed session drops out with its key. */

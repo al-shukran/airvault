@@ -82,6 +82,7 @@ import app.lumio.notesDetail
 import app.lumio.nameDropped
 import app.lumio.notesName
 import app.lumio.isFirstTime
+import app.lumio.addressBookConfirm
 import app.lumio.lookalikeWarnings
 import app.lumio.nameOrAddress
 import app.lumio.nameWithEnds
@@ -961,7 +962,9 @@ internal fun AlgorandSendRoute(
             val balance = loaded?.balance
             var feeTickedFor by remember { mutableStateOf<AlgorandSendPlan?>(null) }
             val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
-            val canShow = balance != null && feeRow?.ticked != false
+            var bookTicked by remember(current.plan) { mutableStateOf(false) }
+            val bookRow = addressBookConfirm(wallet, bookTicked) { bookTicked = it }
+            val canShow = balance != null && feeRow?.ticked != false && bookRow?.ticked != false
             val sendAttempts = replaceAttempts
             val view = remember(current.plan, sendAttempts, notes) {
                 sendAttempts?.let { attempts ->
@@ -986,7 +989,7 @@ internal fun AlgorandSendRoute(
                     view = view,
                     heading = headingWithRecipient(view.heading, name),
                     warnings = firstTime + lookalikeWarnings(notes),
-                    confirms = listOfNotNull(feeRow),
+                    confirms = listOfNotNull(bookRow, feeRow),
                     canShow = canShow,
                     onShow = { if (canShow) confirm(current.plan) },
                     onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(network, txid)) },
@@ -1011,7 +1014,10 @@ internal fun AlgorandSendRoute(
             val balance = loaded?.balance
             var feeTickedFor by remember { mutableStateOf<AlgorandSendPlan?>(null) }
             val feeRow = balance?.let { algorandFeeConfirm(current.plan, it, feeTickedFor) { ticked -> feeTickedFor = if (ticked) current.plan else null } }
-            val canShow = balance != null && feeRow?.ticked != false && !busy
+            // An opt-in sends to its own account, which no Address Book check is for.
+            var bookTicked by remember(current.plan) { mutableStateOf(false) }
+            val bookRow = if (optIn) null else addressBookConfirm(wallet, bookTicked) { bookTicked = it }
+            val canShow = balance != null && feeRow?.ticked != false && bookRow?.ticked != false && !busy
             // An opt-in has no Amount page: its review's Network Fee row opens the Lease sheet while a pending send's lease can be taken (#3465,
             // Decision 2026-12-10, #2797 OPEN-3).
             val optInLease = optIn && leaseSends.isNotEmpty() && loaded != null
@@ -1038,7 +1044,7 @@ internal fun AlgorandSendRoute(
                 notice = notice,
                 onShow = { if (canShow) confirm(current.plan) },
                 onEdit = { backToStart() },
-                confirms = listOfNotNull(feeRow),
+                confirms = listOfNotNull(bookRow, feeRow),
                 canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,

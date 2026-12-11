@@ -58,6 +58,7 @@ import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
 import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
+import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
@@ -533,6 +534,27 @@ class BtcSendRouteTest {
         assertTrue(shown("Go Back"), "The replacement's way out is not Go Back.")
     }
 
+    /** #3581, #3591: a replacement whose Address Book cannot be read warns on its review, and Show to Lensly stays off until the tick. */
+    @Test
+    fun aReplacementWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        val held = pendingCoin(40_000L)
+        coins = poolOf(700L, heldByPendingSend = true, pendingCoins = mapOf(PENDING_TXID to listOf(held)))
+        stored = listOf(attemptSpending(held).copy(amount = BigInteger.valueOf(20_000L), recipient = account.receiveAddress(1)))
+        estimates.complete(mapOf(3 to 4.0))
+        showSend(openVaultWithBitcoinWallet(bookUnread = true), replaceSendId = "pending-send")
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Fast · 8 sat/vB · was 2 sat/vB") }
+        compose.onNodeWithText("Review Replacement").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Replace Your Send with ${btcText(20_000L)} to") }
+
+        assertTrue(shown(BOOK_UNREAD), "The replacement's review does not say the Address Book could not be read.")
+        // The replacement spends the send's held coin, so its own tick comes first; the Address Book tick is the one left.
+        compose.onNodeWithText(COINS_TICK).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().size, "Show to Lensly is on before the tick.")
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     /**
      * #3462: a send no provider holds any more (#3422): its coin is an unspent coin of the account that no pending transaction holds. Replace Send is
      * built only from the coins a pending attempt holds, so it says the send could not be prepared; Pending Send offers no Replace Send then.
@@ -656,6 +678,28 @@ class BtcSendRouteTest {
 
         assertTrue(shown(SAME_AMOUNT), "The Review page does not say Lensly shows the same amount, address and fee.")
         assertFalse(shown(SAME_SENTENCE), "The page says Lensly shows this same sentence, which names the account.")
+        assertFalse(shown(BOOK_UNREAD), "A review whose Address Book was read says it could not be read.")
+    }
+
+    /** An Address Book that cannot be read is not an empty one: the review warns that no lookalike check was made and waits for the tick (#3581). */
+    @Test
+    fun aReviewWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        showSend(openVaultWithBitcoinWallet(bookUnread = true))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0002")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPart("Send ${btcText(20_000L)} from") }
+
+        assertTrue(shown(BOOK_UNREAD), "The review does not say the Address Book could not be read.")
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().size, "Show to Lensly is on while the Address Book warning is not ticked.")
     }
 
     /** A coin of [sats] at the account's receive address 0 that a pending send spends. */
@@ -697,7 +741,7 @@ class BtcSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has the testnet4 Bitcoin account [account]. */
-    private fun openVaultWithBitcoinWallet(attached: Boolean = true): OpenWallet {
+    private fun openVaultWithBitcoinWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -706,6 +750,8 @@ class BtcSendRouteTest {
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.bitcoinAccount(account, "Bitcoin")))
             PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            // A books record that does not parse: its version byte is one no Lumio writes.
+            if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = PairedWallets.list(session).single()
             OpenWallet(gate, wallet.id, AccountId.of(Networks.BTC_TESTNET4, account.receiveAddress(0)))
         }
@@ -727,6 +773,9 @@ class BtcSendRouteTest {
         const val USE_MAX_SHORT = "The confirmed balance does not cover the fee."
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        // The words of #3581, written out so the test reads the screen, not the constants it checks.
+        const val BOOK_UNREAD = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+        const val BOOK_TICK = "I checked this address myself."
         val PENDING_TXID = "b".repeat(64)
         val OTHER_TXID = "c".repeat(64)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)

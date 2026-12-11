@@ -77,6 +77,7 @@ import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
+import app.lumio.addressBookConfirm
 import app.lumio.lookalikeWarnings
 import app.lumio.nameDropped
 import app.lumio.nameOrAddress
@@ -898,13 +899,16 @@ internal fun SolanaSendRoute(
             } else {
                 val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, current.plan.recipientAddress)
                 val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
+                var bookTicked by remember(current.plan) { mutableStateOf(false) }
+                val bookRow = addressBookConfirm(paired, bookTicked) { bookTicked = it }
+                val canShow = bookRow?.ticked != false
                 ReplaceReviewPage(
                     view = view,
                     heading = headingWithRecipient(view.heading, name),
                     warnings = firstTime + lookalikeWarnings(notes) + tokenAccountWarnings(current.newTokenAccountRent),
-                    confirms = emptyList(),
-                    canShow = true,
-                    onShow = { confirm(current.plan) },
+                    confirms = listOfNotNull(bookRow),
+                    canShow = canShow,
+                    onShow = { if (canShow) confirm(current.plan) },
                     onExplorer = { txid -> openExplorer(SolanaSend.explorerTxUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,
@@ -923,6 +927,8 @@ internal fun SolanaSendRoute(
                 addressNotesOf(current.plan.recipientAddress, SOLANA_FAMILY, own, addressBook)
             }
             val toName = nameOrAddress(notes, current.plan.recipientAddress)
+            var bookTicked by remember(current.plan) { mutableStateOf(false) }
+            val bookRow = addressBookConfirm(paired, bookTicked) { bookTicked = it }
             SendReviewPage(
                 heading = sendHeading(solanaAmountText(current.plan, selected.symbol), nameWithEnds(notes, current.plan.recipientAddress)),
                 toTitle = toName,
@@ -934,7 +940,8 @@ internal fun SolanaSendRoute(
                 rows = solanaRows(current.plan, selected.symbol),
                 warnings = lookalikeWarnings(notes) + tokenAccountWarnings(current.newTokenAccountRent),
                 notice = notice,
-                onShow = { confirm(current.plan) },
+                onShow = { if (bookRow?.ticked != false) confirm(current.plan) },
+                confirms = listOfNotNull(bookRow),
                 onEdit = {
                     notice = null
                     step = SolanaSendStep.Amount

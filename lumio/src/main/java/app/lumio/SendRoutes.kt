@@ -720,15 +720,18 @@ internal fun SendRoute(
             val view = replaceViewOf(replaceBase, now.send, selectedChain, fee.fast, review = true, ready, fromName)
             var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
             val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
+            var bookTicked by remember(now.send) { mutableStateOf(false) }
+            val bookRow = addressBookConfirm(ready.wallet, bookTicked) { bookTicked = it }
+            val canShow = feeRow?.ticked != false && bookRow?.ticked != false
             val name = view.recipientName?.let { AnnotatedString(isolated(it)) } ?: nameWithEnds(null, now.send.to)
             val firstTime = if (view.changedTo != null && isFirstTime(notes)) listOf(FIRST_TIME) else emptyList()
             ReplaceReviewPage(
                 view = view,
                 heading = headingWithRecipient(view.heading, name),
                 warnings = firstTime + lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
-                confirms = listOfNotNull(feeRow),
-                canShow = feeRow?.ticked != false,
-                onShow = { if (feeRow?.ticked != false) confirm(now.send) },
+                confirms = listOfNotNull(bookRow, feeRow),
+                canShow = canShow,
+                onShow = { if (canShow) confirm(now.send) },
                 onExplorer = explorerOf(selectedChain, ::openExplorer),
                 backLabel = backLabel,
                 offline = offline,
@@ -749,7 +752,9 @@ internal fun SendRoute(
             }
             var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
             val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
-            val canShow = ownPending != null && confirmRow?.ticked != false && feeRow?.ticked != false
+            var bookTicked by remember(now.send) { mutableStateOf(false) }
+            val bookRow = addressBookConfirm(ready.wallet, bookTicked) { bookTicked = it }
+            val canShow = ownPending != null && confirmRow?.ticked != false && feeRow?.ticked != false && bookRow?.ticked != false
             SendReviewPage(
                 heading = reviewHeading(now.send, fromName, nameWithEnds(notes, now.send.to)),
                 toTitle = toName,
@@ -771,7 +776,7 @@ internal fun SendRoute(
                     notice = null
                     step = SendStep.Amount
                 },
-                confirms = listOfNotNull(confirmRow, feeRow),
+                confirms = listOfNotNull(bookRow, confirmRow, feeRow),
                 canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,
@@ -1027,6 +1032,22 @@ internal fun isFirstTime(notes: AddressNotes?): Boolean = notes?.internal == nul
 /** The warning of an address that looks like a saved entry but differs, with the saved address to compare. Empty when it does not. */
 internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
     notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(it.address)}.") }.orEmpty()
+
+/** The warning of a send review whose Address Book could not be read, so the recipient was not checked for a lookalike (#3581, the words of Lensly's #3533). */
+internal const val ADDRESS_BOOK_UNREAD = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+
+/** The label of the box that [ADDRESS_BOOK_UNREAD] needs ticked before Show to Lensly turns on. */
+internal const val ADDRESS_BOOK_TICK = "I checked this address myself."
+
+/** The line under Show to Lensly while the box of [ADDRESS_BOOK_UNREAD] is not ticked. */
+internal const val ADDRESS_BOOK_HINT = "Tick the box to show this send."
+
+/**
+ * The tick row of a send review from [wallet] whose Address Book is unknown ([PairedWallet.addressBookUnread]): its recipient was checked against no
+ * saved entry, so the review warns and waits for the tick (#3581). Null when the book was read.
+ */
+internal fun addressBookConfirm(wallet: PairedWallet?, ticked: Boolean, onTick: (Boolean) -> Unit): SendConfirm? =
+    if (wallet?.addressBookUnread == true) SendConfirm(ADDRESS_BOOK_UNREAD, ADDRESS_BOOK_TICK, ADDRESS_BOOK_HINT, ticked, onTick) else null
 
 /**
  * The line under the recipient's title ([nameOrAddress]) on the Amount and Review pages. Its first line says why ([ADDRESS_LIKE_NAME_REASON], #3386) only
