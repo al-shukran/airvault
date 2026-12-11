@@ -195,7 +195,7 @@ class ShredBackTest {
                             ShredRoute(
                                 navController = controller,
                                 gate = gate,
-                                flow = flow,
+                                newFlow = { flow },
                                 copy = COPY,
                                 onErased = { outcome ->
                                     routed = outcome
