@@ -93,6 +93,7 @@ import app.lensly.ui.home.effectiveCatalogSequence
 import app.lensly.ui.home.importedState
 import app.lensly.ui.home.refusalReason
 import app.lensly.ui.home.runBulk
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.wallet.Bip39Autocomplete
 import app.lensly.ui.wallet.PassphraseBackupScreen
 import app.lensly.ui.wallet.PassphraseEntry
@@ -141,9 +142,11 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
         BackHandler(onBack = close)
         HiddenBackdrop { UnavailableScreen(onClose = close, message = UNREADABLE_WALLET_MESSAGE) }
     }
-    vaultComposable(HiddenRoute.PAIR, motion = NavMotion.RISE) { HiddenBackdrop { PairWalletRoute(navController, gate, walletId = null) } }
+    vaultComposable(HiddenRoute.PAIR, motion = NavMotion.RISE) {
+        LenslyClearTheme { HiddenBackdrop { PairWalletRoute(navController, gate, walletId = null) } }
+    }
     vaultComposable(HiddenRoute.DETAIL, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { DetailRoute(navController, gate, entry.walletId()) }
+        LenslyClearTheme { HiddenBackdrop { DetailRoute(navController, gate, entry.walletId()) } }
     }
     vaultComposable(HiddenRoute.APPS, arguments = walletIdArguments()) { entry ->
         HiddenBackdrop { AppsRoute(navController, gate, entry.walletId()) }
@@ -158,13 +161,13 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
         HiddenBackdrop { BulkRoute(navController, gate, entry.walletId(), entry.walletApp()) }
     }
     vaultComposable(HiddenRoute.EXPORT, arguments = walletIdArguments(), motion = NavMotion.RISE) { entry ->
-        HiddenBackdrop { PairWalletRoute(navController, gate, walletId = entry.walletId()) }
+        LenslyClearTheme { HiddenBackdrop { PairWalletRoute(navController, gate, walletId = entry.walletId()) } }
     }
     vaultComposable(
         HiddenRoute.EXPORT_ACCOUNTS,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDICES_ARG) { type = NavType.StringType },
     ) { entry ->
-        HiddenBackdrop { ExportAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices()) }
+        LenslyClearTheme { HiddenBackdrop { ExportAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices()) } }
     }
     vaultComposable(HiddenRoute.SCAN, arguments = walletIdArguments(), motion = NavMotion.RISE) { entry ->
         HiddenBackdrop { SignWalletRoute(navController, gate, entry.walletId()) }
@@ -180,10 +183,10 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
         HiddenBackdrop { DeleteWalletRoute(navController, gate, entry.walletId()) }
     }
     vaultComposable(HiddenRoute.HISTORY, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { HistoryRoute(navController, gate, entry.walletId()) }
+        LenslyClearTheme { HiddenBackdrop { HistoryRoute(navController, gate, entry.walletId()) } }
     }
-    vaultComposable(HiddenRoute.ACTIVITY) { HiddenBackdrop { ActivityRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.CATALOG) { HiddenBackdrop { RegistryImportRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.ACTIVITY) { LenslyClearTheme { HiddenBackdrop { ActivityRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.CATALOG) { LenslyClearTheme { HiddenBackdrop { RegistryImportRoute(navController, gate) } } }
     renameRoutes(navController, gate)
     profileRoutes(navController, gate)
 }

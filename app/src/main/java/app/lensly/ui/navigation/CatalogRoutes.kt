@@ -19,9 +19,9 @@ import kotlinx.coroutines.withContext
 
 /** The Networks, Tokens and Approved contracts lists, in the hidden graph, from Settings. */
 internal fun NavGraphBuilder.catalogRoutes(navController: NavHostController, gate: VaultGate) {
-    vaultComposable(HiddenRoute.NETWORKS) { HiddenBackdrop { LenslyClearTheme { NetworksRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.TOKENS) { HiddenBackdrop { LenslyClearTheme { TokensRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.APPROVED_CONTRACTS) { HiddenBackdrop { LenslyClearTheme { ApprovedContractsRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.NETWORKS) { LenslyClearTheme { HiddenBackdrop { NetworksRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.TOKENS) { LenslyClearTheme { HiddenBackdrop { TokensRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.APPROVED_CONTRACTS) { LenslyClearTheme { HiddenBackdrop { ApprovedContractsRoute(navController, gate) } } }
 }
 
 /** The networks, tokens and whitelist the catalog holds. The first read loads the assets, so it runs off the main thread. */
