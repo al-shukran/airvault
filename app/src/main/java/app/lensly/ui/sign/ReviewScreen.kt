@@ -44,7 +44,8 @@ import app.lensly.ui.theme.LumenPalette
  * The one review screen for every chain (spec 3.2). The core builds a [Review] and this screen draws it, so no chain draws its own. The
  * header names the network and the signing account. The summary sentence sits over its facts, and its counterparties are named from the
  * Address Book or this device. Every warning goes in one banner: an error for a danger or a block, information for an info, a warning
- * otherwise. A check that a warning names is ticked once, in the first row that names it, and the review cannot be signed until every
+ * otherwise. The one warning outside it, the lookalike line under an address, keeps the banner's green "No warnings" line off the screen
+ * (#3521). A check that a warning names is ticked once, in the first row that names it, and the review cannot be signed until every
  * check is ticked. Each section lists its rows, all shown on first render, indented by their depth. A steps section numbers its rows, and a
  * message shows its text on a raised block. The request is signed only after it is read to its end, and only when no warning is a block.
  * REJECT is always enabled.
@@ -117,8 +118,12 @@ fun ReviewScreen(
                     icon = summaryIcon,
                 )
                 Spacer(Modifier.height(LenslySpacing.md))
-                RiskBanner(items = riskItems(review.warnings, ticked, onTick))
-                Spacer(Modifier.height(LenslySpacing.md))
+                val risks = riskItems(review.warnings, ticked, onTick)
+                // A lookalike warning is drawn under its address, outside the banner, so a review with one is never shown as clean (#3521).
+                if (risks.isNotEmpty() || addressNotes.values.none { it.shownLookalike() != null }) {
+                    RiskBanner(items = risks)
+                    Spacer(Modifier.height(LenslySpacing.md))
+                }
                 review.sections.forEach { section ->
                     ReviewSection(title = section.heading) {
                         section.rows.forEachIndexed { index, row ->

@@ -38,6 +38,7 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.addressKeyOf
 import app.lensly.app.addressEnds
+import app.lensly.app.lookalikeWarningText
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import org.junit.Rule
@@ -81,14 +82,19 @@ class ReviewScreenTest {
         coverage = Coverage(decoded = emptySet(), excluded = emptyMap()),
     )
 
-    private fun setScreen(review: Review, summaryIcon: (@Composable () -> Unit)? = null, signsBoth: Boolean = false) {
+    private fun setScreen(
+        review: Review,
+        summaryIcon: (@Composable () -> Unit)? = null,
+        signsBoth: Boolean = false,
+        addressNotes: Map<String, AddressNotes> = emptyMap(),
+    ) {
         compose.setContent {
             LumenTheme {
                 var ticked by remember { mutableStateOf(emptySet<String>()) }
                 ReviewScreen(
                     review = review,
                     signer = SAMPLE_SIGNER,
-                    addressNotes = emptyMap(),
+                    addressNotes = addressNotes,
                     addressChain = chain,
                     ticked = ticked,
                     onTick = { label, on -> ticked = if (on) ticked + label else ticked - label },
@@ -99,6 +105,32 @@ class ReviewScreenTest {
                 )
             }
         }
+    }
+
+    private fun toReceiver() = review(
+        sections = listOf(ReviewSection("Transaction", listOf(ReviewRow("To", DisplayValue.Address(chain, receiver), field = null)))),
+    )
+
+    /**
+     * #3521: the lookalike warning is drawn under its address, outside the banner, so a review that shows one, and no other warning, does
+     * not show the green "No warnings" line.
+     */
+    @Test
+    fun aReviewThatShowsALookalikeWarningDoesNotShowNoWarnings() {
+        val saved = AddressBookEntry("entry-1", other, "Mum", null)
+        setScreen(toReceiver(), addressNotes = mapOf(addressKeyOf(receiver) to AddressNotes(internal = null, entry = null, lookalike = saved)))
+
+        compose.onAllNodesWithText(lookalikeWarningText(saved)).assertCountEquals(1)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(0)
+    }
+
+    /** An unsaved address with no lookalike gets only its plain first-time line, which is not a warning, so the review stays clean (#3521). */
+    @Test
+    fun anUnsavedAddressWithNoLookalikeKeepsNoWarnings() {
+        setScreen(toReceiver())
+
+        compose.onAllNodesWithText(FIRST_TIME_CHECK).assertCountEquals(1)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(1)
     }
 
     /** One hold signs a send and the cancel signed with it (#2806), and the control says so. Any other review keeps its label. */
