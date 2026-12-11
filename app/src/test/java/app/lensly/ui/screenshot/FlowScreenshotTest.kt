@@ -24,6 +24,7 @@ import app.lensly.ui.flow.PairStep
 import app.lensly.ui.flow.PairWizard
 import app.lensly.ui.flow.PairWizardScreen
 import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.shippedRegistry
 import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
@@ -52,6 +53,11 @@ class FlowScreenshotTest {
     @Test
     fun confirmPasswordChecking() = compose.snapshot("confirm_password_checking") {
         ConfirmPasswordScreen(length = 6, busy = true, onKey = {}, onBackspace = {}, onSubmit = {})
+    }
+
+    @Test
+    fun confirmPasswordWarnsBeforeTheErase() = compose.snapshot("confirm_password_warning") {
+        ConfirmPasswordScreen(length = 0, busy = false, onKey = {}, onBackspace = {}, onSubmit = {}, warning = eraseWarning(3))
     }
 
     @Test

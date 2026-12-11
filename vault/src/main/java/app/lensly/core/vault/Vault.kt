@@ -490,7 +490,8 @@ class Vault constructor(
      * the new decoy is complete. A failure removes what [populate] wrote, so the vault is as it was. [populate] must not use
      * the real session. Call this from a non-cancellable context, so that a cancelled call cannot leave decoy wallets behind.
      *
-     * [fillRecords] receives a decoy session once the decoy owns its record files and they hold no value, and writes the decoy's
+     * [fillRecords] receives a decoy session once the decoy owns its record files and they hold no value (a record of
+     * [VaultRecordNames.KEPT_WHEN_UNREADABLE] cannot be read until it is written), and writes the decoy's
      * records there: a record that [populate] writes is reset before the setup ends. A [fillRecords] that throws fails the setup, and
      * the decoy is dropped. [fillRecords] must not use the real session.
      *
@@ -1574,7 +1575,8 @@ class Vault constructor(
             return DuressResult.Failed
         }
         // The decoy takes the spare record files over only now, so a try that fails touches no record file of the old decoy, and writing a
-        // record never adds one. They start with no value under its key. No unlock can repeat this (it holds one key, and the spares are
+        // record never adds one. They start with no value under its key, except a record of [VaultRecordNames.KEPT_WHEN_UNREADABLE], which keeps the
+        // spare's random bytes until [fillRecords] writes it. No unlock can repeat this (it holds one key, and the spares are
         // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
         // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
         var setupFails = false
@@ -2160,14 +2162,17 @@ class Vault constructor(
      * before its claim (see [installDecoy]) has no file, and a promotion would otherwise add one for each record the first time it is
      * written. A kill between the claim and the reset leaves the spare's random bytes under the decoy's name, which would fail
      * authentication on every read, so such a file is reset in place: its value is lost, as that of any record the vault cannot verify.
+     * A record of [VaultRecordNames.KEPT_WHEN_UNREADABLE] is kept instead, so it still reads as one that cannot be read, never as one
+     * that was never saved (#3554). Such a record that has no file gets a spare and keeps the spare's random bytes, so it reads as one
+     * that cannot be read too: its file was deleted, or a kill left the decoy without it (#3561).
      * Only the vault that a promotion made takes files, since the other files of a vault with a Decoy Vault are the decoy's.
      */
     private fun claimMissingRecords(key: ByteArray) = VaultRecordNames.underFolderLock {
         val absent = VaultRecordNames.KNOWN.filter { !File(layout.vaultRecords, VaultRecordNames.fileName(key, it)).isFile }
-        val broken = (VaultRecordNames.KNOWN - absent.toSet()).filter { !opensRecord(key, it) }
+        val broken = (VaultRecordNames.KNOWN - absent.toSet() - VaultRecordNames.KEPT_WHEN_UNREADABLE).filter { !opensRecord(key, it) }
         if (absent.isEmpty() && broken.isEmpty()) return@underFolderLock
         if (absent.isNotEmpty()) claimSpares(spareRecordFiles(listOf(key)), key, absent)
-        resetRecords(key, absent + broken)
+        resetRecords(key, (absent - VaultRecordNames.KEPT_WHEN_UNREADABLE) + broken)
     }
 
     /** Whether the record file of [name] under [key] authenticates. Only a bad tag or a damaged blob says no, an I/O error is thrown. */
@@ -2181,8 +2186,13 @@ class Vault constructor(
         false
     }
 
-    /** Each decoy record file, rewritten to hold no value under [decoyKey]. The files keep their names and sizes. */
-    private fun resetDecoyRecords(decoyKey: ByteArray) = VaultRecordNames.underFolderLock { resetRecords(decoyKey, VaultRecordNames.KNOWN) }
+    /**
+     * Each decoy record file, rewritten to hold no value under [decoyKey]. The files keep their names and sizes. A record of
+     * [VaultRecordNames.KEPT_WHEN_UNREADABLE] keeps the spare's random bytes until the decoy's records are written, so a kill before that
+     * leaves it as one that cannot be read, never as one that was never saved (#3565).
+     */
+    private fun resetDecoyRecords(decoyKey: ByteArray) =
+        VaultRecordNames.underFolderLock { resetRecords(decoyKey, VaultRecordNames.KNOWN - VaultRecordNames.KEPT_WHEN_UNREADABLE) }
 
     private fun resetRecords(key: ByteArray, names: List<String>) {
         names.forEach { name ->

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -43,6 +45,7 @@ import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.labelCase
 
 private const val DISABLED_ALPHA = 0.4f
@@ -244,14 +247,18 @@ fun DisplayText(
     )
 }
 
+/** The style of a hash line under LenslyClearTheme: the row value role in regular weight, 14/20 in the mono face. */
+val ClearHashStyle: TextStyle = ClearAirType.rowValue.copy(fontWeight = FontWeight.Normal).fullLine()
+
 /** A full hash, grouped in fours, four groups to a line, so it can be compared by eye. */
 @Composable
 fun HashLines(hex: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
+    val clear = LocalLenslyClearPalette.current != null
+    Column(modifier = modifier, verticalArrangement = if (clear) Arrangement.spacedBy(4.dp) else Arrangement.Top) {
         for (line in formatHexLines(hex)) {
             Text(
                 text = line,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
+                style = if (clear) ClearHashStyle else MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }

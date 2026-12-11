@@ -7,6 +7,7 @@ import app.lensly.ui.flow.ShredStep
 import app.lensly.ui.settings.HideDelayScreen
 import app.lensly.ui.settings.NoticeBlock
 import app.lensly.ui.settings.ThirdPartyLicencesScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.wallet.PassphraseBackupScreen
 import app.lensly.ui.wallet.ShredCopy
 import app.lensly.ui.wallet.ShredScreen
@@ -68,7 +69,10 @@ class CoverageScreenshotTest {
     }
 
     @Test
-    fun licences() = compose.snapshot("licences_screen") {
+    fun licences() = compose.snapshot("licences_screen", theme = { LenslyClearTheme(content = it) }) { LicencesSnapshot() }
+
+    @Composable
+    private fun LicencesSnapshot() {
         ThirdPartyLicencesScreen(
             blocks = listOf(
                 NoticeBlock("Third-Party Licences", heading = true),

@@ -26,6 +26,7 @@ import app.lensly.ui.settings.FeeWarningScreen
 import app.lensly.ui.sign.ReviewScreen
 import app.lensly.ui.sign.SAMPLE_SIGNER
 import app.lensly.ui.sign.bitcoinReviewOf
+import app.lensly.ui.theme.LenslyClearTheme
 import fr.acinq.bitcoin.Bitcoin
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
@@ -45,6 +46,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The Bitcoin review in its two states, and the Bitcoin policy settings at their defaults. */
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
+
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = SCREENSHOT_QUALIFIERS)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -117,18 +120,18 @@ class BitcoinScreenshotTest {
     }
 
     @Test
-    fun feeWarningsAtTheirDefaults() = compose.snapshot("fee_warnings_defaults") { FeeWarningsAtDefaults() }
+    fun feeWarningsAtTheirDefaults() = compose.snapshot("fee_warnings_defaults", theme = CLEAR_THEME) { FeeWarningsAtDefaults() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun feeWarningsAtTheirDefaultsNight() = compose.snapshot("fee_warnings_defaults_night") { FeeWarningsAtDefaults() }
+    fun feeWarningsAtTheirDefaultsNight() = compose.snapshot("fee_warnings_defaults_night", theme = CLEAR_THEME) { FeeWarningsAtDefaults() }
 
     @Test
-    fun bitcoinPolicyAtItsDefaults() = compose.snapshot("bitcoin_policy_defaults") { BitcoinPolicyAtDefaults() }
+    fun bitcoinPolicyAtItsDefaults() = compose.snapshot("bitcoin_policy_defaults", theme = CLEAR_THEME) { BitcoinPolicyAtDefaults() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun bitcoinPolicyAtItsDefaultsNight() = compose.snapshot("bitcoin_policy_defaults_night") { BitcoinPolicyAtDefaults() }
+    fun bitcoinPolicyAtItsDefaultsNight() = compose.snapshot("bitcoin_policy_defaults_night", theme = CLEAR_THEME) { BitcoinPolicyAtDefaults() }
 
     /** The Bitcoin review as the sign flow shows it on testnet4 from a Native Segwit account. */
     @Composable

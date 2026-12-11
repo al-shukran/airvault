@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,21 +18,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import app.lensly.ui.theme.ClearAirPalette
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalUppercaseLabels
+import app.lensly.ui.theme.fullLine
 
 /** Severity of an [InlineBanner]. Each tone has its own icon and colour. */
 enum class BannerTone { Info, Warning, Error }
@@ -101,6 +111,9 @@ fun InlineBanner(
 /** The share of a note's tone in its fill, over the page colour. */
 private const val NOTE_WASH = 0.16f
 
+/** The size of a note's icon. */
+private val ICON_SIZE = 18.dp
+
 @Composable
 private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, title: String?, palette: ClearAirPalette) {
     val accent = when (tone) {
@@ -128,10 +141,21 @@ private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, tit
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+        // The icon's centre is the centre of the first line, which the first text reports once it is laid out, at every text size.
+        var firstLineCentre by remember { mutableFloatStateOf(0f) }
+        val reportFirstLine = { layout: TextLayoutResult -> firstLineCentre = (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f }
+        val iconHalf = with(LocalDensity.current) { ICON_SIZE.toPx() / 2f }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.offset { IntOffset(0, (firstLineCentre - iconHalf).roundToInt()) }.size(ICON_SIZE),
+        )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
-            if (title != null) Text(text = title, style = ClearAirType.label, color = if (tone == BannerTone.Info) palette.ink else accent)
-            Text(text = message, style = ClearAirType.small, color = palette.ink)
+            if (title != null) {
+                Text(text = title, style = ClearAirType.rowTitle.fullLine(), color = if (tone == BannerTone.Info) palette.ink else accent, onTextLayout = reportFirstLine)
+            }
+            Text(text = message, style = ClearAirType.small.fullLine(), color = palette.ink, onTextLayout = if (title == null) reportFirstLine else { _ -> })
         }
     }
 }

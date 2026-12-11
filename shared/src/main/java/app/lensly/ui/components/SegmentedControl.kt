@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -17,10 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LenslyPillShape
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** The height of a segmented control's track. */
 private val TRACK_HEIGHT = 48.dp
@@ -39,6 +44,33 @@ fun <T> LenslySegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    if (LocalLenslyClearPalette.current != null) {
+        // The approved Lensly look: the raised fill, 2 dp of padding, and segments of at least 36 dp, the chosen one on the sheet colour.
+        val palette = lenslyClearPalette()
+        Row(
+            modifier = modifier
+                .clip(LenslyPillShape)
+                .background(palette.raised)
+                .padding(2.dp)
+                .selectableGroup(),
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(LenslyPillShape)
+                        .background(if (isSelected) palette.sheet else Color.Transparent)
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = label(option), style = ClearAirType.label, color = if (isSelected) palette.ink else palette.ink2, maxLines = 1)
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
