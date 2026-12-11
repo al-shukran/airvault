@@ -41,6 +41,9 @@ object ClearAirGlyphs {
         outline("ClearCopy", "M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2")
     }
 
+    /** A tick, for the "No warnings" line of a review. */
+    val Tick: ImageVector by lazy { outline("ClearTick", "M5 12.5l4.5 4.5L19 7.5") }
+
     /** A person, for an empty list of saved addresses. */
     val Person: ImageVector by lazy { outline("ClearPerson", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c.8-3.8 3.8-5.5 7.5-5.5s6.7 1.7 7.5 5.5") }
 }

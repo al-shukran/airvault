@@ -11,6 +11,7 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
+import app.lensly.app.lookalikeWarningText
 import app.lensly.ui.qr.ScanFrame
 import app.lensly.ui.settings.AddressBookField
 import app.lensly.ui.settings.AddressBookFormScreen
@@ -35,6 +36,9 @@ private val listEntries = listOf(
 
 /** The Address Book entry of the review's recipient, for the To row's Address Name and Address Label. */
 private val recipientEntry = AddressBookEntry("entry-recipient", SAMPLE_TO, "Exchange deposit", "Coinbase")
+
+/** A saved entry whose address has the same first and last 4 characters as [SAMPLE_TO], so an unsaved recipient looks like it. */
+private val lookalikeEntry = AddressBookEntry("entry-lookalike", "0x9f8f3b21c44d09ae7f1c55d2a8b6e4917d0579a2", "Exchange deposit", null)
 
 /** The device account of the review's recipient, for the To row's Internal Account cue. */
 private val recipientAccount = InternalAccount(displayName = "Savings", autoName = "Main wallet 1", label = "Cold storage")
@@ -160,6 +164,12 @@ class AddressBookScreenshotTest {
     @Test
     fun reviewToAddressBookEntry() = compose.snapshot("tx_review_to_book", beforeCapture = scrollReviewTo(recipientEntry.label.orEmpty())) {
         EvmReviewScreen(review = sampleNativeReview, notes = notesOfRecipient(AddressNotes(internal = null, entry = recipientEntry)))
+    }
+
+    // SIGN-5, the lookalike warning (#3514): an unsaved recipient that shares the ends of a saved entry.
+    @Test
+    fun reviewToLookalike() = compose.snapshot("tx_review_lookalike", beforeCapture = scrollReviewTo("Amount")) {
+        EvmReviewScreen(review = sampleNativeReview, notes = notesOfRecipient(AddressNotes(internal = null, entry = null, lookalike = lookalikeEntry)))
     }
 
     @Test
