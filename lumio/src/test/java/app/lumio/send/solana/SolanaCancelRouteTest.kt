@@ -170,7 +170,9 @@ class SolanaCancelRouteTest {
         val stored = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
         val stop = stored.last()
-        assertEquals(signature, stop.txid)
+        // Stored under the signature of its bytes, with the bytes, so Pending Send can send them again (#3422).
+        assertEquals(fr.acinq.bitcoin.Base58.encode(signOf(cancel.message)), stop.txid)
+        assertEquals(app.lensly.core.solana.SolanaTransaction.signed(listOf(signOf(cancel.message)), cancel.message).toHex(), stop.raw)
         assertEquals(stored.first().slot, stop.slot, "the cancel holds the send's nonce value")
         assertEquals(account.address, stop.recipient)
         assertEquals(BigInteger.ZERO, stop.amount)
@@ -313,7 +315,8 @@ class SolanaCancelRouteTest {
         assertEquals(1, broadcasts.get())
         val kept = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), kept.map { it.kind })
-        assertEquals(signature, kept.last().txid)
+        assertEquals(stored.send.signature, kept.last().txid)
+        assertEquals(stored.send.raw.toHex(), kept.last().raw)
         assertEquals(kept.first().slot, kept.last().slot, "the cancel holds the send's nonce value")
     }
 
@@ -387,6 +390,31 @@ class SolanaCancelRouteTest {
         compose.onNodeWithText("Cancel This Send").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { tries.get() == 1 && shown("Try Again") }
         assertNotNull(runBlocking { store.attempts(send.sendId) }.single().presignedCancel, "the stored cancel is kept")
+        compose.onNodeWithText("Try Again").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
+        assertEquals(2, tries.get())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /**
+     * #3422: a stored cancel whose broadcast had an unknown outcome may be on the network, so it is stored as the send's CANCEL attempt with its bytes,
+     * and Try Again of the same bytes keeps that one attempt.
+     */
+    @Test
+    fun aStoredCancelWithAnUnknownOutcomeIsStoredOnceWithItsBytes() {
+        val (stored, copy) = storedCancelOfStoredSend()
+        val tries = AtomicInteger()
+        storedFlow(stored, copy, network = {
+            if (tries.incrementAndGet() == 1) throw ProviderError.Transient(java.io.IOException("timeout"))
+            stored.send.signature
+        })
+        compose.onNodeWithText("Cancel This Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { tries.get() == 1 && shown("Try Again") }
+        val unknown = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), unknown.map { it.kind })
+        assertEquals(stored.send.signature, unknown.last().txid)
+        assertEquals(stored.send.raw.toHex(), unknown.last().raw)
         compose.onNodeWithText("Try Again").performClick()
 
         compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }

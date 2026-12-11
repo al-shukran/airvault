@@ -5,7 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -54,6 +54,7 @@ import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -104,6 +105,19 @@ class SolanaPendingSendRouteTest {
 
     /** True while the network holds no nonce account for the account: it was closed. */
     @Volatile private var nonceAccountGone = false
+
+    /** True while no provider knows any signature: `getSignatureStatuses` answers null for each. Else each is processed and pending. */
+    @Volatile private var unseen = false
+
+    /** True while `getSignatureStatuses` fails (HTTP 500), so no read says whether a provider sees a signature. */
+    @Volatile private var statusFails = false
+
+    /** True while `getAccountInfo` fails (HTTP 500), so the nonce account cannot be read. */
+    @Volatile private var accountReadFails = false
+
+    /** The transactions `sendTransaction` was sent, as base64, and the signature it answers with. */
+    private val sentAgain = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile private var sendAnswer = SEND_TXID
 
     /** The SOL send stored by [openVaultWithPendingSend] is a send of this token instead, when set. */
     private var sentToken: TxAsset? = null
@@ -263,13 +277,88 @@ class SolanaPendingSendRouteTest {
         compose.onAllNodesWithText("Show to Lensly").assertCountEquals(0)
     }
 
-    private class Opened(val gate: VaultGate, val walletId: String, val accountId: AccountId, val second: AccountId, val sendId: String)
+    /**
+     * #3422: no provider sees the send and the nonce account still holds its nonce, so it can still land. The page says so, offers Send Again, which
+     * sends the send's own stored bytes, unchanged, and keeps Cancel This Send.
+     */
+    @Test
+    fun aSendNoProviderSeesOffersSendAgainOfItsOwnBytes() {
+        unseen = true
+        val opened = openVaultWithPendingSend(withBytes = true)
+        showPending(opened)
+
+        awaitText("None of your providers sees this send now, and its nonce is still unused. Send Again sends the same signed transaction again.")
+        awaitText(EvmPendingSend.NOT_SEEN)
+        compose.onNodeWithText("Cancel This Send").assertExists()
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { sentAgain.isNotEmpty() }
+        assertEquals(listOf(Base64.getEncoder().encodeToString(opened.raw)), sentAgain)
+        compose.waitUntil(timeoutMillis = WAIT_MS) { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == app.lumio.SENT_AGAIN }
+    }
+
+    /** #3422: without the send's bytes the page still says no provider sees it, and offers no Send Again. */
+    @Test
+    fun aSendNoProviderSeesWithoutItsBytesOffersNoSendAgain() {
+        unseen = true
+        val opened = openVaultWithPendingSend()
+        showPending(opened)
+
+        awaitText("None of your providers sees this send now, and its nonce is still unused.")
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+    }
+
+    /** #3422: a status read that fails is no answer that a provider does not see the send: the page shows it pending, with no Send Again. */
+    @Test
+    fun aFailedStatusReadOffersNoSendAgain() {
+        statusFails = true
+        val opened = openVaultWithPendingSend(withBytes = true)
+        showPending(opened)
+
+        awaitText(SolanaPendingSend.UNTIL_USED)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText(EvmPendingSend.NOT_SEEN).assertCountEquals(0)
+    }
+
+    /** #3422: a nonce account that cannot be read gives no evidence that the nonce is unused, so no Send Again is offered. */
+    @Test
+    fun aNonceReadThatFailsOffersNoSendAgain() {
+        unseen = true
+        accountReadFails = true
+        val opened = openVaultWithPendingSend(withBytes = true)
+        showPending(opened)
+
+        awaitText(SolanaPendingSend.UNTIL_USED)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+    }
+
+    /** #3422: a send whose nonce has moved can no longer land, so no provider seeing it never offers Send Again. */
+    @Test
+    fun aSendWhoseNonceMovedIsNeverOfferedSendAgain() {
+        unseen = true
+        heldNonce = ByteArray(32) { 0x18 }
+        val opened = openVaultWithPendingSend(withBytes = true)
+        showPending(opened)
+
+        awaitText(SolanaPendingSend.NONCE_USED)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+    }
+
+    private class Opened(
+        val gate: VaultGate,
+        val walletId: String,
+        val accountId: AccountId,
+        val second: AccountId,
+        val sendId: String,
+        val raw: ByteArray? = null,
+    )
 
     /**
      * A vault paired with one wallet whose Solana account 0 holds a pending 1 SOL send at [sendNonce], stored as its first attempt, and its cancel at the
-     * same nonce when [cancelOut]. The wallet's Solana account 1 holds no send.
+     * same nonce when [cancelOut]. With [withBytes], the send is stored with its signed bytes, under their signature. The wallet's Solana account 1
+     * holds no send.
      */
-    private fun openVaultWithPendingSend(cancelOut: Boolean = false): Opened = runBlocking {
+    private fun openVaultWithPendingSend(cancelOut: Boolean = false, withBytes: Boolean = false): Opened = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertIs<CreateResult.Created>(vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
@@ -287,7 +376,11 @@ class SolanaPendingSendRouteTest {
         val send = SolanaSend.plan(SOLANA_DEVNET, account, ByteArray(32) { 0x21 }, 1_000_000_000L, BigInteger.valueOf(BALANCE), sendNonce, ByteArray(16) { 1 }, true)
         val store = checkNotNull(gate.sessionAttachment() as? LumioVault).attempts
         val token = sentToken
-        if (token == null) {
+        val raw = if (withBytes) app.lensly.core.solana.SolanaTransaction.signed(listOf(ByteArray(64) { 7 }), send.message) else null
+        if (raw != null) {
+            sendAnswer = Base58.encode(ByteArray(64) { 7 })
+            store.recordSolanaBroadcast(send, setup = false, txid = sendAnswer, shown = SolanaAssets.native, raw = raw)
+        } else if (token == null) {
             store.recordSolanaBroadcast(send, setup = false, txid = SEND_TXID, shown = SolanaAssets.native)
         } else {
             store.recordBroadcast(
@@ -301,7 +394,7 @@ class SolanaPendingSendRouteTest {
                 kind = AttemptKind.CANCEL, amount = BigInteger.ZERO, asset = null, recipient = send.senderAddress, feeDetail = AttemptFeeDetail.Solana(100_000L),
             )
         }
-        Opened(gate, wallet.id, first, second, send.sendId)
+        Opened(gate, wallet.id, first, second, send.sendId, raw)
     }
 
     private fun showPending(opened: Opened, account: AccountId = opened.accountId) = compose.setContent {
@@ -345,16 +438,25 @@ class SolanaPendingSendRouteTest {
     }
 
     /**
-     * Answers as a Solana RPC does: the account's balance; its nonce account, initialized with the account as authority and holding [heldNonce]; no status
-     * for any signature; and the nonce account's history from [nonceHistory].
+     * Answers as a Solana RPC does: the account's balance; its nonce account, initialized with the account as authority and holding [heldNonce]; a
+     * pending status for each signature, none while [unseen]; the signature [sendAnswer] for a sent transaction; and the nonce account's history from
+     * [nonceHistory].
      */
     private fun rpc(): Dispatcher = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val body = request.body?.utf8().orEmpty()
             return when {
                 body.contains("\"getBalance\"") -> answer("""{"context":{"slot":1},"value":$BALANCE}""")
+                body.contains("\"getAccountInfo\"") && accountReadFails -> MockResponse.Builder().code(500).build()
                 body.contains("\"getAccountInfo\"") -> answer("""{"context":{"slot":1},"value":${if (nonceAccountGone) "null" else nonceAccountValue()}}""")
-                body.contains("\"getSignatureStatuses\"") -> answer("""{"context":{"slot":1},"value":[null]}""")
+                body.contains("\"getSignatureStatuses\"") && statusFails -> MockResponse.Builder().code(500).build()
+                body.contains("\"getSignatureStatuses\"") && unseen -> answer("""{"context":{"slot":1},"value":[null]}""")
+                body.contains("\"getSignatureStatuses\"") ->
+                    answer("""{"context":{"slot":1},"value":[{"slot":1,"confirmations":0,"err":null,"confirmationStatus":"processed"}]}""")
+                body.contains("\"sendTransaction\"") -> {
+                    sentAgain += Regex("\"params\":\\[\"([A-Za-z0-9+/=]+)\"").find(body)?.groupValues?.get(1).orEmpty()
+                    answer("\"$sendAnswer\"")
+                }
                 body.contains("\"getSignaturesForAddress\"") -> answer(
                     nonceHistory.joinToString(",", "[", "]") { (signature, _) ->
                         """{"signature":"$signature","slot":$SLOT,"err":null,"blockTime":1700000000}"""

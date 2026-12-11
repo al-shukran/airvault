@@ -170,14 +170,16 @@ class BtcCancelRouteTest {
     fun aSentCancelIsStoredAsTheSendsCancelOverTheSameCoins() {
         val (cancel, attempts) = cancelOfStoredSend()
         val broadcasts = AtomicInteger()
-        sendCancel(cancel, attempts, broadcasts, network = { cancelTxid })
+        sendCancel(cancel, attempts, broadcasts, network = { cancel.tx.txid.toString() })
 
         compose.waitUntil(timeoutMillis = 10_000) { shown("Your Cancel Is on Its Way") }
         assertEquals(1, broadcasts.get())
         val stored = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
         val stop = stored.last()
-        assertEquals(cancelTxid, stop.txid)
+        // Stored under the ID of its bytes, with the bytes, so Pending Send can send them again (#3422).
+        assertEquals(cancel.tx.txid.toString(), stop.txid)
+        assertEquals(Transaction.write(cancel.tx).toHex(), stop.raw)
         assertEquals(stored.first().slot, stop.slot, "the cancel spends the send's coins, in its order")
         assertEquals(watch.changeAddress(1), stop.recipient)
         assertEquals(cancel.feeSats, stop.plannedFee.toLong())
@@ -314,6 +316,56 @@ class BtcCancelRouteTest {
         compose.onNodeWithText("Show This Cancel to Lensly").assertExists()
     }
 
+    /**
+     * #3422: a cancel whose broadcast had an unknown outcome may be on the network, so it is stored as the send's CANCEL attempt with its bytes, and a
+     * later cancel pays above it. Try Again of the same bytes then keeps that one attempt. A refusal stores nothing.
+     */
+    @Test
+    fun aCancelWithAnUnknownOutcomeIsStoredOnceWithItsBytes() {
+        val (cancel, _) = cancelOfStoredSend()
+        val tries = AtomicInteger()
+        val machine = btcCancelMachine(Unit, cancel, Transaction.write(cancel.tx), {
+            if (tries.incrementAndGet() == 1) throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.Transient(java.io.IOException("timeout")))
+            cancel.tx.txid.toString()
+        }, { false }, store)
+
+        runBlocking { machine.submit() }
+        val unknown = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), unknown.map { it.kind })
+        assertEquals(cancel.tx.txid.toString(), unknown.last().txid)
+        assertEquals(Transaction.write(cancel.tx).toHex(), unknown.last().raw)
+
+        runBlocking { machine.submit() }
+        assertEquals(2, tries.get())
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    @Test
+    fun aCancelTheServerRefusedIsNotStored() {
+        val (cancel, _) = cancelOfStoredSend()
+        val machine = btcCancelMachine(Unit, cancel, Transaction.write(cancel.tx), {
+            throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.BroadcastRefused())
+        }, { false }, store)
+
+        runBlocking { machine.submit() }
+        assertEquals(listOf(AttemptKind.SEND), runBlocking { store.attempts(send.sendId) }.map { it.kind })
+    }
+
+    /** #3422: the cancel Lensly signed with the send is stored with its bytes after an unknown outcome too. */
+    @Test
+    fun aStoredCancelWithAnUnknownOutcomeIsStoredWithItsBytes() {
+        val (signed, _, _) = storedCancelOfStoredSend()
+        val machine = btcStoredCancelMachine(signed, {
+            throw BtcReadException(BtcReadStep.BROADCAST, ProviderError.Unreadable("The server's answer is not a transaction id."))
+        }, { false }, store)
+
+        runBlocking { machine.submit() }
+        val stored = runBlocking { store.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+        assertEquals(signed.tx.txid.toString(), stored.last().txid)
+        assertEquals(Transaction.write(signed.tx).toHex(), stored.last().raw)
+    }
+
     /** The send stored as its first attempt with [signed], the cancel Lensly signed with it (#2806), and the review's words for that cancel. */
     private fun storedCancelOfStoredSend(): Triple<BtcSignedCancel, List<SendAttempt>, app.lumio.ui.send.BtcCancelCopy> {
         val plan = checkNotNull(BtcCancel.presigned(send, 0, 11.0, signsCancel = true))
@@ -357,7 +409,7 @@ class BtcCancelRouteTest {
     fun cancelThisSendSendsTheStoredCancelAtOnce() {
         val (signed, attempts, copy) = storedCancelOfStoredSend()
         val broadcasts = AtomicInteger()
-        storedFlow(signed, attempts, copy, network = { broadcasts.incrementAndGet(); cancelTxid })
+        storedFlow(signed, attempts, copy, network = { broadcasts.incrementAndGet(); signed.tx.txid.toString() })
 
         compose.onNodeWithText("Lensly signed this cancel with your send at", substring = true).assertExists()
         compose.onNodeWithText("Set at", substring = true).assertExists()
@@ -369,7 +421,8 @@ class BtcCancelRouteTest {
         assertEquals(1, broadcasts.get())
         val stored = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
-        assertEquals(cancelTxid, stored.last().txid)
+        assertEquals(signed.tx.txid.toString(), stored.last().txid)
+        assertEquals(Transaction.write(signed.tx).toHex(), stored.last().raw)
         assertEquals(signed.plan.feeSats, stored.last().plannedFee.toLong())
     }
 

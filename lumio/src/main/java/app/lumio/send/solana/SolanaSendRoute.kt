@@ -71,6 +71,7 @@ import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxStore
 import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -548,8 +549,8 @@ internal fun SolanaSendRoute(
                             withContext(io) {
                                 // A setup whose blockhash has run out is not sent: the owner is told so, and the setup is started again.
                                 current.plan.window?.let { SolanaSend.requireUnexpired(scheduler, network, it) }
-                                SolanaSend.broadcast(scheduler, signedSend).also { txid ->
-                                    attempts.recordSolanaBroadcast(current.plan, current.setup, txid, selected, presigned = cancel)
+                                attempts.recordingSolanaBroadcast(signedSend.value, current.setup, selected, presigned = cancel) {
+                                    SolanaSend.broadcast(scheduler, signedSend)
                                 }
                             }
                         },
@@ -1214,11 +1215,30 @@ internal fun pendingNonceLine(attempt: SendAttempt, notes: AddressNotes?, zone: 
 private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /**
+ * Sends [sent], a signed Solana transaction, with [broadcast], and stores it as [recordSolanaBroadcast] does, with its bytes, once the network took it or
+ * may hold it after an unknown outcome, as an EVM send is stored ([EvmOwnPending.recordingBroadcast], #3422): a later cancel or replacement then pays more
+ * than it, and Pending Send can send it again. A refusal stores nothing.
+ */
+internal suspend fun TxAttemptStore.recordingSolanaBroadcast(
+    sent: SolanaSignedSend,
+    setup: Boolean,
+    shown: SolanaSendAsset,
+    cancel: Boolean = false,
+    presigned: SolanaSignedCancel? = null,
+    broadcast: suspend () -> String,
+): String = EvmOwnPending.recordingBroadcast(
+    record = { recordSolanaBroadcast(sent.plan, setup, sent.signature, shown, cancel, presigned, sent.raw) },
+    broadcast = broadcast,
+)
+
+/**
  * Stores the broadcast of a Solana transaction. A one-time setup creates the nonce account and is not a send, so it stores no attempt. A send's slot is
  * its durable nonce value, which its plan carries as the blockhash. A send that names the nonce value of another send's pending attempt takes that send's
  * place, so it is stored as that send's next attempt, of the kind REPLACE. A token send's asset is the token, by its mint, named as [shown] names it, or by
  * its mint when [shown] is another coin; a SOL send's asset is SOL. A cancel ([cancel] true, #2805) is planned under its send's ID and stored as its next
- * attempt, of the kind CANCEL. [presigned], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806).
+ * attempt, of the kind CANCEL. [presigned], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806). [raw], the signed
+ * bytes of the attempt, is kept so Pending Send can send them again once no provider holds them (#3422). A send that already holds an attempt of [txid]
+ * (a retry of the same bytes after an unknown outcome) keeps that one.
  */
 internal suspend fun TxAttemptStore.recordSolanaBroadcast(
     plan: SolanaSendPlan,
@@ -1227,6 +1247,7 @@ internal suspend fun TxAttemptStore.recordSolanaBroadcast(
     shown: SolanaSendAsset,
     cancel: Boolean = false,
     presigned: SolanaSignedCancel? = null,
+    raw: ByteArray? = null,
 ) {
     if (setup) return
     afterBroadcast {
@@ -1239,6 +1260,7 @@ internal suspend fun TxAttemptStore.recordSolanaBroadcast(
         }
         val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
         val replaced = if (cancel) null else reusedNonceAttempt(attemptsOf(plan.senderAddress).filter { it.sendId != plan.sendId }, plan.blockhash)?.sendId
+        if (attempts(replaced ?: plan.sendId).any { it.txid == txid }) return@afterBroadcast
         recordBroadcast(
             replaced ?: plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
             kind = when {
@@ -1247,7 +1269,7 @@ internal suspend fun TxAttemptStore.recordSolanaBroadcast(
                 else -> AttemptKind.SEND
             },
             amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
-            presignedCancel = presigned?.let(SolanaCancel::presignedCancelOf),
+            presignedCancel = presigned?.let(SolanaCancel::presignedCancelOf), raw = raw,
         )
     }
 }

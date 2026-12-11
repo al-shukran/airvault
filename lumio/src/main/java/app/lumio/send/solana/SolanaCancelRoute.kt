@@ -300,8 +300,8 @@ internal fun SolanaCancelFlow(
                         signed = paired,
                         broadcast = { signed ->
                             withContext(Dispatchers.IO) {
-                                val txid = try {
-                                    broadcast(signed)
+                                try {
+                                    attempts.recordingSolanaBroadcast(signed.value, setup = false, shown = SolanaAssets.native, cancel = true) { broadcast(signed) }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -310,7 +310,6 @@ internal fun SolanaCancelFlow(
                                     if (SolanaCancel.nodeRefused(e, mayHaveLeft)) attempts.keepRefusedCancel(scanning.cancel.sendId, signed.value.raw)
                                     throw e
                                 }
-                                txid.also { attempts.recordSolanaBroadcast(scanning.cancel, setup = false, txid = it, shown = SolanaAssets.native, cancel = true) }
                             }
                         },
                         describe = SolanaCancel::failure,
@@ -323,7 +322,7 @@ internal fun SolanaCancelFlow(
     }
 
     /**
-     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. The node's own refusal of these bytes
+     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it or may hold it (#3422). The node's own refusal of these bytes
      * ([SolanaCancel.nodeRefused]) drops them from the send's attempt, so Cancel never offers them again.
      */
     fun sendStored(kept: SolanaSignedCancel, copy: SolanaCancelCopy) {
@@ -332,8 +331,8 @@ internal fun SolanaCancelFlow(
             signed = kept,
             broadcast = { now: SolanaSignedCancel ->
                 withContext(Dispatchers.IO) {
-                    val txid = try {
-                        broadcastStored(now)
+                    try {
+                        attempts.recordingSolanaBroadcast(now.send, setup = false, shown = SolanaAssets.native, cancel = true) { broadcastStored(now) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -341,7 +340,6 @@ internal fun SolanaCancelFlow(
                         if (SolanaCancel.nodeRefused(e, mayHaveLeft)) attempts.dropStoredCancel(now.send.plan.sendId)
                         throw e
                     }
-                    txid.also { attempts.recordSolanaBroadcast(now.send.plan, setup = false, txid = it, shown = SolanaAssets.native, cancel = true) }
                 }
             },
             describe = SolanaCancel::storedFailure,

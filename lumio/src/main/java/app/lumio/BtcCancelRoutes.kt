@@ -483,7 +483,8 @@ internal fun BtcCancelFlow(
 /**
  * The submission of the signed cancel [signed] of [cancel], whose signed bytes are [raw]: one broadcast through [broadcast], at once, which, when the
  * server refuses it, reads whether an attempt of the send confirmed meanwhile ([BtcCancel.broadcast]). Once the network takes it, it is stored in
- * [attempts] as the send's next attempt, of kind CANCEL. The node's own refusal ([BtcCancel.refusedByNode]) keeps [raw] with the send, so no cancel
+ * [attempts] as the send's next attempt, of kind CANCEL, with [raw]; so is a cancel whose broadcast had an unknown outcome, which the network may hold
+ * (#3422). The node's own refusal ([BtcCancel.refusedByNode]) keeps [raw] with the send, so no cancel
  * planned again is those bytes (#3294). A failure reads as [BtcCancel.failure] says.
  */
 internal fun <S> btcCancelMachine(
@@ -499,8 +500,8 @@ internal fun <S> btcCancelMachine(
         signed = signed,
         broadcast = { now ->
             withContext(Dispatchers.IO) {
-                val txid = try {
-                    BtcCancel.broadcast(sendConfirmed) { broadcast(now) }
+                try {
+                    attempts.recordingBtcBroadcast(cancel, Transaction.read(raw), AttemptKind.CANCEL) { BtcCancel.broadcast(sendConfirmed) { broadcast(now) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -508,7 +509,6 @@ internal fun <S> btcCancelMachine(
                     if (BtcCancel.refusedByNode(e, mayHaveLeft)) attempts.keepRefusedCancel(cancel.sendId, raw)
                     throw e
                 }
-                txid.also { attempts.recordBtcBroadcast(cancel, it, AttemptKind.CANCEL) }
             }
         },
         describe = BtcCancel::failure,
@@ -531,8 +531,8 @@ internal fun btcStoredCancelMachine(
         signed = stored,
         broadcast = { now ->
             withContext(Dispatchers.IO) {
-                val txid = try {
-                    BtcCancel.broadcast(sendConfirmed) { broadcast(now) }
+                try {
+                    attempts.recordingBtcBroadcast(now.plan, now.tx, AttemptKind.CANCEL) { BtcCancel.broadcast(sendConfirmed) { broadcast(now) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -540,7 +540,6 @@ internal fun btcStoredCancelMachine(
                     if (!BtcCancel.storedFailure(e, mayHaveLeft).retryable) attempts.dropStoredCancel(now.plan.sendId)
                     throw e
                 }
-                txid.also { attempts.recordBtcBroadcast(now.plan, it, AttemptKind.CANCEL) }
             }
         },
         describe = BtcCancel::storedFailure,

@@ -30,7 +30,10 @@ import app.lensly.app.withAddressLikeReason
 import app.lensly.app.plainName
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
+import app.lumio.data.provider.Broadcast
+import app.lumio.data.provider.Request
 import app.lumio.data.sched.Priority
+import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SendAttempt
@@ -173,20 +176,7 @@ internal fun PendingSendRoute(
         }
     }
     val vault = remember(session) { (gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session } }
-    val scope = rememberCoroutineScope()
-    var sendingAgain by remember { mutableStateOf(false) }
-
-    /** Sends [raw] again through every enabled provider (#3379), then reads the page again; a toast says when no provider took it. */
-    fun sendAgain(chain: EvmChain, raw: ByteArray) {
-        if (sendingAgain) return
-        sendingAgain = true
-        scope.launch {
-            val took = withContext(Dispatchers.IO) { sentAgain(reads, chain, raw) }
-            sendingAgain = false
-            Toast.makeText(context, if (took) SENT_AGAIN else SEND_AGAIN_FAILED, Toast.LENGTH_SHORT).show()
-            reading++
-        }
-    }
+    val sendAgain = rememberSendAgain { reading++ }
     FollowAttempts(app, vault, (load as? PendingLoad.Ready)?.takeIf { it.view.outcome == null && it.nonce != null }, reads, historyRefresh) { reading++ }
     fun openExplorer(url: String) {
         try {
@@ -221,7 +211,7 @@ internal fun PendingSendRoute(
         is PendingLoad.Ready -> PendingSendPage(
             view = now.view,
             onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId)) },
-            onSendAgain = now.again?.let { raw -> { sendAgain(now.chain, raw) } },
+            onSendAgain = now.again?.let { raw -> { sendAgain { sentAgain(reads, now.chain, raw) } } },
             onReplace = { navController.navigate(LumioRoute.replace(walletId, account, chainId, sendId)) },
             onExplorer = if (EvmSend.explorerLink(now.chain, now.view.attempts.first().txid) != null) {
                 { hash -> EvmSend.explorerLink(now.chain, hash)?.let(::openExplorer) }
@@ -376,6 +366,61 @@ internal suspend fun sentAgain(reads: EvmReads, chain: EvmChain, raw: ByteArray)
         throw e
     } catch (e: Exception) {
         false
+    }
+}
+
+/**
+ * Whether no provider knows any of [txids] now (#3379, #3422): for each, every provider the router offers for [request] ([Scheduler.runOnEach])
+ * answered that it does not know it ([unknown]). A read that failed on any provider is no such answer, so the result is then false, as it is with no
+ * provider to ask or no transaction.
+ */
+internal suspend fun <T> noProviderKnows(scheduler: Scheduler, txids: List<String>, request: (String) -> Request<T>, unknown: (Result<T>) -> Boolean): Boolean {
+    if (txids.isEmpty()) return false
+    return txids.all { txid ->
+        val answers = try {
+            scheduler.runOnEach(request(txid), Priority.FOREGROUND)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return false
+        }
+        answers.isNotEmpty() && answers.all(unknown)
+    }
+}
+
+/**
+ * Sends the signed transaction [raw] again through every provider the router offers on [net] ([Scheduler.runOnEach], #3422): true when one of them
+ * reported its ID, [txidOf] it, so it took the transaction. Each provider is asked once; a failure of one does not stop the others. Bytes whose ID
+ * cannot be read are not sent.
+ */
+internal suspend fun sentAgainOnEach(scheduler: Scheduler, net: NetworkId, raw: ByteArray, txidOf: (ByteArray) -> String): Boolean = try {
+    val txid = txidOf(raw)
+    scheduler.runOnEach(Broadcast(net, raw), Priority.FOREGROUND).any { it.getOrNull() == txid }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
+}
+
+/**
+ * Send Again of a Pending Send page (#3379, #3422): the returned function runs one send, [send], at a time, says in a toast whether a provider took the
+ * transaction, then calls [onSent], which reads the page again.
+ */
+@Composable
+internal fun rememberSendAgain(onSent: () -> Unit): (send: suspend () -> Boolean) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sending by remember { mutableStateOf(false) }
+    return { send ->
+        if (!sending) {
+            sending = true
+            scope.launch {
+                val took = withContext(Dispatchers.IO) { send() }
+                sending = false
+                Toast.makeText(context, if (took) SENT_AGAIN else SEND_AGAIN_FAILED, Toast.LENGTH_SHORT).show()
+                onSent()
+            }
+        }
     }
 }
 

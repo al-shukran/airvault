@@ -37,8 +37,10 @@ object SolanaPendingSend {
 
     /**
      * Pending Send of the Solana send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName]. [recipientName] and
-     * [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to. Throws IllegalArgumentException when
-     * the attempts are not one Solana send's, at one nonce value, whose first attempt holds what the screen shows.
+     * [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to. [gone] is true when no provider sees
+     * any attempt and the nonce account still holds their nonce (#3422), and [sendAgain] when the newest attempt's signed bytes are held, so Send Again can
+     * send them. Throws IllegalArgumentException when the attempts are not one Solana send's, at one nonce value, whose first attempt holds what the
+     * screen shows.
      */
     fun viewOf(
         attempts: List<SendAttempt>,
@@ -48,6 +50,8 @@ object SolanaPendingSend {
         nowMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
+        gone: Boolean = false,
+        sendAgain: Boolean = false,
     ): PendingSendView {
         val (amount, recipient) = sendOf(attempts, hidden)
         val send = attempts.first()
@@ -59,6 +63,7 @@ object SolanaPendingSend {
             else -> "Not confirmed · sent ${clockOf(send.sentAtMs, zone)}, ${EvmPendingSend.ageOf(nowMs - send.sentAtMs)}"
         }
         val note = when {
+            gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, attempts.size.takeIf { sendAgain }))
             cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, amount, ownName))
             several -> PendingNote(PendingNoteMark.CLOCK, NO_EXPIRY_SEVERAL)
             else -> PendingNote(PendingNoteMark.CLOCK, NO_EXPIRY)
@@ -70,7 +75,7 @@ object SolanaPendingSend {
                 fee = feeLine(attempt),
                 sent = clockOf(attempt.sentAtMs, zone),
                 txid = attempt.txid,
-                line = UNTIL_USED,
+                line = if (gone) EvmPendingSend.NOT_SEEN else UNTIL_USED,
                 tag = EvmPendingSend.PENDING,
             )
         }
@@ -83,7 +88,27 @@ object SolanaPendingSend {
             note = note,
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
+            gone = gone,
         )
+    }
+
+    /**
+     * The note of a send whose [count] attempts no provider sees now, with the nonce account still holding their nonce (#3422; the words of the EVM note,
+     * #3379, with the nonce that takes no number), and what Send Again sends: the attempt numbered [again], the send's newest, or nothing when its bytes
+     * are not held.
+     */
+    private fun goneNote(count: Int, again: Int?): String {
+        val seen = if (count == 1) {
+            "None of your providers sees this send now, and its nonce is still unused."
+        } else {
+            "None of your providers sees any of the $count attempts now, and the nonce is still unused."
+        }
+        val send = when {
+            again == null -> ""
+            count == 1 -> " Send Again sends the same signed transaction again."
+            else -> " Send Again sends attempt $again again."
+        }
+        return seen + send
     }
 
     /**
