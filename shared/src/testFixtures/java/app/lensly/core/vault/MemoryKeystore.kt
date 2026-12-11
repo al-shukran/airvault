@@ -153,13 +153,17 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
     }
 
     override fun deleteAll() {
+        deleteAllButPendingPhotoKey()
+        pendingPhoto = null
+    }
+
+    override fun deleteAllButPendingPhotoKey() {
         if (failDeleteAll) throw VaultException("The Keystore refused to delete the keys.")
         hardware = null
         slotKey = null
         headerKey = null
         failureMacs.clear()
         folderKeys.clear()
-        pendingPhoto = null
     }
 
     override fun securityLevel(key: SecretKey): Int = TRUSTED_ENVIRONMENT

@@ -282,7 +282,11 @@ class Vault constructor(
      * The private half of the photo key pair of photos taken before the first setup, or null. It only reads: a pair that cannot be verified,
      * as after a Keystore error, stays on disk with its photos (see [PendingPhotoKey.readWithoutErasing]). The caller zeroes the result.
      */
-    fun readPendingPhotoKey(): ByteArray? = PendingPhotoKey.readWithoutErasing(layout, keys)
+    fun readPendingPhotoKey(): ByteArray? = try {
+        PendingPhotoKey.readWithoutErasing(layout, keys)
+    } catch (e: VaultException) {
+        null
+    }
 
     fun refusal(appName: String): String? = if (backupAllowed) BackupExclusion.refusal(appName) else null
 
@@ -573,6 +577,7 @@ class Vault constructor(
     fun failureCountForTesting(): Int = failureStore().load(clock).failures
 
     private suspend fun createLocked(password: CharArray): CreateResult {
+        var pendingKey: ByteArray? = null
         try {
             if (backupAllowed) return CreateResult.BackupAllowed
             val policy = PasswordPolicy.check(password)
@@ -588,13 +593,14 @@ class Vault constructor(
                 isEmulator = deviceIsEmulator(),
             )
             if (verdict == KeystoreVerdict.Refused) {
-                // Nothing else has been written yet, so the keys just made are removed and no vault is created.
-                keystoreOrNull { keys.deleteAll() }
+                // Nothing else has been written yet, so the keys just made are removed and no vault is created. The pending photo key
+                // stays: it opens the photos taken before setup.
+                keystoreOrNull { keys.deleteAllButPendingPhotoKey() }
                 return CreateResult.DeviceUnsupported
             }
             // Every guess runs through the slot key, and the header is MACed under the header key, so no vault is made without both.
             if (keystoreOrNull { keys.createSlotKey() } == null || keystoreOrNull { keys.createHeaderKey() } == null) {
-                keystoreOrNull { keys.deleteAll() }
+                keystoreOrNull { keys.deleteAllButPendingPhotoKey() }
                 return CreateResult.DeviceUnsupported
             }
 
@@ -616,8 +622,9 @@ class Vault constructor(
                     try {
                         if (!createFailureState(VaultKeyFile.digestOf(keyFile))) {
                             // The hardware key was made a moment ago, and the directory may hold the first Delay State copies.
-                            // Both go, so a refused creation leaves nothing behind. The directory is removed in the finally below.
-                            keystoreOrNull { keys.deleteAll() }
+                            // Both go, so a refused creation leaves nothing behind but the pending photo key. The directory is removed in
+                            // the finally below.
+                            keystoreOrNull { keys.deleteAllButPendingPhotoKey() }
                             return CreateResult.DeviceUnsupported
                         }
                         writeAtomically(layout.vaultKey, keyFile)
@@ -639,6 +646,23 @@ class Vault constructor(
                             keySecurityLevel = securityLevel,
                         )
                         writeAtomically(layout.header, header.encodeFile { input -> headerMacOf(input) })
+                        // With vault files on disk no shot makes a pending pair (see VaultLayout.isBeforeSetup), so this read sees the last
+                        // one. A Keystore error that may pass undoes the create and erases nothing, so the create can be retried.
+                        pendingKey = try {
+                            PendingPhotoKey.readWithoutErasing(layout, keys)
+                        } catch (e: VaultException) {
+                            return CreateResult.DeviceUnsupported
+                        }
+                        // The pair becomes this vault's photo key before the commit, so a store that fails undoes the create and the
+                        // photos taken before setup stay with their pair.
+                        pendingKey?.let { privateKey ->
+                            val session = VaultSession(layout, keys, vaultKey.copyOf())
+                            try {
+                                session.putVaultRecord(VaultRecordNames.PHOTO_KEY, privateKey)
+                            } finally {
+                                session.close()
+                            }
+                        }
                         committed = true
                     } finally {
                         if (!committed) {
@@ -663,7 +687,7 @@ class Vault constructor(
                         )
                         try {
                             // A photo key pair made before the first setup becomes this vault's own, so those photos open through it.
-                            session.adoptPendingPhotoKey()
+                            session.adoptPendingPhotoKey(stored = pendingKey != null)
                             session.ensurePhotoKey()
                         } finally {
                             session.close()
@@ -679,6 +703,7 @@ class Vault constructor(
                 Arrays.fill(vaultKey, 0)
             }
         } finally {
+            pendingKey?.fill(0)
             Arrays.fill(password, '\u0000')
         }
     }

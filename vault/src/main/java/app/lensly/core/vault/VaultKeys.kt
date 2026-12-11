@@ -46,6 +46,9 @@ interface VaultKeys : KeystoreBackend {
     /** Removes every key the vault uses on this device. Registry keys are not vault keys, and it leaves them. */
     fun deleteAll()
 
+    /** Removes every key the vault uses but the pending photo key, which opens the photos taken before the first setup. For a failed create. */
+    fun deleteAllButPendingPhotoKey()
+
     /**
      * Deletes the key that seals the Vault Key for biometric unlock, in both forms (the current one and Lumio 1.1.0's), if there is one. A
      * backend without one has nothing to delete.
@@ -119,6 +122,8 @@ class AndroidKeystoreBackend(
     override fun deletePendingPhotoKey() = VaultKeystore.deletePendingPhotoKey()
 
     override fun deleteAll() = VaultKeystore.deleteAll()
+
+    override fun deleteAllButPendingPhotoKey() = VaultKeystore.deleteAll(keepPendingPhotoKey = true)
 
     override fun deleteBiometricKey() = VaultKeystore.deleteBiometricKey()
 

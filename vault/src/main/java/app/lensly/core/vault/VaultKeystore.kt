@@ -313,13 +313,15 @@ object VaultKeystore {
         .mapNotNull { it.removePrefix("$FAILURE_MAC_PREFIX.").toLongOrNull() }
 
     /**
-     * Removes every key the vault uses on this device. Each one is tried even after another is refused, and the first refusal is rethrown
-     * at the end, so the erase still sees that it failed. A Keystore error becomes a [VaultException].
+     * Removes every key the vault uses on this device, but the pending photo key when [keepPendingPhotoKey]. Each one is tried even after
+     * another is refused, and the first refusal is rethrown at the end, so the erase still sees that it failed. A Keystore error becomes a
+     * [VaultException].
      */
-    fun deleteAll() {
+    fun deleteAll(keepPendingPhotoKey: Boolean = false) {
         keystoreCall {
             val store = keyStore()
-            val vaultAliases = Collections.list(store.aliases()).filter { isVaultAlias(it) }
+            val vaultAliases = Collections.list(store.aliases())
+                .filter { isVaultAlias(it) && !(keepPendingPhotoKey && it == PENDING_PHOTO_ALIAS) }
             forEachKeepingFirstFailure(vaultAliases) { store.deleteEntry(it) }
         }
     }
