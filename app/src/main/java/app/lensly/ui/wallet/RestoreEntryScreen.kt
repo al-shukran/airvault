@@ -5,13 +5,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.ui.components.BannerTone
@@ -163,29 +170,32 @@ fun RestoreEntryScreen(
                 )
             }
             Spacer(Modifier.height(LenslySpacing.sm))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SLOT_GAP),
-            ) {
-                (0 until count).chunked(SLOTS_PER_ROW).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SLOT_GAP),
-                    ) {
-                        row.forEach { index ->
-                            WordSlot(
-                                index = index,
-                                state = state,
-                                onEdit = { edited ->
-                                    focused = true
-                                    onEditWord(edited)
-                                },
-                                reveal = activeSlot,
-                                modifier = Modifier.weight(1f),
-                            )
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // Two tiles to a row, or one when the widest BIP39 word would not fit half the width at this text size (#3524).
+                val perRow = slotsPerRow(maxWidth)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(SLOT_GAP),
+                ) {
+                    (0 until count).chunked(perRow).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SLOT_GAP),
+                        ) {
+                            row.forEach { index ->
+                                WordSlot(
+                                    index = index,
+                                    state = state,
+                                    onEdit = { edited ->
+                                        focused = true
+                                        onEditWord(edited)
+                                    },
+                                    reveal = activeSlot,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -274,7 +284,7 @@ private fun WordSlot(
     Box(
         modifier = modifier
             .then(if (active) Modifier.bringIntoViewRequester(reveal) else Modifier)
-            .height(SLOT_HEIGHT)
+            .heightIn(min = SLOT_HEIGHT)
             .clip(shape)
             .background(if (filled) colors.surfaceVariant else Color.Transparent, shape)
             .border(1.dp, if (active) MaterialTheme.colorScheme.onSurface else colors.outline, shape)
@@ -290,7 +300,7 @@ private fun WordSlot(
             modifier = if (filled) Modifier.hiddenFromAccessibility(label) else Modifier,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.width(SLOT_NUMBER_WIDTH)) {
+            Box(modifier = Modifier.widthIn(min = SLOT_NUMBER_WIDTH)) {
                 Text(
                     text = "%02d".format(index + 1),
                     style = MaterialTheme.typography.labelSmall,
@@ -309,4 +319,23 @@ private fun WordSlot(
     }
 }
 
+/** The number column of a word tile. It grows past this width when large text needs more, so "24" stays on one line (#3524). */
 private val SLOT_NUMBER_WIDTH = 20.dp
+
+/**
+ * How many word tiles fit a row of [width]: [SLOTS_PER_ROW], or one when the widest word of the BIP39 list, in capitals, would not fit
+ * a tile of that row. The widest word is measured once for each text size.
+ */
+@Composable
+private fun slotsPerRow(width: Dp): Int {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val style = MaterialTheme.typography.titleSmall
+    val numberStyle = MaterialTheme.typography.labelSmall
+    val density = LocalDensity.current
+    val tile = remember(measurer, style, numberStyle, density) {
+        val word = Bip39Wordlist.words.maxOf { measurer.measure(it.uppercase(), style, maxLines = 1, softWrap = false).size.width }
+        val number = measurer.measure("24", numberStyle, maxLines = 1, softWrap = false).size.width
+        with(density) { word.toDp() + maxOf(SLOT_NUMBER_WIDTH, number.toDp()) } + LenslySpacing.xs * 2 + 2.dp
+    }
+    return if (tile * SLOTS_PER_ROW + SLOT_GAP * (SLOTS_PER_ROW - 1) <= width) SLOTS_PER_ROW else 1
+}

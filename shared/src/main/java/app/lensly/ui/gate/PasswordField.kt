@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,7 +100,8 @@ fun GateStatusLine(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(STATUS_HEIGHT),
+            // A line that wraps at large text grows the row instead of losing its last words (#3524).
+            .heightIn(min = STATUS_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (working) {

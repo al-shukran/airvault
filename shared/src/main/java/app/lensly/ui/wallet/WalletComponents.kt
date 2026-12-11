@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.labelCase
@@ -91,7 +93,8 @@ fun WalletPill(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .height(height)
+            // A label too wide for one line wraps onto a second, and the pill grows to hold it (#3524).
+            .heightIn(min = height)
             // Disabled dimming is the alpha below, so press feedback never dims a second time.
             .pressFeedback(interaction, enabled = true)
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
@@ -109,15 +112,13 @@ fun WalletPill(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = horizontal),
+            .padding(horizontal = horizontal, vertical = LenslySpacing.xs),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = labelCase(text),
             style = textStyle,
             color = labelColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
