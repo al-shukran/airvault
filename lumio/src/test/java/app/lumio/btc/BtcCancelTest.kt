@@ -35,6 +35,7 @@ import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -140,6 +141,38 @@ class BtcCancelTest {
         assertFailsWith<IllegalArgumentException> { BtcCancel.plan(watch, confirmed, listOf(attempt()), 22.0) }
         // Coins held by a transaction that no attempt matches are not the send's.
         assertFailsWith<IllegalArgumentException> { BtcCancel.plan(watch, spendable, listOf(attempt(txid = "c".repeat(64))), 22.0) }
+    }
+
+    /**
+     * #3457: a send no unconfirmed transaction holds (it left every pool) can still confirm while its coins are unspent. Its cancel spends every coin of
+     * every attempt, the newest attempt's first, as the account's unspent coins, back to a change address of the account, above every attempt's fee.
+     * A coin that is spent, or that another transaction holds, or an attempt that holds no coins, builds no cancel.
+     */
+    @Test
+    fun aSendThatLeftThePoolIsCancelledFromItsUnspentCoins() {
+        val third = coin(5_000_000, 3, 4)
+        val send = attempt(inputs = listOf(first, second), txid = "a".repeat(64))
+        val replace = attempt(inputs = listOf(second, third), feeSats = 2_090, kind = AttemptKind.REPLACE, index = 1, sentAtMs = 10L)
+        val attempts = listOf(send, replace)
+        val unspent = BtcSpendable(listOf(free, first, second, third), nextChangeIndex = 3)
+
+        val cancel = BtcCancel.plan(watch, unspent, attempts, 1.0)
+        assertEquals(listOf(second, third, first).map(::outpointOf), cancel.tx.txIn.map { "${it.outPoint.txid}:${it.outPoint.index}" })
+        assertEquals(watch.changeAddress(3), cancel.recipient)
+        assertEquals(80_000_000L - cancel.feeSats, cancel.amountSats, "the coins' total less the fee")
+        assertTrue(cancel.feeSats >= ReplacementFee.bitcoinMinimumFee(attempts, cancel.vsize), "above every attempt's fee")
+        assertEquals(replace, cancel.replacing, "the newest attempt is the one it takes the place of")
+        assertEquals("pending-send", cancel.sendId)
+        val review = BtcFixtures.signerOf(account, PairFixtures.seed).review(cancel.psbt)
+        assertTrue(review.allInputsVerified)
+        assertTrue(review.outputs.single().isOwnChange)
+
+        // A coin of an attempt that is spent, or held by a transaction no attempt matches, is no evidence the send can still confirm.
+        assertNull(BtcCancel.coinsOf(BtcSpendable(listOf(free, first, second), nextChangeIndex = 3), attempts))
+        val held = BtcSpendable(listOf(free, first, second), nextChangeIndex = 3, heldByPendingSend = true, pendingCoins = mapOf("c".repeat(64) to listOf(third)))
+        assertFailsWith<IllegalArgumentException> { BtcCancel.plan(watch, held, attempts, 1.0) }
+        assertNull(BtcCancel.coinsOf(unspent, listOf(send, attempt(inputs = emptyList(), index = 1, sentAtMs = 10L))))
+        assertNull(BtcCancel.coinsOf(unspent, emptyList()))
     }
 
     @Test

@@ -1,0 +1,1 @@
+Pending Send of a Bitcoin send that no provider holds any more, while its coins are still unspent, offers Cancel This Send: the cancel spends every coin of the send's attempts back to the account, at a fee above every attempt's, so the send can no longer confirm.

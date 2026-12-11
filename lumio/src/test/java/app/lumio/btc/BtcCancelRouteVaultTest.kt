@@ -58,6 +58,7 @@ import fr.acinq.bitcoin.Transaction
 import java.io.File
 import java.math.BigInteger
 import kotlin.random.Random
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -156,6 +157,33 @@ class BtcCancelRouteVaultTest {
 
         awaitText(btcText(planned.feeSats + 1))
         compose.onAllNodesWithText(btcText(planned.feeSats)).assertCountEquals(0)
+    }
+
+    /**
+     * #3457: a send no provider holds any more (no unconfirmed transaction of the account spends its coin) can still confirm while its coin is unspent.
+     * The route opens the cancel review, the cancel spending that coin as an unspent coin of the account, never the words that it could not be prepared.
+     */
+    @Test
+    fun aSendThatLeftThePoolWithItsCoinUnspentOpensTheCancelReview() {
+        fake.txs.remove(watch.receiveAddress(0))
+        val opened = openVaultWithPendingSend(withAmount = true)
+        val planned = plannedCancel(opened)
+        assertEquals(listOf(outpointOf(coin)), planned.coins.map(::outpointOf))
+        showRoute(opened)
+
+        awaitText(btcText(planned.feeSats))
+        compose.onAllNodesWithText(PREPARE_FAILED).assertCountEquals(0)
+    }
+
+    /** #3457: once the send's coin is spent (it confirmed, or another transaction took it), the route builds no cancel. */
+    @Test
+    fun aSendWhoseCoinIsSpentOpensNoCancel() {
+        fake.txs.remove(watch.receiveAddress(0))
+        fake.utxos[watch.receiveAddress(0)] = "[]"
+        val opened = openVaultWithPendingSend(withAmount = true)
+        showRoute(opened)
+
+        awaitText(PREPARE_FAILED)
     }
 
     /** The cancel the route plans for [opened], read the way the route reads it: the account's coins, the Fast rate raised to replace the send. */
