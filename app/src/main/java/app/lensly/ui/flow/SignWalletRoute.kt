@@ -70,7 +70,9 @@ internal fun SignWalletRoute(
     }
     // The Address Book is read again each time this screen is shown, so an entry saved on the form shows on the review it came from.
     val book = session?.let { rememberAddressBook(navController, it) }
-    val openAddress: (String, ChainId) -> Unit = { address, chain -> navController.openAddressBookFor(book.orEmpty(), address, chain) }
+    val openAddress: (String, ChainId) -> Unit = { address, chain ->
+        navController.openAddressBookFor(book?.getOrNull().orEmpty(), address, chain)
+    }
     // Every account of the vault, so an address that looks like one of them is flagged. Null until read, and when the read fails, so the
     // review keeps the notes it was made with and a failure never reads as "no accounts".
     val ownAccounts = session?.let { rememberInternalAccounts(navController, it, walletId) }?.getOrNull()
@@ -115,8 +117,8 @@ internal fun SignWalletRoute(
         is SignStep.AppReview -> {
             val ready = shown.ready
             // The lookalike scan runs once per change of its inputs, not on every recomposition.
-            val notes = remember(ready.addressNotes, book, ownAccounts) { notesNow(ready.addressNotes, ready.counterparties, ready.addressChain, book, ownAccounts) }
-            AppReviewStep(ready, notes, networks, ticked, flow::tick, flow::approve, flow::leave, openAddress)
+            val notes = remember(ready, book, ownAccounts) { notesNow(ready, book, ownAccounts) }
+            AppReviewStep(ready, notes.notes, networks, ticked, flow::tick, flow::approve, flow::leave, openAddress, notes.bookUnread)
         }
         is SignStep.AppConfirming -> ConfirmPasswordRoute(busy = shown.busy, gate = gate, onConfirm = flow::confirm)
         is SignStep.Signature -> ShowQrScreen(
@@ -131,7 +133,8 @@ internal fun SignWalletRoute(
 
 /**
  * The review of [ready] as the sign route shows it. It takes the prepared request whole, so the label of the hold comes from what the hold signs:
- * "Hold to Sign Both" when [AppPrepared.Ready.signsCancel] is set (#2806).
+ * "Hold to Sign Both" when [AppPrepared.Ready.signsCancel] is set (#2806). [addressBookUnread] says the Address Book could not be read for
+ * [addressNotes] (#3533). It has no default, so a caller cannot leave out the mark it was given (#3541).
  */
 @Composable
 internal fun AppReviewStep(
@@ -143,6 +146,7 @@ internal fun AppReviewStep(
     onApprove: () -> Unit,
     onReject: () -> Unit,
     onOpenAddress: (String, ChainId) -> Unit,
+    addressBookUnread: Boolean,
 ) {
     ReviewScreen(
         review = ready.review,
@@ -156,24 +160,28 @@ internal fun AppReviewStep(
         onReject = onReject,
         onOpenAddress = onOpenAddress,
         signsBoth = ready.signsCancel,
+        addressBookUnread = addressBookUnread,
     )
 }
 
+/** The notes a review shows of its addresses, and whether the Address Book could not be read, so no lookalike check was made (#3533). */
+internal data class ShownNotes(val notes: Map<String, AddressNotes>, val bookUnread: Boolean)
+
 /**
- * The notes of [addresses] on [chain] as the Address Book holds them now. The device's accounts keep the notes [read] took when the review
- * was made, since they do not change while a request is open. [own] are all the accounts of the vault, which an address is compared with for a
- * lookalike, and [read] wins for the accounts it names. Until the Address Book and [own] are read, [read] is shown as it is.
+ * The notes of the counterparties of [ready] as the Address Book holds them now. The device's accounts keep the notes [ready] took when the
+ * review was made, since they do not change while a request is open. [own] are all the accounts of the vault, which an address is compared
+ * with for a lookalike, and the notes of [ready] win for the accounts they name. Until the Address Book and [own] are read, the notes of
+ * [ready] are shown as they are. A failed read of [book] keeps them too, so a lookalike an earlier read found is not dropped, and is
+ * reported as unread, since the book as it is now was not checked (#3533).
  */
-private fun notesNow(
-    read: Map<String, AddressNotes>,
-    addresses: List<String>,
-    chain: ChainId,
-    book: List<AddressBookEntry>?,
-    own: Map<String, InternalAccount>?,
-): Map<String, AddressNotes> {
-    if (book == null || own == null) return read
-    val internal = own + read.mapNotNull { (key, notes) -> notes.internal?.let { key to it } }.toMap()
-    return addressNotesOf(addresses, chain, internal, book)
+internal fun notesNow(ready: AppPrepared.Ready, book: Result<List<AddressBookEntry>>?, own: Map<String, InternalAccount>?): ShownNotes {
+    val entries = book?.getOrNull()
+    if (entries == null || own == null) {
+        val failed = book?.isFailure == true && ready.counterparties.isNotEmpty()
+        return ShownNotes(ready.addressNotes, ready.addressBookUnread || failed)
+    }
+    val internal = own + ready.addressNotes.mapNotNull { (key, notes) -> notes.internal?.let { key to it } }.toMap()
+    return ShownNotes(addressNotesOf(ready.counterparties, ready.addressChain, internal, entries), bookUnread = false)
 }
 
 /**

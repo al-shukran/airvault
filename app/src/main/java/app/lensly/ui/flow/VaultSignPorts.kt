@@ -245,23 +245,24 @@ internal class VaultSignPorts(
         address = address,
     )
 
+    /** The notes of a review's addresses, and whether the Address Book could not be read, so no lookalike check was made (#3533). */
+    internal class ReadNotes(val notes: Map<String, AddressNotes>, val bookUnread: Boolean)
+
     /**
      * The notes of [addresses] that a review of wallet [walletId] shows: what the Address Book and the vault's accounts say of each, on every
-     * chain. A damaged Address Book shows as none, so the review still opens. The read signs nothing.
+     * chain. A damaged Address Book shows as none, so the review still opens, and is reported as unread, so the review does not read as
+     * checked (#3533). Only the book's own read sets that mark: a vault that is closed or damaged during the read throws [WalletUnavailable],
+     * and the request is refused as the wallet's, since the wallet and not the book could not be read (#3541). The read signs nothing.
      */
-    private fun addressNotesFor(walletId: String, addresses: Collection<String>, chain: ChainId): Map<String, AddressNotes> {
-        if (addresses.isEmpty()) return emptyMap()
-        return try {
-            readWallet { session ->
-                val book = try {
-                    AddressBookStore(session).load()
-                } catch (e: VaultException) {
-                    emptyList()
-                }
-                addressNotesOf(addresses, chain, internalAccountsOf(WalletStore(session), walletId), book)
+    internal fun addressNotesFor(walletId: String, addresses: Collection<String>, chain: ChainId): ReadNotes {
+        if (addresses.isEmpty()) return ReadNotes(emptyMap(), bookUnread = false)
+        return readWallet { session ->
+            val book = try {
+                AddressBookStore(session).load()
+            } catch (e: VaultException) {
+                null
             }
-        } catch (e: WalletUnavailable) {
-            emptyMap()
+            ReadNotes(addressNotesOf(addresses, chain, internalAccountsOf(WalletStore(session), walletId), book.orEmpty()), book == null)
         }
     }
 
@@ -340,6 +341,7 @@ internal class VaultSignPorts(
                 val signer = signerOf(wallet, review.accountIndex, review.signerAddress)
                 val shown = review.toReview()
                 val counterparties = algorandCounterparties(review)
+                val notes = addressNotesFor(walletId, counterparties, ALGORAND_FAMILY)
                 AppPrepared.Ready(
                     walletId = walletId,
                     request = appRequest,
@@ -348,9 +350,10 @@ internal class VaultSignPorts(
                     signer = signer,
                     addressChain = ALGORAND_FAMILY,
                     counterparties = counterparties,
-                    addressNotes = addressNotesFor(walletId, counterparties, ALGORAND_FAMILY),
+                    addressNotes = notes.notes,
                     acceptance = acceptance,
                     signsCancel = cancel != null,
+                    addressBookUnread = notes.bookUnread,
                 )
             }
             is AlgorandRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
@@ -416,6 +419,7 @@ internal class VaultSignPorts(
                 val signer = signerOf(wallet, review.accountIndex, review.signerAddress)
                 val shown = review.toReview()
                 val counterparties = counterpartiesOf(shown)
+                val notes = addressNotesFor(walletId, counterparties, SOLANA_FAMILY)
                 AppPrepared.Ready(
                     walletId = walletId,
                     request = appRequest,
@@ -424,9 +428,10 @@ internal class VaultSignPorts(
                     signer = signer,
                     addressChain = SOLANA_FAMILY,
                     counterparties = counterparties,
-                    addressNotes = addressNotesFor(walletId, counterparties, SOLANA_FAMILY),
+                    addressNotes = notes.notes,
                     acceptance = acceptance,
                     signsCancel = cancel != null,
+                    addressBookUnread = notes.bookUnread,
                 )
             }
             is SolanaRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
@@ -459,10 +464,11 @@ internal class VaultSignPorts(
         val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             val settings = SettingsStore(session).load()
+            // A damaged Address Book is checked against as empty, and the review says it could not be read (#3533).
             val book = try {
                 AddressBookStore(session).load()
             } catch (e: VaultException) {
-                emptyList()
+                null
             }
             val reviewed = WalletStore(session).bitcoinReview(
                 walletId,
@@ -470,7 +476,7 @@ internal class VaultSignPorts(
                 settings.bitcoinInputPolicy,
                 settings.bitcoinSigningSource(),
                 settings.bitcoinFeeThresholds,
-                book,
+                book.orEmpty(),
             )
             val shown = bitcoinReviewOf(reviewed.review, reviewed.account.network, reviewed.account.scriptType, reviewed.signer.address)
             // A cancel signed with the send (#2806) is shown beside it, and one hold signs both.
@@ -487,6 +493,7 @@ internal class VaultSignPorts(
                 acceptance = reviewed.acceptance,
                 bitcoin = bitcoinRecordFactsOf(reviewed, review),
                 signsCancel = reviewed.cancel != null,
+                addressBookUnread = book == null,
             )
         } catch (e: BtcRefusedException) {
             AppPrepared.Refused(e.refusal.reason)
@@ -523,6 +530,7 @@ internal class VaultSignPorts(
             is Prepared.Ready -> {
                 typedDataRefusalOf(parsed)?.let { return@withContext AppPrepared.Refused(it) }
                 val counterparties = evmCounterparties(prepared.review)
+                val notes = addressNotesFor(walletId, counterparties, EVM_FAMILY)
                 // The review does not read the path of a Single Key request, so the signature is made at the path of its one key.
                 val request = if (wallet.masterFingerprint == null) {
                     appRequest.copy(header = appRequest.header.copy(signers = listOf(SignerRef(null, EvmSigner.singleKeyPath.steps))))
@@ -537,9 +545,10 @@ internal class VaultSignPorts(
                     signer = prepared.signer,
                     addressChain = EVM_FAMILY,
                     counterparties = counterparties,
-                    addressNotes = addressNotesFor(walletId, counterparties, EVM_FAMILY),
+                    addressNotes = notes.notes,
                     acceptance = prepared.acceptance,
                     signsCancel = prepared.cancel != null,
+                    addressBookUnread = notes.bookUnread,
                 )
             }
             is Prepared.Refused -> AppPrepared.Refused(prepared.reason, prepared.rows)

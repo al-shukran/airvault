@@ -40,12 +40,15 @@ import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.LumenPalette
 
+/** The banner warning of a review whose Address Book could not be read, so no lookalike check was made (#3533). */
+internal const val ADDRESS_BOOK_UNREAD = "Lensly could not read your Address Book, so it could not check this address for a lookalike."
+
 /**
  * The one review screen for every chain (spec 3.2). The core builds a [Review] and this screen draws it, so no chain draws its own. The
  * header names the network and the signing account. The summary sentence sits over its facts, and its counterparties are named from the
  * Address Book or this device. Every warning goes in one banner: an error for a danger or a block, information for an info, a warning
  * otherwise. The one warning outside it, the lookalike line under an address, keeps the banner's green "No warnings" line off the screen
- * (#3521). A check that a warning names is ticked once, in the first row that names it, and the review cannot be signed until every
+ * (#3521). When the Address Book could not be read, the lookalike check was not made, so the banner says so as a warning (#3533). A check that a warning names is ticked once, in the first row that names it, and the review cannot be signed until every
  * check is ticked. Each section lists its rows, all shown on first render, indented by their depth. A steps section numbers its rows, and a
  * message shows its text on a raised block. The request is signed only after it is read to its end, and only when no warning is a block.
  * REJECT is always enabled.
@@ -73,6 +76,8 @@ fun ReviewScreen(
     onTick: (String, Boolean) -> Unit = { _, _ -> },
     /** Whether the hold signs the request and the cancel the review shows with it (#2806): its label is then "Hold to Sign Both". */
     signsBoth: Boolean = false,
+    /** Whether the Address Book could not be read, so [addressNotes] were not checked for a lookalike (#3533). */
+    addressBookUnread: Boolean = false,
 ) {
     val open = addressTapOn(addressChain, onOpenAddress)
     // A different request starts unread, so nothing carries over from the last one.
@@ -118,7 +123,8 @@ fun ReviewScreen(
                     icon = summaryIcon,
                 )
                 Spacer(Modifier.height(LenslySpacing.md))
-                val risks = riskItems(review.warnings, ticked, onTick)
+                val risks = riskItems(review.warnings, ticked, onTick) +
+                    listOfNotNull(RiskItem(ADDRESS_BOOK_UNREAD, BannerTone.Warning).takeIf { addressBookUnread })
                 // A lookalike warning is drawn under its address, outside the banner, so a review with one is never shown as clean (#3521).
                 if (risks.isNotEmpty() || addressNotes.values.none { it.shownLookalike() != null }) {
                     RiskBanner(items = risks)

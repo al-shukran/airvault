@@ -74,14 +74,14 @@ internal fun NavHostController.openAddressBookFor(book: List<AddressBookEntry>, 
 }
 
 /**
- * The Address Book, read again each time the screen is shown, so an entry saved on the form shows on the record it came from. A damaged
- * book reads as empty, as a review does. Null until the first read.
+ * The Address Book, read again each time the screen is shown, so an entry saved on the form shows on the record it came from. Null until the
+ * first read, and a failed read is a failure, not an empty book: a review must not take it as "checked, no lookalike" (#3533).
  */
 @Composable
-internal fun rememberAddressBook(navController: NavHostController, session: VaultSession): List<AddressBookEntry>? {
+internal fun rememberAddressBook(navController: NavHostController, session: VaultSession): Result<List<AddressBookEntry>>? {
     val shown by navController.currentBackStackEntryAsState()
-    val read by produceState<List<AddressBookEntry>?>(initialValue = null, session, shown) {
-        value = withContext(Dispatchers.IO) { runCatching { AddressBookStore(session).load() }.getOrDefault(emptyList()) }
+    val read by produceState<Result<List<AddressBookEntry>>?>(initialValue = null, session, shown) {
+        value = withContext(Dispatchers.IO) { runCatching { AddressBookStore(session).load() } }
     }
     return read
 }
@@ -134,7 +134,7 @@ private const val SCAN_HINT = "Hold the camera over the code that Lumio shows."
 @Composable
 private fun AddressBookScanRoute(navController: NavHostController, gate: VaultGate) {
     val session = rememberOpenSession(navController, gate) ?: return
-    val book = rememberAddressBook(navController, session) ?: return
+    val book = rememberAddressBook(navController, session)?.getOrDefault(emptyList()) ?: return
     var status by remember { mutableStateOf(SCAN_HINT) }
     val openEntry: (String) -> Unit = { route ->
         navController.navigate(route) { popUpTo(HiddenRoute.ADDRESS_BOOK_SCAN) { inclusive = true } }

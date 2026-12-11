@@ -88,6 +88,7 @@ class ReviewScreenTest {
         summaryIcon: (@Composable () -> Unit)? = null,
         signsBoth: Boolean = false,
         addressNotes: Map<String, AddressNotes> = emptyMap(),
+        addressBookUnread: Boolean = false,
     ) {
         compose.setContent {
             LumenTheme {
@@ -103,6 +104,7 @@ class ReviewScreenTest {
                     onReject = {},
                     summaryIcon = summaryIcon,
                     signsBoth = signsBoth,
+                    addressBookUnread = addressBookUnread,
                 )
             }
         }
@@ -188,6 +190,29 @@ class ReviewScreenTest {
 
         compose.onAllNodesWithText(lookalikeWarningText(saved)).assertCountEquals(0)
         compose.onAllNodesWithText("No warnings").assertCountEquals(1)
+    }
+
+    /** #3533: an unread Address Book leaves the lookalike check undone, so the banner says so once, as a warning, and the review is not clean. */
+    @Test
+    fun anUnreadAddressBookIsAWarningAndNotNoWarnings() {
+        setScreen(toReceiver(), addressBookUnread = true)
+
+        compose.onAllNodesWithText(ADDRESS_BOOK_UNREAD).assertCountEquals(1)
+        compose.onAllNodesWithText("1 Warning — Review before Signing").assertCountEquals(1)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(0)
+    }
+
+    /** The unread line is one more row of the banner beside the review's own warnings, and adds no check to tick (#3533). */
+    @Test
+    fun anUnreadAddressBookJoinsTheOtherWarnings() {
+        val warning = Warning(Danger.CAUTION, "evm.unknown", "Call C is unknown.")
+        setScreen(review(sections = toReceiver().sections, warnings = listOf(warning)), addressBookUnread = true)
+        compose.scrollReviewToEnd()
+
+        compose.onAllNodesWithText("2 Warnings — Review before Signing").assertCountEquals(1)
+        compose.onAllNodesWithText("Call C is unknown.").assertCountEquals(1)
+        compose.onAllNodesWithText(ADDRESS_BOOK_UNREAD).assertCountEquals(1)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertIsEnabled()
     }
 
     /** One hold signs a send and the cancel signed with it (#2806), and the control says so. Any other review keeps its label. */
