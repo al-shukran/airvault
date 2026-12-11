@@ -1,8 +1,5 @@
 package app.lensly.ui.navigation
 
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,11 +31,14 @@ import app.lensly.app.chainOfAddress
 import app.lensly.app.internalAccountsOf
 import app.lensly.app.scanTargetOf
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.components.DialogConfirm
+import app.lensly.ui.components.LenslyDialog
 import app.lensly.ui.qr.ScanScreen
 import app.lensly.ui.settings.ADDRESS_BOOK_ADDRESS_MAX_LENGTH
 import app.lensly.ui.settings.AddressBookField
 import app.lensly.ui.settings.AddressBookFormScreen
 import app.lensly.ui.settings.AddressBookScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -46,21 +46,21 @@ import kotlinx.coroutines.withContext
 
 /** The Address Book in the hidden graph: the list, and the form that adds an entry or edits one. Reached from Settings and from a record. */
 internal fun NavGraphBuilder.addressBookRoutes(navController: NavHostController, gate: VaultGate) {
-    vaultComposable(HiddenRoute.ADDRESS_BOOK) { HiddenBackdrop { AddressBookRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.ADDRESS_BOOK_SCAN) { HiddenBackdrop { AddressBookScanRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.ADDRESS_BOOK) { HiddenBackdrop { LenslyClearTheme { AddressBookRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.ADDRESS_BOOK_SCAN) { HiddenBackdrop { LenslyClearTheme { AddressBookScanRoute(navController, gate) } } }
     vaultComposable(
         HiddenRoute.ADDRESS_BOOK_ADD,
         arguments = listOf(navArgument(HiddenRoute.ADDRESS_ARG) { type = NavType.StringType; defaultValue = "" }),
     ) { entry ->
         val prefilled = entry.arguments?.getString(HiddenRoute.ADDRESS_ARG).orEmpty()
-        HiddenBackdrop { AddressBookFormRoute(navController, gate, entryId = null, prefilled = prefilled) }
+        HiddenBackdrop { LenslyClearTheme { AddressBookFormRoute(navController, gate, entryId = null, prefilled = prefilled) } }
     }
     vaultComposable(
         HiddenRoute.ADDRESS_BOOK_EDIT,
         arguments = listOf(navArgument(HiddenRoute.ENTRY_ID_ARG) { type = NavType.StringType }),
     ) { entry ->
         val id = entry.arguments?.getString(HiddenRoute.ENTRY_ID_ARG)
-        HiddenBackdrop { AddressBookFormRoute(navController, gate, entryId = id, prefilled = "") }
+        HiddenBackdrop { LenslyClearTheme { AddressBookFormRoute(navController, gate, entryId = id, prefilled = "") } }
     }
 }
 
@@ -246,17 +246,17 @@ private fun AddressBookFormRoute(navController: NavHostController, gate: VaultGa
         error = error,
     )
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete This Address?") },
-            text = { Text("It is removed from the Address Book on this device. Review Records are not changed.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDelete()
-                }) { Text("Delete") }
+        LenslyDialog(
+            title = "Delete This Address?",
+            body = "It is removed from the Address Book on this device. Review Records are not changed.",
+            dismissLabel = "Cancel",
+            confirmLabel = "Delete",
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            confirm = DialogConfirm.RoseText,
         )
     }
 }

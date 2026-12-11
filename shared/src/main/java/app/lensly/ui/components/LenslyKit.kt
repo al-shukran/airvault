@@ -75,7 +75,7 @@ private val ViewportShape = RoundedCornerShape(24.dp)
 private val CheckboxShape = RoundedCornerShape(5.dp)
 
 /** The kit's outline icons: a 24 dp view box, a 1.6 stroke and round caps, so they tint like any icon. */
-internal object KitIcons {
+object KitIcons {
     private fun outline(name: String, path: String, stroke: Float = 1.6f): ImageVector =
         ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
             .addPath(

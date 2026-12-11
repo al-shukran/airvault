@@ -29,6 +29,10 @@ class SettingsStoreTest {
     private val words = List(23) { "abandon" } + "art"
 
     // A session zeroes the key array it is given when it closes, so each session gets its own copy.
+    /** What a record that cannot be read reads as (#3542): the defaults, with unknown calls refused and Bitcoin signing kept to Lumio's mark. */
+    private val UNREADABLE_SETTINGS =
+        AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE).withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY)
+
     private fun open(): VaultSession = VaultSession(VaultLayout(tmp.root), keys, vaultKey.copyOf())
 
     /** The settings record the store writes now, with the fields given and the others at their defaults. */
@@ -41,6 +45,7 @@ class SettingsStoreTest {
         share: Int = BtcFeeThresholds.DEFAULT.feeSharePercent,
         inputCode: Int = InputVerificationPolicy.STRICT.wire,
         sourceCode: Int = SigningSourcePolicy.ANY.wire,
+        unknownCallCode: Int = UnknownCallPolicy.DEFAULT.code,
     ): ByteArray {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { out ->
@@ -56,7 +61,7 @@ class SettingsStoreTest {
             out.writeInt(sourceCode)
             out.writeInt(rate)
             out.writeInt(share)
-            out.writeByte(UnknownCallPolicy.DEFAULT.code)
+            out.writeByte(unknownCallCode)
         }
         return buffer.toByteArray()
     }
@@ -201,11 +206,11 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun aRecordOfAnotherVersionResetsToTheDefaults() {
+    fun aRecordOfAnotherVersionResetsToTheDefaultsAndRefusesUnknownCalls() {
         val session = open()
         session.putVaultRecord("settings", record(version = 8, accounts = 1_000))
 
-        assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
+        assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
         session.close()
     }
 
@@ -243,12 +248,12 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun aTruncatedSettingsRecordReadsAsTheDefault() {
+    fun aTruncatedSettingsRecordReadsAsTheDefaultsAndRefusesUnknownCalls() {
         val session = open()
         // The current version, then one byte of the account count.
-        session.putVaultRecord("settings", byteArrayOf(6, 0))
+        session.putVaultRecord("settings", byteArrayOf(7, 0))
 
-        assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
+        assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
         session.close()
     }
 
@@ -264,6 +269,78 @@ class SettingsStoreTest {
         // The record is sealed, so the flipped byte fails authentication and reads as the default, not as another cap.
         assertEquals(BulkCap.DEFAULT, SettingsStore(session).load().bulkCap)
         session.close()
+    }
+
+    @Test
+    fun aDamagedSettingsRecordRefusesUnknownCallsAndKeepsTheOtherDefaults() {
+        // A saved Refuse that cannot be read back must not turn into Warn (#3542): the unknown-call setting reads as Refuse, the rest as defaults.
+        for (saved in UnknownCallPolicy.entries) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings(bulkCap = BulkCap.TWENTY, unknownCallPolicy = saved))
+                val file = session.vaultRecordFileForTesting("settings")
+                val bytes = file.readBytes()
+                bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+                file.writeBytes(bytes)
+
+                assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load(), "saved $saved")
+            }
+        }
+    }
+
+    @Test
+    fun aDamagedSettingsRecordSignsOnlyBitcoinRequestsWithLumiosMark() {
+        // A saved Companion only that cannot be read back must not turn into Any (#3542).
+        for (saved in SigningSourcePolicy.entries) {
+            withVault { session ->
+                SettingsStore(session).save(AppSettings().withBitcoinSigningSource(saved))
+                val file = session.vaultRecordFileForTesting("settings")
+                val bytes = file.readBytes()
+                bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+                file.writeBytes(bytes)
+
+                assertEquals(SigningSourcePolicy.COMPANION_ONLY, SettingsStore(session).load().bitcoinSigningSource(), "saved $saved")
+            }
+        }
+    }
+
+    @Test
+    fun anUnknownSigningSourceCodeReadsAsCompanionOnlyAndKeepsTheRest() {
+        withVault { session ->
+            session.putVaultRecord("settings", currentRecord(accounts = BulkCap.TWENTY.accounts, shortestMs = 250, longestMs = 4_000, sourceCode = 9))
+
+            val loaded = SettingsStore(session).load()
+            assertEquals(SigningSourcePolicy.COMPANION_ONLY, loaded.bitcoinSigningSource())
+            assertEquals(BulkCap.TWENTY, loaded.bulkCap)
+            assertEquals(UnknownCallPolicy.DEFAULT, loaded.unknownCallPolicy)
+        }
+    }
+
+    @Test
+    fun aVaultWithNoSavedSettingsSignsFromAnySource() {
+        assertEquals(SigningSourcePolicy.ANY, withVault { SettingsStore(it).load().bitcoinSigningSource() })
+    }
+
+    @Test
+    fun everyUnknownCallPolicyRoundTrips() {
+        // A record that reads keeps the owner's choice, Warn included.
+        withVault { session ->
+            for (policy in UnknownCallPolicy.entries) {
+                SettingsStore(session).save(AppSettings(unknownCallPolicy = policy))
+                assertEquals(policy, SettingsStore(session).load().unknownCallPolicy)
+            }
+        }
+    }
+
+    @Test
+    fun anUnknownUnknownCallCodeReadsAsRefuseAndKeepsTheRest() {
+        withVault { session ->
+            session.putVaultRecord("settings", currentRecord(accounts = BulkCap.TWENTY.accounts, shortestMs = 250, longestMs = 4_000, unknownCallCode = 9))
+
+            val loaded = SettingsStore(session).load()
+            assertEquals(UnknownCallPolicy.REFUSE, loaded.unknownCallPolicy)
+            assertEquals(BulkCap.TWENTY, loaded.bulkCap)
+            assertEquals(HideDelay(250, 4_000), loaded.hideDelay)
+        }
     }
 
     @Test

@@ -157,7 +157,11 @@ fun GateStatusLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (working) {
-            DotProgress(description = text ?: "Working")
+            // Under the Lensly look the dots are amber, as the approved gate pages draw them.
+            DotProgress(
+                description = text ?: "Working",
+                color = LocalLenslyClearPalette.current?.spark ?: MaterialTheme.colorScheme.onSurface,
+            )
             Spacer(Modifier.width(LenslySpacing.sm))
         }
         if (text != null) {

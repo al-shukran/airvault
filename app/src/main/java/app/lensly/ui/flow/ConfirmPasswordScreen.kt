@@ -48,6 +48,7 @@ import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.KeyTextStyles
 import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.lenslyClearPalette
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.LocalUppercaseLabels
@@ -108,7 +109,7 @@ fun ConfirmPasswordScreen(
                         ) {
                             if (busy) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    DotProgress(description = "Checking password")
+                                    DotProgress(description = "Checking password", color = lenslyClearPalette().spark)
                                     Spacer(Modifier.width(LenslySpacing.sm))
                                     Text(
                                         text = "Checking",
