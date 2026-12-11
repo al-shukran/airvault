@@ -38,12 +38,18 @@ import app.lumio.approvals.openAllowance
 import app.lumio.approvals.reviewOf
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.SendAttempt
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmRevoke
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSignedSend
 import app.lumio.evm.PreparedSend
+import app.lumio.evm.SendPreparation
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -52,8 +58,10 @@ import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.pair.plainNames
 import app.lumio.send.SubmitMachine
+import app.lumio.send.cancel.EvmFee
 import app.lumio.send.SubmitState
 import app.lumio.tokens.Token
+import app.lumio.transactions.evmNetwork
 import app.lumio.ui.approvals.RevokeDroppedPage
 import app.lumio.ui.approvals.RevokeFailedPage
 import app.lumio.ui.approvals.RevokeMismatchPage
@@ -64,12 +72,16 @@ import app.lumio.ui.approvals.RevokeZeroPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.CANCEL_STEPS
 import app.lumio.ui.send.CANCEL_STEP_SIGN
+import app.lumio.ui.send.NoncesInUse
+import app.lumio.ui.send.PendingNonce
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendReadingPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.rememberSendOffline
 import com.sparrowwallet.hummingbird.UR
 import java.security.SecureRandom
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,7 +93,7 @@ private const val REQUEST_FAILED = "The sign request could not be made. Try agai
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
 
 /** What the revoke route reads from the vault before its review: the words, the wallet's fingerprint, and how to read and send on the network. */
-private class RevokeSetup(val copy: RevokeCopy, val fingerprint: Long, val load: suspend () -> RevokeReview, val reads: EvmReads, val chain: EvmChain) {
+private class RevokeSetup(val copy: RevokeCopy, val fingerprint: Long, val load: suspend () -> RevokeReview, val reads: EvmReads, val chain: EvmChain, val from: String) {
     val network: NetworkId get() = NetworkId(Networks.evm(chain.chainId), chain.testnet)
 }
 
@@ -129,7 +141,13 @@ internal fun RevokeRoute(navController: NavHostController, gate: VaultGate, mode
         key = key,
         load = ready.load,
         fingerprint = ready.fingerprint,
-        broadcast = { signed -> withContext(Dispatchers.IO) { EvmSend.broadcast(ready.reads, signed) } },
+        broadcast = { send, signed ->
+            withContext(Dispatchers.IO) {
+                recordedRevoke(send, EvmSend.txidOf(signed), vault.attempts, signed.value.raw) { EvmSend.broadcast(ready.reads, signed) }
+            }
+        },
+        attempts = { withContext(Dispatchers.IO) { runCatching { vault.attempts.attemptsOf(ready.from) }.getOrDefault(emptyList()) } },
+        ownPending = { send -> EvmOwnPending.replacesOwnPending(session, send) },
         watches = vault.revokes,
         watch = { send, txid -> vault.revokes.watch(key, ready.network, txid, EvmRevokeReads(ready.reads), send) },
         explorerUrl = { hash -> EvmSend.explorerLink(ready.chain, hash) },
@@ -164,7 +182,7 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
             prepare = { EvmRevoke.prepare(reads, chain, account.address, index, token, spender, permit2 = key.permit2) },
         )
     }
-    return RevokeSetup(copy, wallet.fingerprint, load, reads, chain)
+    return RevokeSetup(copy, wallet.fingerprint, load, reads, chain, account.address)
 }
 
 /**
@@ -201,6 +219,29 @@ internal fun revokeCopyOf(setup: ApprovalsSetup, wallets: List<PairedWallet>, ke
     )
 }
 
+/**
+ * Records the broadcast of the revoke [send] (#2764). When the account's stored attempts hold a send at that nonce (a pending send Lumio stored), the
+ * revoke is stored as that send's next attempt, of kind [AttemptKind.REVOKE] (ruling 2026-12-07). A revoke at any other nonce stores no attempt. No
+ * revoke nonce is recorded in EvmSentNonces: a send's review would then name a revoke as "a send you made". [raw] is the signed bytes, kept so Pending
+ * Send can send them again.
+ */
+internal suspend fun recordedRevoke(
+    send: PreparedSend,
+    txid: String,
+    attempts: TxAttemptStore,
+    raw: ByteArray,
+    broadcast: suspend () -> String,
+): String =
+    EvmOwnPending.recordingBroadcast(
+        record = {
+            val sendId = slotSendIdOf(attempts.attemptsOf(send.from), send)
+            if (sendId != null) {
+                attempts.recordEvmBroadcast(send.inSlot(sendId, send.nonce, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas)), txid, AttemptKind.REVOKE, raw = raw)
+            }
+        },
+        broadcast = broadcast,
+    )
+
 /** Where the revoke stands: its review, its code for Lensly, the scan of Lensly's reply, a reply for another request, or its broadcast. */
 private sealed interface RevokeStep {
     data object Loading : RevokeStep
@@ -234,7 +275,11 @@ internal fun RevokeFlow(
     key: ApprovalKey,
     load: suspend () -> RevokeReview,
     fingerprint: Long,
-    broadcast: suspend (PairedSignature<EvmSignedSend>) -> String,
+    broadcast: suspend (PreparedSend, PairedSignature<EvmSignedSend>) -> String,
+    /** The account's broadcast attempts, read again with each prepared send. A revoke at a pending send's nonce is stored under that send (#2764). */
+    attempts: suspend () -> List<SendAttempt>,
+    /** True when the send replaces an own pending send (EvmOwnPending): its review then needs the tick. No default, so no caller drops the check by omission. */
+    ownPending: (PreparedSend) -> Boolean,
     watches: RevokeWatches,
     watch: (PreparedSend, String) -> Unit,
     explorerUrl: (String) -> String?,
@@ -253,11 +298,15 @@ internal fun RevokeFlow(
     var scan by remember { mutableStateOf(SignatureScan()) }
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
     var scanBusy by remember { mutableStateOf(false) }
+    // The fee and nonce sheet of the revoke (#2764): the revoke as read, then the owner's fee and nonce edits. Show to Lensly takes the edited send.
+    val fee = remember { EvmAmountFee() }
 
     LaunchedEffect(loads) {
         step = RevokeStep.Loading
         val read = withContext(Dispatchers.IO) { load() }
         review = read
+        fee.clear()
+        (read as? RevokeReview.Ready)?.let { fee.onPrepared(SendPreparation.Ready(it.send)) }
         step = RevokeStep.Review(read)
     }
 
@@ -293,7 +342,7 @@ internal fun RevokeFlow(
                     val machine = SubmitMachine(
                         signed = paired,
                         // The watch starts the moment the network takes it, so the sent page never shows an earlier revoke's state.
-                        broadcast = { signed -> broadcast(signed).also { txid -> watch(scanning.send, txid) } },
+                        broadcast = { signed -> broadcast(scanning.send, signed).also { txid -> watch(scanning.send, txid) } },
                         describe = ::evmFailure,
                     )
                     step = RevokeStep.Sending(scanning.send, machine)
@@ -340,11 +389,38 @@ internal fun RevokeFlow(
         RevokeStep.Loading -> SendReadingPage(title = RevokeCopy.TITLE, notice = null, backLabel = backLabel, onBack = onLeave, onLock = onLock)
         is RevokeStep.Review -> when (val read = now.review) {
             RevokeReview.Zero -> RevokeZeroPage(copy = copy, onBack = onLeave, backLabel = backLabel, onLock = onLock)
-            else -> RevokeReviewPage(
+            else -> {
+                val sendNow = fee.edited
+                val attemptList by produceState(emptyList<SendAttempt>(), fee.suggested) { value = attempts() }
+                val ownPendingNow by produceState<Boolean?>(null, sendNow) {
+                    value = sendNow?.let { s -> withContext(Dispatchers.IO) { runCatching { ownPending(s) }.getOrNull() } }
+                }
+                var ownTicked by remember(sendNow) { mutableStateOf(false) }
+                var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
+                val feeRow = sendNow?.let { s -> evmFeeConfirm(s, feeTickedFor) { ticked -> feeTickedFor = if (ticked) s else null } }
+                val ownRow = sendNow?.takeIf { ownPendingNow == true }?.let { s ->
+                    SendConfirm(EvmOwnPending.revokeWarning(s.nonce), EvmOwnPending.TICK, EvmOwnPending.REVOKE_HINT, ownTicked) { ownTicked = it }
+                }
+                val canShow = sendNow != null && (ownPendingNow == false || (ownPendingNow == true && ownTicked)) && feeRow?.ticked != false
+                val inUse = fee.suggested?.let { s ->
+                    NoncesInUse(
+                        copy.account,
+                        pendingNonceAttempts(attemptList, evmNetwork(s.chain), s.confirmedNonce, s.nonce).map { (nonce, attempt) ->
+                            PendingNonce(nonce, evmPendingNonceLine(attempt, null, ZoneId.systemDefault()))
+                        },
+                    )
+                }
+                RevokeReviewPage(
                 copy = copy,
                 review = read,
+                current = sendNow,
+                // The nonce and fee warnings of the sheet, on the review as on a send's review, so a nonce edit shows before Lensly signs.
+                warnings = sendNow?.let { s -> EvmAdvanced.warnings(fee.suggested ?: s, s) }.orEmpty(),
+                onFee = { fee.sheetOpen = true },
+                confirms = listOfNotNull(ownRow, feeRow),
+                canShow = canShow,
                 onShow = {
-                    val send = (read as? RevokeReview.Ready)?.send ?: return@RevokeReviewPage
+                    val send = fee.edited ?: return@RevokeReviewPage
                     val requestId = newRequestId()
                     runCatching { revokeRequestParts(send, fingerprint, requestId) }
                         .onSuccess { parts ->
@@ -359,7 +435,9 @@ internal fun RevokeFlow(
                 offline = offline,
                 onLock = onLock,
                 notice = notice,
-            )
+                )
+                if (read is RevokeReview.Ready) EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attemptList, inUse = inUse)
+            }
         }
         is RevokeStep.Show -> SendShowPage(
             parts = now.parts,

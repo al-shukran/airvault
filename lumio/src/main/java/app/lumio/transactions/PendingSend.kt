@@ -300,6 +300,7 @@ object EvmPendingSend {
             AttemptKind.SEND -> "Your send"
             AttemptKind.CANCEL -> "The cancel"
             AttemptKind.REPLACE -> "The replacement"
+            AttemptKind.REVOKE -> "The revoke"
         }
     }
 
@@ -308,6 +309,7 @@ object EvmPendingSend {
         AttemptKind.SEND -> "Your send"
         AttemptKind.CANCEL -> "Cancel"
         AttemptKind.REPLACE -> "Replace"
+        AttemptKind.REVOKE -> "Revoke"
     }
 
     /** The fee line of an EVM attempt: its max fee, and its fee cap per gas when it holds one: "Max fee 0.0000504 ETH · 2.4 gwei". */

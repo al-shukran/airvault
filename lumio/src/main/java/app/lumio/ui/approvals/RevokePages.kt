@@ -2,6 +2,7 @@ package app.lumio.ui.approvals
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,8 @@ import app.lumio.ui.kit.ClearAirTone
 import app.lumio.ui.kit.addressLineText
 import app.lumio.ui.send.AddressGrid
 import app.lumio.EVM_SENT_TIMING
+import app.lumio.ui.send.SendConfirm
+import app.lumio.ui.send.SendConfirmRow
 import app.lumio.ui.send.SendHeading
 import app.lumio.ui.send.SendOutcomePage
 import app.lumio.ui.send.SendPage
@@ -76,6 +79,16 @@ internal fun RevokeReviewPage(
     offline: String?,
     onLock: () -> Unit,
     notice: String? = null,
+    /** The send with the owner's fee and nonce edits, shown in Max Fee; null when the review is not Ready. */
+    current: PreparedSend? = null,
+    /** Opens the fee sheet from the Max Fee row. */
+    onFee: () -> Unit = {},
+    /** The warning and tick rows above Show to Lensly: the own pending check and the large fee. */
+    confirms: List<SendConfirm> = emptyList(),
+    /** False until the ticks the confirms ask for are given. */
+    canShow: Boolean = true,
+    /** The warnings of the fee sheet for [current]: a nonce of a pending transaction, a nonce above the pending count, a far higher fee. */
+    warnings: List<String> = emptyList(),
 ) {
     val palette = LocalClearAirPalette.current
     val ready = review as? RevokeReview.Ready
@@ -102,7 +115,17 @@ internal fun RevokeReviewPage(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
                 )
-                ClearAirPrimaryButton(text = RevokeCopy.SHOW, onClick = onShow, enabled = offline == null)
+                ClearAirPrimaryButton(text = RevokeCopy.SHOW, onClick = onShow, enabled = offline == null && canShow)
+                // The hint of the first unticked box, under Show to Lensly, as on a send's review.
+                confirms.firstOrNull { !it.ticked }?.let { waits ->
+                    Text(
+                        text = waits.hint,
+                        style = ClearAirType.small,
+                        color = palette.ink2,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = ClearAirSpacing.xs),
+                    )
+                }
             } else {
                 ClearAirPrimaryButton(text = RevokeCopy.TRY_AGAIN, onClick = onTryAgain)
             }
@@ -130,7 +153,12 @@ internal fun RevokeReviewPage(
                 rose = before.length.takeIf { _ -> ContractCall.isUnlimited(it) } ?: 0,
             )
         }
-        send?.let { RevokeFact(RevokeCopy.MAX_FEE, copy.maxFee(it), null, mono = true, last = true) }
+        (current ?: send)?.let { RevokeFact(RevokeCopy.MAX_FEE, copy.maxFee(it), null, mono = true, last = true, onClick = onFee.takeIf { ready != null }) }
+        warnings.forEach { warning ->
+            Spacer(Modifier.height(ClearAirSpacing.xs))
+            ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)
+        }
+        confirms.forEach { SendConfirmRow(it) }
         if (ready != null) {
             Row(
                 modifier = Modifier
@@ -183,7 +211,7 @@ private fun SpenderCard(copy: RevokeCopy, modifier: Modifier = Modifier) {
  * address in the detail in the mono face.
  */
 @Composable
-private fun RevokeFact(label: String, value: String, detail: String?, mono: Boolean = false, last: Boolean = false, detailAddress: String? = null, rose: Int = 0) {
+private fun RevokeFact(label: String, value: String, detail: String?, mono: Boolean = false, last: Boolean = false, detailAddress: String? = null, rose: Int = 0, onClick: (() -> Unit)? = null) {
     val palette = LocalClearAirPalette.current
     val shown = buildAnnotatedString {
         withStyle(SpanStyle(color = palette.rose)) { append(value.take(rose)) }
@@ -191,7 +219,7 @@ private fun RevokeFact(label: String, value: String, detail: String?, mono: Bool
     }
     Column {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).let { m -> if (onClick != null) m.clickable(onClick = onClick) else m },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.Top,
         ) {

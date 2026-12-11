@@ -19,8 +19,14 @@ object EvmOwnPending {
     /** The hint under Show to Lensly while the box is not ticked. */
     const val HINT = "Tick the box to show this send."
 
+    /** [HINT] on a revoke's review (#2764). */
+    const val REVOKE_HINT = "Tick the box to show this revoke."
+
     /** The warning of a send with [nonce] that an own pending send also uses. */
     fun warning(nonce: Long): String = "This send uses nonce $nonce, the same as a send you made that is still pending. It can replace that send."
+
+    /** The warning of a revoke with [nonce] that an own pending send also uses (coordinator text, 2026-12-11). */
+    fun revokeWarning(nonce: Long): String = "This revoke uses nonce $nonce, the same as a send you made that is still pending. It can replace that send."
 
     /**
      * True when [send] uses the nonce of a send that Lumio broadcast from the same account on the same chain and has not seen confirmed. It first drops

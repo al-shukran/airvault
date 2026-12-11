@@ -74,7 +74,7 @@ object EvmReplace {
     fun eyebrow(count: Int): String = "Already Sent · $count"
 
     /**
-     * The attempt a replacement of the send whose broadcasts are [attempts] starts from: its last attempt that is not a cancel. [account] are the
+     * The attempt a replacement of the send whose broadcasts are [attempts] starts from: its last attempt that is neither a cancel nor a revoke (#2764). [account] are the
      * account's attempts; those on the send's network at its nonce join the send's in [ReplaceBase.atNonce]. Throws IllegalArgumentException when the
      * attempts are not one EVM send's in one nonce, or when that attempt does not hold its asset, amount and recipient.
      */
@@ -82,7 +82,7 @@ object EvmReplace {
         require(attempts.isNotEmpty() && attempts.first().kind == AttemptKind.SEND) { "This send has no attempt." }
         require(attempts.all { it.sendId == attempts.first().sendId }) { "These attempts are not one send's." }
         val nonce = requireNotNull(attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet().singleOrNull()) { "The attempts do not share one nonce." }
-        val place = attempts.indexOfLast { it.kind != AttemptKind.CANCEL }
+        val place = attempts.indexOfLast { it.kind != AttemptKind.CANCEL && it.kind != AttemptKind.REVOKE }
         val base = attempts[place]
         require(base.asset != null && base.amount != null && base.recipient != null) { "The send does not hold what it moved." }
         return ReplaceBase(attempts, place, nonce, EvmCancel.atNonce(attempts, account))

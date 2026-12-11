@@ -27,6 +27,7 @@ import app.lumio.pair.PairFixtures
 import app.lumio.recordBtcBroadcast
 import app.lumio.recordEvmBroadcast
 import app.lumio.recordedEvmBroadcast
+import app.lumio.inPendingSlot
 import app.lumio.pendingNonceAttempts
 import app.lumio.evm.RpcFailure
 import app.lumio.evm.EvmSentNonces
@@ -451,6 +452,32 @@ class TxAttemptStoreTest {
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), attempts.map { it.kind })
         assertEquals(listOf(hashOf(1), hashOf(2)), attempts.map { it.txid })
         assertEquals(0, store.countOf(replacement.sendId))
+    }
+
+    /**
+     * An EVM send given a pending send's nonce through the Nonce field takes that send's slot (#2764), as a Bitcoin send above does: the send route
+     * stores it as that send's next attempt, of the kind REPLACE, so Pending Send of that send, which loads the attempts by its ID, lists it. A send at
+     * another nonce, and a cancel, stay as they are.
+     */
+    @Test
+    fun anEvmSendAtAPendingSendsNonceIsStoredAsItsReplaceAttempt() = runBlocking {
+        store.recordEvmBroadcast(evmSend(), hashOf(1))
+        fun next(nonce: Long) = PreparedSend(
+            sepolia, 0, EVM_FROM, EVM_TO, BigInteger.ONE, nonce, BigInteger.valueOf(65_000L), BigInteger.valueOf(3_000_000_000L),
+            BigInteger.valueOf(1_000_000_000L), BigInteger.TEN.pow(18),
+        )
+        val other = next(41)
+
+        val (placed, kind) = inPendingSlot(store.attemptsOf(EVM_FROM), other, AttemptKind.SEND)
+        store.recordEvmBroadcast(placed, hashOf(2), kind)
+
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), store.attempts(SEND).map { it.kind })
+        assertEquals(listOf(hashOf(1), hashOf(2)), store.attempts(SEND).map { it.txid })
+        assertEquals(0, store.countOf(other.sendId))
+        assertContentEquals(other.payload, placed.payload)
+        val later = next(42)
+        assertEquals(later to AttemptKind.SEND, inPendingSlot(store.attemptsOf(EVM_FROM), later, AttemptKind.SEND))
+        assertEquals(AttemptKind.CANCEL, inPendingSlot(store.attemptsOf(EVM_FROM), other, AttemptKind.CANCEL).second)
     }
 
     @Test

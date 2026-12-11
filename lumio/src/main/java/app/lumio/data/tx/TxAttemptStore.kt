@@ -17,7 +17,7 @@ import kotlinx.serialization.json.Json
 import org.web3j.utils.Numeric
 
 /** What a broadcast attempt is: the send itself, a cancel that takes the send's slot, or a replacement placed in the send's slot. All three are attempts of the same send. */
-enum class AttemptKind { SEND, CANCEL, REPLACE }
+enum class AttemptKind { SEND, CANCEL, REPLACE, REVOKE }
 
 /** Where an attempt stands. Attempts are written [PENDING] at broadcast; the landing states are written later. */
 enum class AttemptStatus { PENDING }
