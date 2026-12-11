@@ -17,7 +17,8 @@ data class EvmSentNonce(val wallet: String, val chainId: Long, val account: Stri
  * confirmed count is used up, whichever transaction used it, so [dropConfirmed] drops it. At most [MAX_PER_ACCOUNT] nonces are kept for each account
  * on each chain, the oldest dropped first. A vault with no record, as Lumio 1.1.0 left it, reads as no send. A record that does not parse, or fails
  * authentication, reads as empty, so a damaged record never stops the vault from opening, but [holds] answers null for it: it cannot show a nonce
- * clean (#3576). [dropWallet] drops the sends of a deleted pairing.
+ * clean (#3576). [add] leaves such a record as it is, so a later send never reads it as clean either (#3583). [dropWallet] drops the sends of a
+ * deleted pairing.
  *
  * The record is read and written on each change, never cached, so two callers never hold different copies of it.
  */
@@ -52,9 +53,13 @@ object EvmSentNonces {
         }
     }
 
-    /** Records that wallet [wallet] broadcast a send from [account] on chain [chainId] with [nonce]. The oldest nonce of the account past the cap is dropped. */
+    /**
+     * Records that wallet [wallet] broadcast a send from [account] on chain [chainId] with [nonce]. The oldest nonce of the account past the cap is
+     * dropped. A record that does not parse or fails authentication is left as it is: a list written over it would drop the sends it held, and [holds]
+     * would then show their nonces clean (#3583).
+     */
     fun add(session: VaultSession, wallet: String, chainId: Long, account: String, nonce: Long) = synchronized(LOCK) {
-        val held = read(session)
+        val held = load(session) ?: return@synchronized
         val entry = EvmSentNonce(wallet, chainId, account.lowercase(), nonce)
         if (entry in held) return@synchronized
         val next = held + entry
