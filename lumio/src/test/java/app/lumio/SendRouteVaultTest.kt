@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import app.lumio.evm.EvmSettingsStore
 import app.lumio.evm.rpcInUse
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
 import com.sparrowwallet.hummingbird.UR
@@ -140,6 +142,24 @@ class SendRouteVaultTest {
         assertTrue(shown("Send 0.01 ETH from "), "The send's Review page is shown. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}")
         assertTrue(shown(SAME_AMOUNT), "The Review page does not say Lensly shows the same amount, address and fee.")
         assertFalse(shown(SAME_SENTENCE), "The page says Lensly shows this same sentence, which names the account by its paired name.")
+        assertFalse(shown(BOOK_UNREAD), "A review whose Address Book was read says it could not be read.")
+    }
+
+    /** An Address Book that cannot be read is not an empty one: the review warns that no lookalike check was made and waits for the tick (#3581). */
+    @Test
+    fun aReviewWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        showSend(openVaultWithEthereumWallet(attached = true, bookUnread = true))
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+
+        assertTrue(shown(BOOK_UNREAD), "The review does not say the Address Book could not be read. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertFalse(showEnabled(), "Show to Lensly is on while the Address Book warning is not ticked.")
     }
 
     /**
@@ -185,7 +205,7 @@ class SendRouteVaultTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
-    private fun openVaultWithEthereumWallet(attached: Boolean): OpenWallet = runBlocking {
+    private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false): OpenWallet = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
@@ -195,6 +215,8 @@ class SendRouteVaultTest {
         gate.adopt(session, gate.unlockEpoch())
         val account = PairFixtures.ethereumAccount(0, "Main")
         PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))), nowMs = 100L)
+        // A books record that does not parse: its version byte is one no Lumio writes.
+        if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
         val wallet = PairedWallets.list(session).single()
         EvmSettingsStore.write(session, EvmSettings(addressCount = 1, enabled = setOf(SEPOLIA_ID), rpc = mapOf(SEPOLIA_ID to rpcInUse(server.url("/").toString()))))
         OpenWallet(gate, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), wallet.evmAccounts[0].address))
@@ -278,6 +300,9 @@ class SendRouteVaultTest {
         const val WAIT_MS = 10_000L
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        // The words of #3581, written out so the test reads the screen, not the constants it checks.
+        const val BOOK_UNREAD = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+        const val BOOK_TICK = "I checked this address myself."
         const val START = "start"
         const val SEND = "send"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)

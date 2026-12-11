@@ -44,6 +44,7 @@ import app.lumio.chains.ChainHoldings
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.solana.CustomSolanaRpc
 import app.lumio.network.NetworkMode
+import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
@@ -325,6 +326,30 @@ class SolanaSendRouteTest {
         assertEquals(1, compose.onAllNodes(hasText("Send 0.1 SOL to ", substring = true)).fetchSemanticsNodes().size, "The send's own Review page is shown.")
         assertEquals(1, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size, "The page says Lensly shows this same sentence, which names the sender.")
+        assertEquals(0, compose.onAllNodesWithText(BOOK_UNREAD).fetchSemanticsNodes().size, "A review whose Address Book was read says it could not be read.")
+    }
+
+    /** An Address Book that cannot be read is not an empty one: the review warns that no lookalike check was made and waits for the tick (#3581). */
+    @Test
+    fun aReviewWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {
+        val wallet = openVaultWithSolanaWallet(bookUnread = true)
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        typeIntoFirstField(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        typeIntoFirstField("0.1")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
+
+        assertEquals(1, compose.onAllNodesWithText(BOOK_UNREAD).fetchSemanticsNodes().size, "The review does not say the Address Book could not be read.")
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().size, "Show to Lensly is on while the Address Book warning is not ticked.")
     }
 
     /**
@@ -405,7 +430,7 @@ class SolanaSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId, val key: ByteArray)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
-    private fun openVaultWithSolanaWallet(attached: Boolean = true): OpenWallet {
+    private fun openVaultWithSolanaWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -414,6 +439,8 @@ class SolanaSendRouteTest {
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))
             PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            // A books record that does not parse: its version byte is one no Lumio writes.
+            if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = PairedWallets.list(session).single()
             ProviderConfigStore(session).save(mapOf(CustomSolanaRpc.idFor("devnet") to ProviderConfig(baseUrl = server.url("/").toString())))
             OpenWallet(
@@ -477,6 +504,9 @@ class SolanaSendRouteTest {
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."
         const val SAME_SENTENCE = "Lensly shows this same sentence, address and fee next."
+        // The words of #3581, written out so the test reads the screen, not the constants it checks.
+        const val BOOK_UNREAD = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
+        const val BOOK_TICK = "I checked this address myself."
         const val TOKEN_SEND = "Lensly shows this same amount and fee next. It shows the send to the recipient's token account, not to this address."
         const val CLASSIC_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         const val TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
