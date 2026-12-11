@@ -1400,6 +1400,29 @@ class EvmReviewTest {
     }
 
     @Test
+    fun aSwapRouter02SwapInsideAMulticall3BatchWithTheSenderFlagIsDangerAndTheSignerDirectCallIsNot() {
+        // Multicall3 calls the router, so the router's message sender is Multicall3: the flag 0x...01 pays the swap output to Multicall3.
+        val single = "(address,address,uint24,address,uint256,uint256,uint160)"
+        val entry = router02Entry("exactInputSingle($single)", "params" to single)
+        fun swap(recipient: BigInteger) = Numeric.hexStringToByteArray(entry.selector) + listOf(
+            BigInteger(WETH_ADDRESS.removePrefix("0x"), 16), BigInteger(USDC_LOWER.removePrefix("0x"), 16), BigInteger.valueOf(500),
+            recipient, ONE_ETH, BigInteger.ONE, BigInteger.ZERO,
+        ).map { word(it) }.reduce(ByteArray::plus)
+        val registry = REGISTRY.withWhitelist(listOf(entry))
+        val call = InnerCall(UNISWAP_ROUTER02, allowFailure = false, value = ONE_ETH, calldata = swap(BigInteger.ONE), call = null, nested = null)
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = listOf(call))!!
+
+        val viaBatch = reviewOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(registry))
+        val direct = reviewOf(
+            txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), swap(BigInteger(SENDER.removePrefix("0x"), 16)), value = ONE_ETH),
+            builder(registry),
+        )
+
+        assertTrue(viaBatch.warnings.any { it.code == "evm.steps" && it.level == Danger.DANGER }, "${viaBatch.warnings}")
+        assertTrue(direct.warnings.none { it.code == "evm.steps" && it.level == Danger.DANGER }, "${direct.warnings}")
+    }
+
+    @Test
     fun aRouterSwapInsideAMulticall3BatchNamesMulticall3AsTheRecipientAndIsDanger() {
         // Multicall3 calls the router, so the router's message sender is Multicall3: the flag 0x...01 pays the swap output to Multicall3.
         // The same call straight to the router pays the signer.
