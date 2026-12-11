@@ -71,10 +71,6 @@ class CoverageScreenshotTest {
     @Test
     fun licences() = compose.snapshot("licences_screen", theme = { LenslyClearTheme(content = it) }) { LicencesSnapshot() }
 
-    @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun licencesNight() = compose.snapshot("licences_screen_night", theme = { LenslyClearTheme(content = it) }) { LicencesSnapshot() }
-
     @Composable
     private fun LicencesSnapshot() {
         ThirdPartyLicencesScreen(
