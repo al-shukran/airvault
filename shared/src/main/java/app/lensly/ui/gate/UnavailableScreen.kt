@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.components.ScreenHeadline
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
 
 /**
@@ -31,38 +33,50 @@ fun UnavailableScreen(
     detail: String? = null,
     message: String = UNAVAILABLE_MESSAGE,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = LenslySpacing.md),
-    ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
-        ScreenHeadline(text = "Not Available")
-        Spacer(Modifier.height(LenslySpacing.md))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        detail?.let { reason ->
-            Spacer(Modifier.height(LenslySpacing.sm))
-            Text(
-                text = reason,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    GatePage {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = ClearAirSpacing.gutter),
+            ) {
+                Spacer(Modifier.height(LenslySpacing.lg))
+                Text(
+                    text = "Not Available",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(LenslySpacing.md))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                detail?.let { reason ->
+                    Spacer(Modifier.height(LenslySpacing.sm))
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            PillButton(
+                text = "Close",
+                onClick = onClose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = LenslySpacing.xs, bottom = LenslySpacing.md),
+                accent = true,
             )
         }
-
-        Spacer(Modifier.weight(1f))
-
-        PillButton(
-            text = "Close",
-            onClick = onClose,
-            modifier = Modifier.fillMaxWidth(),
-            accent = true,
-        )
-        Spacer(Modifier.height(LenslySpacing.md))
     }
 }
 

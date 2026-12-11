@@ -20,6 +20,7 @@ import app.lensly.app.export.partsOf
 import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.testVaultGate
+import app.lensly.app.openVaultSession
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
@@ -84,7 +85,7 @@ class BitcoinPresignedCancelTest {
 
     @Before
     fun openVault() {
-        session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it + 5).toByte() })
+        session = openVaultSession(VaultLayout(tmp.root), ByteArray(32) { (it + 5).toByte() })
         val store = WalletStore(session)
         walletId = store.create(name = "MAIN", deviceGenerated = false, words = words, passphrase = null, nowMs = 1L)
         store.installAll(walletId)

@@ -31,8 +31,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +48,7 @@ import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.lenslyClearPalette
 
 /** The test tags of the Home sections, the carousel and the readiness tiles. */
@@ -241,14 +240,12 @@ internal fun HomeRow(
  * last, so a block of text is shorter than the CSS block of the frame; these keep the whole line height, so the Home blocks measure as drawn.
  */
 internal object HomeType {
-    private fun TextStyle.wholeLine() = copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
-
-    val rowTitle = ClearAirType.rowTitle.wholeLine()
-    val body = ClearAirType.body.wholeLine()
-    val small = ClearAirType.small.wholeLine()
-    val caption = ClearAirType.caption.wholeLine()
-    val label = ClearAirType.label.wholeLine()
-    val eyebrow = ClearAirType.eyebrow.wholeLine()
+    val rowTitle = ClearAirType.rowTitle.fullLine()
+    val body = ClearAirType.body.fullLine()
+    val small = ClearAirType.small.fullLine()
+    val caption = ClearAirType.caption.fullLine()
+    val label = ClearAirType.label.fullLine()
+    val eyebrow = ClearAirType.eyebrow.fullLine()
 }
 
 /** How far a pressed row shrinks. */

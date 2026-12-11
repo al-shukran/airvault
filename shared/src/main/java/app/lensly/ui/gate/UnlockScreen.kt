@@ -16,12 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
-import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.theme.labelCase
+import app.lensly.ui.theme.CoverKeyStyle
 
 /**
  * The notice shown as the last tries come: "2 tries left before this vault is erased". Sentence case, and no full stop, as the
@@ -54,37 +54,51 @@ fun UnlockScreen(
     warning: String? = null,
 ) {
     var focused by rememberSaveable { mutableStateOf(true) }
-    KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = LenslySpacing.md),
-        ) {
-            Spacer(Modifier.height(LenslySpacing.lg))
-            Text(
-                text = labelCase("Application Password"),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(LenslySpacing.sm))
-            ScreenHeadline(text = "Unlock")
-
-            Spacer(Modifier.weight(1f))
-
-            PasswordField(length = length, onClick = { focused = true })
-            Spacer(Modifier.height(LenslySpacing.sm))
-            GateStatusLine(text = if (busy) "Unlocking" else warning, working = busy)
-
-            Spacer(Modifier.weight(1f))
-
-            BottomSlot(visible = focused) {
-                SecureKeyboard(
-                    onKey = onKey,
-                    onBackspace = onBackspace,
-                    onDone = onSubmit,
-                    enabled = !busy,
+    GatePage {
+        KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = LenslySpacing.md),
+            ) {
+                GateBody(
+                    modifier = Modifier.weight(1f),
+                    header = {
+                        Spacer(Modifier.height(LenslySpacing.lg))
+                        Text(
+                            text = "Application Password".uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(LenslySpacing.sm))
+                        Text(
+                            text = "Unlock",
+                            style = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) {
+                                MaterialTheme.typography.headlineMedium
+                            } else {
+                                MaterialTheme.typography.headlineLarge
+                            },
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    },
+                    field = {
+                        PasswordField(length = length, onClick = { focused = true })
+                        Spacer(Modifier.height(LenslySpacing.sm))
+                        GateStatusLine(text = if (busy) "Unlocking" else warning, working = busy)
+                    },
                 )
+
+                BottomSlot(visible = focused) {
+                    CoverKeyStyle {
+                        SecureKeyboard(
+                            onKey = onKey,
+                            onBackspace = onBackspace,
+                            onDone = onSubmit,
+                            enabled = !busy,
+                        )
+                    }
+                }
             }
         }
     }

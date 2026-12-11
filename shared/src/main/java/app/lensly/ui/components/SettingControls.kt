@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import kotlin.math.roundToInt
 
 
@@ -53,6 +54,10 @@ fun RadioRow(
     enabled: Boolean = true,
     divided: Boolean = true,
 ) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearRadioRow(title, description, selected, onSelect, modifier, enabled)
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val haptics = rememberKeyHaptics()
     SettingsItem(divided) {
@@ -102,12 +107,27 @@ fun <T> SliderSetting(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    caption: (T) -> String? = { null },
+    caption: ((T) -> String?)? = null,
 ) {
     require(options.size >= 2) { "A slider needs at least two values." }
     val selectedIndex = selected?.let { options.indexOf(it) }?.takeIf { it >= 0 }
     var position by remember(selectedIndex) { mutableFloatStateOf((selectedIndex ?: 0).toFloat()) }
     val shown = options[position.roundToInt().coerceIn(0, options.lastIndex)]
+    if (LocalLenslyClearPalette.current != null) {
+        ClearSliderSetting(
+            title = title,
+            shown = if (selectedIndex == null) "—" else label(shown),
+            // The approved look reserves the caption line only for a slider that has captions.
+            caption = if (caption == null) null else (if (selectedIndex == null) null else caption(shown)) ?: " ",
+            position = position,
+            stops = options.size,
+            enabled = selectedIndex != null,
+            onPosition = { position = it },
+            onFinished = { onSelect(options[position.roundToInt().coerceIn(0, options.lastIndex)]) },
+            modifier = modifier,
+        )
+        return
+    }
     Column(modifier = modifier.fillMaxWidth().padding(vertical = LenslySpacing.md)) {
         Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
@@ -116,7 +136,7 @@ fun <T> SliderSetting(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = (if (selectedIndex == null) null else caption(shown)) ?: " ",
+            text = (if (selectedIndex == null) null else caption?.invoke(shown)) ?: " ",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -180,6 +200,10 @@ fun NumberField(
     enabled: Boolean = true,
     error: String? = null,
 ) {
+    if (LocalLenslyClearPalette.current != null) {
+        ClearNumberField(title, text, onText, suffix, MAX_NUMBER_DIGITS, modifier, enabled, error)
+        return
+    }
     Column(modifier = modifier.fillMaxWidth().padding(vertical = LenslySpacing.md)) {
         Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(LenslySpacing.xs))

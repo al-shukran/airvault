@@ -1,11 +1,22 @@
 package app.lensly.ui.flow
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,17 +26,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.DotProgress
 import app.lensly.ui.components.KeyboardHost
-import app.lensly.ui.components.LenslyScreen
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.gate.GateBody
 import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.PasswordField
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.KeyTextStyles
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.lenslyClearPalette
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.LocalUppercaseLabels
 
-private val STATUS_SLOT_HEIGHT = 24.dp
+private val STATUS_SLOT_HEIGHT = 18.dp
 
 /**
  * The App Password check before a signature. It is the unlock screen with a CONFIRM title and a line that says why the
@@ -44,57 +72,120 @@ fun ConfirmPasswordScreen(
     modifier: Modifier = Modifier,
     warning: String? = null,
 ) {
+    // The page takes the Lensly look, but the keys keep the text styles of the theme the screen is shown in.
+    val keyTypography = MaterialTheme.typography
+    val keyMono = LocalMonoFamily.current
+    val keyUppercase = LocalUppercaseLabels.current
     var focused by rememberSaveable { mutableStateOf(true) }
-    KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
-        LenslyScreen(
-            title = "Confirm",
-            modifier = modifier,
-            scrollable = false,
-            bottomAction = {
-                BottomSlot(visible = focused) {
-                    SecureKeyboard(
-                        onKey = onKey,
-                        onBackspace = onBackspace,
-                        onDone = onSubmit,
-                        enabled = !busy,
-                    )
-                }
-            },
-        ) {
-            Text(
-                text = "Enter your Application Password to sign.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.weight(1f))
-
-            PasswordField(length = length, onClick = { focused = true })
-            Spacer(Modifier.height(LenslySpacing.sm))
-            // Reserved height, so the keyboard does not move while the status comes and goes. It starts at the left
-            // edge, under the password dots.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(STATUS_SLOT_HEIGHT),
-                contentAlignment = Alignment.CenterStart,
+    LenslyClearTheme {
+        KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
-                if (busy) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DotProgress(description = "Checking password")
-                        Spacer(Modifier.width(LenslySpacing.sm))
+                ConfirmTopBar()
+                GateBody(
+                    modifier = Modifier.weight(1f).padding(horizontal = LenslySpacing.md),
+                    header = {
+                        Spacer(Modifier.height(LenslySpacing.xxs))
                         Text(
-                            text = "Checking",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Enter your Application Password to sign.",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    },
+                    field = {
+                        PasswordField(length = length, onClick = { focused = true })
+                        Spacer(Modifier.height(LenslySpacing.sm))
+                        // The line keeps its height, so the keyboard does not move while the status comes and goes. It starts at the left
+                        // edge, under the password dots.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = STATUS_SLOT_HEIGHT),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (busy) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    DotProgress(description = "Checking password", color = lenslyClearPalette().spark)
+                                    Spacer(Modifier.width(LenslySpacing.sm))
+                                    Text(
+                                        text = "Checking",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else if (warning != null) {
+                                GateStatusLine(text = warning)
+                            }
+                        }
+                    },
+                )
+
+                Column(modifier = Modifier.fillMaxWidth().padding(start = LenslySpacing.md, end = LenslySpacing.md, bottom = LenslySpacing.md)) {
+                    BottomSlot(visible = focused) {
+                        KeyTextStyles(keyTypography, keyMono, keyUppercase) {
+                            SecureKeyboard(
+                                onKey = onKey,
+                                onBackspace = onBackspace,
+                                onDone = onSubmit,
+                                enabled = !busy,
+                            )
+                        }
                     }
-                } else if (warning != null) {
-                    GateStatusLine(text = warning)
                 }
             }
-
-            Spacer(Modifier.weight(1f))
         }
     }
 }
+
+/**
+ * The top bar of the page: the title on the page gutter and, while the vault is unlocked (see [LocalVaultLock]), the lock action as an
+ * outline icon. The page has no Back, as before.
+ */
+@Composable
+private fun ConfirmTopBar() {
+    val haptics = rememberKeyHaptics()
+    val onLock = LocalVaultLock.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = TOP_BAR_HEIGHT)
+            .padding(start = ClearAirSpacing.gutter, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Confirm",
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (onLock != null) {
+            IconButton(onClick = onLock, modifier = Modifier.tapHaptic(haptics)) {
+                Icon(
+                    imageVector = LockOutline,
+                    contentDescription = "Lock the vault",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The outline lock of the Lensly look: a 24 dp view box, a 1.6 stroke and round caps. */
+private val LockOutline: ImageVector by lazy {
+    ImageVector.Builder(name = "LockOutline", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(
+            pathData = addPathNodes("M7.6 10.5h8.8a2.6 2.6 0 0 1 2.6 2.6v4.8a2.6 2.6 0 0 1-2.6 2.6H7.6a2.6 2.6 0 0 1-2.6-2.6v-4.8a2.6 2.6 0 0 1 2.6-2.6zM8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"),
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.6f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+        .build()
+}
+
+private val TOP_BAR_HEIGHT = 52.dp

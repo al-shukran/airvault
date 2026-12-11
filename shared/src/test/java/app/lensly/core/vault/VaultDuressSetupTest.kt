@@ -222,8 +222,8 @@ class VaultDuressSetupTest {
                 when {
                     // Not renamed yet: the spare is still under a random name.
                     i >= step -> assertTrue(file.renameTo(File(layout.vaultRecords, VaultRecordNames.randomFileName(java.security.SecureRandom()))))
-                    // Renamed and not reset yet: random bytes under the decoy's name.
-                    i >= step - names.size -> file.writeBytes(random)
+                    // Renamed and not reset yet: random bytes under the decoy's name. The reset skips a settings record (#3565).
+                    i >= step - names.size || name in VaultRecordNames.KEPT_WHEN_UNREADABLE -> file.writeBytes(random)
                     else -> file.writeBytes(VaultRecordNames.sealedUnset(decoyKey, name, size))
                 }
             }
@@ -233,7 +233,12 @@ class VaultDuressSetupTest {
             // The unlock makes the photo key, so that record holds a value and must read; the others hold none.
             assertNotNull(promoted.getVaultRecord(VaultRecordNames.PHOTO_KEY), "step $step: the photo key reads")
             val others = names - VaultRecordNames.PHOTO_KEY
-            others.forEach { assertNull(promoted.getVaultRecord(it), "step $step: $it reads as no value") }
+            // Random bytes under the decoy's name fail authentication. A settings record that holds them is kept, so it reads as one that
+            // cannot be read and its store applies the strictest settings (#3554). A settings record not claimed yet gets a spare and keeps
+            // its random bytes as well (#3561), and the reset never gives it a value (#3565); every other record reads as no value.
+            val kept = names.filter { it in VaultRecordNames.KEPT_WHEN_UNREADABLE }
+            (others - kept.toSet()).forEach { assertNull(promoted.getVaultRecord(it), "step $step: $it reads as no value") }
+            kept.forEach { assertTrue(runCatching { promoted.getVaultRecord(it) }.exceptionOrNull() is VaultException, "step $step: $it is kept") }
             others.forEach { promoted.putVaultRecord(it, byteArrayOf(1)) }
             others.forEach { assertContentEquals(byteArrayOf(1), promoted.getVaultRecord(it), "step $step: $it takes a write") }
             promoted.close()

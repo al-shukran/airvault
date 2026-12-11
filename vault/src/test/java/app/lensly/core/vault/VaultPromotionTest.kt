@@ -64,7 +64,8 @@ class VaultPromotionTest {
         // "2" opens the decoy's wallet as the vault, and nothing of the real vault is in it.
         assertEquals(1, promoted.side)
         assertEquals(decoy.wallets, promoted.listWallets())
-        assertNull(promoted.getVaultRecord("settings"))
+        // The decoy saved no settings, so its settings record keeps the spare's random bytes and reads as one that cannot be read (#3565).
+        assertTrue(runCatching { promoted.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
         // The old vault key opens nothing any more: its wallet is an unused slot, its records are spares.
         assertFalse(ownsWallet(keys, layout, realKey, realWallet))
         assertTrue(WalletFolder.isUnused(layout.walletDir(realWallet)))
@@ -756,8 +757,8 @@ class VaultPromotionTest {
         // The cleanup never runs, so the marker stays for every unlock below.
         vault.skipCleanupForTesting = true
         val first = unlocked(P2)
-        first.putVaultRecord("settings", byteArrayOf(7))
-        val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
+        first.putVaultRecord(RESET_RECORD, byteArrayOf(7))
+        val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), RESET_RECORD))
         first.close()
         assertTrue(promotionMarked())
         val damaged = file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
@@ -767,7 +768,7 @@ class VaultPromotionTest {
 
         assertTrue(promotionMarked())
         assertContentEquals(damaged, file.readBytes(), "a later unlock leaves a damaged record alone")
-        assertTrue(runCatching { again.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
+        assertTrue(runCatching { again.getVaultRecord(RESET_RECORD) }.exceptionOrNull() is VaultException)
         again.close()
         decoy.key.fill(0)
     }
@@ -809,8 +810,8 @@ class VaultPromotionTest {
         real.close()
         vault.skipCleanupForTesting = true
         val first = unlocked(P2)
-        first.putVaultRecord("settings", byteArrayOf(7))
-        val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
+        first.putVaultRecord(RESET_RECORD, byteArrayOf(7))
+        val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), RESET_RECORD))
         first.close()
         // The mark is lost, as when the kill came before its rename.
         layout.promotionMarker.writeBytes(markerBytes("pending", inPlaceDigest()))
@@ -822,6 +823,86 @@ class VaultPromotionTest {
         assertFalse(damaged.contentEquals(file.readBytes()), "the claim ran again and reset the record")
         assertTrue(markIs("claimed"), "the claimed mark is in place")
         again.close()
+        decoy.key.fill(0)
+    }
+
+    /**
+     * The claim keeps a settings record that fails authentication as it is, instead of resetting it to no value: no value reads as the less
+     * strict defaults, and a record that cannot be read as the strictest settings (#3554). Another record that fails authentication is
+     * still reset, and a save replaces the kept one.
+     */
+    @Test
+    fun theClaimKeepsADamagedSettingsRecordSoItStillReadsAsOneThatCannotBeRead() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        val damaged = listOf("settings", RESET_RECORD).associateWith { name ->
+            val file = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, name))
+            file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }.also(file::writeBytes)
+        }
+
+        val promoted = unlocked(P2)
+        awaitCleanup()
+
+        val settings = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        assertContentEquals(damaged.getValue("settings"), settings.readBytes(), "the claim keeps the damaged settings record")
+        assertTrue(runCatching { promoted.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
+        assertNull(promoted.getVaultRecord(RESET_RECORD), "another damaged record is reset to no value")
+        promoted.putVaultRecord("settings", byteArrayOf(7))
+        assertContentEquals(byteArrayOf(7), promoted.getVaultRecord("settings"))
+        promoted.close()
+        decoy.key.fill(0)
+    }
+
+    /**
+     * A settings record whose file was deleted before the promotion gets a spare from the claim and keeps its random bytes, so it reads as
+     * one that cannot be read, never as one that holds no value (#3561). Another deleted record is still reset, and a save replaces the kept one.
+     */
+    @Test
+    fun theClaimKeepsADeletedSettingsRecordUnreadable() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        listOf("settings", RESET_RECORD).forEach { assertTrue(File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, it)).delete()) }
+
+        val promoted = unlocked(P2)
+        awaitCleanup()
+
+        val settings = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        assertTrue(settings.isFile, "the claim gives the settings record a spare")
+        assertTrue(runCatching { promoted.getVaultRecord("settings", missingIsDamage = true) }.exceptionOrNull() is VaultException)
+        assertNull(promoted.getVaultRecord(RESET_RECORD), "another deleted record is reset to no value")
+        promoted.putVaultRecord("settings", byteArrayOf(7))
+        assertContentEquals(byteArrayOf(7), promoted.getVaultRecord("settings"))
+        promoted.close()
+        decoy.key.fill(0)
+    }
+
+    /**
+     * A decoy that a kill left before its claim has a spare under a random name in place of its settings record. The claim of the
+     * promotion gives it the spare and keeps the random bytes, so the record reads as one that cannot be read (#3561).
+     */
+    @Test
+    fun aSettingsRecordThatAKillLeftUnclaimedReadsAsOneThatCannotBeRead() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        val file = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        val size = file.length().toInt()
+        // The file goes back to being a spare: random bytes under a random name.
+        val spare = File(layout.vaultRecords, VaultRecordNames.randomFileName(java.security.SecureRandom()))
+        assertTrue(file.renameTo(spare))
+        spare.writeBytes(ByteArray(size).also { java.security.SecureRandom().nextBytes(it); it[0] = BLOB_VERSION })
+
+        val promoted = unlocked(P2)
+        awaitCleanup()
+
+        assertTrue(file.isFile, "the claim gives the settings record a spare")
+        assertTrue(runCatching { promoted.getVaultRecord("settings", missingIsDamage = true) }.exceptionOrNull() is VaultException)
+        promoted.close()
         decoy.key.fill(0)
     }
 
@@ -912,8 +993,8 @@ class VaultPromotionTest {
             real.close()
             vault.skipCleanupForTesting = true
             val first = unlocked(P2)
-            first.putVaultRecord("settings", byteArrayOf(7))
-            val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
+            first.putVaultRecord(RESET_RECORD, byteArrayOf(7))
+            val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), RESET_RECORD))
             first.close()
             layout.promotionMarker.writeBytes(bytes().also { check(it.isNotEmpty()) })
             val keyFile = layout.vaultKey.readBytes()
@@ -1443,6 +1524,9 @@ class VaultPromotionTest {
 
     private companion object {
         const val MARKER_SIZE = 32
+
+        /** A record that the claim resets when it fails authentication. The settings record is kept instead (#3554). */
+        const val RESET_RECORD = "address-book"
         const val P1 = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val P2 = "Hj3\$kP9wQz!Lm6Tn2Ysd"
         const val P3 = "Gh5%Rt8!Yu2#Pk6@Ws3Fn"
