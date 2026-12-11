@@ -134,6 +134,44 @@ class AlgorandSlotTest {
         assertEquals(send.sendId, plan.sendId)
     }
 
+    /** #3465: an opt-in placed in the send's slot is a transfer of zero units of the asset to the account itself, with the send's lease and rounds. */
+    @Test
+    fun anOptInInTheSendsSlotTransfersZeroOfTheAssetToItselfWithTheSendsLeaseAndRounds() {
+        val plan = AlgorandSlot.optInOf(listOf(attempt()), account, funds.at(lastRound = 50_000_900L), usdc, fee)
+        val txn = assertIs<AssetTransfer>(AlgoTxnDecoder.decode(plan.txnBytes))
+
+        assertContentEquals(send.txn.lease, txn.lease, "the opt-in holds the send's lease")
+        assertEquals(send.txn.firstValid, txn.firstValid, "the opt-in's first valid round is the send's, not the current round")
+        assertEquals(send.txn.lastValid, txn.lastValid)
+        assertContentEquals(send.txn.genesisHash, txn.genesisHash)
+        assertEquals(usdc, txn.assetId)
+        assertEquals(0UL, txn.amount)
+        assertContentEquals(signer, txn.sender)
+        assertContentEquals(signer, txn.receiver, "an opt-in is to the account itself")
+        assertNull(txn.closeTo)
+        assertNull(txn.assetSender)
+        assertNull(txn.rekeyTo)
+        assertEquals(10_000UL, txn.fee)
+        assertTrue(plan.isOptIn)
+        assertEquals(account.address, plan.toAddress)
+        assertEquals(send.sendId, plan.sendId, "the opt-in is stored under the send's ID")
+    }
+
+    /** #3465: an opt-in in the send's slot is refused as a cancel is, and as a new opt-in is when the balance cannot hold one more asset. */
+    @Test
+    fun anOptInInTheSendsSlotIsRefusedAsACancelAndANewOptInAre() {
+        val noLease = attempt(slot = AttemptSlot.Algorand(null, send.firstValid.toLong(), send.lastValid.toLong()))
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.optInOf(listOf(noLease), account, funds, usdc, fee) }
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.optInOf(listOf(attempt()), account, funds, usdc, send.fee) }
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.optInOf(listOf(attempt()), account, funds.at(lastRound = send.lastValid.toLong()), usdc, fee) }
+        assertFailsWith<IllegalArgumentException> { AlgorandSlot.optInOf(listOf(attempt()), account, funds, 0UL, fee) }
+        // The balance covers the fee and today's minimum, but not the 0.1 ALGO the new asset adds to it.
+        val short = AlgorandFunds(fee + AlgorandFunds(BigInteger.ZERO, params).minimum + BigInteger.valueOf(ASSET_MIN_BALANCE - 1), params)
+        val refused = assertFailsWith<IllegalArgumentException> { AlgorandSlot.optInOf(listOf(attempt()), account, short, usdc, fee) }
+        assertEquals(AsaSend.NOT_ENOUGH_ALGO, refused.message)
+        AlgorandSlot.optInOf(listOf(attempt()), account, AlgorandFunds(short.balance + BigInteger.ONE, params), usdc, fee)
+    }
+
     @Test
     fun anAttemptWithoutALeaseGetsNoCancelAndNoReplacement() {
         val noLease = attempt(slot = AttemptSlot.Algorand(null, send.firstValid.toLong(), send.lastValid.toLong()))

@@ -1,0 +1,1 @@
+An Algorand asset opt-in can take a pending send's place: the Network Fee row of its review opens the Lease sheet while the account has a pending send with a lease, and an opt-in placed in that lease pays the cancel's fee and is stored as the send's replacement.

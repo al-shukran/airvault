@@ -47,6 +47,7 @@ import app.lensly.ui.navigation.GateOutcome
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.LumioApp
+import app.lumio.ui.send.SAME_AS_PENDING
 import app.lumio.LumioVault
 import app.lumio.createFirstVault
 import app.lumio.data.MonotonicClock
@@ -308,6 +309,117 @@ class AlgorandLeaseSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText("Send 3 ALGO to ${isolated("Lena")}").fetchSemanticsNodes().size)
     }
 
+    /** #3465: an opt-in with no pending send to take the place of: its review's Network Fee row opens nothing. */
+    @Test
+    fun withNoPendingSendTheOptInReviewsNetworkFeeRowOpensNothing() {
+        val opened = openVault(pending = false)
+        showRoute(opened, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+
+        assertEquals(0, compose.onAllNodes(hasText("Network Fee") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3465: an opt-in can take a pending send's lease (Decision 2026-12-07, #2797). It has no Amount page, so its review's Network Fee row opens the
+     * Lease sheet (Decision 2026-12-10, OPEN-3); in the pending send's lease it pays the cancel's fee (Decision 2026-12-10), takes the send's lease and
+     * rounds, and is stored as the send's REPLACE attempt. New Lease plans it in a new lease again.
+     */
+    @Test
+    fun anOptInInThePendingSendsLeasePaysTheCancelsFeeAndIsStoredAsItsReplacement() {
+        val opened = openVault(pending = true)
+        showRoute(opened, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+        val newLeaseFee = AlgorandFormat.amount(BigInteger.valueOf(params.minFee))
+        awaitText(newLeaseFee)
+        assertEquals(0, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size)
+
+        // New Lease again: the opt-in is planned in a new lease, at the network's fee.
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+        chooseOnTheReview("New Lease")
+        awaitText(newLeaseFee)
+        assertEquals(0, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(CANCEL_FEE).fetchSemanticsNodes().size)
+
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+        // The Lease and Valid Rounds rows are the pending send's.
+        assertEquals(2, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size)
+
+        compose.onNodeWithText("Show to Lensly").performClick()
+        awaitText("Next: Scan Lensly's Reply")
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(optInOf(opened))))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        awaitText("Send Now")
+        compose.onNodeWithText("Send Now").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { runBlocking { opened.vault.attempts.attempts(opened.sendId) }.size == 2 }
+
+        assertEquals(1, posts.get())
+        val attempts = runBlocking { opened.vault.attempts.attempts(opened.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), attempts.map { it.kind })
+        assertEquals(attempts.first().slot, attempts.last().slot, "the opt-in holds the send's lease and rounds")
+        assertEquals(BigInteger.valueOf(10_000L), attempts.last().plannedFee)
+        assertEquals(address, attempts.last().recipient)
+        assertEquals(BigInteger.ZERO, attempts.last().amount)
+        assertEquals(ASSET_ID.toString(), attempts.last().asset?.contract)
+    }
+
+    /** #3465: an opt-in placed in the lease of a send that reads as confirmed is refused, and the review keeps the opt-in in its new lease. */
+    @Test
+    fun anOptInInTheLeaseOfASendThatConfirmedIsRefused() {
+        val opened = openVault(pending = true)
+        showRoute(opened, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+        sendConfirmed = true
+
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(AlgorandCancel.CONFIRMED, substring = true)
+        awaitText(AlgorandFormat.amount(BigInteger.valueOf(params.minFee)))
+        assertEquals(0, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(CANCEL_FEE).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3465 validation: an opt-in review restored after the activity is recreated is planned in a new lease again, so the Lease sheet must not still show
+     * the pending send's lease as chosen; picking that lease again plans the opt-in in it.
+     */
+    @Test
+    fun aRestoredOptInReviewInANewLeaseCanTakeThePendingSendsLeaseAgain() {
+        val opened = openVault(pending = true)
+        val restoration = StateRestorationTester(compose)
+        showRoute(opened, restoration, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+
+        restoration.emulateSavedInstanceStateRestore()
+        val newLeaseFee = AlgorandFormat.amount(BigInteger.valueOf(params.minFee))
+        awaitText("Show to Lensly")
+        awaitText(newLeaseFee)
+        assertEquals(0, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size, "the restored review is planned in a new lease")
+
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+        assertEquals(2, compose.onAllNodesWithText(SAME_AS_PENDING).fetchSemanticsNodes().size, "the opt-in is planned in the pending send's lease again")
+    }
+
+    /** Opens the Lease sheet from the opt-in review's Network Fee row, picks [choice] and closes the sheet, which plans the opt-in again. */
+    private fun chooseOnTheReview(choice: String) {
+        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        awaitText(choice)
+        compose.onNodeWithText(choice).performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** The opt-in the route builds in the pending send's lease: the same attempts, account and network answers give the same transaction. */
+    private fun optInOf(opened: Opened): AlgorandSendPlan = runBlocking {
+        val attempts = opened.vault.attempts.attempts(opened.sendId)
+        val funds = AlgorandSend.funds(scheduler(), ALGORAND_TESTNET, address)
+        val landing = AlgorandSlot.landingOf(attempts, funds.params.lastRound, everyBroadcastStored = false, AlgorandCancel.landingReads(scheduler(), ALGORAND_TESTNET, attempts))
+        algorandOptInPlan(attempts, AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, opened.fingerprint, 0), funds, ASSET_ID, landing)
+    }
+
     /** Opens the Lease sheet from the Network Fee row, picks the pending send's lease and closes the sheet, which applies the choice. */
     private fun chooseThePendingSendsLease() {
         compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
@@ -366,13 +478,13 @@ class AlgorandLeaseSendRouteTest {
         awaitText("available", substring = true)
     }
 
-    private fun showRoute(opened: Opened, restoration: StateRestorationTester? = null) {
-        val content: @Composable () -> Unit = { RouteOf(opened) }
+    private fun showRoute(opened: Opened, restoration: StateRestorationTester? = null, optInAssetId: ULong? = null) {
+        val content: @Composable () -> Unit = { RouteOf(opened, optInAssetId) }
         if (restoration == null) compose.setContent(content) else restoration.setContent(content)
     }
 
     @Composable
-    private fun RouteOf(opened: Opened) {
+    private fun RouteOf(opened: Opened, optInAssetId: ULong? = null) {
         LumenTheme {
             ClearAirTheme {
                 AlgorandSendRoute(
@@ -384,6 +496,7 @@ class AlgorandLeaseSendRouteTest {
                     onLock = {},
                     readScheduler = scheduler(),
                     newRequestId = { requestId.copyOf() },
+                    optInAssetId = optInAssetId,
                 )
             }
         }
@@ -413,6 +526,8 @@ class AlgorandLeaseSendRouteTest {
             request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
                 """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
             ).build()
+            request.target == "/v2/assets/$ASSET_ID" ->
+                MockResponse.Builder().body("""{"index":$ASSET_ID,"params":{"decimals":6,"unit-name":"USDC","name":"USD Coin"}}""").build()
             request.target == "/v2/transactions/pending/$LEASE_SEND_TXID" -> MockResponse.Builder().body("""{"pool-error":""}""").build()
             request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
                 if (sendConfirmed) """{"pool-error":"","confirmed-round":$ROUND}""" else """{"pool-error":""}""",
@@ -450,6 +565,9 @@ class AlgorandLeaseSendRouteTest {
 
         /** The cancel's fee at the minimum fee of 1,000 microAlgos, which a send in the pending send's lease pays. */
         const val CANCEL_FEE = "0.01 ALGO"
+
+        /** The asset an opt-in opts in to (#3465). */
+        const val ASSET_ID = 10_458_941UL
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

@@ -133,6 +133,8 @@ class SummaryRow(
     /** A line under the value that says where it comes from, and [onChange], the Change link under it (#3320). */
     val detail: String? = null,
     val onChange: (() -> Unit)? = null,
+    /** Opens what the row offers, with a chevron, as the Network Fee row of the Amount page opens its sheet (#3465). */
+    val onClick: (() -> Unit)? = null,
 )
 
 /** One option of a choice sheet, such as a coin of the send: its [title] and what it says under it. */
@@ -581,6 +583,7 @@ fun SendReviewPage(
                 padBottom = if (figure) 9.dp else 8.dp,
                 detail = row.detail,
                 onChange = row.onChange,
+                onClick = row.onClick,
             )
         }
         slotAttempts?.let { SlotAttemptsList(list = it, modifier = Modifier.padding(top = 22.dp)) }
