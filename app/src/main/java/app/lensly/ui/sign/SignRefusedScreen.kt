@@ -22,6 +22,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.DisplayValue
@@ -144,7 +146,13 @@ private fun RefusedFact(label: String, content: @Composable ColumnScope.() -> Un
 
 @Composable
 private fun Eyebrow(text: String) {
-    Text(text = text.uppercase(), style = ClearAirType.eyebrow.fullLine(), color = lenslyClearPalette().ink2)
+    // Drawn in capitals; the semantics keep the label as written, so a screen reader says the words and not letters.
+    Text(
+        text = text.uppercase(),
+        style = ClearAirType.eyebrow.fullLine(),
+        color = lenslyClearPalette().ink2,
+        modifier = Modifier.semantics { this.text = AnnotatedString(text) },
+    )
 }
 
 /** The rows of one block: each one's eyebrow above its value. The block scrolls within its own height. */
