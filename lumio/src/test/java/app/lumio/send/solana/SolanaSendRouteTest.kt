@@ -147,10 +147,10 @@ class SolanaSendRouteTest {
                 }
             }
         }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        typeIntoFirstField("0.1")
         compose.onNodeWithText("Review").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Show to Lensly").performClick()
@@ -171,17 +171,23 @@ class SolanaSendRouteTest {
         val wallet = openVaultWithSolanaWallet(attached = false)
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        typeIntoFirstField("0.1")
         compose.onNodeWithText("Review").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shownAny(PREPARE_FAILED) || shownAny("Show to Lensly") }
 
         assertTrue(shownAny(PREPARE_FAILED), "The Amount page says the send could not be prepared.")
         assertFalse(shownAny("Show to Lensly"), "Review opens for a send whose attempt has no open vault to be stored in.")
         assertEquals(0, blockhashReads.get(), "The send was planned with no open vault to store its attempt in.")
+    }
+
+    // The first text field is composed after the route opens; typing before it exists fails on a loaded runner (nightly screenshots, #3452).
+    private fun typeIntoFirstField(text: String) {
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(text)
     }
 
     private fun shownAny(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -192,7 +198,7 @@ class SolanaSendRouteTest {
         val wallet = openVaultWithSolanaWallet()
         goOnline()
         showSend(wallet, startKey = MINT)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("AMOUNT · 2 OF 5").fetchSemanticsNodes().isNotEmpty() }
@@ -206,7 +212,7 @@ class SolanaSendRouteTest {
         val wallet = openVaultWithSolanaWallet()
         goOnline()
         showSend(wallet, startKey = MINT)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("This token cannot be sent from here.").fetchSemanticsNodes().isNotEmpty() }
 
         compose.onNodeWithText("Continue").assertIsNotEnabled()
@@ -219,7 +225,7 @@ class SolanaSendRouteTest {
         // The account's first read (5 SOL) is held at its token read, so the Amount page opens before it lands.
         val tokenRead = CountDownLatch(1).also { tokenReadHeld = it }
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         balanceLamports.set(3_000_000_000L)
         compose.onNodeWithText("Continue").performClick()
@@ -243,7 +249,7 @@ class SolanaSendRouteTest {
         val wallet = openVaultWithSolanaWallet()
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
@@ -258,7 +264,7 @@ class SolanaSendRouteTest {
         nonceAuthority = wallet.key
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
@@ -280,7 +286,7 @@ class SolanaSendRouteTest {
         val wallet = openVaultWithSolanaWallet()
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         balanceFails = true
         compose.onNodeWithText("Continue").performClick()
@@ -305,11 +311,11 @@ class SolanaSendRouteTest {
         nonceAuthority = wallet.key
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        typeIntoFirstField("0.1")
         compose.onNodeWithText("Review").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
 
@@ -329,11 +335,11 @@ class SolanaSendRouteTest {
         nonceAuthority = wallet.key
         goOnline()
         showSend(wallet, startKey = MINT)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("1.5 ${ChainHoldings.mintName(MINT)} available").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.5")
+        typeIntoFirstField("0.5")
         compose.onNodeWithText("Review").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
 
@@ -347,11 +353,11 @@ class SolanaSendRouteTest {
         val wallet = openVaultWithSolanaWallet()
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        typeIntoFirstField(RECIPIENT)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Continue").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.1")
+        typeIntoFirstField("0.1")
         compose.onNodeWithText("Review").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
 
