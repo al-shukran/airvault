@@ -18,6 +18,7 @@ import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.RecordRow
+import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
@@ -171,7 +172,8 @@ class AppReviewRecordTest {
 
         assertEquals("transfer(address,uint256)", transfer.function)
         assertTrue(transfer.params.none { it.label == "Function" }, "the function is kept once, as its own field: ${transfer.params}")
-        assertEquals("Signed · transfer(address,uint256)", activitySummary(transfer))
+        // The token is not in the registry, so the review's send, and the record's amount, are in base units (#3536).
+        assertEquals("Signed · transfer(address,uint256) · 1000000 base units", activitySummary(transfer))
         // Exactly the Function row leaves the rows, and every other row stays where the review showed it.
         val allRows = evmCallRecord(TRANSFER_CALLDATA, ReviewOutcome.REFUSED, refusal = "The request is not the approved request").params
         assertEquals(allRows - RecordRow("Function", "transfer(address,uint256)", isAddress = false), transfer.params)
@@ -179,7 +181,7 @@ class AppReviewRecordTest {
         val native = evmCallRecord("")
 
         assertNull(native.function)
-        assertEquals("Signed · Request", activitySummary(native))
+        assertEquals("Signed · Request · 0 ETH", activitySummary(native))
     }
 
     /**
@@ -265,6 +267,89 @@ class AppReviewRecordTest {
             dataHash = "00",
             displayName = "Ethereum",
         )
+    }
+
+/** A signed native EVM send keeps the amount and the recipient its review's summary stated, and History shows them (#3536). */
+    @Test
+    fun aSignedEvmNativeSendRecordsItsAmountAndRecipient() {
+        val record = evmSendRecord(to = SEND_EVM_RECIPIENT, value = BigInteger.TEN.pow(16))
+
+        assertEquals("0.01 ETH", record.amount)
+        assertEquals(SEND_EVM_RECIPIENT, record.to)
+        assertEquals("Signed · Request · 0.01 ETH", activitySummary(record))
+    }
+
+    /** A signed ERC-20 transfer keeps the token amount and the recipient of the transfer, not the token contract it calls (#3536). */
+    @Test
+    fun aSignedEvmTokenTransferRecordsItsAmountAndRecipient() {
+        val record = evmSendRecord(to = SEND_EVM_USDC, value = BigInteger.ZERO, calldata = transferCalldata(1_500_000))
+
+        assertEquals("1.5 USDC", record.amount)
+        assertEquals(SEND_EVM_RECIPIENT, record.to)
+        assertEquals("Signed · transfer(address,uint256) · 1.5 USDC", activitySummary(record))
+    }
+
+    /** A signed Algorand payment keeps its amount and receiver (#3536). */
+    @Test
+    fun aSignedAlgorandPaymentRecordsItsAmountAndReceiver() {
+        val record = algorandPaymentRecord()
+
+        assertEquals("1.5 ALGO", record.amount)
+        assertEquals(SEND_ALGORAND_RECEIVER, record.to)
+        assertEquals("Signed · Request · 1.5 ALGO", activitySummary(record))
+    }
+
+    /** A signed SOL transfer keeps its amount and recipient (#3536). */
+    @Test
+    fun aSignedSolTransferRecordsItsAmountAndRecipient() {
+        val record = solTransferRecord(lamports = 1_500_000_000L)
+
+        assertEquals("1.5 SOL", record.amount)
+        assertEquals(solanaAddressOf(9), record.to)
+        assertEquals("Signed · Request · 1.5 SOL", activitySummary(record))
+    }
+
+    /** A send that was refused or cancelled after its review moved nothing, so its record keeps no amount and no recipient on any chain. */
+    @Test
+    fun aSendThatWasNotSignedRecordsNoAmountOrRecipient() {
+        val records = listOf(ReviewOutcome.REFUSED, ReviewOutcome.CANCELLED).flatMap { outcome ->
+            listOf(
+                evmSendRecord(to = SEND_EVM_RECIPIENT, value = BigInteger.TEN.pow(16), outcome = outcome, refusal = "Refused".takeIf { outcome == ReviewOutcome.REFUSED }),
+                algorandPaymentRecord(outcome),
+                solTransferRecord(lamports = 1_500_000_000L, outcome = outcome),
+            )
+        }
+
+        records.forEach { record ->
+            assertNull(record.amount, "${record.outcome} ${record.networkName}")
+            assertNull(record.to, "${record.outcome} ${record.networkName}")
+        }
+    }
+
+    /** A signed call whose review states no single send, such as an approval, keeps no amount and no recipient: none is worked out of its rows. */
+    @Test
+    fun aSignedCallThatIsNoSendRecordsNoAmountOrRecipient() {
+        val approve = "095ea7b3" + transferCalldata(1_500_000).removePrefix("a9059cbb")
+        val record = evmSendRecord(to = SEND_EVM_USDC, value = BigInteger.ZERO, calldata = approve)
+
+        assertEquals("approve(address,uint256)", record.function)
+        assertNull(record.amount)
+        assertNull(record.to)
+    }
+
+    /**
+     * A send whose recipient the review showed as text, not as an address (a Solana account from a lookup table), keeps its amount and no
+     * recipient, since the review never named one.
+     */
+    @Test
+    fun aSendWhoseRecipientTheReviewShowedAsTextKeepsNoRecipient() {
+        val lookup = "lookup table CUDp5gcuAm64fAXUdWviywAdmrnTbrMbFPmP5u7tUL8q, index 0 (can't be checked offline)"
+        val record = algorandPaymentRecord { review ->
+            review.copy(summary = listOf(SummaryPart.Send("1.5", "ALGO", SENDER_ADDRESS, lookup)))
+        }
+
+        assertEquals("1.5 ALGO", record.amount)
+        assertNull(record.to)
     }
 
     @Test
