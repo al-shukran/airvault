@@ -106,16 +106,18 @@ class RevokeReviewTest {
     }
 
     /**
-     * #3341: Lensly cannot read a call to Permit2 yet, so the words of a Permit2 revoke never ask Lensly to show its spender or an allowance of 0, and
-     * Nothing to Revoke says what Permit2 lets the spender move, which an expired allowance also leaves at none.
+     * #3407: Lensly reads a Permit2 revoke, so the line above Show to Lensly is the token revoke's. A mismatched reply asks for the call to Permit2,
+     * which every Lensly version shows for it (#3341), and Nothing to Revoke says what Permit2 lets the spender move, which an expired allowance
+     * also leaves at none.
      */
     @Test
-    fun aPermit2RevokeNeverAsksLenslyToShowWhatItCannotRead() {
+    fun aPermit2RevokeSaysLenslyShowsTheSpenderTokenAndZero() {
         val copy = RevokeCopy(
             symbol = "USDT", tokenName = "Tether USD", decimals = 6, network = "Ethereum", chainId = 1L, coin = "ETH", coinDecimals = 18,
             spender = "Unknown Spender", source = SpenderSource.UNKNOWN, spenderAddress = "0x9c2B7a41E0d83F5a61c7D4b0e2A9F13c58E6d70B",
             account = "PulsarNova", index = 5, walletName = "Air 1", owner = "0x10203040506070809000a0b0c0d0e0f08191122B", permit2 = true,
         )
+        assertEquals("Lensly shows this spender, token and new allowance of 0 next.", copy.next)
         assertEquals(
             "On Lensly, check that it shows a call to Permit2 0x0000 0000 0022 D473 030F 116d DEE9 F6B4 3aC7 8BA3, then scan its reply again.",
             copy.mismatchNext,

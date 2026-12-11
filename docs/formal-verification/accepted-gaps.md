@@ -219,3 +219,7 @@ Decision (2026-12-07) on #1955: the Algorand review warns when the fee is above 
 Decision (2026-12-10, question tool): FS-656 P1.7 takes the new text below and is accepted as TESTED only. Its old line is marked superseded in Question 5 above.
 
 - fs-656-shown-equals-signed.md P1.7 2026-12-10 The Bitcoin exclusions (previous output, sighash, spent script) are made only for the stated reasons. (TESTED)
+
+## #3407 decision, 2026-12-11
+
+- fs-656-shown-equals-signed.md O6 2026-12-11 Uniswap Permit2 at 0x000000000022D473030F116dDEE9F6B43aC78BA3: approve(token, spender, 0, 0) only removes the caller's allowance of spender for token.

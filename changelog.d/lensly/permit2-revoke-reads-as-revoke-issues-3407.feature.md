@@ -1,0 +1,1 @@
+Lensly reads the Permit2 revoke that Lumio's Token Approvals builds, Permit2's approve with amount 0 and expiration 0: it shows the token, the spender, the amount 0 and the expiration 0, with no unknown contract call warning, under both Unknown Contract Calls settings. Every other Permit2 call, and the same call inside a batch, is still an unknown contract call.

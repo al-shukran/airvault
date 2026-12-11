@@ -70,8 +70,8 @@ class RevokeCopy(
     /** The label of the Allowance row, which names Permit2 for an allowance held inside it. */
     val allowanceLabel: String get() = if (permit2) PERMIT2_ALLOWANCE else ALLOWANCE
 
-    /** The line above Show to Lensly. Lensly cannot read a call to Permit2 yet, so a Permit2 revoke says what Lensly does with it instead. */
-    val next: String get() = if (permit2) PERMIT2_NEXT else NEXT
+    /** The line above Show to Lensly. Lensly reads a Permit2 revoke as it reads a token's own revoke (#3407), so both have it. */
+    val next: String get() = NEXT
     fun maxFee(send: PreparedSend): String = EvmFormat.amount(send.maxFeeWei, coinDecimals, coin)
 
     val readFailedBody: String get() = "Lumio could not read what this revoke needs from $network, so it did not build it. Nothing was signed or sent."
@@ -104,7 +104,7 @@ class RevokeCopy(
     val unknownBody: String get() = "Your revoke may have reached the network. Until it confirms, $mayStillMove"
 
     // The pages a send shares, in a revoke's words (D4 section 5).
-    /** Lensly cannot read a call to Permit2 yet, so for a Permit2 revoke it shows the call to Permit2 and its raw data, not the spender and the 0. */
+    /** A Permit2 revoke is checked by the contract Lensly shows it calls, Permit2, which every Lensly version shows for it. */
     val mismatchNext: String get() = if (permit2) {
         "On Lensly, check that it shows a call to Permit2 ${groupAddress(Permit2.ADDRESS)}, then scan its reply again."
     } else {
@@ -124,8 +124,6 @@ class RevokeCopy(
         const val FROM = "From"
         const val ALLOWANCE = "Allowance"
         const val PERMIT2_ALLOWANCE = "Permit2 Allowance"
-        const val PERMIT2_NEXT =
-            "Lensly cannot read this call to Permit2 yet. It warns before it signs it, or refuses it when Unknown Contract Calls is set to Refuse."
         const val MAX_FEE = "Max Fee"
         const val READ_FAILED_TITLE = "Lumio Could Not Prepare This Revoke"
         const val NO_ESTIMATE_TITLE = "Lumio Did Not Build This Revoke"

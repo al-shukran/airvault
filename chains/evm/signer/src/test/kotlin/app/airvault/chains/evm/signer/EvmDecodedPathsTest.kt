@@ -10,7 +10,9 @@ import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
+import org.web3j.utils.Numeric
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -39,6 +41,16 @@ class EvmDecodedPathsTest {
         for ((call, names) in expected) {
             assertEquals(names.split(',').map { "p.$it" }, callRead(call).paths("p").map { it.value }, call.signature)
         }
+    }
+
+    /** #3407: Permit2's revoke names its function and its four arguments, and its calldata is the bytes it was read from. */
+    @Test
+    fun permit2sRevokeNamesItsFunctionAndItsFourArguments() {
+        val calldata = Numeric.hexStringToByteArray("0x87517c45" + "00".repeat(12) + "aa".repeat(20) + "00".repeat(12) + "bb".repeat(20) + "00".repeat(64))
+        val read = CalldataRead.Permit2(assertNotNull(Permit2Revoke.of(PERMIT2, BigInteger.ZERO, calldata)))
+
+        assertEquals(listOf("p.function", "p.token", "p.spender", "p.amount", "p.expiration"), read.paths("p").map { it.value })
+        assertContentEquals(calldata, read.calldata)
     }
 
     @Test
@@ -146,5 +158,6 @@ class EvmDecodedPathsTest {
     private companion object {
         const val SPENDER = "0x1111111111111111111111111111111111111111"
         const val TARGET = "0x2222222222222222222222222222222222222222"
+        const val PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
     }
 }

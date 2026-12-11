@@ -338,7 +338,7 @@ class EvmReviewBuilder(
             val (title, summary, read) = when {
                 calldata.isEmpty() -> nativeTransaction(tx, to)
                 multicall != null -> multicallTransaction(tx, to, calldata, multicall)
-                call == null -> gapTransaction(tx, to, calldata)
+                call == null -> Permit2Revoke.of(to, tx.value, calldata)?.let { permit2RevokeTransaction(tx, to, it) } ?: gapTransaction(tx, to, calldata)
                 else -> callTransaction(tx, to, calldata, call)
             }
             fields.forEach { decoded += it.paths(read) }
@@ -417,6 +417,26 @@ class EvmReviewBuilder(
             val text = if (own == null) UNLISTED_SYSTEM_DESTINATION_TEXT else SYSTEM_DESTINATION_TEXT
             warnings += Warning(Danger.DANGER, CODE_SYSTEM_DESTINATION, text, field, ACK_SYSTEM_DESTINATION)
             return false
+        }
+
+        /**
+         * Permit2's revoke (#3407): Permit2's approve of [revoke]'s token and spender with amount 0 and expiration 0, sending no native currency.
+         * It is shown as an ERC-20 approve is, by its arguments, and it earns no warning: under outside fact O6 of FS-656 it only removes an
+         * allowance. Only a transaction makes it: inside a batch the same call is an unknown call ([checkCalls]), as Permit2 sees the batch as its caller.
+         */
+        private fun permit2RevokeTransaction(tx: UnsignedTx, to: String, revoke: Permit2Revoke): Triple<String, List<SummaryPart>, CalldataRead> {
+            targetRow("Contract", to)
+            functionRow(Permit2Revoke.SIGNATURE)
+            valueRow(tx.value, always = false)
+            val params = listOf(
+                addressParam("token", revoke.token),
+                addressParam("spender", revoke.spender),
+                ParamRow("amount", text(amountText(BigInteger.ZERO, registry.token(chainId, revoke.token))), "amount"),
+                ParamRow("expiration", DisplayValue.Number(BigInteger.ZERO), "expiration"),
+            )
+            sections += ReviewSection("Arguments", rowsOf(params, "evm.data", 0))
+            val sentence = listOf(plain("Sets the Permit2 allowance of "), party(revoke.spender), plain(" for "), party(revoke.token), plain(" to 0."))
+            return Triple(PERMIT2_REVOKE_TITLE, sentence, CalldataRead.Permit2(revoke))
         }
 
         /**
@@ -1123,6 +1143,9 @@ private const val UNLISTED_SYSTEM_DESTINATION_TEXT = "This sends tokens to a Hyp
 private const val NATIVE_SYSTEM_DESTINATION_TEXT = "This sends HYPE to a HyperCore system address that belongs to a token, not to HYPE. HyperCore may " +
     "not credit it, and it may be lost. Check the address before you sign."
 private const val ACK_SYSTEM_DESTINATION = "I understand these tokens may be lost."
+
+/** The title of Permit2's revoke (#3407). It is no call's name (Tables.lean), so it is not read as the ERC-20 `approve`. */
+private const val PERMIT2_REVOKE_TITLE = "approve (Permit2)"
 
 /** The top label of a transfer that moves an asset from HyperEVM to HyperCore. */
 private const val MOVE_TO_HYPERCORE = "Move to HyperCore"

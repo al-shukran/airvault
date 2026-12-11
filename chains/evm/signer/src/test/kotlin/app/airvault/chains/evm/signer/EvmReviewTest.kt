@@ -53,6 +53,7 @@ private const val USDC_LOWER = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
 private const val SPENDER = "0x1111111111111111111111111111111111111111"
 private const val NFT = "0x2222222222222222222222222222222222222222"
 private const val MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
+private const val PERMIT2_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
 private const val FAKE_BATCH = "0x00000000000000000000000000000000DeaDBeef"
 private const val SENDER = "0x3333333333333333333333333333333333333333"
 private const val APPROVE_SELECTOR = "0x095ea7b3"
@@ -2398,6 +2399,82 @@ class EvmReviewTest {
     private fun bip44CautionsOf(path: String?): List<String> =
         assertIs<EvmReviewResult.Ok>(builder().review(personalParsed("hi".toByteArray()), SENDER, path)).review.warnings
             .filter { it.code == "evm.bip44-address" }.map { it.message }
+
+    /** The exact calldata Lumio's Token Approvals builds to revoke USDC for [SPENDER] inside Permit2 (#3341, `Permit2.revoke`). */
+    private val permit2Revoke: ByteArray = Numeric.hexStringToByteArray(
+        "0x87517c45" + "000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" +
+            "0000000000000000000000001111111111111111111111111111111111111111" + "00".repeat(64),
+    )
+
+    /**
+     * #3407: Lensly reads the Permit2 revoke Lumio builds. It shows the token, the spender, the amount 0 and the expiration 0, with no unknown-call
+     * warning and no other DANGER, under the Warn policy and under the default Refuse policy.
+     */
+    @Test
+    fun thePermit2RevokeLumioBuildsShowsTheTokenTheSpenderAndZeroWithNoWarning() {
+        for (policy in UnknownCallPolicy.entries) {
+            val review = reviewOf(txParsed(PERMIT2_ADDRESS, permit2Revoke), builder(unknownCalls = policy))
+
+            assertEquals("approve (Permit2)", review.title, policy.name)
+            val transaction = review.sections.single { it.heading == "Transaction" }.rows
+            assertEquals(PERMIT2_ADDRESS, transaction.single { it.label == "Contract" }.value.text())
+            assertEquals("approve(address,address,uint160,uint48)", transaction.single { it.label == "Function" }.value.text())
+            val arguments = review.sections.single { it.heading == "Arguments" }.rows
+            assertEquals(listOf("token", "spender", "amount", "expiration"), arguments.map { it.label })
+            assertEquals(listOf(USDC, SPENDER, "0 (0 USDC)", "0"), arguments.map { it.value.text() })
+            assertEquals(emptyList(), review.warnings.filter { it.level != Danger.CAUTION }.map { it.code }, policy.name)
+            assertTrue(review.warnings.none { it.code == "evm.unknown-call" }, policy.name)
+            assertNull(review.sections.flatMap { it.rows }.find { it.label == "Calldata Hash (Keccak-256)" })
+        }
+    }
+
+    /** #3407: a revoke of a token Lensly does not list shows the amount 0 in base units, and still no warning. */
+    @Test
+    fun aPermit2RevokeOfAnUnlistedTokenShowsZeroInBaseUnits() {
+        val data = permit2Revoke.copyOf().also { it[4 + 31] = 0x22 }
+        val review = reviewOf(txParsed(PERMIT2_ADDRESS, data))
+
+        val amount = review.sections.single { it.heading == "Arguments" }.rows.single { it.label == "amount" }
+        assertEquals("0 base units (unknown token, decimals unknown)", amount.value.text())
+        assertTrue(review.warnings.none { it.level == Danger.DANGER })
+    }
+
+    /**
+     * #3407: every near miss of the revoke keeps today's review: an unknown call with its DANGER under the Warn policy, and a refusal under
+     * Refuse. A non-zero amount or expiration, another contract, a dirty top byte of an address word, a byte or word too many or too few, and
+     * native value all miss; so does the exact revoke inside a Multicall3 batch, where Permit2 sees the batch as its caller.
+     */
+    @Test
+    fun everyNearMissOfThePermit2RevokeKeepsTheUnknownCallWarning() {
+        fun changed(at: Int, byte: Int) = permit2Revoke.copyOf().also { it[at] = byte.toByte() }
+        val inBatch = encodeMulticall(
+            MulticallShape.AGGREGATE3,
+            deadline = null,
+            calls = listOf(InnerCall(PERMIT2_ADDRESS, false, null, permit2Revoke, null, null)),
+        )!!
+        val cases = listOf(
+            "an amount of 1" to txParsed(PERMIT2_ADDRESS, changed(4 + 3 * 32 - 1, 1)),
+            "an amount in the top byte of its word" to txParsed(PERMIT2_ADDRESS, changed(4 + 2 * 32, 1)),
+            "an expiration of 1" to txParsed(PERMIT2_ADDRESS, changed(4 + 4 * 32 - 1, 1)),
+            "another contract" to txParsed(NFT, permit2Revoke),
+            "a dirty top byte of the token word" to txParsed(PERMIT2_ADDRESS, changed(4, 1)),
+            "a dirty top byte of the spender word" to txParsed(PERMIT2_ADDRESS, changed(4 + 32, 1)),
+            "another selector" to txParsed(PERMIT2_ADDRESS, changed(0, 0x88)),
+            "a trailing byte" to txParsed(PERMIT2_ADDRESS, permit2Revoke + byteArrayOf(0)),
+            "a trailing word" to txParsed(PERMIT2_ADDRESS, permit2Revoke + ByteArray(32)),
+            "a missing word" to txParsed(PERMIT2_ADDRESS, permit2Revoke.copyOf(permit2Revoke.size - 32)),
+            "native value" to txParsed(PERMIT2_ADDRESS, permit2Revoke, value = BigInteger.ONE),
+        )
+        for ((name, parsed) in cases) {
+            val review = reviewOf(parsed, builder(unknownCalls = UnknownCallPolicy.WARN))
+            val unknown = review.warnings.single { it.code == "evm.unknown-call" }
+            assertEquals(UNKNOWN_WARNING, unknown.message, name)
+            assertEquals("Unknown Contract Call", refusalOf(parsed).reason, name)
+        }
+        val batched = reviewOf(txParsed(MULTICALL3, inBatch), builder(unknownCalls = UnknownCallPolicy.WARN))
+        assertEquals(FieldPath("evm.data.call[0].selector"), batched.warnings.single { it.code == "evm.unknown-call" }.field)
+        assertEquals("Unknown Contract Call", refusalOf(txParsed(MULTICALL3, inBatch)).reason)
+    }
 }
 
 private const val BIP44_CAUTION = "This key is a BIP44 address key, not one of this wallet's accounts. Check its address and path before you sign."
