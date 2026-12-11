@@ -36,6 +36,15 @@ class NetworkModeTest {
         assertEquals(NetworkMode.MAINNET, NetworkModeStore.read(session))
     }
 
+    // #3566: mainnet is the safest reading of a deleted record, since it shows the real networks and balances, so a deleted record keeps reading as mainnet.
+    @Test
+    fun aDeletedRecordReadsAsMainnet() {
+        NetworkModeStore.write(session, NetworkMode.TESTNET)
+        assertTrue(session.vaultRecordFileForTesting(NetworkModeStore.RECORD).delete())
+
+        assertEquals(NetworkMode.MAINNET, NetworkModeStore.read(session))
+    }
+
     @Test
     fun aSideHoldsOnlyItsOwnNetworks() {
         assertTrue(NetworkMode.MAINNET.holds(BtcNetwork.MAINNET))
