@@ -33,10 +33,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.PillChip
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.delay
 
 private val CARD_CORNER = 24.dp
+
+/** The corner of the card under LenslyClearTheme, as the kit's QR card draws it. */
+private val CLEAR_CARD_CORNER = 16.dp
 private val CARD_PADDING = 16.dp
 private val CARD_PAPER = Color.White
 
@@ -98,7 +102,7 @@ fun AnimatedQr(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(CARD_CORNER))
+                .clip(RoundedCornerShape(if (LocalLenslyClearPalette.current != null) CLEAR_CARD_CORNER else CARD_CORNER))
                 .background(CARD_PAPER)
                 .padding(CARD_PADDING),
         ) {

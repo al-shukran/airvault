@@ -1,120 +1,104 @@
 package app.lensly.ui.flow
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.ColorScheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.LocalLenslyClearPalette
 
-/** The pairing code as a grid of modules, one string per row. A "1" is a dark module. */
-private val CODE_GRID = listOf(
-    "1110101",
-    "1000101",
-    "1011101",
-    "0001000",
-    "1011011",
-    "1000101",
-    "1110101",
-)
-
-private val ILLUSTRATION_HEIGHT = 156.dp
+/** The drawing's size in dp: the 232 by 108 view box of the approved 2026-12-11 frame, drawn at one dp to a unit. */
+private const val DRAWING_WIDTH = 232
+private const val DRAWING_HEIGHT = 108
 
 /**
  * Phone scans phone: Lensly's phone on the left shows the pairing code, and the online wallet's phone on the right reads it with
- * its camera. A dashed beam runs from the code to the camera. It is drawn with Canvas, so it needs no image.
+ * its camera, its scan corners in the spark. A dashed beam runs from the code to the camera. It is drawn with Canvas, so it needs no image,
+ * at the size and the place of the approved frame, centred in [modifier]'s width.
  */
 @Composable
 internal fun PairIllustration(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Canvas(
-        modifier = modifier
-            .height(ILLUSTRATION_HEIGHT)
-            .semantics { contentDescription = "Your phone shows a code, and the online wallet's camera scans it." },
-    ) {
-        val centreY = size.height / 2f
-        val phoneHeight = size.height * 0.9f
-        val phoneWidth = phoneHeight * 0.5f
-        val top = centreY - phoneHeight / 2f
-        val leftX = size.width * 0.22f - phoneWidth / 2f
-        val rightX = size.width * 0.78f - phoneWidth / 2f
-        val corner = CornerRadius(18.dp.toPx())
-        val outline = Stroke(width = 1.5.dp.toPx())
-        val phoneSize = Size(phoneWidth, phoneHeight)
+    val spark = LocalLenslyClearPalette.current?.spark ?: colors.primary
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .size(width = DRAWING_WIDTH.dp, height = DRAWING_HEIGHT.dp)
+                .semantics { contentDescription = "Your phone shows a code, and the online wallet's camera scans it." },
+        ) {
+            val unit = 1.dp.toPx()
+            fun at(x: Float, y: Float) = Offset(x * unit, y * unit)
+            val outline = Stroke(width = 1.5f * unit)
+            val phone = Size(46f * unit, 96f * unit)
+            val corner = CornerRadius(9f * unit)
 
-        // Lensly's phone, with the code on its screen.
-        drawRoundRect(colors.surfaceContainer, Offset(leftX, top), phoneSize, corner)
-        drawRoundRect(colors.outline, Offset(leftX, top), phoneSize, corner, style = outline)
-        val module = phoneWidth * 0.08f
-        val codeLeft = leftX + (phoneWidth - module * CODE_GRID.first().length) / 2f
-        val codeTop = centreY - module * CODE_GRID.size / 2f
-        CODE_GRID.forEachIndexed { row, line ->
-            line.forEachIndexed { column, cell ->
-                if (cell == '1') {
-                    drawRect(
-                        color = colors.onSurface,
-                        topLeft = Offset(codeLeft + column * module, codeTop + row * module),
-                        size = Size(module, module),
-                    )
-                }
+            // Lensly's phone, with the code on its screen.
+            drawRoundRect(colors.outline, at(34f, 6f), phone, corner, style = outline)
+            val ring = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(Rect(at(45f, 42f), at(56f, 53f)))
+                addRect(Rect(at(48f, 45f), at(53f, 50f)))
             }
+            drawPath(ring, colors.onSurface)
+            CODE_MODULES.forEach { (left, top, right, bottom) ->
+                drawRect(colors.onSurface, topLeft = at(left, top), size = Size((right - left) * unit, (bottom - top) * unit))
+            }
+
+            // The online wallet's phone, with its scan corners and a scan line across them.
+            drawRoundRect(colors.outline, at(152f, 6f), phone, corner, style = outline)
+            val corners = Path()
+            SCAN_CORNERS.forEach { points ->
+                corners.moveTo(points[0].x * unit, points[0].y * unit)
+                corners.lineTo(points[1].x * unit, points[1].y * unit)
+                corners.lineTo(points[2].x * unit, points[2].y * unit)
+            }
+            drawPath(corners, spark, style = Stroke(width = 2f * unit, cap = StrokeCap.Butt, join = StrokeJoin.Miter))
+            drawLine(spark.copy(alpha = SCAN_LINE_ALPHA), at(162f, 54f), at(188f, 54f), strokeWidth = unit)
+
+            // The beam from the code to the camera.
+            drawLine(
+                color = colors.outline,
+                start = at(86f, 54f),
+                end = at(146f, 54f),
+                strokeWidth = 1.5f * unit,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * unit, 4f * unit)),
+            )
         }
-
-        // The online wallet's phone, with a viewfinder and a scan line across it.
-        drawRoundRect(colors.surfaceContainer, Offset(rightX, top), phoneSize, corner)
-        drawRoundRect(colors.outline, Offset(rightX, top), phoneSize, corner, style = outline)
-        val frame = phoneWidth * 0.62f
-        val frameLeft = rightX + (phoneWidth - frame) / 2f
-        val frameTop = centreY - frame / 2f
-        viewfinderCorners(frameLeft, frameTop, frame, colors)
-        drawLine(
-            color = colors.primary.copy(alpha = 0.8f),
-            start = Offset(frameLeft, centreY),
-            end = Offset(frameLeft + frame, centreY),
-            strokeWidth = 1.dp.toPx(),
-        )
-
-        // The beam from the code to the camera.
-        val gap = 10.dp.toPx()
-        drawLine(
-            color = colors.onSurfaceVariant,
-            start = Offset(leftX + phoneWidth + gap, centreY),
-            end = Offset(rightX - gap, centreY),
-            strokeWidth = 1.5.dp.toPx(),
-            cap = StrokeCap.Round,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())),
-        )
     }
 }
 
-/**
- * The four corners of a square viewfinder at ([left], [top]) with side [side]. Each corner is two short arms in the accent colour,
- * one along each edge it sits on.
- */
-private fun DrawScope.viewfinderCorners(left: Float, top: Float, side: Float, colors: ColorScheme) {
-    val arm = side * 0.28f
-    val stroke = 2.dp.toPx()
-    val right = left + side
-    val bottom = top + side
-    // Each entry is a corner, the end of its arm along the top or bottom edge, and the end of its arm along the side.
-    val corners = listOf(
-        Triple(Offset(left, top), Offset(left + arm, top), Offset(left, top + arm)),
-        Triple(Offset(right, top), Offset(right - arm, top), Offset(right, top + arm)),
-        Triple(Offset(left, bottom), Offset(left + arm, bottom), Offset(left, bottom - arm)),
-        Triple(Offset(right, bottom), Offset(right - arm, bottom), Offset(right, bottom - arm)),
-    )
-    corners.forEach { (corner, along, down) ->
-        drawLine(colors.primary, corner, along, strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(colors.primary, corner, down, strokeWidth = stroke, cap = StrokeCap.Round)
-    }
-}
+/** The modules of the code on Lensly's phone besides its finder ring, as left, top, right and bottom in view-box units. */
+private val CODE_MODULES = listOf(
+    listOf(60f, 42f, 68f, 47f),
+    listOf(45f, 57f, 50f, 68f),
+    listOf(53f, 57f, 61f, 62f),
+    listOf(64f, 52f, 68f, 62f),
+    listOf(56f, 64f, 68f, 68f),
+)
+
+/** The four scan corners of the online wallet's phone, each as the three points of its elbow in view-box units. */
+private val SCAN_CORNERS = listOf(
+    listOf(Offset(162f, 48f), Offset(162f, 42f), Offset(168f, 42f)),
+    listOf(Offset(182f, 42f), Offset(188f, 42f), Offset(188f, 48f)),
+    listOf(Offset(188f, 60f), Offset(188f, 66f), Offset(182f, 66f)),
+    listOf(Offset(168f, 66f), Offset(162f, 66f), Offset(162f, 60f)),
+)
+
+/** The scan line's opacity, as the frame draws it. */
+private const val SCAN_LINE_ALPHA = 0.6f
