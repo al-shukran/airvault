@@ -297,6 +297,21 @@ class SolanaPendingSendRouteTest {
         compose.waitUntil(timeoutMillis = WAIT_MS) { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == app.lumio.SENT_AGAIN }
     }
 
+    /** #3463: a provider counts as taking the transaction only when it reports its signature; another signature is no such report. */
+    @Test
+    fun aSendAgainAnsweredWithAnotherSignatureSaysNoProviderTookIt() {
+        unseen = true
+        val opened = openVaultWithPendingSend(withBytes = true)
+        sendAnswer = Base58.encode(ByteArray(64) { 8 })
+        showPending(opened)
+
+        awaitText(EvmPendingSend.NOT_SEEN)
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == app.lumio.SEND_AGAIN_FAILED }
+        assertEquals(listOf(Base64.getEncoder().encodeToString(opened.raw)), sentAgain)
+    }
+
     /** #3422: without the send's bytes the page still says no provider sees it, and offers no Send Again. */
     @Test
     fun aSendNoProviderSeesWithoutItsBytesOffersNoSendAgain() {

@@ -196,12 +196,12 @@ internal fun BtcPendingSendRoute(
         )
         is BtcPendingLoad.Ready -> PendingSendPage(
             view = now.view,
-            // The cancel spends the coins of a pending attempt, so none is offered while no provider sees any (#3422).
+            // The cancel and the replacement spend the coins of a pending attempt, so neither is offered while no provider sees any (#3422, #3462, #3457).
             onCancel = { navController.navigate(LumioRoute.btcCancel(walletId, account, sendId)) }.takeIf { !now.view.gone },
             onSendAgain = now.again?.let { raw ->
                 { sendAgain { sentAgainOnEach(scheduler, now.network.networkId(), raw) { Transaction.read(it).txid.toString() } } }
             },
-            onReplace = { navController.navigate(LumioRoute.btcReplace(walletId, account, sendId)) },
+            onReplace = { navController.navigate(LumioRoute.btcReplace(walletId, account, sendId)) }.takeIf { !now.view.gone },
             onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(now.network, txid)) },
             onClose = { navController.popBackStack() },
             backLabel = backLabel,

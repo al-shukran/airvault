@@ -35,6 +35,7 @@ import app.lensly.ui.theme.LumenTheme
 import app.lumio.BtcPendingSendRoute
 import app.lumio.LumioApp
 import app.lumio.LumioVault
+import app.lumio.SEND_AGAIN_FAILED
 import app.lumio.SENT_AGAIN
 import app.lumio.data.MonotonicClock
 import app.lumio.data.db.LumioDatabase
@@ -111,6 +112,15 @@ class BtcPendingSendAgainTest {
     /** The bodies of every broadcast the server was sent. */
     private val posted = CopyOnWriteArrayList<String>()
 
+    /** The ID the server answers a broadcast with: the send's own while null. */
+    @Volatile private var postAnswer: String? = null
+
+    /** The ID of the send's replacement, once [openVaultWithPendingSend] stored one as the send's second attempt. */
+    @Volatile private var replacementTxid: String? = null
+
+    /** What the server answers for the replacement's transaction, as [sendRead] does for the send's. */
+    @Volatile private var replacementRead: String? = null
+
     @Before
     fun start() {
         val address = watch.receiveAddress(0)
@@ -125,15 +135,12 @@ class BtcPendingSendAgainTest {
                 return when {
                     request.method == "POST" && request.target == "/api/tx" -> {
                         posted += request.body?.utf8().orEmpty()
-                        MockResponse.Builder().body(txid).build()
+                        MockResponse.Builder().body(postAnswer ?: txid).build()
                     }
                     parts.size == 5 && parts[2] == "tx" && parts[4] == "hex" ->
                         previous[parts[3]]?.let { MockResponse.Builder().body(it).build() } ?: MockResponse.Builder().code(404).build()
-                    parts.size == 4 && parts[2] == "tx" && parts[3] == txid -> when (sendRead) {
-                        null -> MockResponse.Builder().code(404).build()
-                        PENDING -> MockResponse.Builder().body("""{"txid":"$txid","status":{"confirmed":false}}""").build()
-                        else -> MockResponse.Builder().body("not a transaction").build()
-                    }
+                    parts.size == 4 && parts[2] == "tx" && parts[3] == txid -> readAnswer(txid, sendRead)
+                    parts.size == 4 && parts[2] == "tx" && parts[3] == replacementTxid -> readAnswer(parts[3], replacementRead)
                     else -> fake.dispatch(request)
                 }
             }
@@ -156,8 +163,9 @@ class BtcPendingSendAgainTest {
 
         awaitText("None of your providers sees this send now, and its coins are still unspent. Send Again sends the same signed transaction again.")
         awaitText(EvmPendingSend.NOT_SEEN)
-        // The cancel spends the coins of a pending attempt, so none is offered while no provider holds one.
+        // The cancel and the replacement spend the coins of a pending attempt, so neither is offered while no provider holds one (#3462).
         compose.onAllNodesWithText(EvmPendingSend.CANCEL).assertCountEquals(0)
+        compose.onAllNodesWithText(EvmPendingSend.REPLACE).assertCountEquals(0)
         compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
 
         compose.waitUntil(timeoutMillis = WAIT_MS) { posted.isNotEmpty() }
@@ -219,10 +227,69 @@ class BtcPendingSendAgainTest {
         compose.onAllNodesWithText(EvmPendingSend.NOT_SEEN).assertCountEquals(0)
     }
 
+    /** #3463: a provider counts as taking the transaction only when it reports that transaction's ID; another ID is no such report. */
+    @Test
+    fun aSendAgainAnsweredWithAnotherIdSaysNoProviderTookIt() {
+        postAnswer = "e".repeat(64)
+        val opened = openVaultWithPendingSend(withBytes = true)
+        showRoute(opened)
+
+        awaitText(EvmPendingSend.NOT_SEEN)
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { ShadowToast.getTextOfLatestToast() == SEND_AGAIN_FAILED }
+        assertEquals(listOf(raw.toHex()), posted)
+    }
+
+    /** #3463: with two attempts that no provider holds, the page says so for both and Send Again sends the newest, the replacement. */
+    @Test
+    fun aReplacedSendNoProviderSeesOffersSendAgainOfTheReplacement() {
+        val opened = openVaultWithPendingSend(withBytes = true, replaced = true)
+        showRoute(opened)
+
+        awaitText("None of your providers sees any of the 2 attempts now, and their coins are still unspent. Send Again sends attempt 2 again.")
+    }
+
+    /** #3463: a provider that still holds the send is evidence enough, although no provider holds its replacement: the attempts are pending. */
+    @Test
+    fun aSendAProviderStillHoldsOffersNoSendAgainAlthoughItsReplacementIsUnseen() {
+        sendRead = PENDING
+        val opened = openVaultWithPendingSend(withBytes = true, replaced = true)
+        showRoute(opened)
+
+        awaitAttemptsPending()
+    }
+
+    /** #3463: a provider that holds the replacement is evidence enough, although no provider holds the send it replaced: the attempts are pending. */
+    @Test
+    fun aReplacementAProviderHoldsOffersNoSendAgainAlthoughTheSendIsUnseen() {
+        replacementRead = PENDING
+        val opened = openVaultWithPendingSend(withBytes = true, replaced = true)
+        showRoute(opened)
+
+        awaitAttemptsPending()
+    }
+
+    /** The page shows the attempts pending, with Cancel This Send, and says nothing of a send no provider sees. */
+    private fun awaitAttemptsPending() {
+        awaitText(EvmPendingSend.CANCEL)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText(EvmPendingSend.NOT_SEEN).assertCountEquals(0)
+    }
+
+    private fun readAnswer(id: String, read: String?): MockResponse = when (read) {
+        null -> MockResponse.Builder().code(404).build()
+        PENDING -> MockResponse.Builder().body("""{"txid":"$id","status":{"confirmed":false}}""").build()
+        else -> MockResponse.Builder().body("not a transaction").build()
+    }
+
     private class Opened(val gate: VaultGate, val walletId: String)
 
-    /** A vault paired with the testnet4 account, holding [send] as its first attempt, with its bytes when [withBytes]. */
-    private fun openVaultWithPendingSend(withBytes: Boolean): Opened = runBlocking {
+    /**
+     * A vault paired with the testnet4 account, holding [send] as its first attempt, with its bytes when [withBytes], and, when [replaced], a
+     * replacement of it over the same coin as its second attempt, with its bytes.
+     */
+    private fun openVaultWithPendingSend(withBytes: Boolean, replaced: Boolean = false): Opened = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertIs<CreateResult.Created>(vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { LumioVault(it, database) })
@@ -232,7 +299,15 @@ class BtcPendingSendAgainTest {
         val payload = PairFixtures.payloadOf(listOf(PairFixtures.bitcoinAccount(watch, "Bitcoin")))
         PairedWallets.save(unlocked.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null))), nowMs = 100L)
         val wallet = PairedWallets.list(unlocked.session).single()
-        checkNotNull(gate.sessionAttachment() as? LumioVault).attempts.recordBtcBroadcast(send, txid, raw = raw.takeIf { withBytes })
+        val store = checkNotNull(gate.sessionAttachment() as? LumioVault).attempts
+        store.recordBtcBroadcast(send, txid, raw = raw.takeIf { withBytes })
+        if (replaced) {
+            val first = store.attempts(send.sendId).single()
+            val held = BtcSpendable(emptyList(), nextChangeIndex = 0, heldByPendingSend = true, pendingCoins = mapOf(txid to listOf(coin)))
+            val replacement = BtcSend.plan(watch, held, recipient, 30_000L, 4.0, replacing = first)
+            replacementTxid = replacement.tx.txid.toString()
+            store.recordBtcBroadcast(replacement, replacement.tx.txid.toString(), raw = Transaction.write(replacement.tx))
+        }
         Opened(gate, wallet.id)
     }
 
