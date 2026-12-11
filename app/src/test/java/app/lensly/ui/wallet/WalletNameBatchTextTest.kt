@@ -20,14 +20,14 @@ class WalletNameBatchTextTest {
     @get:Rule
     val compose = createComposeRule()
 
-    // ScreenHeadline shows its text in capitals, so the headline is matched as "NAME THEM" and "NAME IT".
+    // ScreenHeadline shows its text in capitals, so the headline is matched as "Name Them" and "Name It".
     @Test
     fun severalAccountsRenamedAtOnceShowThePluralHeadlineAndLine() {
         showNameScreen(batch = true)
 
-        compose.onNodeWithText("NAME THEM").assertIsDisplayed()
+        compose.onNodeWithText("Name Them").assertIsDisplayed()
         compose.onNodeWithText("You can change them later.").assertIsDisplayed()
-        compose.onAllNodesWithText("NAME IT").assertCountEquals(0)
+        compose.onAllNodesWithText("Name It").assertCountEquals(0)
         compose.onAllNodesWithText("You can change it later.").assertCountEquals(0)
     }
 
@@ -35,9 +35,9 @@ class WalletNameBatchTextTest {
     fun aSingleAccountKeepsTheSingularHeadlineAndLine() {
         showNameScreen(batch = false)
 
-        compose.onNodeWithText("NAME IT").assertIsDisplayed()
+        compose.onNodeWithText("Name It").assertIsDisplayed()
         compose.onNodeWithText("You can change it later.").assertIsDisplayed()
-        compose.onAllNodesWithText("NAME THEM").assertCountEquals(0)
+        compose.onAllNodesWithText("Name Them").assertCountEquals(0)
         compose.onAllNodesWithText("You can change them later.").assertCountEquals(0)
     }
 

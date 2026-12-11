@@ -76,8 +76,8 @@ private val CheckboxShape = RoundedCornerShape(5.dp)
 
 /** The kit's outline icons: a 24 dp view box, a 1.6 stroke and round caps, so they tint like any icon. */
 internal object KitIcons {
-    private fun outline(name: String, path: String, stroke: Float = 1.6f): ImageVector =
-        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun outline(name: String, path: String, stroke: Float = 1.6f, autoMirror: Boolean = false): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = autoMirror)
             .addPath(
                 pathData = addPathNodes(path),
                 stroke = SolidColor(Color.Black),
@@ -91,6 +91,14 @@ internal object KitIcons {
     val Warning: ImageVector by lazy { outline("KitWarning", "M12 4l9 16H3zM12 10v4M12 17.2v.1") }
     val Cross: ImageVector by lazy { outline("KitCross", "M7 7l10 10M17 7L7 17") }
     val Check: ImageVector by lazy { outline("KitCheck", "M5 12.5l4.5 4.5L19 7.5", stroke = 2.4f) }
+
+    /** The top bar's lock: the outline of today's filled lock. */
+    val Lock: ImageVector by lazy {
+        outline("KitLock", "M7.6 10.5h8.8a2.6 2.6 0 0 1 2.6 2.6v4.8a2.6 2.6 0 0 1-2.6 2.6H7.6a2.6 2.6 0 0 1-2.6-2.6v-4.8a2.6 2.6 0 0 1 2.6-2.6zM8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5")
+    }
+
+    /** The top bar's back arrow: the outline of today's arrow, mirrored in a right-to-left layout. */
+    val Back: ImageVector by lazy { outline("KitBack", "M19.5 12H5M11 6l-6 6 6 6", autoMirror = true) }
 }
 
 /**

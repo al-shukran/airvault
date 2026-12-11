@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalMonoFamily
+import app.lensly.ui.theme.LumenTypography
 import app.lensly.ui.theme.labelCase
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.coroutineScope
@@ -99,6 +101,22 @@ private const val MORE_SYMBOLS_BOTTOM = "\\©®™℅[]"
 /** Test tag of the key preview. It carries no text, so the typed character stays out of accessibility. */
 internal const val KEY_PREVIEW_TAG = "keyboard-preview"
 
+/** The glyph of the backspace key on the amber spark under LenslyClearTheme: the ink of the light page, in both themes. */
+private val CLEAR_BACKSPACE_GLYPH = Color(0xFF2B2530)
+
+/**
+ * Keys take colour only from LenslyClearTheme (the amber backspace key, and the raised keys and ink labels the Clear Air colour scheme gives them):
+ * the text styles stay the Lumen ones, so the Clear Air type roles never reach a key.
+ */
+@Composable
+private fun KeyboardTypography(content: @Composable () -> Unit) {
+    if (LocalLenslyClearPalette.current == null) {
+        content()
+        return
+    }
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = LumenTypography, shapes = MaterialTheme.shapes, content = content)
+}
+
 private val PREVIEW_WIDTH = 44.dp
 private val PREVIEW_HEIGHT = 56.dp
 private val PREVIEW_GAP = 6.dp
@@ -139,7 +157,7 @@ fun SecureKeyboard(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     doneHeld: Boolean = false,
-) = KeyboardBody(onKey, onBackspace, onDone, modifier, enabled, doneHeld)
+) = KeyboardTypography { KeyboardBody(onKey, onBackspace, onDone, modifier, enabled, doneHeld) }
 
 /**
  * One tap of a character key on [KeyPress.Keyboard], the keyboard that App Password screens type into (FS-655 property 3b). The constructor
@@ -162,7 +180,7 @@ class KeyPress private constructor(private val char: Char) {
             modifier: Modifier = Modifier,
             enabled: Boolean = true,
             doneHeld: Boolean = false,
-        ) = KeyboardBody({ c -> onKey(KeyPress(c)) }, onBackspace, onDone, modifier, enabled, doneHeld)
+        ) = KeyboardTypography { KeyboardBody({ c -> onKey(KeyPress(c)) }, onBackspace, onDone, modifier, enabled, doneHeld) }
     }
 }
 
@@ -372,7 +390,7 @@ fun SecureHexKeyboard(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-) {
+) = KeyboardTypography {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -654,13 +672,13 @@ private fun RowScope.BackspaceKey(
 ) {
     Key(
         description = "Backspace",
-        background = MaterialTheme.colorScheme.primary,
+        background = LocalLenslyClearPalette.current?.spark ?: MaterialTheme.colorScheme.primary,
         enabled = enabled,
         onClick = onClick,
         slots = slots,
         repeating = true,
     ) {
-        BackspaceGlyph(color = MaterialTheme.colorScheme.onPrimary)
+        BackspaceGlyph(color = if (LocalLenslyClearPalette.current != null) CLEAR_BACKSPACE_GLYPH else MaterialTheme.colorScheme.onPrimary)
     }
 }
 

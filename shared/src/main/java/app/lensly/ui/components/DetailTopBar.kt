@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -23,7 +25,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.ClearAirPalette
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalUppercaseLabels
 
 /**
@@ -40,6 +45,9 @@ private val TOP_BAR_HEIGHT = 56.dp
  * icon on the right while the vault is unlocked (see [LocalVaultLock]), and the options icon after it, which [optionsLabel] names for a
  * reader of the screen. A null [onOptions] leaves the options icon out, and a null [title] leaves the title out. [titleModifier] is laid on the title,
  * so a screen can move it to the next screen.
+ *
+ * Under LenslyClearTheme it is the top bar of the 2026-12-11 Lensly look: at least 52 dp high, the title in the top bar role on the page colour
+ * and wrapping instead of ending in an ellipsis, and outline icons.
  */
 @Composable
 fun DetailTopBar(
@@ -52,6 +60,11 @@ fun DetailTopBar(
 ) {
     val haptics = rememberKeyHaptics()
     val onLock = LocalVaultLock.current
+    val clear = LocalLenslyClearPalette.current
+    if (clear != null) {
+        ClearTopBar(title, onBack, onOptions, optionsLabel, optionsIcon, titleModifier, onLock, clear)
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -94,3 +107,56 @@ fun DetailTopBar(
         }
     }
 }
+
+@Composable
+private fun ClearTopBar(
+    title: String?,
+    onBack: (() -> Unit)?,
+    onOptions: (() -> Unit)?,
+    optionsLabel: String,
+    optionsIcon: ImageVector,
+    titleModifier: Modifier,
+    onLock: (() -> Unit)?,
+    palette: ClearAirPalette,
+) {
+    val haptics = rememberKeyHaptics()
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = CLEAR_TOP_BAR_HEIGHT).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.tapHaptic(haptics)) {
+                Icon(KitIcons.Back, contentDescription = "Back", tint = palette.ink, modifier = Modifier.size(CLEAR_ICON_SIZE))
+            }
+        } else {
+            // Keeps the title on the 20 dp page gutter when there is no back button.
+            Spacer(Modifier.width(14.dp))
+        }
+        if (title != null) {
+            Text(
+                text = title,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(titleModifier)
+                    .semantics { heading() },
+                style = ClearAirType.topBar,
+                color = palette.ink,
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        if (onLock != null) {
+            IconButton(onClick = onLock, modifier = Modifier.tapHaptic(haptics)) {
+                Icon(KitIcons.Lock, contentDescription = "Lock the vault", tint = palette.ink, modifier = Modifier.size(CLEAR_ICON_SIZE))
+            }
+        }
+        if (onOptions != null) {
+            IconButton(onClick = onOptions, modifier = Modifier.tapHaptic(haptics)) {
+                Icon(optionsIcon, contentDescription = optionsLabel, tint = palette.ink)
+            }
+        }
+    }
+}
+
+private val CLEAR_TOP_BAR_HEIGHT = 52.dp
+private val CLEAR_ICON_SIZE = 22.dp

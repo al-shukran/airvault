@@ -130,7 +130,7 @@ private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, tit
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.padding(top = 1.dp).size(18.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
-            if (title != null) Text(text = title, style = ClearAirType.label, color = if (tone == BannerTone.Info) palette.ink else accent)
+            if (title != null) Text(text = title, style = ClearAirType.rowTitle, color = if (tone == BannerTone.Info) palette.ink else accent)
             Text(text = message, style = ClearAirType.small, color = palette.ink)
         }
     }

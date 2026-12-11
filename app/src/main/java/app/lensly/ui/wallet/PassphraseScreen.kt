@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,17 +15,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lensly.core.wallet.LedgerPassphraseIssue
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
+import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.PasswordField
-import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.lenslyClearPalette
 
 /** Steps of the optional passphrase screen. Enter and Confirm each take the same typed input. */
 enum class PassphraseStep { Ask, Enter, Confirm }
@@ -51,7 +54,7 @@ private const val LEDGER_WARNING = "This passphrase can't be typed on a Ledger, 
 private const val ENTRY_STEPS = 2
 
 /**
- * Room for a two-line banner (the Ledger warning), so the field above does not move when a message appears or clears.
+ * Room for a two-line banner (the Ledger warning), so the field above does not move when a message appears or clears. It grows with larger text, so no message is cut.
  */
 private val MESSAGE_SLOT_HEIGHT = 72.dp
 
@@ -59,7 +62,7 @@ private val MESSAGE_SLOT_HEIGHT = 72.dp
  * Optional BIP39 passphrase. In [PassphraseStep.Ask] the owner chooses yes or skip. In Enter and
  * Confirm the entry goes through [SecureKeyboard]. Skip is always available, and an empty entry is the
  * caller's to treat as "no passphrase". The passphrase is part of the backup, so the screen says it must
- * be written down separately from the words.
+ * be written down separately from the words. It takes the Lensly look approved on 2026-12-11.
  */
 @Composable
 fun PassphraseScreen(
@@ -70,7 +73,7 @@ fun PassphraseScreen(
     onBackspace: () -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = LenslyClearTheme {
     when (state.step) {
         PassphraseStep.Ask -> PassphraseAsk(onYes = onYes, onSkip = onSkip, modifier = modifier)
         PassphraseStep.Enter, PassphraseStep.Confirm -> PassphraseEntry(
@@ -94,31 +97,27 @@ private fun PassphraseAsk(
         title = TITLE,
         modifier = modifier,
         bottomAction = {
-            WalletPill(
+            PillButton(
                 text = "Yes, Add One",
                 onClick = onYes,
                 modifier = Modifier.fillMaxWidth(),
-                style = WalletPillStyle.Primary,
+                accent = true,
             )
-            Spacer(Modifier.height(LenslySpacing.sm))
-            WalletPill(
+            Spacer(Modifier.height(8.dp))
+            PillButton(
                 text = "Skip",
                 onClick = onSkip,
                 modifier = Modifier.fillMaxWidth(),
-                style = WalletPillStyle.Outline,
             )
         },
     ) {
-        WalletEyebrow("Optional Step")
-        Spacer(Modifier.height(LenslySpacing.xs))
-        DisplayText(text = "Passphrase", fontSize = 48.sp)
-        Spacer(Modifier.height(LenslySpacing.lg))
-        Text(
-            text = "Without the passphrase, the 24 words restore a different, empty wallet.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(12.dp))
+        FlowEyebrow("Optional Step")
+        Spacer(Modifier.height(4.dp))
+        FlowTitle("Passphrase")
+        Spacer(Modifier.height(12.dp))
+        FlowBody("Without the passphrase, the 24 words restore a different, empty wallet.")
+        Spacer(Modifier.height(16.dp))
         InlineBanner(
             title = "Part of the Backup",
             message = "Write it down separately from the 24 words. A lost passphrase cannot be recovered.",
@@ -136,6 +135,7 @@ private fun PassphraseEntry(
     onSubmit: () -> Unit,
     modifier: Modifier,
 ) {
+    val palette = lenslyClearPalette()
     val confirming = state.step == PassphraseStep.Confirm
     val step = if (confirming) 2 else 1
     // Each step opens with the keyboard up, so Confirm comes up even when Enter was left with it hidden.
@@ -145,6 +145,7 @@ private fun PassphraseEntry(
             title = TITLE,
             modifier = modifier,
             scrollable = false,
+            keyboardFooter = true,
             bottomAction = {
                 BottomSlot(visible = focused) {
                     SecureKeyboard(
@@ -155,51 +156,47 @@ private fun PassphraseEntry(
                 }
             },
         ) {
+            Spacer(Modifier.height(4.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                WalletEyebrow("Step $step of $ENTRY_STEPS")
-                Spacer(Modifier.weight(1f))
-                WalletPill(
-                    text = "Skip",
-                    onClick = onSkip,
-                    modifier = Modifier.widthIn(min = 96.dp),
-                    style = WalletPillStyle.Outline,
-                    size = WalletPillSize.Compact,
-                )
+                FlowEyebrow("Step $step of $ENTRY_STEPS", modifier = Modifier.weight(1f))
+                FlowOutlineButton(text = "Skip", onClick = onSkip)
             }
-            Spacer(Modifier.height(LenslySpacing.xs))
-            StepSegments(count = ENTRY_STEPS, filled = step)
-            Spacer(Modifier.height(LenslySpacing.lg))
-            // 48sp keeps "PASSPHRASE" on one line on a 720dp-wide phone; the 64sp headline wraps it.
-            DisplayText(text = if (confirming) "Confirm" else "Passphrase", fontSize = 48.sp)
-            Spacer(Modifier.height(LenslySpacing.sm))
-            Text(
-                text = if (confirming) "Type it again to check it." else "Part of the backup. Write it down separately.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.height(8.dp))
+            FlowSteps(count = ENTRY_STEPS, filled = step, barHeight = 3.dp, gap = 8.dp)
+            Spacer(Modifier.height(16.dp))
+            FlowTitle(if (confirming) "Confirm" else "Passphrase")
+            Spacer(Modifier.height(8.dp))
+            FlowSmall(if (confirming) "Type it again to check it." else "Part of the backup. Write it down separately.")
             Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(12.dp))
             PasswordField(length = state.length, onClick = { focused = true })
-            Spacer(Modifier.height(LenslySpacing.sm))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(MESSAGE_SLOT_HEIGHT),
-                contentAlignment = Alignment.Center,
+                    .heightIn(min = MESSAGE_SLOT_HEIGHT),
+                contentAlignment = Alignment.TopCenter,
             ) {
                 when {
-                    state.mismatch -> InlineBanner(message = "Does not match. Try again.", tone = BannerTone.Error)
-                    state.ledgerIssue != null -> InlineBanner(message = LEDGER_WARNING, tone = BannerTone.Warning)
+                    state.mismatch -> Box(Modifier.padding(top = 12.dp)) {
+                        InlineBanner(message = "Does not match. Try again.", tone = BannerTone.Error)
+                    }
+                    state.ledgerIssue != null -> Box(Modifier.padding(top = 16.dp)) {
+                        InlineBanner(message = LEDGER_WARNING, tone = BannerTone.Warning)
+                    }
                     !confirming && state.length == 0 -> Text(
                         text = "Leave empty for no passphrase.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        style = ClearAirType.caption,
+                        color = palette.ink2,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
             Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

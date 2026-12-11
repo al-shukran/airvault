@@ -61,7 +61,7 @@ class LargeTextWordsTest {
                 onSubmit = {},
             )
         }
-        LONG_WORDS.forEach { word -> nodes(word.uppercase()).forEach(::assertShownWhole) }
+        LONG_WORDS.forEach { word -> nodes(word).forEach(::assertShownWhole) }
         (1..24).forEach { number -> nodes("%02d".format(number)).forEach(::assertShownWhole) }
     }
 
