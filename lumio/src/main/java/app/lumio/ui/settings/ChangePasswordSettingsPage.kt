@@ -1,6 +1,7 @@
 package app.lumio.ui.settings
 
 import app.lumio.DebugDemoData
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -63,7 +64,8 @@ data class PasswordFormCopy(
  * until all three fields are filled, and a hint under the fields says so. A problem shows on the field it belongs to, in the gate's words, and a
  * wrong current password never says how close a lockout is. [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
  * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used, and [onErased] leaves as every erase
- * does. [copy] turns the page into the Duress Password's set, which asks for the current password in the same way.
+ * does. [onBack] leaves the page, and Back and the lock icon do nothing while the check or the change runs. [copy] turns the page into the
+ * Duress Password's set, which asks for the current password in the same way.
  */
 @Composable
 fun ChangePasswordSettingsPage(
@@ -97,6 +99,12 @@ fun ChangePasswordSettingsPage(
     }
     DisposableEffect(Unit) { onDispose { clearFields() } }
 
+    // Back and the lock icon do not leave while the check or the change runs: only this page reads its outcome, so leaving would drop it
+    // (#3593). busy is read at the press, not from the last composition, so a press in the frame the work starts is held too.
+    val back: () -> Unit = { if (!busy) onBack() }
+    val lock: () -> Unit = { if (!busy) onLock() }
+    BackHandler(onBack = back)
+
     fun submit() {
         if (busy || !filled) return
         busy = true
@@ -120,7 +128,7 @@ fun ChangePasswordSettingsPage(
         ClearAirEyeToggle(shown = shown, onToggle = { shown = !shown })
     }
 
-    SettingsFrame(title = copy.title, offline = offline, onBack = onBack, onLock = onLock) {
+    SettingsFrame(title = copy.title, offline = offline, onBack = back, onLock = lock) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
             copy.intro?.let {
                 Text(text = it, style = ClearAirType.body, color = palette.ink2)
