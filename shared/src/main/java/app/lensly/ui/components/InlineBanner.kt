@@ -153,7 +153,7 @@ private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, tit
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
             if (title != null) {
-                Text(text = title, style = ClearAirType.label.fullLine(), color = if (tone == BannerTone.Info) palette.ink else accent, onTextLayout = reportFirstLine)
+                Text(text = title, style = ClearAirType.rowTitle.fullLine(), color = if (tone == BannerTone.Info) palette.ink else accent, onTextLayout = reportFirstLine)
             }
             Text(text = message, style = ClearAirType.small.fullLine(), color = palette.ink, onTextLayout = if (title == null) reportFirstLine else { _ -> })
         }
