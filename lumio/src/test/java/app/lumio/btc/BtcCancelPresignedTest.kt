@@ -189,6 +189,8 @@ class BtcCancelPresignedTest {
         assertNull(BtcCancel.stored(watch, pool, listOf(attemptOf(null))))
         assertNull(BtcCancel.stored(watch, pool, listOf(attemptOf(signed), attemptOf(null, kind = AttemptKind.REPLACE, index = 1))))
         assertNull(BtcCancel.stored(watch, BtcSpendable(emptyList(), nextChangeIndex = 1), listOf(attemptOf(signed))))
+        // #3457: a send no unconfirmed transaction holds, whose coins are still unspent, can still confirm: its stored cancel still takes its place.
+        assertEquals(signed.tx.txid, assertNotNull(BtcCancel.stored(watch, BtcSpendable(send.coins, nextChangeIndex = 1), listOf(attemptOf(signed)))).tx.txid)
         // A send whose fee the stored cancel no longer replaces.
         assertNull(BtcCancel.stored(watch, pool, listOf(attemptOf(signed, feeSats = signed.plan.feeSats))))
         // Bytes whose signature no longer verifies.

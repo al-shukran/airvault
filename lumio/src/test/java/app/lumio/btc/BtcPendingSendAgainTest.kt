@@ -163,8 +163,9 @@ class BtcPendingSendAgainTest {
 
         awaitText("None of your providers sees this send now, and its coins are still unspent. Send Again sends the same signed transaction again.")
         awaitText(EvmPendingSend.NOT_SEEN)
-        // The cancel and the replacement spend the coins of a pending attempt, so neither is offered while no provider holds one (#3462).
-        compose.onAllNodesWithText(EvmPendingSend.CANCEL).assertCountEquals(0)
+        // The cancel spends the send's coins as unspent coins, so it is offered as on EVM (#3457); the replacement spends only the coins of a pending
+        // attempt, so it is not offered while no provider holds one (#3462).
+        awaitText(EvmPendingSend.CANCEL)
         compose.onAllNodesWithText(EvmPendingSend.REPLACE).assertCountEquals(0)
         compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
 

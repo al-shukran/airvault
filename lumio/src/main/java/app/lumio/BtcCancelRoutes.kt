@@ -150,8 +150,8 @@ internal fun BtcCancelRoute(
                 val attempts = open.attempts.attempts(sendId)
                 val confirmed: suspend () -> Boolean = { attempts.any { scheduler.settlement(net, it.txid, Priority.FOREGROUND) == Landing.LANDED } }
                 val spendable = BtcSend.spendable(selected, scheduler, open.addressStatsOf(net), indexer = indexerOf(open.configs(), app.http))
-                // No attempt's coins pending: the send confirmed, or it left the pool. Only the first is said, and only when the network shows it.
-                if (BtcCancel.pendingAttempt(spendable, attempts) == null) {
+                // No attempt's coins pending or unspent (#3457): the send confirmed, or a coin is spent. Only the first is said, and only when the network shows it.
+                if (BtcCancel.coinsOf(spendable, attempts) == null) {
                     throw IllegalArgumentException(BtcCancel.notPendingWords(confirmed, CANCEL_PREPARE_FAILED))
                 }
                 val estimates = runCatching { scheduler.run(FeeEstimates(net), Priority.FOREGROUND) }.getOrNull()
