@@ -85,8 +85,8 @@ class EvmOwnPendingTest {
         EvmSentNonces.add(session, wallet, chain.chainId, from, 7L)
         val next = send(nonce = 7L, confirmed = 7L)
 
-        assertEquals(true, EvmOwnPending.replacesOwnPending(session, next))
-        assertEquals(warning, EvmOwnPending.warning(next.nonce))
+        assertEquals(OwnPendingCheck.PENDING, EvmOwnPending.replacesOwnPending(session, next))
+        assertEquals(warning, EvmOwnPending.warningOf(OwnPendingCheck.PENDING, next.nonce))
         assertEquals(tick, EvmOwnPending.TICK)
         assertEquals(hint, EvmOwnPending.HINT)
 
@@ -126,20 +126,112 @@ class EvmOwnPendingTest {
         assertEquals(1, shown)
     }
 
+    private val unreadable = "Lumio could not read the record of your earlier sends, so it could not check whether this send replaces one that is still pending."
+
+    /** The review of [check] for a send with nonce 7, as SendRoutes builds it; returns the count of Show to Lensly taps. */
+    private fun review(check: OwnPendingCheck): () -> Int {
+        var shown = 0
+        compose.setContent {
+            ClearAirTheme {
+                var ticked by remember { mutableStateOf(false) }
+                val confirm = EvmOwnPending.warningOf(check, 7L)?.let { text -> SendConfirm(text, EvmOwnPending.TICK, EvmOwnPending.HINT, ticked) { ticked = it } }
+                SendReviewPage(
+                    heading = AnnotatedString("Send 0.01 MON?"),
+                    toTitle = "FelixStone",
+                    toDetail = "",
+                    toAddress = send().to,
+                    validLine = "Address is valid on Monad Testnet",
+                    firstTime = null,
+                    rows = listOf(SummaryRow("Nonce", "7")),
+                    warnings = emptyList(),
+                    notice = null,
+                    onShow = { shown++ },
+                    onEdit = {},
+                    backLabel = "Amount",
+                    offline = null,
+                    onBack = {},
+                    onLock = {},
+                    confirms = listOfNotNull(confirm),
+                    canShow = confirm?.ticked != false,
+                )
+            }
+        }
+        return { shown }
+    }
+
+    /** The unreadable-record warning shows with its tick, and Show to Lensly waits for the tick (#3576). */
+    private fun assertUnreadableWarnsWithTheTick() {
+        val check = EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L))
+        assertEquals(OwnPendingCheck.UNREADABLE, check)
+        assertEquals(unreadable, EvmOwnPending.warningOf(check, 7L))
+
+        val shown = review(check)
+        compose.onNodeWithText(unreadable).assertExists()
+        compose.onNodeWithText(hint).assertExists()
+        compose.onNodeWithText("Show to Lensly").assertIsNotEnabled()
+
+        compose.onNodeWithText(tick).performClick()
+
+        compose.onNodeWithText("Show to Lensly").assertIsEnabled().performClick()
+        assertEquals(1, shown())
+    }
+
+    /** #3576: a record that fails authentication no longer reads as "no own pending send": the review warns that Lumio could not check. */
+    @Test
+    fun aRecordThatFailsAuthenticationWarnsWithTheTick() {
+        EvmSentNonces.add(session, wallet, chain.chainId, from, 7L)
+        val file = session.vaultRecordFileForTesting(EvmSentNonces.RECORD)
+        file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+
+        assertUnreadableWarnsWithTheTick()
+    }
+
+    /** #3576: a record that does not parse warns the same way. */
+    @Test
+    fun aRecordThatDoesNotParseWarnsWithTheTick() {
+        session.putVaultRecord(EvmSentNonces.RECORD, "not a record".encodeToByteArray())
+
+        assertUnreadableWarnsWithTheTick()
+    }
+
+    /** A vault with no record, as Lumio 1.1.0 left it, holds no own send: no warning and no tick (#3576 decision). */
+    @Test
+    fun aMissingRecordShowsNoWarning() {
+        assertEquals(false, session.vaultRecordFileForTesting(EvmSentNonces.RECORD).exists())
+        val check = EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L))
+        assertEquals(OwnPendingCheck.CLEAR, check)
+
+        review(check)
+        compose.onNodeWithText(unreadable).assertDoesNotExist()
+        compose.onNodeWithText(tick).assertDoesNotExist()
+        compose.onNodeWithText("Show to Lensly").assertIsEnabled()
+    }
+
+    @Test
+    fun aRevokeNamesTheRevokeWhenTheRecordCannotBeRead() {
+        assertEquals(
+            "Lumio could not read the record of your earlier sends, so it could not check whether this revoke replaces one that is still pending.",
+            EvmOwnPending.revokeWarningOf(OwnPendingCheck.UNREADABLE, 7L),
+        )
+        assertEquals(EvmOwnPending.revokeWarning(7L), EvmOwnPending.revokeWarningOf(OwnPendingCheck.PENDING, 7L))
+        assertEquals(null, EvmOwnPending.revokeWarningOf(OwnPendingCheck.CLEAR, 7L))
+    }
+
     @Test
     fun aConfirmedNonceNoLongerWarns() {
         EvmSentNonces.add(session, wallet, chain.chainId, from, 7L)
 
-        assertEquals(false, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 8L)))
+        assertEquals(OwnPendingCheck.CLEAR, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 8L)))
         assertEquals("the used-up nonce is dropped", emptyList<EvmSentNonce>(), EvmSentNonces.read(session))
     }
 
     @Test
     fun withoutAnOwnPendingSendThereIsNoWarning() {
-        assertEquals(false, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L)))
+        assertEquals(OwnPendingCheck.CLEAR, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L)))
+        assertEquals(null, EvmOwnPending.warningOf(OwnPendingCheck.CLEAR, 7L))
 
         EvmSentNonces.add(session, wallet, chain.chainId, from, 6L)
-        assertEquals("a pending send with another nonce does not warn", false, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 6L)))
+        assertEquals("a pending send with another nonce does not warn", OwnPendingCheck.CLEAR, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 6L)))
     }
 
     @Test
@@ -147,9 +239,9 @@ class EvmOwnPendingTest {
         EvmSentNonces.add(session, wallet, base.chainId, from, 7L)
         EvmSentNonces.add(session, wallet, chain.chainId, otherAccount, 7L)
 
-        assertEquals(false, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L)))
-        assertEquals(true, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L, on = base)))
-        assertEquals(true, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L, account = otherAccount)))
+        assertEquals(OwnPendingCheck.CLEAR, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L)))
+        assertEquals(OwnPendingCheck.PENDING, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L, on = base)))
+        assertEquals(OwnPendingCheck.PENDING, EvmOwnPending.replacesOwnPending(session, send(nonce = 7L, confirmed = 7L, account = otherAccount)))
     }
 
     @Test

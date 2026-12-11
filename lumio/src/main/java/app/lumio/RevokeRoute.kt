@@ -48,6 +48,7 @@ import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmRevoke
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSignedSend
+import app.lumio.evm.OwnPendingCheck
 import app.lumio.evm.PreparedSend
 import app.lumio.evm.SendPreparation
 import app.lumio.evm.SignatureScan
@@ -278,8 +279,11 @@ internal fun RevokeFlow(
     broadcast: suspend (PreparedSend, PairedSignature<EvmSignedSend>) -> String,
     /** The account's broadcast attempts, read again with each prepared send. A revoke at a pending send's nonce is stored under that send (#2764). */
     attempts: suspend () -> List<SendAttempt>,
-    /** True when the send replaces an own pending send (EvmOwnPending): its review then needs the tick. No default, so no caller drops the check by omission. */
-    ownPending: (PreparedSend) -> Boolean,
+    /**
+     * Whether the send replaces an own pending send, or the record of those sends cannot be read (EvmOwnPending): either needs the tick. No default, so no
+     * caller drops the check by omission.
+     */
+    ownPending: (PreparedSend) -> OwnPendingCheck,
     watches: RevokeWatches,
     watch: (PreparedSend, String) -> Unit,
     explorerUrl: (String) -> String?,
@@ -392,16 +396,16 @@ internal fun RevokeFlow(
             else -> {
                 val sendNow = fee.edited
                 val attemptList by produceState(emptyList<SendAttempt>(), fee.suggested) { value = attempts() }
-                val ownPendingNow by produceState<Boolean?>(null, sendNow) {
+                val ownPendingNow by produceState<OwnPendingCheck?>(null, sendNow) {
                     value = sendNow?.let { s -> withContext(Dispatchers.IO) { runCatching { ownPending(s) }.getOrNull() } }
                 }
                 var ownTicked by remember(sendNow) { mutableStateOf(false) }
                 var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
                 val feeRow = sendNow?.let { s -> evmFeeConfirm(s, feeTickedFor) { ticked -> feeTickedFor = if (ticked) s else null } }
-                val ownRow = sendNow?.takeIf { ownPendingNow == true }?.let { s ->
-                    SendConfirm(EvmOwnPending.revokeWarning(s.nonce), EvmOwnPending.TICK, EvmOwnPending.REVOKE_HINT, ownTicked) { ownTicked = it }
+                val ownRow = sendNow?.let { s -> EvmOwnPending.revokeWarningOf(ownPendingNow, s.nonce) }?.let { text ->
+                    SendConfirm(text, EvmOwnPending.TICK, EvmOwnPending.REVOKE_HINT, ownTicked) { ownTicked = it }
                 }
-                val canShow = sendNow != null && (ownPendingNow == false || (ownPendingNow == true && ownTicked)) && feeRow?.ticked != false
+                val canShow = sendNow != null && ownPendingNow != null && ownRow?.ticked != false && feeRow?.ticked != false
                 val inUse = fee.suggested?.let { s ->
                     NoncesInUse(
                         copy.account,

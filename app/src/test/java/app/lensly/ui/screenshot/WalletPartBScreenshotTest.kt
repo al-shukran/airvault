@@ -195,6 +195,21 @@ class WalletPartBScreenshotTest {
         placeholder = DEFAULT_WALLET_NAME,
     )
 
+    /** HOME-16: the rename of an account, as the Account Names route opens it. */
+    @Test
+    fun accountNamesBatchScreen() = compose.snapshot("rename_accounts") {
+        WalletNameScreen(
+            name = "",
+            onKey = {},
+            onBackspace = {},
+            onDone = {},
+            placeholder = "Base name",
+            title = "Account Names",
+            emptyHelp = "Leave empty to keep their names",
+            maxLength = 30,
+        )
+    }
+
     @Test
     fun accountNameResetScreen() = compose.snapshot("account_name_reset_screen") {
         WalletNameScreen(
