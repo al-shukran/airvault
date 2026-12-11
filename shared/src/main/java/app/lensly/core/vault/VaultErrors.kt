@@ -6,8 +6,11 @@ import android.security.keystore.UserNotAuthenticatedException
 import app.lensly.ui.isEmulator
 import java.security.GeneralSecurityException
 
-/** What the device's Keystore provides for the vault key. */
-data class DeviceSecurity(val strongBox: Boolean, val hardwareBacked: Boolean)
+/**
+ * What the device's Keystore provides for the vault key. [probeFailed] is true when the probe stopped on a Keystore error: it then reports
+ * [hardwareBacked] false, but that says nothing about the device, which may still hold a hardware-backed key.
+ */
+data class DeviceSecurity(val strongBox: Boolean, val hardwareBacked: Boolean, val probeFailed: Boolean = false)
 /** The vault's stored state is damaged, or its hardware key can no longer unwrap the vault key. */
 open class VaultException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 /**

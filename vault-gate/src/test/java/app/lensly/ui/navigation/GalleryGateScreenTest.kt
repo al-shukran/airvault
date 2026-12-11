@@ -25,6 +25,10 @@ import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.PhotoStore
 import java.io.File
+import java.security.KeyStoreException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -37,6 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The cover's gallery before and after the first setup. Both states draw the same password screen with the same nodes, and a password
@@ -75,22 +80,71 @@ class GalleryGateScreenTest {
         assertEquals(withoutVault, visibleShape())
     }
 
+    /** Native graphics, so the photo's tile decodes as on a device (here to nothing) instead of failing in Robolectric's stub decoder. */
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aDeviceThatCanNeverHoldAVaultOpensThePhotosWithoutAPassword() {
-        // The photos are read from the app's own folders, the way the camera saves them.
-        val appLayout = VaultLayout.of(RuntimeEnvironment.getApplication())
-        PendingPhotoKey.ensure(appLayout, keys)
-        assertTrue(PhotoStore.forCover(appLayout).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
-        keys.probeResult = { DeviceSecurity(strongBox = false, hardwareBacked = false) }
-        val vault = Vault(appLayout, keys, FakeClock(), KDF)
-        assertFalse(vault.canCreate(), "the test device can hold a vault")
+        val vault = vaultThatCanNeverBeCreated()
 
-        compose.setContent {
-            GalleryGate(vault = vault, onBack = {}, onErased = {}, readPendingKey = { PendingPhotoKey.read(appLayout, keys) })
+        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+
+        compose.waitUntil(WAIT_MS) { photosShown() }
+        assertEquals(0, compose.onAllNodesWithText("Application Password", ignoreCase = true).fetchSemanticsNodes().size)
+    }
+
+    /** A probe that stopped on a Keystore error says nothing about the device, which may hold a vault, so the gate stays (#3482). */
+    @Test
+    fun aKeystoreProbeThatFailedKeepsTheGate() {
+        val vault = vaultThatCanNeverBeCreated()
+        var probes = 0
+        keys.probeResult = {
+            probes++
+            DeviceSecurity(strongBox = false, hardwareBacked = false, probeFailed = true)
+        }
+        assertFalse(vault.canNeverCreate(), "a failed probe proved that no vault can be created")
+
+        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+
+        compose.waitUntil(WAIT_MS) { probes >= 2 }
+        assertFalse(runCatching { compose.waitUntil(DECIDE_MS) { photosShown() } }.isSuccess, "the photos opened without a password")
+        compose.onNodeWithText("Application Password", ignoreCase = true).assertExists()
+    }
+
+    /** A password typed while the device is still being checked ends after the photos opened, and must not close them (#3483). */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aPasswordTypedWhileTheDeviceIsCheckedLeavesThePhotosOpen() {
+        val vault = vaultThatCanNeverBeCreated()
+        val answer = CountDownLatch(1)
+        keys.probeResult = {
+            answer.await(WAIT_MS, TimeUnit.MILLISECONDS)
+            DeviceSecurity(strongBox = false, hardwareBacked = false)
         }
 
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(0, compose.onAllNodesWithText("Application Password", ignoreCase = true).fetchSemanticsNodes().size)
+        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.onNodeWithContentDescription("a").performClick()
+        compose.onNodeWithContentDescription("Done").performClick()
+        answer.countDown()
+        compose.waitUntil(WAIT_MS) { photosShown() }
+        // The refused try spends a wrong try's stretch time, so it ends well after the photos opened.
+        Thread.sleep(3 * KdfCalibration.TARGET_MS)
+        compose.waitForIdle()
+
+        assertTrue(photosShown(), "the refused password closed the photos")
+    }
+
+    /** A Keystore error while the photos are read leaves them, and their key, on disk (#3484). */
+    @Test
+    fun aKeystoreErrorWhileThePhotosAreReadErasesNothing() {
+        val vault = vaultThatCanNeverBeCreated()
+        val photos = VaultLayout.of(RuntimeEnvironment.getApplication()).pendingKeyFile.parentFile!!
+        val filesBefore = filesUnder(photos)
+        keys.pendingKeyFailure = KeyStoreException("The Keystore is busy.")
+
+        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("No Photos or Videos Yet", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(filesBefore, filesUnder(photos), "a photo or its key was erased")
     }
 
     @Test
@@ -171,6 +225,22 @@ class GalleryGateScreenTest {
         return (System.nanoTime() - started) / 1_000_000L to passes
     }
 
+    /**
+     * A vault on the app's own folders, as the gallery reads them, with a photo taken before setup, on a device whose Keystore probe ran
+     * and found no hardware backing.
+     */
+    private fun vaultThatCanNeverBeCreated(): Vault {
+        val appLayout = VaultLayout.of(RuntimeEnvironment.getApplication())
+        PendingPhotoKey.ensure(appLayout, keys)
+        assertTrue(PhotoStore.forCover(appLayout).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
+        keys.probeResult = { DeviceSecurity(strongBox = false, hardwareBacked = false) }
+        val vault = Vault(appLayout, keys, FakeClock(), KDF)
+        assertTrue(vault.canNeverCreate(), "the test device can hold a vault")
+        return vault
+    }
+
+    private fun photosShown(): Boolean = compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty()
+
     /** Saves a photo as the cover's camera does before setup: the pending key pair is made, and the shot is sealed to its public half. */
     private fun savePhotoBeforeSetup() {
         PendingPhotoKey.ensure(layout.value, keys)
@@ -187,7 +257,17 @@ class GalleryGateScreenTest {
         /** What the device reports about its Keystore. A test sets it to describe another device. */
         var probeResult: () -> DeviceSecurity = { inner.probe() }
 
-        override fun pendingPhotoKey() = inner.pendingPhotoKey().also { pendingKeyReads++ }
+        /** Thrown by the next read of the pending photo key, as a Keystore that fails once does. */
+        var pendingKeyFailure: Exception? = null
+
+        override fun pendingPhotoKey(): SecretKey? {
+            pendingKeyReads++
+            pendingKeyFailure?.let {
+                pendingKeyFailure = null
+                throw it
+            }
+            return inner.pendingPhotoKey()
+        }
 
         override fun probe(): DeviceSecurity = probeResult()
     }
@@ -212,6 +292,9 @@ class GalleryGateScreenTest {
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
         val PHOTO = ByteArray(300) { (it * 7).toByte() }
         const val WAIT_MS = 30_000L
+
+        /** How long a test waits for photos that must not open. */
+        const val DECIDE_MS = 3_000L
         const val PASS_MS = 100L
         const val WRONG = "Zx8#Vb2!Nm5\$Qw7%Ld4"
 

@@ -342,16 +342,22 @@ object VaultKeystore {
     fun probe(context: Context): DeviceSecurity {
         val strongBox = strongBoxFeature(context)
         return try {
-            delete(PROBE_ALIAS)
-            val key = generateAes(PROBE_ALIAS)
-            DeviceSecurity(strongBox = strongBox, hardwareBacked = isHardwareBacked(securityLevel(key)))
-        } catch (e: GeneralSecurityException) {
-            DeviceSecurity(strongBox = strongBox, hardwareBacked = false)
-        } catch (e: ProviderException) {
-            DeviceSecurity(strongBox = strongBox, hardwareBacked = false)
+            probed(strongBox) {
+                delete(PROBE_ALIAS)
+                isHardwareBacked(securityLevel(generateAes(PROBE_ALIAS)))
+            }
         } finally {
             delete(PROBE_ALIAS)
         }
+    }
+
+    /** The probe's answer from [hardwareBacked], which reads the Keystore. A Keystore error gives [DeviceSecurity.probeFailed]. */
+    internal fun probed(strongBox: Boolean, hardwareBacked: () -> Boolean): DeviceSecurity = try {
+        DeviceSecurity(strongBox = strongBox, hardwareBacked = hardwareBacked())
+    } catch (e: GeneralSecurityException) {
+        DeviceSecurity(strongBox = strongBox, hardwareBacked = false, probeFailed = true)
+    } catch (e: ProviderException) {
+        DeviceSecurity(strongBox = strongBox, hardwareBacked = false, probeFailed = true)
     }
 
     /**

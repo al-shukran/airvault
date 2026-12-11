@@ -10,7 +10,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import app.lensly.core.vault.Argon2Kdf
 import app.lensly.core.vault.KdfCalibration
@@ -20,7 +19,6 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
-import app.lensly.core.vault.readPendingPhotoKey
 import app.lensly.ui.camera.GalleryScreen
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.gate.PasswordBuffer
@@ -117,13 +115,13 @@ private const val NUL = 0.toChar()
 private val FIXED_PASS = KdfParams(memoryKiB = KdfCalibration.DEFAULT_MEMORY_KIB, iterations = 1)
 
 /**
- * Whether no vault can ever exist on this device: there is none before setup, and [Vault.canCreate] is false. Any doubt keeps the gate:
- * vault files that exist or are partial, a [Vault.canCreate] that is true, and one that throws. It reads the Keystore, so the caller runs
- * it off the main thread.
+ * Whether no vault can ever exist on this device: there is none before setup, and [Vault.canNeverCreate] is true. Any doubt keeps the
+ * gate: vault files that exist or are partial, a device that may create a vault, a Keystore probe that failed, and a check that throws.
+ * It reads the Keystore, so the caller runs it off the main thread.
  */
 private fun noVaultCanEverExist(vault: Vault): Boolean =
     try {
-        vault.isBeforeSetup() && !vault.canCreate()
+        vault.isBeforeSetup() && vault.canNeverCreate()
     } catch (e: Exception) {
         false
     }
@@ -133,14 +131,14 @@ private fun noVaultCanEverExist(vault: Vault): Boolean =
  * password clears the field and says nothing, as the hidden area's gate does. Each visit asks again, and leaving the screen drops the
  * photos. Before the first setup there is no vault, so every password is refused as a wrong one: the gate looks and acts as it does after
  * setup, and no photo is read, counted or shown. On a device that can never hold a vault (see [noVaultCanEverExist]) no password is asked
- * for, and the photos taken so far open at once. Until the device has answered, the gate is shown and no photo is read.
+ * for, and the photos taken so far open at once; reading them erases nothing. Until the device has answered, the gate is shown and no photo
+ * is read. A password typed then never replaces photos that opened meanwhile.
  */
 @Composable
 fun GalleryGate(
     vault: Vault,
     onBack: () -> Unit,
     onErased: () -> Unit,
-    readPendingKey: (Context) -> ByteArray? = ::readPendingPhotoKey,
 ) {
     val context = LocalContext.current
     val layout = VaultLayout.of(context)
@@ -165,10 +163,10 @@ fun GalleryGate(
     LaunchedEffect(noVault) {
         if (noVault == true) {
             val loaded = withContext(NonCancellable + Dispatchers.IO) {
-                PhotoStore.of(layout, side = 0, privateKey = readPendingKey(context))
+                PhotoStore.of(layout, side = 0, privateKey = vault.readPendingPhotoKey())
             }
             // The screen may have been left while the key was read. Then no screen holds it, so it is zeroed here.
-            if (isActive) store = loaded else loaded.close()
+            if (isActive && store == null) store = loaded else loaded.close()
         }
     }
 
@@ -198,8 +196,9 @@ fun GalleryGate(
                     busy = true
                     scope.launch {
                         val loaded = galleryStoreFor(vault, layout, password, onErased)
-                        // The screen may have been left while the password was checked. Then no screen holds the key, so it is zeroed here.
-                        if (isActive) store = loaded else loaded?.close()
+                        // The screen may have been left while the password was checked, or photos opened meanwhile. Then no screen
+                        // holds this key, so it is zeroed here, and the photos on screen stay.
+                        if (isActive && store == null) store = loaded else loaded?.close()
                         busy = false
                     }
                 },
