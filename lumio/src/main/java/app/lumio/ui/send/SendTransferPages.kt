@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.lensly.app.isolated
+import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -73,7 +74,8 @@ import java.util.Locale
 /**
  * Last Chance, step 6 of the send: the signed transaction waits in memory for a count of [remaining] seconds out of [total], then Lumio sends it. [sending]
  * says the send is out, so the page offers no stop any more, and so does a count that has run out. A [total] of zero has no count: the page shows no ring
- * and waits for Send Now or Stop, Don't Send. The words say the one part that cannot be undone: after this, no one can.
+ * and waits for Send Now or Stop, Don't Send. The words say the one part that cannot be undone: after this, no one can. [nameDropped] says the
+ * recipient's name looks like part of an address and is not shown: the note under the sentence then starts with why (#3423).
  */
 @Composable
 fun SendLastChancePage(
@@ -89,6 +91,7 @@ fun SendLastChancePage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    nameDropped: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val waits = total <= 0
@@ -132,7 +135,7 @@ fun SendLastChancePage(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         )
         Text(
-            text = "Changed your mind? This is the last moment you can stop it. After this, no one can.",
+            text = withAddressLikeReason("Changed your mind? This is the last moment you can stop it. After this, no one can.", nameDropped),
             style = ClearAirType.small.copy(fontSize = 13.sp, lineHeight = 18.sp),
             color = palette.ink2,
             textAlign = TextAlign.Center,

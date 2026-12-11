@@ -25,6 +25,7 @@ import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
+import app.lumio.approvals.ApprovalAccount
 import app.lumio.approvals.ApprovalKey
 import app.lumio.approvals.EvmRevokeReads
 import app.lumio.approvals.RevokeCopy
@@ -46,11 +47,13 @@ import app.lumio.evm.PreparedSend
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
+import app.lumio.pair.PairedWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.pair.plainNames
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
+import app.lumio.tokens.Token
 import app.lumio.ui.approvals.RevokeDroppedPage
 import app.lumio.ui.approvals.RevokeFailedPage
 import app.lumio.ui.approvals.RevokeMismatchPage
@@ -146,33 +149,9 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
     val token = checkNotNull(setup.tokens[key.chainId to key.token]) { "No such token." }
     val wallets = PairedWallets.list(session)
     val wallet = wallets.first { it.id == account.walletId }
-    val name = setup.spenderName(key.chainId, key.spender)
-    val own = ownAccountsOf(wallets).plainNames().keys.map { it.lowercase() }.toSet()
-    val source = when {
-        name == null -> SpenderSource.UNKNOWN
-        key.spender in own -> SpenderSource.OWN
-        key.spender in setup.names -> SpenderSource.BOOK
-        else -> SpenderSource.LIST
-    }
-    val spender = Keys.toChecksumAddress(key.spender)
     val index = checkNotNull(account.index) { "The account has no number." }
-    val copy = RevokeCopy(
-        symbol = token.symbol,
-        tokenName = token.name,
-        decimals = token.decimals,
-        network = chain.name,
-        chainId = chain.chainId,
-        coin = chain.symbol,
-        coinDecimals = chain.decimals,
-        spender = name ?: UNKNOWN_SPENDER,
-        source = source,
-        spenderAddress = spender,
-        account = account.name,
-        index = index,
-        walletName = account.walletName,
-        owner = account.address,
-        permit2 = key.permit2,
-    )
+    val copy = revokeCopyOf(setup, wallets, key, chain, account, token)
+    val spender = copy.spenderAddress
     val reads = app.evmReadsFor(session)
     val load = suspend {
         reviewOf(
@@ -186,6 +165,40 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
         )
     }
     return RevokeSetup(copy, wallet.fingerprint, load, reads, chain)
+}
+
+/**
+ * The words of the revoke of [key] by [account] of [token] on [chain], with the names [setup] and the own accounts of [wallets] hold: where the
+ * spender's name comes from, and whether the account's Display Name or the spender's name is not shown because it looks like part of an address (#3386).
+ */
+internal fun revokeCopyOf(setup: ApprovalsSetup, wallets: List<PairedWallet>, key: ApprovalKey, chain: EvmChain, account: ApprovalAccount, token: Token): RevokeCopy {
+    val name = setup.spenderName(key.chainId, key.spender)
+    val own = ownAccountsOf(wallets).plainNames().keys.map { it.lowercase() }.toSet()
+    val source = when {
+        name == null -> SpenderSource.UNKNOWN
+        key.spender in own -> SpenderSource.OWN
+        key.spender in setup.names -> SpenderSource.BOOK
+        else -> SpenderSource.LIST
+    }
+    return RevokeCopy(
+        symbol = token.symbol,
+        tokenName = token.name,
+        decimals = token.decimals,
+        network = chain.name,
+        chainId = chain.chainId,
+        coin = chain.symbol,
+        coinDecimals = chain.decimals,
+        spender = name ?: UNKNOWN_SPENDER,
+        source = source,
+        spenderAddress = Keys.toChecksumAddress(key.spender),
+        account = account.name,
+        index = account.index,
+        walletName = account.walletName,
+        owner = account.address,
+        permit2 = key.permit2,
+        accountAddressLike = account.addressLikeName,
+        spenderAddressLike = key.spender in setup.addressLike,
+    )
 }
 
 /** Where the revoke stands: its review, its code for Lensly, the scan of Lensly's reply, a reply for another request, or its broadcast. */

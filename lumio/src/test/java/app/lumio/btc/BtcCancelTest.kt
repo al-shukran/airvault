@@ -163,6 +163,8 @@ class BtcCancelTest {
         assertEquals("22 sat/vB, above your send's 3 sat/vB", copy.feeDetail)
         assertEquals("The 0.73 BTC stays with you: 0.74996084 BTC comes back to ${isolated("Savings")}, both coins less the cancel's fee.", copy.cancelWins)
         assertEquals("The higher fee most likely wins, but if a block already holds your send, the cancel is refused.", copy.fact)
+        assertEquals(null, copy.alsoStops, "a send with one attempt has no other attempt to stop")
+        assertEquals("Only one can confirm: your send or this cancel.", copy.confirming)
 
         // Decision 2026-12-10 (#2805 OPEN-1): the amount and fee as Lensly prints them. No account by name, not even one the pairing carries: a rename
         // on Lensly after the pairing makes it stale (#3277). The account is named by the address the cancel pays, which no rename changes.
@@ -232,6 +234,10 @@ class BtcCancelTest {
         assertEquals("Fee 0.0000209 BTC · 10 sat/vB", copy.sendFee)
         assertEquals(elsewhere, copy.recipient)
         assertEquals("22 sat/vB, above your send's 10 sat/vB", copy.feeDetail)
+        // #3405: the first attempt spends the coins the cancel spends, so the cancel stops it too, and the cancel is one of three transactions.
+        assertEquals("This cancel also stops the other attempts of this send.", copy.alsoStops)
+        assertEquals("Lumio spends the same 2 coins as your send, back to your own address, with a higher fee. Only one of the attempts can confirm.", copy.intro)
+        assertEquals("Only one of the attempts can confirm.", copy.confirming)
 
         // A cancel sent before is the attempt in the pool: the review still shows the replacement, the last attempt that is not a cancel.
         val earlier = attempt(feeSats = 3_000, kind = AttemptKind.CANCEL, index = 2, sentAtMs = 20L, amountSats = 74_997_000, to = watch.changeAddress(2))
@@ -241,6 +247,22 @@ class BtcCancelTest {
         assertEquals("Cancel Your 0.5 BTC Send?", shown.heading)
         assertEquals("Your Send · Attempt 2 · Pending", shown.eyebrow)
         assertEquals(elsewhere, shown.recipient)
+        assertEquals("This cancel also stops the other attempts of this send.", shown.alsoStops)
+    }
+
+    /**
+     * PR #3436 review (lane A, finding 1): a send with one attempt and a cancel sent before has no other attempt to stop, yet the new cancel is the
+     * third transaction for its coins, so its review and sent page speak of the attempts, not of two (#3416).
+     */
+    @Test
+    fun aCancelAfterAnEarlierCancelSpeaksOfTheAttempts() {
+        val send = attempt(txid = "a".repeat(64))
+        val earlier = attempt(feeSats = 3_000, kind = AttemptKind.CANCEL, index = 1, sentAtMs = 20L, amountSats = 74_997_000, to = watch.changeAddress(2))
+        val attempts = listOf(send, earlier)
+        val copy = BtcCancel.copyOf(BtcCancel.plan(watch, spendable, attempts, 22.0), attempts, SendAccountName("Savings", "Savings"), null, "Bitcoin Testnet4")
+        assertEquals(null, copy.alsoStops)
+        assertTrue(copy.intro.endsWith(". Only one of the attempts can confirm."), copy.intro)
+        assertEquals("Only one of the attempts can confirm.", copy.confirming)
     }
 
     private fun SendAttempt.copyWith(txid: String) = attempt(

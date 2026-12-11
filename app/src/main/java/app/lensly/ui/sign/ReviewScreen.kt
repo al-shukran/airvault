@@ -23,9 +23,11 @@ import app.airvault.core.model.Warning
 import app.airvault.core.model.checkLabels
 import app.airvault.core.model.text
 import app.airvault.core.model.uncoveredCount
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressNotes
 import app.lensly.app.SigningAccount
 import app.lensly.app.addressEnds
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.isolated
 import app.lensly.app.notesOf
 import app.lensly.app.plainNameOrNull
@@ -103,6 +105,7 @@ fun ReviewScreen(
                     account = plainNameOrNull(signer.name, Int.MAX_VALUE) ?: groupAddress(signer.address),
                     accountLabel = if (signer.isAddressKey) "Key" else "Account",
                     wallet = plainNameOrNull(signer.walletName, Int.MAX_VALUE),
+                    nameNote = signerNameNote(signer),
                     address = signer.address,
                     addressLogo = addressLogo,
                     networkIcon = networkIcon,
@@ -263,3 +266,10 @@ private fun fact(row: ReviewRow): ReviewFact {
     val value = checkNotNull(row.value) { "a summary fact shows its value" }
     return ReviewFact(label = row.label, value = value.text(), mono = value !is DisplayValue.Text || value.mono)
 }
+
+/**
+ * Why the header shows the signer's address in place of its name, or no wallet: [ADDRESS_LIKE_NAME_REASON] when the account or wallet name looks like
+ * part of an address, read in full as the header reads them (#3386). Null otherwise.
+ */
+internal fun signerNameNote(signer: SigningAccount): String? =
+    ADDRESS_LIKE_NAME_REASON.takeIf { isAddressLikeName(signer.name, Int.MAX_VALUE) || isAddressLikeName(signer.walletName, Int.MAX_VALUE) }

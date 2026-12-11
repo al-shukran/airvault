@@ -108,6 +108,20 @@ class PairAccountDiffTest {
         )
     }
 
+    /** An account whose name looks like part of an address is listed by its Auto-Name, and its row says why (#3386). */
+    @Test
+    fun aNameThatLooksLikeAnAddressShowsItsAutoNameAndIsMarked() {
+        val diff = PairAccountDiff.diff(wallet(evm = 0), pairing(PairFixtures.ethereumAccount(0, "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"), evm(1)))
+
+        assertEquals(
+            listOf(
+                DiffAccount(PairChain.EVM, "Demo 0", "m/44'/60'/0'/0/0", PairFixtures.address(PairFixtures.seed, 0), addressLikeName = true),
+                DiffAccount(PairChain.EVM, "Demo 1", "m/44'/60'/1'/0/0", PairFixtures.address(PairFixtures.seed, 1)),
+            ),
+            diff.added,
+        )
+    }
+
     private fun evm(index: Int): PairingAccount = PairFixtures.ethereumAccount(index, "Demo $index")
 
     /** The pairing of the demo seed's fingerprint that carries [accounts]. */

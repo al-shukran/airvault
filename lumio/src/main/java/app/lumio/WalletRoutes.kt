@@ -296,6 +296,7 @@ internal fun AccountRoute(
             val activity = rememberAccountActivity(app, session, mode, account, reads)
             val assetRows = rememberAssetRows(app, account, reads)
             val names = remember(view) { PortfolioReads.partyNames(view.wallets) }
+            val addressLike = remember(view) { PortfolioReads.addressLikeParties(view.wallets) }
             AccountScreen(
                 walletName = view.wallets.firstOrNull { it.id == walletId }?.name.orEmpty(),
                 account = account,
@@ -305,6 +306,7 @@ internal fun AccountRoute(
                 loadingAssets = reads.tokens == null || reads.holdings == null,
                 activity = activity.items.orEmpty(),
                 names = names,
+                addressLike = addressLike,
                 loadingActivity = AccountActivity.loading(account, activity.items, activity.reading),
                 activityFailed = activity.failed,
                 onRetryActivity = activity.retry,
@@ -392,6 +394,7 @@ internal fun AssetRoute(
     val activity = rememberAccountActivity(app, session, mode, account, reads)
     val assetActivity = activity.items?.filter { AssetRows.assetKeyOf(it.tx) == assetKey }
     val names = remember(view) { PortfolioReads.partyNames(view.wallets) }
+    val addressLike = remember(view) { PortfolioReads.addressLikeParties(view.wallets) }
     LumioPageScreen(
         title = asset.symbol,
         backLabel = navController.backLabel(),
@@ -422,6 +425,7 @@ internal fun AssetRoute(
             activityFailure = if (activity.failed) activityFailureText(account.namespace) else null,
             onRetryActivity = activity.retry,
             names = names,
+            addressLike = addressLike,
             onSend = { navController.navigate(assetSendRoute(account, asset, mode)) },
             onReceive = {
                 val start = receiveStartOf(asset, account, view.wallets)

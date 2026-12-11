@@ -3,6 +3,8 @@ package app.lumio.portfolio
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lensly.app.isAddressLikeName
+import app.lensly.app.plainNameOf
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.vault.VaultSession
 import app.lumio.LumioApp
@@ -53,7 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** The first page of the activity on one side, newest or largest first. [names] names the parties of its rows, by [addressKeyOf]. */
-class ActivityPage(val items: List<TxFeedItem>, val spamHidden: Int, val names: Map<String, String>)
+class ActivityPage(val items: List<TxFeedItem>, val spamHidden: Int, val names: Map<String, String>, val addressLike: Set<String> = emptySet())
 
 /**
  * The balances and the activity of the open vault on one side. Both are read from the vault's caches first and priced with the last prices kept, so
@@ -208,7 +210,8 @@ internal object PortfolioReads {
                 .toSet()
             // The names come from every wallet, so a party that another wallet's address book names keeps its name.
             val names = partyNames(every)
-            if (accounts.isEmpty() || networks.isEmpty()) return@withContext ActivityPage(emptyList(), 0, names)
+            val addressLike = addressLikeParties(every)
+            if (accounts.isEmpty() || networks.isEmpty()) return@withContext ActivityPage(emptyList(), 0, names, addressLike)
             val query = TxQuery(
                 accounts = accounts,
                 networks = networks,
@@ -234,7 +237,7 @@ internal object PortfolioReads {
                     attempts = attemptCounts[tx.hash] ?: 1,
                 )
             }
-            ActivityPage(items, matches.size - shown.size, names)
+            ActivityPage(items, matches.size - shown.size, names, addressLike)
         }
 
     /**
@@ -268,5 +271,16 @@ internal object PortfolioReads {
         val book = sharedAddressBook(wallets).mapNotNull { entry -> plainNameOrNull(entry.name)?.let { addressKeyOf(entry.address) to it } }.toMap()
         val own = ownAccountsOf(wallets).plainNames()
         return own + book
+    }
+
+    /**
+     * The keys of the parties whose activity rows say why a name is not used (#3386): the name [partyNames] would give them without the address-like
+     * check, resolved the same way (the last Address Book name with something visible, else the own account's Display Name), looks like part of an
+     * address. A name that would lose to another anyway is not counted, so a row never says why under the very name it shows.
+     */
+    fun addressLikeParties(wallets: List<PairedWallet>): Set<String> {
+        val book = sharedAddressBook(wallets).filter { plainNameOf(it.name).isNotEmpty() }.associate { addressKeyOf(it.address) to it.name }
+        val own = ownAccountsOf(wallets).mapNotNull { (key, account) -> account.displayName?.takeIf { plainNameOf(it).isNotEmpty() }?.let { key to it } }.toMap()
+        return (own + book).filterValues { isAddressLikeName(it) }.keys
     }
 }

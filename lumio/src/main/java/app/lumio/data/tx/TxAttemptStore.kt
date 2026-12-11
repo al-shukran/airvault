@@ -104,6 +104,8 @@ data class SendAttempt(
      * [TxAttemptStore.addRefusedCancel], #3294), oldest first. A cancel planned for the send never has any of these bytes.
      */
     val refusedCancels: List<String> = emptyList(),
+    /** The signed bytes of the attempt, as lowercase hex without 0x, or null when Lumio did not keep them. "Send Again" sends them again (#3379). */
+    val raw: String? = null,
 )
 
 /**
@@ -145,6 +147,7 @@ private data class AttemptPayload(
     val account: String? = null,
     val presignedCancel: PresignedCancel? = null,
     val refusedCancels: List<String> = emptyList(),
+    val raw: String? = null,
 )
 
 /** The signed bytes of every cancel the node refused of the send whose broadcasts are [attempts] ([SendAttempt.refusedCancels], #3294). */
@@ -173,6 +176,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
         feeDetail: AttemptFeeDetail? = null,
         maxFeePerGas: BigInteger? = null,
         presignedCancel: PresignedCancel? = null,
+        raw: ByteArray? = null,
     ) {
         val sendKey = sendKeyOf(sendId)
         val accountKey = keys.accountKey(account)
@@ -192,6 +196,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             sendId = sendId,
             account = account,
             presignedCancel = presignedCancel,
+            raw = raw?.let(Numeric::toHexStringNoPrefix),
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
@@ -310,6 +315,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             account = payload.account,
             presignedCancel = payload.presignedCancel,
             refusedCancels = payload.refusedCancels,
+            raw = payload.raw,
         )
     } catch (e: GeneralSecurityException) {
         null
@@ -364,11 +370,12 @@ internal suspend fun TxAttemptStore.recordBroadcast(
     feeDetail: AttemptFeeDetail? = null,
     maxFeePerGas: BigInteger? = null,
     presignedCancel: PresignedCancel? = null,
+    raw: ByteArray? = null,
 ) {
     try {
         record(
             sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail, maxFeePerGas,
-            presignedCancel,
+            presignedCancel, raw,
         )
     } catch (e: CancellationException) {
         throw e

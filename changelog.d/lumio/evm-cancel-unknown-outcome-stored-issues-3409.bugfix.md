@@ -1,0 +1,1 @@
+An EVM cancel whose broadcast had an unknown outcome (a timeout, a dropped connection, an unreadable answer) is now stored as an attempt of its send, as a send is, so a later cancel or replacement pays more than it.

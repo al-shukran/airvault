@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -262,6 +263,10 @@ private fun AccountRows(group: ApprovalAccountGroup, iconOf: (ApprovalLine) -> A
         Row(verticalAlignment = Alignment.Bottom) {
             Text(text = group.account.name, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.weight(1f, fill = false))
             group.account.index?.let { Text(text = "#$it", style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
+        }
+        // The Auto-Name stands in for a Display Name that looks like part of an address: the header says why (#3386).
+        if (group.account.addressLikeName) {
+            Text(text = ADDRESS_LIKE_NAME_REASON, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
         }
         AddressLine(address = group.account.address, modifier = Modifier.padding(top = 2.dp))
     }

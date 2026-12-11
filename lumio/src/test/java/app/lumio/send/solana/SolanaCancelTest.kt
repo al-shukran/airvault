@@ -119,6 +119,10 @@ class SolanaCancelTest {
         assertEquals(replacement.recipientAddress, copy.recipient)
         assertEquals("Fee 0.000005 SOL", copy.sendFee)
         assertNotNull(SolanaCancelShape.of(reviewOf(replacement, listOf(key)), reviewOf(cancel, listOf(key))))
+        // #3405: the first send names the same nonce value, so the cancel stops it too, and the cancel is one of three transactions.
+        assertEquals("This cancel also stops the other attempts of this send.", copy.alsoStops)
+        assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the attempts can land.", copy.intro)
+        assertEquals("Only one of the attempts can land.", copy.confirming)
     }
 
     @Test
@@ -129,6 +133,8 @@ class SolanaCancelTest {
         val copy = SolanaCancel.copyOf(cancel, attempts, SendAccountName("Sol 0", "Sol 0"), null, "Solana Devnet")
         assertEquals("Cancel Your 2,400 SOL Send?", copy.heading)
         assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the two can land.", copy.intro)
+        assertNull(copy.alsoStops)
+        assertEquals("Only one can land: your send or this cancel.", copy.confirming)
         assertEquals("Fee 0.0000059 SOL", copy.sendFee)
         assertEquals("0.0000059 SOL", copy.cancelFee)
         assertEquals("Priority fee 0.0000009 SOL", copy.feeDetail)
@@ -175,6 +181,21 @@ class SolanaCancelTest {
         val cancel = cancelOf(listOf(sendAttempt))
         val attempts = listOf(sendAttempt, attemptOf(cancel, 1, AttemptKind.CANCEL, sent.sendId, 2L))
         assertEquals(sendAttempt, reusedNonceAttempt(attempts, nonceValue))
+    }
+
+    /**
+     * PR #3436 review (lane A, finding 1): a send with one attempt and a cancel sent before has no other attempt to stop, yet the new cancel is the
+     * third transaction with the nonce value, so its review and sent page speak of the attempts, not of two (#3416).
+     */
+    @Test
+    fun aCancelAfterAnEarlierCancelSpeaksOfTheAttempts() {
+        val sent = send(first, 2_400_000_000_000L)
+        val sendAttempt = attemptOf(sent, 0, AttemptKind.SEND, sent.sendId, 1L)
+        val attempts = listOf(sendAttempt, attemptOf(cancelOf(listOf(sendAttempt)), 1, AttemptKind.CANCEL, sent.sendId, 2L))
+        val copy = SolanaCancel.copyOf(cancelOf(attempts), attempts, SendAccountName("Sol 0", "Sol 0"), null, "Solana Devnet")
+        assertNull(copy.alsoStops)
+        assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the attempts can land.", copy.intro)
+        assertEquals("Only one of the attempts can land.", copy.confirming)
     }
 
     /** Only a refusal worded for the owner reaches the page; a stored attempt that lacks a part gives the route's own words (DeepSeek, #3279). */

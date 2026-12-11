@@ -12,6 +12,7 @@ import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
 import app.lensly.DebugBtcFixture
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.export.partsOf
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
@@ -147,6 +148,7 @@ class RevokeFlowTest {
         review: suspend () -> RevokeReview = { reviewOf({ unlimited }) { send } },
         failure: (Int) -> Exception? = { null },
         onLeave: () -> Unit = {},
+        copy: RevokeCopy = this.copy,
     ) {
         compose.setContent {
             LumenTheme {
@@ -359,6 +361,22 @@ class RevokeFlowTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.ZERO_TITLE) }
         compose.onAllNodesWithText(RevokeCopy.SHOW).assertCountEquals(0)
         compose.onNodeWithText(RevokeCopy.BACK).assertExists()
+    }
+
+    /** #3386: the review draws the reason on the spender card and on the From row, above the line each had, when the name there is not shown. */
+    @Test
+    fun theReviewDrawsWhyAnAddressLikeNameIsNotShown() {
+        val marked = RevokeCopy(
+            symbol = "USDC", tokenName = "USD Coin", decimals = 6, network = "Sepolia", chainId = chain.chainId, coin = "ETH", coinDecimals = 18,
+            spender = "Unknown Spender", source = SpenderSource.UNKNOWN, spenderAddress = spender, account = "Air 1 0", index = 0, walletName = "Air 1",
+            owner = from, accountAddressLike = true, spenderAddressLike = true,
+        )
+        showFlow(revoke(), AtomicInteger(), copy = marked)
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(marked.heading) }
+        compose.onNodeWithText("$ADDRESS_LIKE_NAME_REASON\n${SpenderSource.UNKNOWN.detail}").assertExists()
+        compose.onNodeWithText(marked.fromDetail).assertExists()
+        assertTrue(marked.fromDetail.startsWith("$ADDRESS_LIKE_NAME_REASON\nAir 1"))
     }
 
     private companion object {

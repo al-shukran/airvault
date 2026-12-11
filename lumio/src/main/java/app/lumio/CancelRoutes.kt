@@ -35,6 +35,7 @@ import app.lumio.data.tx.TxAttemptStore
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmFormat
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSignedSend
@@ -51,6 +52,7 @@ import app.lumio.ui.send.clockOf
 import app.lumio.network.NetworkMode
 import app.lumio.send.SubmitFailure
 import app.lumio.send.cancel.EvmFee
+import app.lumio.send.cancel.othersStopped
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.causes
@@ -97,6 +99,19 @@ internal fun storedCancelFailure(error: Throwable, unknown: Boolean): SubmitFail
 /** True when [error] is the node's own refusal of the broadcast bytes: a JSON-RPC error answered to their broadcast, with no [unknown] outcome before it. */
 internal fun evmNodeRefused(error: Throwable, unknown: Boolean): Boolean =
     !unknown && causes(error).takeWhile { it !is NotSent }.any { it is ProviderError.JsonRpcError }
+
+/**
+ * Sends the cancel [raw] of [cancel]'s send with [broadcast], and stores it as a CANCEL attempt of the send, with its bytes, once the network took it or
+ * may hold it after an unknown outcome, as an EVM send is stored ([EvmOwnPending.recordingBroadcast], #3409): a later cancel or replacement then pays
+ * more than it. A refusal stores nothing.
+ */
+internal suspend fun TxAttemptStore.recordingCancel(cancel: PreparedSend, raw: ByteArray, broadcast: suspend () -> String): String {
+    val txid = EvmSend.txidOf(raw)
+    return EvmOwnPending.recordingBroadcast(
+        record = { withContext(Dispatchers.IO) { recordEvmBroadcast(cancel, txid, AttemptKind.CANCEL, raw = raw) } },
+        broadcast = broadcast,
+    )
+}
 
 /** Drops the refused cancel Lensly signed with the send [sendId] from its attempt (#3174). A failure to write is not raised: the refusal still shows. */
 internal suspend fun TxAttemptStore.dropStoredCancel(sendId: String) {
@@ -210,16 +225,17 @@ internal fun CancelRoute(
                 val account = vault.attempts.attemptsOf(ready.from)
                 val loaded = EvmCancel.load(reads, chain, ready.from, ready.index, sendId, attempts, account)
                 val pending = EvmCancel.atNonce(attempts, account).size
+                val othersStopped = othersStopped(attempts)
                 val cancel = loaded.fresh
                 val fromName = fromNameOf(ready)
                 val ownLine = ready.accounts[addressKeyOf(ready.from)]?.placeMark()?.let { "$fromName $it" } ?: fromName
                 val send = attempts.first { it.kind == AttemptKind.SEND }
                 val notes = addressNotesOf(send.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook)
                 val recipientName = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, recipientName, pending = pending) }
+                val copyOf = { now: PreparedSend -> evmCancelCopyOf(now, send, fromName, ownLine, recipientName, pending = pending, othersStopped = othersStopped) }
                 copyOf(cancel)
                 val stored = loaded.stored
-                val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake, pending) }
+                val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, recipientName, it.signedAtMs, loaded.blocksTake, pending, othersStopped) }
                 CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts, loaded.refused)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
@@ -290,6 +306,7 @@ internal fun CancelRoute(
  * send's. [fromName] names the sending account, and [ownLine] adds its place. [recipientName] names the recipient, null when nothing names it. For the
  * cancel Lensly signed with the send (#2806), [signedAtMs] is when Lumio read Lensly's reply, and [blocksTake] what blocks take per gas now, which marks
  * its fee low when above its cap ([EvmCancel.isLow]). [pending] is the number of transactions already sent at the send's nonce ([EvmCancel.atNonce]).
+ * [othersStopped] says the send has more than one attempt that is not a cancel ([app.lumio.send.cancel.othersStopped]).
  * Throws IllegalArgumentException when the attempt does not hold what the review shows (an attempt stored before it was kept).
  */
 internal fun evmCancelCopyOf(
@@ -301,6 +318,7 @@ internal fun evmCancelCopyOf(
     signedAtMs: Long? = null,
     blocksTake: BigInteger? = null,
     pending: Int = 1,
+    othersStopped: Boolean = false,
 ): EvmCancelCopy {
     val chain = cancel.chain
     val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
@@ -326,6 +344,7 @@ internal fun evmCancelCopyOf(
         signedAt = signedAtMs?.let { clockOf(it) },
         blocksGwei = blocksTake?.takeIf { signedAtMs != null && EvmCancel.isLow(cancel, it) }?.let(EvmAdvanced::gwei),
         pending = pending,
+        othersStopped = othersStopped,
     )
 }
 
@@ -457,8 +476,8 @@ internal fun EvmCancelFlow(
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signed ->
-                            val txid = try {
-                                send(signed)
+                            try {
+                                attempts.recordingCancel(signed.value.send, signed.value.raw) { send(signed) }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -467,7 +486,6 @@ internal fun EvmCancelFlow(
                                 if (evmNodeRefused(e, mayHaveLeft)) withContext(Dispatchers.IO) { attempts.keepRefusedCancel(signed.value.send.sendId, signed.value.raw) }
                                 throw e
                             }
-                            txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.value.send, it, AttemptKind.CANCEL) } }
                         },
                         describe = ::cancelFailure,
                     )
@@ -479,7 +497,7 @@ internal fun EvmCancelFlow(
     }
 
     /**
-     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it. A refusal that is final for these bytes
+     * Sends the cancel Lensly signed with the send, as it is, and stores it once the network takes it or may hold it (#3409). A refusal that is final for these bytes
      * ([storedCancelFailure]) drops them from the send's attempt, so Cancel never offers them again (#3174).
      */
     fun sendStored(kept: StoredCancel, copy: EvmCancelCopy) {
@@ -488,8 +506,8 @@ internal fun EvmCancelFlow(
         val machine = SubmitMachine(
             signed = kept,
             broadcast = { signed: StoredCancel ->
-                val txid = try {
-                    send(signed)
+                try {
+                    attempts.recordingCancel(signed.cancel, signed.raw) { send(signed) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -497,7 +515,6 @@ internal fun EvmCancelFlow(
                     if (!storedCancelFailure(e, mayHaveLeft).retryable) withContext(Dispatchers.IO) { attempts.dropStoredCancel(signed.cancel.sendId) }
                     throw e
                 }
-                txid.also { withContext(Dispatchers.IO) { attempts.recordEvmBroadcast(signed.cancel, it, AttemptKind.CANCEL) } }
             },
             describe = ::storedCancelFailure,
         )

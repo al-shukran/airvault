@@ -2,6 +2,7 @@ package app.lumio.ui.receive
 
 import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainNameOrNull
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
@@ -104,13 +105,14 @@ internal fun receiveCoinsOf(accounts: List<WalletAccount>, wallets: List<PairedW
 }
 
 /** The account as Lensly names it, with the label and group that its pairing sent. [own] is [ownAccountsOf] of [wallets]. */
-private fun receiveAccountOf(account: WalletAccount, wallets: List<PairedWallet>, own: Map<String, InternalAccount>): ReceiveAccount {
+internal fun receiveAccountOf(account: WalletAccount, wallets: List<PairedWallet>, own: Map<String, InternalAccount>): ReceiveAccount {
     val wallet = wallets.firstOrNull { it.id == account.walletId }
     val key = addressKeyOf(account.address)
     val named = own[key]
     return ReceiveAccount(
         name = plainNameOrNull(named?.displayName) ?: wallet?.autoNameBase.orEmpty(),
-        label = named?.label,
+        label = plainNameOrNull(named?.label),
+        addressLikeName = isAddressLikeName(named?.displayName) || isAddressLikeName(named?.label),
         group = wallet?.evmAccounts?.firstOrNull { addressKeyOf(it.address) == key }?.group,
         address = account.address,
         index = account.index,

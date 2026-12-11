@@ -14,6 +14,7 @@ import app.lumio.data.provider.Provider
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.TipHeight
 import app.lumio.data.provider.Trait
+import app.lumio.evm.EvmOwnPending
 import app.lumio.send.outcomeUnknown
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -250,6 +251,86 @@ class SchedulerTest {
 
         assertEquals(1, a.calls)
         assertEquals(0, b.calls)
+    }
+
+    /**
+     * #3379 (Send Again): [Scheduler.runOnEach] sends a broadcast to every enabled provider that serves it, once each, and keeps each one's outcome: a
+     * provider that times out is not asked again and does not stop the others, and a provider that does not serve broadcasts is not asked.
+     */
+    @Test
+    fun runOnEachAsksEveryProviderOnceAndKeepsEachOutcome() = runTest {
+        val a = provider("a").apply { outcomes.add(ProviderError.Transient(SocketTimeoutException("read timed out"))) }
+        val b = provider("b")
+        val c = FakeProvider("c", ops = setOf(Ops.BTC_TIP_HEIGHT))
+        val each = scheduler(a, b, c, configs = PREFER_A).runOnEach(Broadcast(ETH, byteArrayOf(1)), Priority.FOREGROUND)
+
+        assertEquals(listOf(1, 1, 0), listOf(a.calls, b.calls, c.calls))
+        assertEquals(2, each.size)
+        assertTrue(each.single { it.isFailure }.exceptionOrNull() is ProviderError.Transient)
+        assertEquals("0xtx", each.single { it.isSuccess }.getOrNull())
+    }
+
+    /**
+     * #3379 review: Send Again asks only the providers the router offers. A broadcast goes to the MEV-protected providers alone while one is enabled, a
+     * FALLBACK_ONLY provider is asked only when no other can serve, and an enabled owner's server is the only provider asked.
+     */
+    @Test
+    fun runOnEachAsksOnlyTheProvidersTheRouterOffers() = runTest {
+        val shielded = provider("shielded", traits = setOf(Trait.KEYLESS, Trait.MEV_PROTECTED))
+        val open = provider("open")
+        val fallback = provider("fallback", traits = setOf(Trait.KEYLESS, Trait.FALLBACK_ONLY))
+        val s = scheduler(shielded, open, fallback)
+
+        s.runOnEach(Broadcast(ETH, byteArrayOf(1)), Priority.FOREGROUND)
+        assertEquals(listOf(1, 0, 0), listOf(shielded.calls, open.calls, fallback.calls))
+        s.runOnEach(NativeBalance(ETH, "0x0"), Priority.FOREGROUND)
+        assertEquals(listOf(2, 1, 0), listOf(shielded.calls, open.calls, fallback.calls))
+
+        val own = provider("own", traits = setOf(Trait.OWN_SERVER))
+        val public = provider("public")
+        scheduler(own, public).runOnEach(NativeBalance(ETH, "0x0"), Priority.FOREGROUND)
+        assertEquals(listOf(1, 0), listOf(own.calls, public.calls))
+    }
+
+    /** #3379 review: each call of a fan-out stays on its own provider. A protected provider that cools down never hands the broadcast to a public one. */
+    @Test
+    fun runOnEachKeepsEachCallOnItsProvider() = runTest {
+        val first = provider("first", traits = setOf(Trait.KEYLESS, Trait.MEV_PROTECTED)).apply { outcomes.add(ProviderError.RateLimited(retryAfterMs = 60_000)) }
+        val second = provider("second", traits = setOf(Trait.KEYLESS, Trait.MEV_PROTECTED))
+        val open = provider("open")
+
+        scheduler(first, second, open).runOnEach(Broadcast(ETH, byteArrayOf(1)), Priority.FOREGROUND)
+
+        assertEquals(listOf(1, 1, 0), listOf(first.calls, second.calls, open.calls))
+    }
+
+    /**
+     * #3409 review: a broadcast cancelled while it waits for a provider never left, so [EvmOwnPending.recordingBroadcast] stores nothing; one cancelled
+     * after a provider was asked may have left, and is stored.
+     */
+    @Test
+    fun aBroadcastCancelledBeforeAnyProviderIsAskedIsNotRecorded() = runTest {
+        val a = provider("a", limits = Limits(rps = 1_000.0, burst = 1_000, maxConcurrent = 1), latencyMs = 10_000L)
+        val s = scheduler(a)
+        var recorded = 0
+        fun TestScope.recordedBroadcast() = launch {
+            EvmOwnPending.recordingBroadcast(record = { recorded++ }) { s.run(Broadcast(ETH, byteArrayOf(1)), Priority.FOREGROUND) }
+        }
+
+        val busy = launch { s.run(TipHeight(ETH), Priority.FOREGROUND) }
+        advanceTimeBy(1_000)
+        val waiting = recordedBroadcast()
+        advanceTimeBy(1_000)
+        waiting.cancelAndJoin()
+        assertEquals(1, a.calls)
+        assertEquals(0, recorded)
+
+        busy.join()
+        val sending = recordedBroadcast()
+        advanceTimeBy(1_000)
+        sending.cancelAndJoin()
+        assertEquals(2, a.calls)
+        assertEquals(1, recorded)
     }
 
     /** Sends a broadcast whose first provider fails with [cause], and says whether the second provider was asked. */

@@ -60,6 +60,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -118,6 +119,10 @@ class CancelRouteVaultTest {
     /** The account's confirmed transaction count the RPC answers: the send's nonce while it is pending. */
     @Volatile
     private var confirmedCount = 41L
+
+    /** Whether the RPC takes a broadcast but reports a hash that is not its bytes', so its outcome is unknown. */
+    @Volatile
+    private var wrongHash = false
 
     @Before
     fun start() {
@@ -184,6 +189,7 @@ class CancelRouteVaultTest {
         awaitText("At most · 15.4 gwei, above your send's 2.4 gwei")
         awaitText("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the attempts can confirm.")
         assertEquals(0, compose.onAllNodesWithText("Cancelling Your Send").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(ALSO_STOPS).fetchSemanticsNodes().size, "a cancel sent before is no attempt of the send")
         val next = cancelAt(15_400_000_000L, 2_200_000_000L)
         scanReply(replySigning(next))
 
@@ -192,6 +198,33 @@ class CancelRouteVaultTest {
         assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
         val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL, AttemptKind.CANCEL), stored.map { it.kind })
+    }
+
+    /**
+     * #3405: after Replace Send, the send has two attempts that are not cancels, both at nonce 41, so the cancel stops both. The review says so under its
+     * first line, and that only one of the attempts can confirm.
+     */
+    @Test
+    fun afterAReplacementTheReviewSaysTheCancelAlsoStopsTheOtherAttempts() {
+        val opened = openVaultWithPendingSend()
+        val replacement = PreparedSend(
+            chain = sepolia,
+            index = 0,
+            from = from,
+            to = send.to,
+            valueWei = BigInteger.TEN.pow(17),
+            nonce = 41,
+            gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(3_000_000_000L),
+            maxPriorityFeePerGas = BigInteger.valueOf(1_100_000_000L),
+            balanceWei = BigInteger.TEN.pow(18),
+            sendId = send.sendId,
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(replacement, "0x" + "44".repeat(32), AttemptKind.REPLACE) }
+        showRoute(opened)
+
+        awaitText(ALSO_STOPS)
+        awaitText("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the attempts can confirm.")
     }
 
     /**
@@ -223,6 +256,30 @@ class CancelRouteVaultTest {
 
         awaitText("Your Cancel Is on Its Way")
         assertEquals(listOf(next.tx.encodeSigned(signatureOf(next))!!.toHex()), sent.map { it.toHex() })
+    }
+
+    /**
+     * #3409: a cancel whose broadcast has an unknown outcome (the endpoint reports a hash that is not the cancel's) is stored as a CANCEL attempt of the
+     * send, with its bytes, as an EVM send is: the next cancel then starts at the replacement minimum above it, which the node does not refuse.
+     */
+    @Test
+    fun aCancelWithAnUnknownOutcomeIsStoredSoTheNextCancelPaysAboveIt() {
+        wrongHash = true
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+
+        awaitText("Cancel This Send")
+        val first = cancelOf(opened)
+        scanReply(replySigning(first))
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posts.get() == 1 }
+        runCatching { compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { opened.vault.attempts.attempts(send.sendId) }.size == 2 } }
+
+        val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
+        val raw = checkNotNull(first.tx.encodeSigned(signatureOf(first)))
+        assertEquals(listOf("0x" + Hash.sha3(raw).toHex(), raw.toHex()), listOf(stored[1].txid, stored[1].raw))
+        val next = cancelOf(opened)
+        assertTrue(next.maxFeePerGas.multiply(BigInteger.TEN) >= first.maxFeePerGas.multiply(BigInteger.valueOf(11)), "${next.maxFeePerGas} after ${first.maxFeePerGas}")
     }
 
     /**
@@ -374,7 +431,7 @@ class CancelRouteVaultTest {
                 "eth_sendRawTransaction" -> {
                     posts.incrementAndGet()
                     sent += rawOf(body)
-                    "\"0x" + Hash.sha3(rawOf(body)).toHex() + "\""
+                    if (wrongHash) "\"0x" + "99".repeat(32) + "\"" else "\"0x" + Hash.sha3(rawOf(body)).toHex() + "\""
                 }
                 else -> return MockResponse.Builder().code(400).build()
             }
@@ -403,3 +460,6 @@ class CancelRouteVaultTest {
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
+
+/** The line under the cancel review's first line when the send has other attempts (Decision 2026-12-10, #3382, #3405), word for word. */
+private const val ALSO_STOPS = "This cancel also stops the other attempts of this send."

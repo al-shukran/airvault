@@ -44,7 +44,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressKeyOf
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainName
+import app.lensly.app.withAddressLikeReason
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.ui.components.lumioPress
@@ -111,7 +113,8 @@ private val ADDRESS_ROW_MIN_HEIGHT = 54.dp
 /**
  * The transaction page: its status, its two sides, its details and its hash. The page is titled by the transaction itself, such as "Sent 0.25 MON".
  * Every address on the page is tappable and opens its address-book sheet, so a counterparty is named the same way everywhere. [accountNames] names the
- * wallet's own accounts, and [book] is the wallet's address book, both by the address key. The page is read only: names are made on Lensly.
+ * wallet's own accounts, and [book] is the wallet's address book, both by the address key; [addressLikeNamed] holds the keys of the accounts whose
+ * Display Name looks like part of an address, so their line says why it is not shown (#3386). The page is read only: names are made on Lensly.
  * [onCancelSend] opens the cancel of a pending send by its send's ID, from the Pending Send card, and [onOpenPending] its Pending Send, null on a chain
  * whose Pending Send is not built.
  */
@@ -128,6 +131,7 @@ fun TransactionDetailScreen(
     onLock: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
     unnamedAccount: AccountFace = AccountFace.UNKNOWN,
+    addressLikeNamed: Set<String> = emptySet(),
     onCancelSend: (sendId: String) -> Unit = {},
     onOpenPending: ((sendId: String) -> Unit)? = null,
 ) {
@@ -167,7 +171,7 @@ fun TransactionDetailScreen(
             }
             Sectioned(label = if (incoming) "To" else "From")
             PartyRow(
-                line = ownLine(tx.account, name = accountNames[addressKeyOf(tx.account)], unnamed = unnamedAccount),
+                line = ownLine(tx.account, name = accountNames[addressKeyOf(tx.account)], unnamed = unnamedAccount, addressLike = addressKeyOf(tx.account) in addressLikeNamed),
                 onClick = { onAddress(tx.account) },
             )
             // An Algorand asset is a number, not an address: the details name it by its Asset ID instead.
@@ -256,9 +260,12 @@ private fun titleOf(detail: TxDetail, zone: ZoneId, shown: Boolean): String {
 private fun entryOf(address: String, book: List<AddressBookEntry>): AddressBookEntry? =
     book.firstOrNull { addressKeyOf(it.address) == addressKeyOf(address) }
 
-/** The other side's line: its entry's name, as plain text, when the address book has it, and otherwise "Not in Address Book", with the invitation to add it. */
-private fun counterpartyLine(entry: AddressBookEntry?): PartyLine = if (entry != null) {
-    PartyLine(name = entry.plainName(), detail = addressBookSourceOf(entry), named = true)
+/**
+ * The other side's line: its entry's name, as plain text, when the address book has it, with the reason when that name looks like part of an
+ * address and is not shown (#3386), and otherwise "Not in Address Book", with the invitation to add it.
+ */
+internal fun counterpartyLine(entry: AddressBookEntry?): PartyLine = if (entry != null) {
+    PartyLine(name = entry.plainName(), detail = withAddressLikeReason(addressBookSourceOf(entry), isAddressLikeName(entry.name)), named = true)
 } else {
     PartyLine(name = "Not in Address Book", detail = "Tap to add it on Lensly", named = false)
 }
@@ -281,9 +288,9 @@ internal fun unnamedFaceOf(wallet: PairedWallet?, address: String): AccountFace 
 }
 
 /** The wallet's own account: its name, or the face of an unnamed one, the line that says it is the owner's, and its address on a line of its own. */
-internal fun ownLine(address: String, name: String?, unnamed: AccountFace): PartyLine = PartyLine(
+internal fun ownLine(address: String, name: String?, unnamed: AccountFace, addressLike: Boolean = false): PartyLine = PartyLine(
     name = name ?: unnamed.title,
-    detail = "Your account",
+    detail = withAddressLikeReason("Your account", addressLike),
     named = true,
     address = address,
     monogram = if (name == null) unnamed.monogram else null,

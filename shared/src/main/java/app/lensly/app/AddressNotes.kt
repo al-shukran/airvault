@@ -77,6 +77,21 @@ fun AddressBookEntry.plainName(): String = plainNameOrNull(name) ?: groupAddress
 /** The label of an entry as plain text, or "Address Book" when it has none that shows. */
 fun AddressBookEntry.plainLabel(): String = plainNameOrNull(label) ?: "Address Book"
 
+/** Whether the entry's name or label is not shown because it looks like part of an address ([isAddressLikeName], #3386). */
+fun AddressBookEntry.hasAddressLikeName(): Boolean = isAddressLikeName(name) || isAddressLikeName(label)
+
+/** Whether the account's Display Name, label or wallet name is not shown because it looks like part of an address ([isAddressLikeName], #3386). */
+fun InternalAccount.hasAddressLikeName(): Boolean = isAddressLikeName(displayName) || isAddressLikeName(label) || isAddressLikeName(walletName)
+
+/** Whether a name or label of the account or the entry these notes hold is not shown because it looks like part of an address (#3386). */
+fun AddressNotes.hasAddressLikeName(): Boolean = internal?.hasAddressLikeName() == true || entry?.hasAddressLikeName() == true
+
+/**
+ * [line] with [ADDRESS_LIKE_NAME_REASON] on a line above it when [addressLike]: the row shows the address or another name in place of a name that
+ * looks like part of an address, and says why (#3386).
+ */
+fun withAddressLikeReason(line: String, addressLike: Boolean): String = if (addressLike) "$ADDRESS_LIKE_NAME_REASON\n$line" else line
+
 /**
  * [address] in groups of 4, cut to its first two and its last two groups around an ellipsis, as "0x1234 5678 … 9abc def0", and in full when it has
  * no more than four groups. A sentence shows it after a name, so a name never stands for its address, and a lookalike that shares the start still differs at the end.

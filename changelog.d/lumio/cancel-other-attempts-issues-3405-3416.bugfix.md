@@ -1,0 +1,1 @@
+The EVM, Solana and Bitcoin cancel reviews say that the cancel also stops the send's other attempts when the send has more than one, and no cancel review or sent page says that only one of two can confirm when more than two transactions compete.

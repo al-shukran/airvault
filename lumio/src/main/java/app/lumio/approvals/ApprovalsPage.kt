@@ -2,6 +2,7 @@ package app.lumio.approvals
 
 import app.airvault.chains.evm.signer.ContractCall
 import app.airvault.core.model.AddressGroups
+import app.lensly.app.withAddressLikeReason
 import app.lumio.groupedAmount
 import app.lumio.tokens.Token
 import java.math.BigInteger
@@ -9,8 +10,11 @@ import java.math.BigInteger
 /** A network the approvals check covers: the number of token contracts read on it ([tokens]), and how many of them are tokens Lumio knows rather than added ones ([knownTokens]). */
 data class ApprovalNetwork(val chainId: Long, val name: String, val tokens: Int, val knownTokens: Int)
 
-/** One EVM account whose approvals are checked, as its header shows it: its wallet, its [name], its account number [index] (null for none) and its [address]. */
-data class ApprovalAccount(val walletId: String, val walletName: String, val name: String, val index: Int?, val address: String)
+/**
+ * One EVM account whose approvals are checked, as its header shows it: its wallet, its [name], its account number [index] (null for none) and its
+ * [address]. [addressLikeName]: its [name] is the Auto-Name in place of a Display Name that looks like part of an address, so the header says why (#3386).
+ */
+data class ApprovalAccount(val walletId: String, val walletName: String, val name: String, val index: Int?, val address: String, val addressLikeName: Boolean = false)
 
 /**
  * What names a row: an approval by its network, token, owner and spender, in lower case, and whether it is held inside Permit2 ([permit2], #3341),
@@ -23,7 +27,8 @@ fun ApprovalRow.key(): ApprovalKey = ApprovalKey(chainId, token.lowercase(), own
 
 /**
  * One approval as a row draws it: the token's [symbol], "[network] · [spender]" as its [description], the spender's [spenderAddress], and its [value],
- * "Unlimited" for an [unlimited] allowance and the amount with its symbol otherwise. A row whose revoke is followed has its [revoke] mark.
+ * "Unlimited" for an [unlimited] allowance and the amount with its symbol otherwise. A row whose revoke is followed has its [revoke] mark. When the
+ * name Lumio holds for the spender is not shown because it looks like part of an address, the description says why on its first line (#3386).
  */
 data class ApprovalLine(
     val key: ApprovalKey,
@@ -142,7 +147,8 @@ object ApprovalsPages {
     /**
      * The page for the check of [networks] over [accounts]. [checks] holds each network's state by chain ID; a network missing from it is waiting.
      * [tokenOf] names a token by chain ID and lower-case contract, [spenderName] names a spender by chain ID and lower-case address (null for an unknown one),
-     * [revokes] holds the mark of each row whose revoke is followed, and [checkedAt] is the clock time the check ended.
+     * [revokes] holds the mark of each row whose revoke is followed, and [checkedAt] is the clock time the check ended. [addressLikeSpender] says whether
+     * the name Lumio holds for a spender (lower case) is not shown because it looks like part of an address, so its row says why (#3386).
      */
     fun pageOf(
         networks: List<ApprovalNetwork>,
@@ -152,6 +158,7 @@ object ApprovalsPages {
         spenderName: (Long, String) -> String?,
         revokes: Map<ApprovalKey, RevokeMark> = emptyMap(),
         checkedAt: String? = null,
+        addressLikeSpender: (String) -> Boolean = { false },
     ): ApprovalsPage {
         if (networks.isEmpty()) return ApprovalsPage.Unchecked(UncheckedReason.NO_NETWORK)
         if (accounts.isEmpty()) return ApprovalsPage.Unchecked(UncheckedReason.NO_ADDRESS)
@@ -160,7 +167,7 @@ object ApprovalsPages {
         val names = networks.associate { it.chainId to it.name }
         // A network still read shows the rows an indexer proposed and an allowance read showed open (#2762 D1), under Found So Far only.
         val rows = states.values.flatMap { (it as? ApprovalCheck.Done)?.rows ?: (it as? ApprovalCheck.Checking)?.found.orEmpty() }
-        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revokes) }
+        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revokes, addressLikeSpender) }
         val wallets = accounts.map { it.walletId }.distinct().size
         val running = networks.filter { states[it.chainId] == ApprovalCheck.Waiting || states[it.chainId] is ApprovalCheck.Checking }
         if (running.isNotEmpty()) return checking(networks, accounts, states, lines, order, wallets)
@@ -257,7 +264,7 @@ object ApprovalsPages {
         return (known + strays).mapNotNull { account -> byOwner[account.address.lowercase()]?.let { ApprovalAccountGroup(account, it.sortedWith(sorted)) } }
     }
 
-    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revokes: Map<ApprovalKey, RevokeMark>): ApprovalLine {
+    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revokes: Map<ApprovalKey, RevokeMark>, addressLikeSpender: (String) -> Boolean): ApprovalLine {
         val key = row.key()
         val token = tokenOf(row.chainId, key.token)
         val symbol = token?.symbol ?: AddressGroups.compact(key.token)
@@ -267,7 +274,10 @@ object ApprovalsPages {
             chainId = row.chainId,
             token = key.token,
             symbol = symbol,
-            description = "$network · ${spenderName(row.chainId, key.spender) ?: UNKNOWN_SPENDER}${if (row.permit2) " $VIA_PERMIT2" else ""}",
+            description = withAddressLikeReason(
+                "$network · ${spenderName(row.chainId, key.spender) ?: UNKNOWN_SPENDER}${if (row.permit2) " $VIA_PERMIT2" else ""}",
+                addressLikeSpender(key.spender),
+            ),
             spenderAddress = key.spender,
             value = allowanceText(row.allowance, symbol, token?.decimals ?: 0),
             unlimited = unlimited,

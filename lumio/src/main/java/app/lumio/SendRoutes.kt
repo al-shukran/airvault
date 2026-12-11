@@ -36,7 +36,13 @@ import app.airvault.chains.evm.signer.showsCalldataHash
 import app.airvault.core.model.AccountId
 import app.airvault.core.model.AddressGroups
 import app.lensly.DebugBtcFixture
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
+import app.lensly.app.hasAddressLikeName
+import app.lensly.app.isAddressLikeName
+import app.lensly.app.withAddressLikeReason
+import app.lumio.ui.send.ownAccountDetail
+import app.lumio.ui.send.sendChoice
 import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.InternalAccount
@@ -451,7 +457,7 @@ internal fun SendRoute(
                             withContext(Dispatchers.IO) {
                                 val send = scanning.send
                                 // The cancel Lensly signed with the send is stored with its attempt, never broadcast with it (#2806).
-                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, kind) {
+                                recordedEvmBroadcast(session, walletId, send, EvmSend.txidOf(sent), store.attempts, sent.value.cancel, kind, sent.value.raw) {
                                     EvmSend.broadcast(reads, sent)
                                 }
                                     .also { txid -> vault?.txs.recordEvmPending(send, txid) }
@@ -567,11 +573,9 @@ internal fun SendRoute(
                 hint = bitcoinHint(recipient),
                 canContinue = chain != null && recipient.isNotBlank() && recipientError(recipient) == null,
                 accounts = ready.accounts.filterKeys { it.startsWith("0x") && it != addressKeyOf(ready.from) }.map { (address, account) ->
-                    SendChoice(title = accountName(account), detail = "Your account", address = address)
+                    SendChoice(title = accountName(account), detail = ownAccountDetail(account), address = address)
                 },
-                addressBook = ready.wallet.addressBook.map { entry ->
-                    SendChoice(title = entry.plainName(), detail = entry.plainLabel(), address = entry.address)
-                },
+                addressBook = ready.wallet.addressBook.map { it.sendChoice() },
                 onPick = { choice -> recipient = choice.address },
                 onScan = {
                     recipientScanStatus = RECIPIENT_SCAN_HINT
@@ -795,11 +799,11 @@ internal fun SendRoute(
             onLock = onLock,
         )
         is SendStep.Mismatch -> {
-            val toName = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to)
+            val toNotes = notesFor(now.send.to, ready.accounts, ready.wallet.addressBook)
             SendOutcomePage(
                 heading = "This Signature Is for a Different Send",
                 body = mismatchBody(amountText(now.send), fromName),
-                notes = mismatchNotes(amountText(now.send), toName),
+                notes = mismatchNotes(amountText(now.send), nameWithAddress(toNotes, now.send.to), nameDropped(toNotes)),
                 detail = null,
                 primary = "Scan Again",
                 primaryIcon = ClearAirGlyph.SCAN,
@@ -826,6 +830,7 @@ internal fun SendRoute(
             recipient = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
             address = now.send.to,
             summary = sendSummary(amountText(now.send), notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
+            nameDropped = nameDropped(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook)),
             network = now.send.chain.name,
             timing = EVM_SENT_TIMING,
             fromName = fromName,
@@ -957,6 +962,14 @@ internal fun notesName(notes: AddressNotes): String =
 internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: groupAddress(address)
 
+/**
+ * Whether a name [notesName] would give looks like part of an address and is dropped (#3423): the Address Book entry's name, an account's Display
+ * Name with no entry name before it, or the account's Auto-Name with neither before it (#3441). A name after the one shown is not counted. A page
+ * that names the recipient through [nameWithAddress] or [sendSummary] says why when it is.
+ */
+internal fun nameDropped(notes: AddressNotes?): Boolean =
+    listOf(notes?.entry?.name, notes?.internal?.displayName, notes?.internal?.autoName).takeWhile { plainNameOrNull(it) == null }.any(::isAddressLikeName)
+
 /** [address] in a sentence: "Name (address in groups)" when [notes] name it, else the address in groups. A name never stands for it alone. */
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(address)})" } ?: groupAddress(address)
@@ -1000,11 +1013,19 @@ internal fun isFirstTime(notes: AddressNotes?): Boolean = notes?.internal == nul
 internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
     notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(it.address)}.") }.orEmpty()
 
+/**
+ * The line under the recipient's title ([nameOrAddress]) on the Amount and Review pages. Its first line says why ([ADDRESS_LIKE_NAME_REASON], #3386) only
+ * when a name the title or this line would show looks like part of an address: the entry's name, an account's Display Name with no entry name before
+ * it, the wallet name of a named account, or the label of an entry that is no account. A label or name neither of them shows is not counted.
+ */
 internal fun notesDetail(notes: AddressNotes): String {
-    notes.internal?.let { return it.reviewDetail() }
+    notes.internal?.let { own ->
+        val dropped = nameDropped(notes) || (plainNameOrNull(own.displayName) != null && isAddressLikeName(own.walletName))
+        return withAddressLikeReason(own.reviewDetail(), dropped)
+    }
     val entry = notes.entry ?: return ""
     val saved = entry.plainLabel()
-    return if (entry.chain?.namespace == EVM_FAMILY.namespace) "$saved\n$SAVED_FOR_ALL_EVM" else saved
+    return withAddressLikeReason(if (entry.chain?.namespace == EVM_FAMILY.namespace) "$saved\n$SAVED_FOR_ALL_EVM" else saved, entry.hasAddressLikeName())
 }
 
 /** The line under the label of an EVM entry: the same account is on every EVM network. */
@@ -1036,10 +1057,13 @@ internal fun reviewHeading(send: PreparedSend, fromName: String, toName: Annotat
 /** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */
 internal fun mismatchBody(amount: String, fromName: String): String = "Nothing was sent, and your $amount is still in ${isolated(fromName)}."
 
-/** The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. */
-internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, String>> = listOf(
+/**
+ * The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. The note that names the
+ * recipient starts with [ADDRESS_LIKE_NAME_REASON] when [nameDropped] (#3423).
+ */
+internal fun mismatchNotes(amount: String, toName: String, nameDropped: Boolean): List<Pair<String, String>> = listOf(
     "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
-    "What You Can Do" to "On Lensly, check that it shows $amount to $toName, then scan its reply again.",
+    "What You Can Do" to withAddressLikeReason("On Lensly, check that it shows $amount to $toName, then scan its reply again.", nameDropped),
 )
 
 /**
@@ -1078,7 +1102,9 @@ internal fun reviewRows(
  * unnamed one keeps "Name (address)".
  */
 internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String, index: Int, walletName: String): SummaryRow {
-    if (account?.let { plainNameOrNull(it.displayName) } == null) return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})")
+    if (account?.let { plainNameOrNull(it.displayName) } == null) {
+        return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})", note = ADDRESS_LIKE_NAME_REASON.takeIf { isAddressLikeName(account?.displayName) })
+    }
     val line = "${isolated(fromName)} #$index · ${isolated(walletName)}"
     val address = groupAddress(from)
     return SummaryRow("From", line, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address)))
@@ -1131,12 +1157,14 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
  * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
  * fee fields. A send that already holds an attempt of [txid] (a retry of the same bytes after an unknown outcome) keeps that one. A cancel is stored as
  * [AttemptKind.CANCEL] under the ID of the send it cancels. [cancel], the cancel Lensly signed with the send, is kept in the attempt and not broadcast (#2806).
+ * [raw], the signed bytes of the attempt, is kept so Pending Send can send them again once the network no longer holds them (#3379).
  */
 internal suspend fun TxAttemptStore.recordEvmBroadcast(
     send: PreparedSend,
     txid: String,
     kind: AttemptKind = AttemptKind.SEND,
     cancel: EvmSignedCancel? = null,
+    raw: ByteArray? = null,
 ) {
     afterBroadcast {
         if (attempts(send.sendId).any { it.txid == txid }) return@afterBroadcast
@@ -1152,7 +1180,7 @@ internal suspend fun TxAttemptStore.recordEvmBroadcast(
         recordBroadcast(
             send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), kind,
             amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee, maxFeePerGas = gasPrice ?: send.maxFeePerGas,
-            presignedCancel = cancel?.let(::presignedCancelOf),
+            presignedCancel = cancel?.let(::presignedCancelOf), raw = raw,
         )
     }
 }
@@ -1169,11 +1197,12 @@ internal suspend fun recordedEvmBroadcast(
     attempts: TxAttemptStore,
     cancel: EvmSignedCancel? = null,
     kind: AttemptKind = AttemptKind.SEND,
+    raw: ByteArray? = null,
     broadcast: suspend () -> String,
 ): String =
     EvmOwnPending.recordingBroadcast(
         record = {
-            attempts.recordEvmBroadcast(send, txid, kind, cancel)
+            attempts.recordEvmBroadcast(send, txid, kind, cancel, raw)
             EvmSentNonces.add(session, walletId, send.chain.chainId, send.from, send.nonce)
         },
         broadcast = broadcast,

@@ -170,7 +170,7 @@ private fun SpenderCard(copy: RevokeCopy, modifier: Modifier = Modifier) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = copy.spender, style = ClearAirType.titleL.copy(fontSize = ClearAirType.rowTitle.fontSize * 16 / 15, lineHeight = ClearAirType.rowTitle.lineHeight), color = palette.ink)
-                Text(text = copy.source.detail, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
+                Text(text = copy.spenderDetail, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 2.dp))
             }
         }
         AddressGrid(address = copy.spenderAddress, modifier = Modifier.padding(top = 13.dp))

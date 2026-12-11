@@ -244,11 +244,12 @@ internal fun AssetRoute(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
                     )
                 }
-                ActivityRowsColumn(rows, page.names, ZoneId.systemDefault(), display.showAssets, frame = true, nowMs = now) { stacked ->
+                ActivityRowsColumn(rows, page.names, ZoneId.systemDefault(), display.showAssets, frame = true, nowMs = now, addressLike = page.addressLike) { stacked ->
                 rows.forEach { item ->
                     ActivityRowItem(
                         item = item,
                         names = page.names,
+                        addressLike = page.addressLike,
                         zone = ZoneId.systemDefault(),
                         shown = display.showAssets,
                         onClick = { wallet?.let { navController.navigate(LumioRoute.transaction(it.id, item.tx.account, item.tx.id)) } },

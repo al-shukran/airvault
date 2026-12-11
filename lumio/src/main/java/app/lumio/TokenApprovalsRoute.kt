@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.app.autoAccountName
+import app.lensly.app.isAddressLikeName
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.registry.Registry
 import app.lensly.core.vault.VaultSession
@@ -58,7 +59,8 @@ import kotlinx.coroutines.withContext
  * What the approvals check reads before it starts: the EVM networks that are on in the current mode, each with its [targets] entry and its token
  * counts, every EVM account of every paired wallet, the tokens by chain and lower-case contract, the names Lumio holds for addresses (the
  * address book and the wallets' own accounts) by lower-case address, and the bundled spender list's names (`SpenderNames`, #2762 D3) by chain
- * ID and lower-case address.
+ * ID and lower-case address. [addressLike] holds the lower-case addresses whose name Lumio holds is not shown because it looks like part of an
+ * address ([approvalAddressLikeOf], #3386).
  */
 internal class ApprovalsSetup(
     val networks: List<ApprovalNetwork>,
@@ -69,6 +71,7 @@ internal class ApprovalsSetup(
     val listed: Map<Pair<Long, String>, String>,
     val icons: Map<Pair<Long, String>, AssetIconSpec>,
     val networkIcons: Map<Long, AssetIconSpec>,
+    val addressLike: Set<String> = emptySet(),
 ) {
     /**
      * The name of [spender] (lower case) on [chainId]: the address book's or the wallets' own, which win as the user set them, else the bundled
@@ -93,25 +96,41 @@ internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, listed:
     registry.tokens().forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), Token(it.chainId, it.contract, it.symbol, it.name, it.decimals)) }
     (defaults + custom).forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), it) }
     val icons = tokens.mapValues { (key, token) -> tokenIcon(registry.token(key.first, key.second), null, token.symbol) }
-    return ApprovalsSetup(networks, targets, accounts, tokens, approvalNamesOf(wallets), listed, icons, chains.associate { it.chainId to chainIconOf(registry, it.chainId, it.name) })
+    return ApprovalsSetup(
+        networks, targets, accounts, tokens, approvalNamesOf(wallets), listed, icons, chains.associate { it.chainId to chainIconOf(registry, it.chainId, it.name) },
+        approvalAddressLikeOf(wallets),
+    )
 }
 
 /**
  * The EVM accounts of [wallets] as their headers show them. A name goes through [plainNameOrNull], as on Send: one with nothing visible left, or one
- * that reads as an address, gives way to the account's Auto-Name, and direction characters are removed.
+ * that reads as an address, gives way to the account's Auto-Name, and direction characters are removed. One that reads as an address is marked
+ * ([ApprovalAccount.addressLikeName]), so its header says why (#3386).
  */
 internal fun approvalAccountsOf(wallets: List<PairedWallet>): List<ApprovalAccount> = wallets.flatMap { wallet ->
-    wallet.evmAccounts.map { ApprovalAccount(wallet.id, wallet.name, plainNameOrNull(it.name) ?: autoAccountName(wallet.autoNameBase, it.index), it.index, it.address) }
+    wallet.evmAccounts.map { ApprovalAccount(wallet.id, wallet.name, plainNameOrNull(it.name) ?: autoAccountName(wallet.autoNameBase, it.index), it.index, it.address, isAddressLikeName(it.name)) }
 }
 
 /**
  * The names of spenders by lower-case address: the address book's and the wallets' own accounts', as plain text ([plainNameOrNull]). A name with
  * nothing visible left, or one that reads as an address, is left out, so its row reads the bundled list's name for that network, or "Unknown Spender",
- * above the spender's address.
+ * above the spender's address, and says why when the name looks like part of an address ([approvalAddressLikeOf], #3386).
  */
 internal fun approvalNamesOf(wallets: List<PairedWallet>): Map<String, String> =
     sharedAddressBook(wallets).mapNotNull { entry -> plainNameOrNull(entry.name)?.let { entry.address.lowercase() to it } }.toMap() +
         ownAccountsOf(wallets).plainNames().mapKeys { it.key.lowercase() }
+
+/**
+ * The lower-case addresses whose name Lumio holds is not shown on a spender's row because it looks like part of an address (#3386): an own account
+ * whose Display Name does (its Auto-Name shows), and an address book entry whose name does when no other entry and no own account names that address.
+ */
+internal fun approvalAddressLikeOf(wallets: List<PairedWallet>): Set<String> {
+    val own = ownAccountsOf(wallets).mapKeys { it.key.lowercase() }
+    val book = sharedAddressBook(wallets)
+    val named = book.filter { plainNameOrNull(it.name) != null }.map { it.address.lowercase() }.toSet() + own.keys
+    return book.filter { isAddressLikeName(it.name) }.map { it.address.lowercase() }.filterNot { it in named }.toSet() +
+        own.filterValues { isAddressLikeName(it.displayName) }.keys
+}
 
 /**
  * The Token Approvals screen (#2762 T5, T6), opened from its Settings row. Opening it checks every network that is on; [ApprovalsPages] decides what it
@@ -184,6 +203,7 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
             spenderName = current::spenderName,
             revokes = revokes.mapNotNull { (key, state) -> state.mark()?.let { key to it } }.toMap(),
             checkedAt = checkedAt,
+            addressLikeSpender = current.addressLike::contains,
         ),
         iconOf = { line -> current.icons[line.chainId to line.token] ?: AssetIconSpec.Letter(line.symbol.take(1).uppercase()) },
         networkIconOf = { chainId -> current.networkIcons[chainId] ?: AssetIconSpec.Letter("?") },

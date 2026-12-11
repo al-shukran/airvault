@@ -1,0 +1,1 @@
+Last Chance, On Its Way, "This Signature Is for a Different Send" and the Review page's recipient line now also say why when the name not shown is an account's Auto-Name that looks like part of an address.

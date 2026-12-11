@@ -23,6 +23,7 @@ import app.lensly.app.VaultGate
 import app.lensly.app.addressBookEntryFor
 import app.lensly.app.canonicalAddressOn
 import app.lensly.app.chainOfAddress
+import app.lensly.app.isAddressLikeName
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.PickerStop
@@ -89,6 +90,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
                 detail = page.detail,
                 accountNames = page.accounts.plainNames(),
                 unnamedAccount = remember(page) { unnamedFaceOf(page.wallet, page.detail.tx.account) },
+                addressLikeNamed = remember(page) { page.accounts.filterValues { isAddressLikeName(it.displayName) }.keys },
                 book = page.book,
                 backLabel = navController.backLabel(),
                 showBalance = display.showAssets,
