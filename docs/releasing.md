@@ -15,14 +15,19 @@ laptop, and the signing keys never enter the repository.
 
 3. The workflow runs these jobs on separate runners:
    - `build` builds `:app:assembleRelease` or `:lumio:assembleRelease` with R8. It has no secrets and read-only permissions, and
-     uploads the unsigned APK with its SHA-256.
+     uploads the unsigned APK with its SHA-256 and the release SBOM.
    - `rebuild` runs the same steps as `build` on a fresh runner of its own, with no cache, no artifact and no secrets, and reports the
      SHA-256 of the unsigned APK it built. It uploads nothing.
    - `verify_rebuild` fails unless `build` and `rebuild` reported the same SHA-256. Nothing is signed after it fails.
    - `sign_lensly` or `sign_lumio` (the one for the tag) needs `build`, `rebuild` and `verify_rebuild`, and runs no Gradle. It checks the APK against that SHA-256, refuses version
      code 1, then aligns and signs it with the keystore of the `release` environment, using `scripts/ci/sign-release.sh`.
    - `publish` has no secrets. It verifies the signed APK and creates a GitHub release with the APK, `SHA256SUMS`, a build
-     provenance attestation, and the APK and signing-certificate SHA-256 digests in the notes.
+     provenance attestation, the SBOM `<tag>-sbom.json`, and the APK and signing-certificate SHA-256 digests in the notes.
+
+The SBOM lists the libraries of the app's `releaseRuntimeClasspath`, as CycloneDX 1.5 JSON, written by
+`scripts/ci/release-sbom.py` from Gradle's dependency report. Its `metadata.properties` records the commit the tag points at under
+`git:commit`, so `jq -r '.metadata.properties[] | select(.name == "git:commit") | .value' lensly-v1.3.0-sbom.json` must print the
+tag's commit.
 
 The workflow fails before it builds if the tag version differs from the module's `versionName`. A version that starts with `0.`
 or has a suffix such as `-rc.1` is published as a prerelease. Lensly's APK must not request `android.permission.INTERNET`, so
