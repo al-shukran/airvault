@@ -64,7 +64,8 @@ class VaultPromotionTest {
         // "2" opens the decoy's wallet as the vault, and nothing of the real vault is in it.
         assertEquals(1, promoted.side)
         assertEquals(decoy.wallets, promoted.listWallets())
-        assertNull(promoted.getVaultRecord("settings"))
+        // The decoy saved no settings, so its settings record keeps the spare's random bytes and reads as one that cannot be read (#3565).
+        assertTrue(runCatching { promoted.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
         // The old vault key opens nothing any more: its wallet is an unused slot, its records are spares.
         assertFalse(ownsWallet(keys, layout, realKey, realWallet))
         assertTrue(WalletFolder.isUnused(layout.walletDir(realWallet)))
@@ -850,6 +851,57 @@ class VaultPromotionTest {
         assertNull(promoted.getVaultRecord(RESET_RECORD), "another damaged record is reset to no value")
         promoted.putVaultRecord("settings", byteArrayOf(7))
         assertContentEquals(byteArrayOf(7), promoted.getVaultRecord("settings"))
+        promoted.close()
+        decoy.key.fill(0)
+    }
+
+    /**
+     * A settings record whose file was deleted before the promotion gets a spare from the claim and keeps its random bytes, so it reads as
+     * one that cannot be read, never as one that holds no value (#3561). Another deleted record is still reset, and a save replaces the kept one.
+     */
+    @Test
+    fun theClaimKeepsADeletedSettingsRecordUnreadable() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        listOf("settings", RESET_RECORD).forEach { assertTrue(File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, it)).delete()) }
+
+        val promoted = unlocked(P2)
+        awaitCleanup()
+
+        val settings = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        assertTrue(settings.isFile, "the claim gives the settings record a spare")
+        assertTrue(runCatching { promoted.getVaultRecord("settings", missingIsDamage = true) }.exceptionOrNull() is VaultException)
+        assertNull(promoted.getVaultRecord(RESET_RECORD), "another deleted record is reset to no value")
+        promoted.putVaultRecord("settings", byteArrayOf(7))
+        assertContentEquals(byteArrayOf(7), promoted.getVaultRecord("settings"))
+        promoted.close()
+        decoy.key.fill(0)
+    }
+
+    /**
+     * A decoy that a kill left before its claim has a spare under a random name in place of its settings record. The claim of the
+     * promotion gives it the spare and keeps the random bytes, so the record reads as one that cannot be read (#3561).
+     */
+    @Test
+    fun aSettingsRecordThatAKillLeftUnclaimedReadsAsOneThatCannotBeRead() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        val file = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        val size = file.length().toInt()
+        // The file goes back to being a spare: random bytes under a random name.
+        val spare = File(layout.vaultRecords, VaultRecordNames.randomFileName(java.security.SecureRandom()))
+        assertTrue(file.renameTo(spare))
+        spare.writeBytes(ByteArray(size).also { java.security.SecureRandom().nextBytes(it); it[0] = BLOB_VERSION })
+
+        val promoted = unlocked(P2)
+        awaitCleanup()
+
+        assertTrue(file.isFile, "the claim gives the settings record a spare")
+        assertTrue(runCatching { promoted.getVaultRecord("settings", missingIsDamage = true) }.exceptionOrNull() is VaultException)
         promoted.close()
         decoy.key.fill(0)
     }
