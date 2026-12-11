@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.DeviceSecurity
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfCalibration
 import app.lensly.core.vault.KdfParams
@@ -25,6 +26,7 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.PhotoStore
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -33,6 +35,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -70,6 +73,37 @@ class GalleryGateScreenTest {
         compose.waitForIdle()
 
         assertEquals(withoutVault, visibleShape())
+    }
+
+    @Test
+    fun aDeviceThatCanNeverHoldAVaultOpensThePhotosWithoutAPassword() {
+        // The photos are read from the app's own folders, the way the camera saves them.
+        val appLayout = VaultLayout.of(RuntimeEnvironment.getApplication())
+        PendingPhotoKey.ensure(appLayout, keys)
+        assertTrue(PhotoStore.forCover(appLayout).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
+        keys.probeResult = { DeviceSecurity(strongBox = false, hardwareBacked = false) }
+        val vault = Vault(appLayout, keys, FakeClock(), KDF)
+        assertFalse(vault.canCreate(), "the test device can hold a vault")
+
+        compose.setContent {
+            GalleryGate(vault = vault, onBack = {}, onErased = {}, readPendingKey = { PendingPhotoKey.read(appLayout, keys) })
+        }
+
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodesWithText("Application Password", ignoreCase = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aVaultThatExistsOpensTheGateEvenWhereItCannotBeCreated() {
+        assertEquals(CreateResult.Created, runBlocking { newVault().create(APP.toCharArray()) })
+        // The same vault, in a build that allows backup, so this device can no longer create one.
+        val vault = Vault(layout.value, keys, FakeClock(), KDF, backupAllowed = true)
+        assertFalse(vault.canCreate(), "the vault's build can create a vault")
+
+        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+
+        compose.onNodeWithText("Application Password", ignoreCase = true).assertExists()
+        assertEquals(0, compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -150,7 +184,12 @@ class GalleryGateScreenTest {
     private class ReadCountingKeys(private val inner: MemoryKeystore) : VaultKeys by inner {
         var pendingKeyReads = 0
 
+        /** What the device reports about its Keystore. A test sets it to describe another device. */
+        var probeResult: () -> DeviceSecurity = { inner.probe() }
+
         override fun pendingPhotoKey() = inner.pendingPhotoKey().also { pendingKeyReads++ }
+
+        override fun probe(): DeviceSecurity = probeResult()
     }
 
     /** The nodes on screen, with their bounds, and the text, description, tag, role and focus of each. Actions and painters are not compared. */
