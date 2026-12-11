@@ -82,7 +82,7 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
  * Change a password of the open vault in three steps: the current password, then the new one twice. The current password goes through the
  * vault's unlock, so the Failure Delay applies, and a wrong one clears the field and shows nothing, as the gate does. The new password must
  * pass [PasswordPolicy]. [change] makes the change once the new password is confirmed: [changeAppPassword] for the App Password, or the app's
- * own change such as the Duress Password. [onLeave] is Back and Done. [onLocked] runs when the vault was locked before the change could run,
+ * own change such as the Duress Password. [onLeave] is Back and Done; Back does nothing while the check or the change runs. [onLocked] runs when the vault was locked before the change could run,
  * [onUnavailable] when the vault cannot be checked or changed, and [onErased] when the change or the current-password check erased the vault.
  * The app decides where each of them goes.
  */
@@ -106,7 +106,10 @@ fun ChangePasswordFlow(
     // The first new password, held only between the New and Confirm steps.
     var first by remember { mutableStateOf<CharArray?>(null) }
 
-    BackHandler(enabled = !busy) { onLeave() }
+    // Back does not leave while the check or the change runs: only this flow reads its outcome, so leaving would drop it (#3590).
+    // busy is read at the press, not from the last composition, so a Back in the frame the work starts is held too.
+    val back: () -> Unit = { if (!busy) onLeave() }
+    BackHandler(onBack = back)
     DisposableEffect(Unit) {
         onDispose {
             buffer.clear()
@@ -208,7 +211,7 @@ fun ChangePasswordFlow(
                 }
             }
         },
-        onBack = onLeave,
+        onBack = back,
         onDone = onLeave,
         copy = copy,
     )

@@ -1,0 +1,1 @@
+Pressing Back while Change App Password or Set Duress Password checks the current password or makes the change no longer leaves the screen and drops the result: the change finishes and its result is shown afterwards.
