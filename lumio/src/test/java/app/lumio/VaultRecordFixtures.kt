@@ -15,3 +15,9 @@ fun VaultSession.withEmptyRecord(vaultKey: ByteArray, name: String): VaultSessio
         file.writeBytes(VaultRecordNames.sealedUnset(vaultKey, name))
     }
 }
+
+/** Flips the last byte of the file of record [name], which must exist, so the record fails authentication, as a file changed on disk does. */
+fun VaultSession.failAuthentication(name: String) {
+    val file = vaultRecordFileForTesting(name)
+    file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+}

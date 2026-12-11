@@ -1,6 +1,7 @@
 package app.lumio.evm
 
 import app.airvault.chains.evm.wallet.EvmWallet
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.net.Networks
 import app.lumio.data.rpc.RpcUrl
@@ -81,10 +82,12 @@ object EvmSettingsStore {
         }
     }
 
-    /** The settings stored in [session], or the defaults when none are stored or the record does not parse. */
+    /** The settings stored in [session], or the defaults when none are stored, the record does not parse, or it fails authentication (#3578). */
     fun read(session: VaultSession): EvmSettings = try {
         load(session)
     } catch (e: SerializationException) {
+        EvmSettings()
+    } catch (e: VaultException) {
         EvmSettings()
     }
 
@@ -100,7 +103,8 @@ object EvmSettingsStore {
     /**
      * Runs [transform] on the stored settings, and writes its result only when it succeeds. Returns null when the change is saved, or the owner's
      * words when it is refused. A refused change leaves the stored settings as they were, so an RPC address that did not check keeps the one it
-     * had. A stored record that does not parse is left as it is and the change is refused, so the defaults never replace it. [transform] may block
+     * had. A stored record that does not parse is left as it is and the change is refused, so the defaults never replace it. A record that fails
+     * authentication can never be read again, so the change is made on the defaults that [read] shows, and replaces it (#3578). [transform] may block
      * on the endpoint, so the caller runs this off the main thread.
      */
     fun change(session: VaultSession, rpc: EvmRpc, transform: (EvmSettings, EvmRpc) -> EvmSettings): String? = attempt(session, rpc, transform)?.message
@@ -112,7 +116,12 @@ object EvmSettingsStore {
     /** Runs one change at a time, so a change made while another checks its endpoint is kept, not overwritten by that check's write. */
     @Synchronized
     private fun attempt(session: VaultSession, rpc: EvmRpc, transform: (EvmSettings, EvmRpc) -> EvmSettings): EvmRefusal? = try {
-        write(session, transform(load(session), rpc))
+        val current = try {
+            load(session)
+        } catch (e: VaultException) {
+            EvmSettings()
+        }
+        write(session, transform(current, rpc))
         null
     } catch (e: EvmRefusal) {
         e

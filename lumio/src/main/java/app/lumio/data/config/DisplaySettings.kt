@@ -1,5 +1,6 @@
 package app.lumio.data.config
 
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -28,6 +29,12 @@ data class DisplaySettings(
 
         /** The stops of the Hide Small Balances slider: from $0 to $10 in steps of fifty cents. */
         val SMALL_BALANCE_STOPS: List<Double> = (0..20).map { it * 0.5 }
+
+        /**
+         * The settings of a record that does not parse or fails authentication: the defaults, but with every balance shown (a threshold of zero), so
+         * such a record never hides a balance the owner had chosen to see (Decision 2026-12-12, #3566, #3578).
+         */
+        val UNREADABLE: DisplaySettings = DisplaySettings(smallBalanceUsd = 0.0)
     }
 }
 
@@ -47,14 +54,22 @@ object DisplaySettingsStore {
     // Every field is written, so what a stored record means does not follow the defaults of a later version.
     private val json = Json { encodeDefaults = true }
 
-    /** The settings stored in [session], or the defaults when none are stored or the record does not parse. */
+    /**
+     * The settings stored in [session], the defaults when none are stored, or [DisplaySettings.UNREADABLE] when the record does not parse or fails
+     * authentication (#3578).
+     */
     fun read(session: VaultSession): DisplaySettings = try {
         load(session)
     } catch (e: UnreadableRecordException) {
-        DisplaySettings()
+        DisplaySettings.UNREADABLE
+    } catch (e: VaultException) {
+        DisplaySettings.UNREADABLE
     }
 
-    /** The settings stored in [session], or the defaults when none are stored. @throws UnreadableRecordException when the record does not parse. */
+    /**
+     * The settings stored in [session], or the defaults when none are stored. @throws UnreadableRecordException when the record does not parse.
+     * @throws VaultException when it fails authentication.
+     */
     private fun load(session: VaultSession): DisplaySettings {
         val bytes = session.getVaultRecord(RECORD) ?: return DisplaySettings()
         val stored = decodeOrRefuse("display settings") { json.decodeFromString(DisplaySettings.serializer(), bytes.decodeToString()) }
@@ -65,10 +80,15 @@ object DisplaySettingsStore {
 
     /**
      * Saves [settings]. A stored record that does not parse is left as it is, and this throws [UnreadableRecordException], so the defaults that [read]
-     * returned in its place never replace the owner's settings.
+     * returned in its place never replace the owner's settings. A record that fails authentication holds nothing that can ever be read, so it is
+     * written over (#3578).
      */
     fun write(session: VaultSession, settings: DisplaySettings) {
-        load(session)
+        try {
+            load(session)
+        } catch (e: VaultException) {
+            // Fails authentication: nothing to keep.
+        }
         session.putVaultRecord(RECORD, json.encodeToString(DisplaySettings.serializer(), settings).encodeToByteArray())
     }
 }

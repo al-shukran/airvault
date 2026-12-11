@@ -42,7 +42,7 @@ class DisplaySettingsStoreTest {
         val damaged = """{"showTotal":"yes","currency":"CHF"}"""
         session.putVaultRecord(DisplaySettingsStore.RECORD, damaged.encodeToByteArray())
 
-        assertEquals(DisplaySettings(), DisplaySettingsStore.read(session))
+        assertEquals(DisplaySettings.UNREADABLE, DisplaySettingsStore.read(session))
         assertThrows(IllegalStateException::class.java) { DisplaySettingsStore.write(session, DisplaySettings(showAssets = false)) }
 
         assertEquals(damaged, session.getVaultRecord(DisplaySettingsStore.RECORD)!!.decodeToString())

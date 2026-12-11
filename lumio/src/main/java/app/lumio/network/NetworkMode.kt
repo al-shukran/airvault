@@ -1,6 +1,7 @@
 package app.lumio.network
 
 import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lumio.evm.EvmChain
 
@@ -26,14 +27,19 @@ enum class NetworkMode {
 }
 
 /**
- * The side the owner chose. It is a vault record, so it is encrypted under the vault key. A missing or unknown record reads as mainnet, the default.
+ * The side the owner chose. It is a vault record, so it is encrypted under the vault key. A missing or unknown record reads as mainnet, the default,
+ * and so does a record that fails authentication (#3578): mainnet shows the real networks and balances. A write replaces such a record.
  */
 object NetworkModeStore {
     /** The vault record that holds the chosen side. */
     const val RECORD = "lumio-network-mode"
 
     fun read(session: VaultSession): NetworkMode {
-        val stored = session.getVaultRecord(RECORD)?.decodeToString()
+        val stored = try {
+            session.getVaultRecord(RECORD)?.decodeToString()
+        } catch (e: VaultException) {
+            null
+        }
         return NetworkMode.entries.firstOrNull { it.name == stored } ?: NetworkMode.MAINNET
     }
 

@@ -1,6 +1,7 @@
 package app.lumio.tokens
 
 import app.lensly.app.plainNameOf
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.config.UnreadableRecordException
 import app.lumio.data.config.decodeOrRefuse
@@ -51,13 +52,16 @@ object CustomTokenStore {
     private class StoreFile(val tokens: List<Token> = emptyList())
 
     /**
-     * The owner's tokens in [session], on every chain. A record that does not parse reads as none. Each symbol and name is read as plain text
+     * The owner's tokens in [session], on every chain. A record that does not parse or fails authentication (#3578) reads as none. Each symbol and
+     * name is read as plain text
      * ([plainNameOf]; a name keeps up to [CustomTokenLookup.MAX_NAME] characters, as the lookup does), since a token added by an earlier Lumio
      * can hold characters that reorder the text around it (#3080).
      */
     fun read(session: VaultSession): List<Token> = try {
         load(session).map { it.copy(symbol = plainNameOf(it.symbol), name = plainNameOf(it.name, CustomTokenLookup.MAX_NAME)) }
     } catch (e: UnreadableRecordException) {
+        emptyList()
+    } catch (e: VaultException) {
         emptyList()
     }
 
@@ -67,12 +71,19 @@ object CustomTokenStore {
         return decodeOrRefuse("tokens") { json.decodeFromString(StoreFile.serializer(), bytes.decodeToString()).tokens }
     }
 
+    /** [load], with a record that fails authentication read as none: it holds nothing that can ever be read, so a write replaces it (#3578). */
+    private fun loadForWrite(session: VaultSession): List<Token> = try {
+        load(session)
+    } catch (e: VaultException) {
+        emptyList()
+    }
+
     /**
      * Adds [token] to [session]. Throws IllegalArgumentException, with the owner's words, when the chain already lists the contract. A stored record
      * that does not parse is left as it is, and this throws [UnreadableRecordException].
      */
     fun add(session: VaultSession, token: Token) {
-        val current = load(session)
+        val current = loadForWrite(session)
         require(current.none { it.chainId == token.chainId && it.contract == token.contract }) { "That token is already in your list." }
         write(session, current + token)
     }
@@ -86,7 +97,7 @@ object CustomTokenStore {
      * left as it is, and this throws [UnreadableRecordException].
      */
     fun remove(session: VaultSession, chainId: Long, contract: String) {
-        write(session, load(session).filterNot { it.chainId == chainId && it.contract == contract })
+        write(session, loadForWrite(session).filterNot { it.chainId == chainId && it.contract == contract })
     }
 
     private fun write(session: VaultSession, tokens: List<Token>) {
