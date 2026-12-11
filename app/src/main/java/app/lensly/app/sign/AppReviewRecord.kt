@@ -89,16 +89,16 @@ private const val MAX_RECORD_ROWS = 200
 /**
  * The Review Record of [entry], written at [atMs] (spec 8.6). Its facts are the review's [recordFacts]: the network, the rows the owner read,
  * and the checks ticked. [origin] is the origin the request names, [dataHash] the hash of its data, and [displayName] the name of its chain app,
- * which names the network of a request refused before any review. Its function is the one the review named for the call (#3523): the record keeps
- * it as its own field, in place of its row, so History can name the call. A call the review named no function for keeps none.
+ * which names the network of a request refused before any review. A signed record's function is the one the review named for the call (#3523):
+ * the record keeps it as its own field, in place of that very row, so History can name the call. A call the review named no function for keeps
+ * none, and so does a refusal, which History names by its reason (#3535).
  */
 fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHash: String, displayName: String): ReviewRecord {
     val reviewed = entry.reviewed
-    val facts = reviewed?.review?.recordFacts(entry.acknowledged)
-    val functionRow = reviewed?.review?.let { review -> (review.facts + review.sections.flatMap { it.rows }).firstOrNull { it.field == FUNCTION_FIELD } }
-    val function = functionRow?.value?.text()
-    val rows = facts?.let { it.facts + it.rows }.orEmpty()
-    val functionAt = if (function == null) -1 else rows.indexOfFirst { it.label == functionRow?.label && it.text == function && !it.isAddress }
+    val review = reviewed?.review
+    val functionRow = review?.takeIf { entry.outcome == ReviewOutcome.SIGNED }
+        ?.let { (it.facts + it.sections.flatMap { section -> section.rows }).firstOrNull { row -> row.field == FUNCTION_FIELD && row.value != null } }
+    val facts = review?.withoutRow(functionRow)?.recordFacts(entry.acknowledged)
     val record = ReviewRecord(
         atMs = atMs,
         outcome = entry.outcome,
@@ -106,12 +106,12 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
         networkName = facts?.network?.name ?: displayName,
         accountIndex = reviewed?.accountIndex,
         address = reviewed?.signer?.address,
-        function = function,
+        function = functionRow?.value?.text(),
         to = null,
         amount = null,
         tokenContract = null,
         fee = emptyList(),
-        params = keptRows(if (functionAt < 0) rows else rows.filterIndexed { index, _ -> index != functionAt }),
+        params = keptRows(facts?.let { it.facts + it.rows }.orEmpty()),
         origin = origin,
         refusal = entry.refusal,
         dataHash = dataHash,
@@ -121,6 +121,14 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
     )
     return fittedToSlot(record)
 }
+
+/** This review without [row], the very row object it holds, so the record keeps no second copy of a fact it keeps as a field. */
+private fun CoreReview.withoutRow(row: ReviewRow?): CoreReview =
+    if (row == null) {
+        this
+    } else {
+        copy(facts = facts.filterNot { it === row }, sections = sections.map { section -> section.copy(rows = section.rows.filterNot { it === row }) })
+    }
 
 /**
  * [record] as it fits one Review Record pool slot. A record that fits is kept as it is. Otherwise its rows keep their text in order until the

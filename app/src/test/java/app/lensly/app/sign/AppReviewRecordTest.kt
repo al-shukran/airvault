@@ -23,6 +23,7 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
+import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.app.SigningAccount
 import app.lensly.app.export.partsOf
 import app.lensly.core.parse.InProcessParser
@@ -166,21 +167,59 @@ class AppReviewRecordTest {
     /** A signed EVM call keeps the function its review named, and History names it; a review that named no function stays a "Request" (#3523). */
     @Test
     fun aSignedEvmCallRecordsTheFunctionItsReviewNamed() {
-        val transfer = evmCallRecord("a9059cbb" + "00".repeat(12) + EVM_RECIPIENT.removePrefix("0x") + "%064x".format(1_000_000))
+        val transfer = evmCallRecord(TRANSFER_CALLDATA)
 
         assertEquals("transfer(address,uint256)", transfer.function)
         assertTrue(transfer.params.none { it.label == "Function" }, "the function is kept once, as its own field: ${transfer.params}")
         assertEquals("Signed · transfer(address,uint256)", activitySummary(transfer))
+        // Exactly the Function row leaves the rows, and every other row stays where the review showed it.
+        val allRows = evmCallRecord(TRANSFER_CALLDATA, ReviewOutcome.REFUSED, refusal = "The request is not the approved request").params
+        assertEquals(allRows - RecordRow("Function", "transfer(address,uint256)", isAddress = false), transfer.params)
 
-        // A call Lensly cannot decode is refused before a review, so the signed record of a review that names no function is a native transfer.
         val native = evmCallRecord("")
 
         assertNull(native.function)
         assertEquals("Signed · Request", activitySummary(native))
     }
 
-    /** The Review Record of a signed legacy EVM transaction with [calldata] in hex, as the real review builder reviews it. */
-    private fun evmCallRecord(calldata: String): ReviewRecord {
+    /**
+     * A refusal after a review (the App Password vault cannot be checked, the key scope refuses the path, the wallet cannot be read) names no
+     * function, so the History row keeps its reason, and the Function row stays in the record's rows (#3535).
+     */
+    @Test
+    fun aRefusalAfterAReviewKeepsItsReasonAsTheHistoryTitle() {
+        val reason = "The request is not the approved request"
+        val refused = evmCallRecord(TRANSFER_CALLDATA, ReviewOutcome.REFUSED, refusal = reason)
+
+        assertNull(refused.function)
+        assertEquals(reason, refused.function ?: refused.refusal, "the History row title (WalletHistoryScreen) is the reason")
+        assertEquals("Refused", activitySummary(refused))
+        assertTrue(refused.params.contains(RecordRow("Function", "transfer(address,uint256)", isAddress = false)), "${refused.params}")
+    }
+
+    /**
+     * Under the Warn policy (the default) a call Lensly cannot read is reviewed and may be signed. Its review names no function, only a
+     * selector, so its signed record keeps "Request" (ruling #3523: unreadable calls keep "Request") and its selector stays a row.
+     */
+    @Test
+    fun aSignedUnreadableCallUnderTheWarnPolicyStaysARequest() {
+        val unreadable = evmCallRecord("deadbeef" + "01".repeat(32), unknownCalls = UnknownCallPolicy.WARN)
+
+        assertNull(unreadable.function)
+        assertEquals("Signed · Request", activitySummary(unreadable))
+        assertTrue(unreadable.params.any { it.label == "Selector" && it.text.contains("deadbeef") }, "${unreadable.params}")
+    }
+
+    /**
+     * The Review Record of a legacy EVM transaction with [calldata] in hex, as the real review builder reviews it under [unknownCalls], recorded
+     * with [outcome] and [refusal].
+     */
+    private fun evmCallRecord(
+        calldata: String,
+        outcome: ReviewOutcome = ReviewOutcome.SIGNED,
+        refusal: String? = null,
+        unknownCalls: UnknownCallPolicy = UnknownCallPolicy.REFUSE,
+    ): ReviewRecord {
         val tx = UnsignedTx(
             type = TxType.LEGACY_EIP155,
             chainId = BigInteger.ONE,
@@ -204,7 +243,8 @@ class AppReviewRecordTest {
             origin = null,
         )
         val review = assertIs<EvmReviewResult.Ok>(
-            EvmReviewBuilder(shippedRegistry(), InProcessParser::decodeCall).review(EvmRequestParser.parsedOf(request), EVM_OWNER),
+            EvmReviewBuilder(shippedRegistry(), InProcessParser::decodeCall, unknownCalls = unknownCalls)
+                .review(EvmRequestParser.parsedOf(request), EVM_OWNER),
         ).review
         val appRequest = appRequestOf(request)
         val reviewed = AppPrepared.Ready(
@@ -219,7 +259,7 @@ class AppReviewRecordTest {
             acceptance = acceptedRequest(),
         )
         return appReviewRecordOf(
-            AppReviewEntry(WALLET, ReviewOutcome.SIGNED, appRequest, reviewed, acknowledged = emptyList(), refusal = null),
+            AppReviewEntry(WALLET, outcome, appRequest, reviewed, acknowledged = emptyList(), refusal = refusal),
             atMs = 1L,
             origin = null,
             dataHash = "00",
@@ -306,6 +346,7 @@ class AppReviewRecordTest {
         const val EVM_OWNER = "0x0bf93ea5a1fa4ce3dd22c7ffd314462d3869777f"
         const val EVM_TOKEN = "0x1111111111111111111111111111111111111111"
         const val EVM_RECIPIENT = "0x2222222222222222222222222222222222222222"
+        val TRANSFER_CALLDATA = "a9059cbb" + "00".repeat(12) + EVM_RECIPIENT.removePrefix("0x") + "%064x".format(1_000_000)
         val EVM_PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
 
         /** A typed Order with an empty array at the top level (items), in a struct (detail.tags) and in an array item (groups[0].ids). */
