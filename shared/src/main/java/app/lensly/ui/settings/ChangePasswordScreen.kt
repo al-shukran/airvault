@@ -39,7 +39,7 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.LoadingState
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.components.PillChip
+import app.lensly.ui.components.ClearHintChip
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
@@ -146,7 +146,7 @@ fun ChangePasswordScreen(
                     Box(modifier = Modifier.fillMaxWidth().height(HEADLINE_HEIGHT)) {
                         ScreenHeadline(text = headline(state.step, copy))
                     }
-                    PillChip(text = hint(state.step, copy))
+                    ClearHintChip(text = hint(state.step, copy))
                     copy.warning?.let {
                         Spacer(Modifier.height(LenslySpacing.sm))
                         InlineBanner(message = it, tone = BannerTone.Warning)
@@ -201,7 +201,7 @@ private fun ClearBody(state: ChangePasswordState, copy: ChangeCopy, onFocus: () 
                 warning()
                 Spacer(Modifier.height(LenslySpacing.md))
             }
-            PillChip(text = hint(state.step, copy))
+            ClearHintChip(text = hint(state.step, copy))
             if (!large && copy.warning != null) {
                 Spacer(Modifier.height(LenslySpacing.md))
                 warning()

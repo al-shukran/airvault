@@ -146,7 +146,7 @@ fun SettingsRow(
             }
             if (loading) {
                 Spacer(Modifier.width(LenslySpacing.sm))
-                DotProgress(description = "Loading $title")
+                DotProgress(description = "Loading $title", color = LocalLenslyClearPalette.current?.spark ?: MaterialTheme.colorScheme.onSurface)
             } else {
                 if (preview != null) {
                     Spacer(Modifier.width(LenslySpacing.sm))

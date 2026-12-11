@@ -37,7 +37,7 @@ class ClearSettingsControlsTest {
 
     @Test
     fun theLabelOfAChipIsCentredInItsBox() {
-        compose.setContent { LenslyClearTheme { Box(Modifier.width(200.dp)) { Box(Modifier.testTag("chip")) { PillChip(text = "Current") } } } }
+        compose.setContent { LenslyClearTheme { Box(Modifier.width(200.dp)) { Box(Modifier.testTag("chip")) { ClearHintChip(text = "Current") } } } }
         compose.waitForIdle()
         val box = compose.onNodeWithTag("chip").fetchSemanticsNode().boundsInRoot
         val line = compose.onNode(hasText("Current"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
