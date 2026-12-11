@@ -32,6 +32,7 @@ import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.theme.LocalUppercaseLabels
+import app.lensly.ui.theme.fullLine
 
 /** Severity of an [InlineBanner]. Each tone has its own icon and colour. */
 enum class BannerTone { Info, Warning, Error }
@@ -41,7 +42,8 @@ enum class BannerTone { Info, Warning, Error }
  * polite live region, so TalkBack announces it when it appears.
  *
  * Under LenslyClearTheme it is the note of the 2026-12-11 Lensly look: no edge, 16 dp corners, 12 and 14 dp of padding, an outline icon, and a
- * fill of the tone at 16% over the page (amber for a warning, the refusal colour for an error) or the raised fill for information.
+ * fill of the tone at 16% over the page (amber for a warning, the refusal colour for an error) or the raised fill for information. Its title is
+ * the row title role, and its text lines take their full line height, as the approved frames lay them out.
  */
 @Composable
 fun InlineBanner(
@@ -130,8 +132,8 @@ private fun ClearNote(message: String, tone: BannerTone, modifier: Modifier, tit
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.padding(top = 1.dp).size(18.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
-            if (title != null) Text(text = title, style = ClearAirType.label, color = if (tone == BannerTone.Info) palette.ink else accent)
-            Text(text = message, style = ClearAirType.small, color = palette.ink)
+            if (title != null) Text(text = title, style = ClearAirType.rowTitle.fullLine(), color = if (tone == BannerTone.Info) palette.ink else accent)
+            Text(text = message, style = ClearAirType.small.fullLine(), color = palette.ink)
         }
     }
 }

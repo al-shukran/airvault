@@ -4,17 +4,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.fullLine
 
-/** A large headline for a screen. Text is shown in uppercase. */
+/** A large headline for a screen. Text is shown in uppercase, and as written (title case) under LenslyClearTheme. */
 @Composable
 fun ScreenHeadline(
     text: String,
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = text.uppercase(),
+        text = if (LocalLenslyClearPalette.current != null) text else text.uppercase(),
         modifier = modifier,
-        style = MaterialTheme.typography.displayMedium,
+        style = if (LocalLenslyClearPalette.current != null) MaterialTheme.typography.displayMedium.fullLine() else MaterialTheme.typography.displayMedium,
         color = MaterialTheme.colorScheme.onBackground,
     )
 }

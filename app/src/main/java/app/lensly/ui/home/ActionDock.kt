@@ -30,12 +30,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.LenslyIcons
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
 
 /** The test tag of the dock, so a test can measure where it sits. */
 internal const val HOME_DOCK_TAG = "home-dock"
@@ -53,7 +57,7 @@ internal val DOCK_BAR_HEIGHT = 64.dp
  * The action dock at the foot of Home: a flat bar of four equal actions, each an icon over its label. It sits on the surface colour under a
  * hairline, edge to edge, and keeps clear of the navigation bar. [onPair] opens the pairing wizard, [onActivity] opens the Review Records of
  * every wallet, [onWallets] opens the list of every wallet, and [onSettings] opens Settings. Scanning is the large button in the content, so
- * the dock does not repeat it.
+ * the dock does not repeat it. Under LenslyClearTheme the bar takes the page colour and its icons and labels the secondary ink.
  */
 @Composable
 internal fun ActionDock(
@@ -67,7 +71,7 @@ internal fun ActionDock(
         modifier = modifier
             .fillMaxWidth()
             .testTag(HOME_DOCK_TAG)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(if (LocalLenslyClearPalette.current != null) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -114,6 +118,7 @@ internal fun ActionDock(
 private fun DockItem(icon: ImageVector, label: String, tag: String, onClick: () -> Unit, modifier: Modifier) {
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
+    val clear = LocalLenslyClearPalette.current != null
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -129,15 +134,23 @@ private fun DockItem(icon: ImageVector, label: String, tag: String, onClick: () 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (clear) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp),
+        )
         Spacer(Modifier.height(LenslySpacing.xxs))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = if (clear) DOCK_LABEL else MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
+
+/** The dock label under LenslyClearTheme: the caption face at 11/13, medium weight, set in sentence case. */
+private val DOCK_LABEL = ClearAirType.caption.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
 
 /**
  * The settings glyph: a gear in outline with its hub, drawn at the same weight as the dock's other glyphs, so the four read as one

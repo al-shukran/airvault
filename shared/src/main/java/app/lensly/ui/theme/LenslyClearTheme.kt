@@ -7,12 +7,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 
 /**
  * The Clear Air palette of the Lensly vault while [LenslyClearTheme] is in composition, and null under [LumenTheme] and [CoverTheme]. The shared
  * components that take the approved 2026-12-11 Lensly look read it, and keep their earlier look where it is null.
  */
 val LocalLenslyClearPalette = staticCompositionLocalOf<ClearAirPalette?> { null }
+
+/**
+ * This style with its full line box, as the approved frames lay text out: Compose trims the first and last line of a text to the font's own
+ * height, so a block of text is a few dp shorter than a frame's unless its style asks for the whole line.
+ */
+fun TextStyle.fullLine(): TextStyle =
+    copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
 
 /** The Clear Air palette of [LenslyClearTheme]. Only a component that is never drawn outside that theme reads it. */
 @Composable

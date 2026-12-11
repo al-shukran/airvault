@@ -51,8 +51,11 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.wallet.WALLET_GUTTER
 import kotlinx.coroutines.delay
 
@@ -93,6 +96,9 @@ private const val NOTICE_MS = 2_400L
  * where the action is about one wallet, and [onBackup] opens the Show Secret flow of that wallet. [debugNotice], when set, shows a short
  * warning chip beside the wordmark, for example that the keystore is software-only. [notice], when set, shows a short confirmation such as
  * "Wallet Paired", and [onNoticeShown] is called once it has appeared, so the caller can forget it.
+ *
+ * The empty state takes the Lensly Clear look (the 2026-12-11 onboarding design, ONB-1). The Home with wallets keeps its look until its own
+ * redesign phase.
  */
 @Composable
 fun WalletHomeScreen(
@@ -129,80 +135,82 @@ fun WalletHomeScreen(
     val records = remember(recent) { recent?.map { it.record } }
     // A vault with no wallet shows only the empty state.
     val empty = wallets != null && wallets.isEmpty()
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            HomeTopBar(wordmark = "LENSLY", onLock = onLock, debugNotice = debugNotice)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(HOME_SCROLL_TAG)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Spacer(Modifier.height(SECTION_GAP))
-                if (empty) {
-                    EmptyVault(onCreate = onCreate, onRestore = onRestore, modifier = Modifier.padding(horizontal = WALLET_GUTTER))
-                } else {
-                    ScanToSignButton(onClick = onScan, modifier = Modifier.padding(horizontal = WALLET_GUTTER))
-                    if (wallets != null) {
-                        val needingBackup = walletsNeedingBackup(wallets)
-                        if (needingBackup.isNotEmpty()) {
+    EmptyHomeTheme(empty) {
+        Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                HomeTopBar(wordmark = "LENSLY", onLock = onLock, debugNotice = debugNotice)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(HOME_SCROLL_TAG)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Spacer(Modifier.height(SECTION_GAP))
+                    if (empty) {
+                        EmptyVault(onCreate = onCreate, onRestore = onRestore, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+                    } else {
+                        ScanToSignButton(onClick = onScan, modifier = Modifier.padding(horizontal = WALLET_GUTTER))
+                        if (wallets != null) {
+                            val needingBackup = walletsNeedingBackup(wallets)
+                            if (needingBackup.isNotEmpty()) {
+                                Spacer(Modifier.height(SECTION_GAP))
+                                BackupPanel(
+                                    wallets = needingBackup,
+                                    onBackup = onBackup,
+                                    modifier = Modifier.padding(horizontal = WALLET_GUTTER),
+                                )
+                            }
                             Spacer(Modifier.height(SECTION_GAP))
-                            BackupPanel(
-                                wallets = needingBackup,
-                                onBackup = onBackup,
-                                modifier = Modifier.padding(horizontal = WALLET_GUTTER),
-                            )
-                        }
-                        Spacer(Modifier.height(SECTION_GAP))
-                        ActivityChartSection(records = records, nowMs = nowMs, onOpen = onActivity)
-                        Spacer(Modifier.height(SECTION_GAP))
-                        RecentActivitySection(records = newest, walletNames = walletNames, nowMs = nowMs, onSeeAll = onActivity)
-                        Spacer(Modifier.height(SECTION_GAP))
-                        WalletListSection(
-                            wallets = wallets,
-                            profiles = profiles,
-                            accounts = accounts,
-                            onOpen = onOpen,
-                            onLongPress = { sheetWallet = it },
-                            onAllWallets = onWallets,
-                        )
-                        if (readiness != null) {
-                            // Readiness starts beneath the dock on the first screen, so none of its heading shows above the dock.
-                            Spacer(Modifier.height(READINESS_GAP))
-                            ReadinessSection(
-                                readiness = readiness,
-                                onNetworks = onNetworks,
-                                onTokens = onTokens,
-                                onCatalog = onCatalog,
-                                onLockout = onLockout,
-                            )
+                            ActivityChartSection(records = records, nowMs = nowMs, onOpen = onActivity)
                             Spacer(Modifier.height(SECTION_GAP))
-                            LogoCollageSection(
-                                networkCount = readiness.networkCount,
-                                tokenCount = readiness.tokenCount,
-                                onNetworks = onNetworks,
+                            RecentActivitySection(records = newest, walletNames = walletNames, nowMs = nowMs, onSeeAll = onActivity)
+                            Spacer(Modifier.height(SECTION_GAP))
+                            WalletListSection(
+                                wallets = wallets,
+                                profiles = profiles,
+                                accounts = accounts,
+                                onOpen = onOpen,
+                                onLongPress = { sheetWallet = it },
+                                onAllWallets = onWallets,
                             )
+                            if (readiness != null) {
+                                // Readiness starts beneath the dock on the first screen, so none of its heading shows above the dock.
+                                Spacer(Modifier.height(READINESS_GAP))
+                                ReadinessSection(
+                                    readiness = readiness,
+                                    onNetworks = onNetworks,
+                                    onTokens = onTokens,
+                                    onCatalog = onCatalog,
+                                    onLockout = onLockout,
+                                )
+                                Spacer(Modifier.height(SECTION_GAP))
+                                LogoCollageSection(
+                                    networkCount = readiness.networkCount,
+                                    tokenCount = readiness.tokenCount,
+                                    onNetworks = onNetworks,
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(DOCK_CLEARANCE))
                 }
-                Spacer(Modifier.height(DOCK_CLEARANCE))
             }
+            ActionDock(
+                onPair = onStartPairing,
+                onWallets = onWallets,
+                onActivity = onActivity,
+                onSettings = onSettings,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+            HomeNotice(
+                notice = notice,
+                onShown = onNoticeShown,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = NOTICE_BOTTOM),
+            )
         }
-        ActionDock(
-            onPair = onStartPairing,
-            onWallets = onWallets,
-            onActivity = onActivity,
-            onSettings = onSettings,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-        HomeNotice(
-            notice = notice,
-            onShown = onNoticeShown,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = NOTICE_BOTTOM),
-        )
     }
     sheetWallet?.let { wallet ->
         WalletContextSheet(
@@ -213,6 +221,12 @@ fun WalletHomeScreen(
             onPair = onPair,
         )
     }
+}
+
+/** The Lensly Clear theme for the empty state, and the theme in composition for any other. */
+@Composable
+private fun EmptyHomeTheme(empty: Boolean, content: @Composable () -> Unit) {
+    if (empty) LenslyClearTheme(content = content) else content()
 }
 
 /** The large primary button: the accent fill, the viewfinder glyph and the words. It opens the scan of any wallet. */
@@ -263,16 +277,16 @@ private fun EmptyVault(onCreate: () -> Unit, onRestore: () -> Unit, modifier: Mo
         Text(
             // The break keeps the two lines even, so "wallet" never stands alone on the second line.
             text = "Create or restore\nyour first wallet",
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineLarge.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(LenslySpacing.xs))
         Text(
             text = "Start with a new wallet of 24 words, or restore one you already have.",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(LenslySpacing.md))
+        Spacer(Modifier.height(20.dp))
         // One primary action, and Restore as the text action beside it (control rule 1).
         PillButton(text = "Create", onClick = onCreate, accent = true, modifier = Modifier.fillMaxWidth())
         LumioTextAction(
@@ -280,11 +294,11 @@ private fun EmptyVault(onCreate: () -> Unit, onRestore: () -> Unit, modifier: Mo
             onClick = onRestore,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
-        Spacer(Modifier.height(LenslySpacing.md))
+        Spacer(Modifier.height(LenslySpacing.sm))
         Text(
             text = "Nothing leaves this device.",
             modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
