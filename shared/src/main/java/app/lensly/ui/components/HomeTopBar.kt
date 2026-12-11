@@ -23,11 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.lenslyClearPalette
 import app.lensly.ui.wallet.WALLET_GUTTER
 import app.lensly.ui.wallet.WalletWarningChip
@@ -103,7 +103,7 @@ private fun ClearHomeTopBar(wordmark: String, onLock: () -> Unit, debugNotice: S
             if (debugNotice != null) {
                 Text(
                     text = debugNotice,
-                    style = ClearAirType.caption.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)),
+                    style = ClearAirType.caption.fullLine(),
                     color = palette.sparkText,
                     modifier = Modifier
                         .border(1.dp, palette.sparkText, RoundedCornerShape(6.dp))

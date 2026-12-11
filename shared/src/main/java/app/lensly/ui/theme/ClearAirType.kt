@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -177,6 +178,13 @@ object ClearAirType {
         baselineShift = BaselineShift.Superscript,
     )
 }
+
+/**
+ * This style with the whole line box of the CSS of the approved frames. Compose's default trims the room a line height adds above the first line and
+ * below the last, so the bounds of a text are shorter than its line and a neighbour aligned to the top of a row (an icon, a padding) lands off the text's
+ * centre. With the whole line kept and the glyphs centred in it, a text's bounds are its line, so a box that pads or aligns to them centres the text.
+ */
+fun TextStyle.fullLine(): TextStyle = copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
 
 /**
  * The Material typography of Clear Air. The roles the proposal does not list take the nearest listed style, so no text falls back to the system
