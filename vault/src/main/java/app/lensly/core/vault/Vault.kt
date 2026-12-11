@@ -282,7 +282,11 @@ class Vault constructor(
      * The private half of the photo key pair of photos taken before the first setup, or null. It only reads: a pair that cannot be verified,
      * as after a Keystore error, stays on disk with its photos (see [PendingPhotoKey.readWithoutErasing]). The caller zeroes the result.
      */
-    fun readPendingPhotoKey(): ByteArray? = PendingPhotoKey.readWithoutErasing(layout, keys)
+    fun readPendingPhotoKey(): ByteArray? = try {
+        PendingPhotoKey.readWithoutErasing(layout, keys)
+    } catch (e: VaultException) {
+        null
+    }
 
     fun refusal(appName: String): String? = if (backupAllowed) BackupExclusion.refusal(appName) else null
 
@@ -573,12 +577,20 @@ class Vault constructor(
     fun failureCountForTesting(): Int = failureStore().load(clock).failures
 
     private suspend fun createLocked(password: CharArray): CreateResult {
+        var pendingKey: ByteArray? = null
         try {
             if (backupAllowed) return CreateResult.BackupAllowed
             val policy = PasswordPolicy.check(password)
             if (policy is PolicyResult.Refused) return CreateResult.PolicyRejected(policy.reason)
             check(!layout.exists()) { "A vault already exists. Call wipe() before creating another." }
             check(!layout.isPartial()) { "Vault files are left without a vault. Call wipe() before creating one." }
+            // A Keystore error that may pass stops the create before anything is written, so the photos taken before setup stay as they
+            // are and the create can be retried. The pair is adopted once the vault is committed (see adoptPendingPhotoKey).
+            pendingKey = try {
+                PendingPhotoKey.readWithoutErasing(layout, keys)
+            } catch (e: VaultException) {
+                return CreateResult.DeviceUnsupported
+            }
 
             val hardwareKey = keystoreOrNull { keys.createHardwareKey() } ?: return CreateResult.DeviceUnsupported
             val securityLevel = keystoreOrNull { keys.securityLevel(hardwareKey) } ?: UNKNOWN_SECURITY_LEVEL
@@ -663,7 +675,7 @@ class Vault constructor(
                         )
                         try {
                             // A photo key pair made before the first setup becomes this vault's own, so those photos open through it.
-                            session.adoptPendingPhotoKey()
+                            session.adoptPendingPhotoKey(pendingKey)
                             session.ensurePhotoKey()
                         } finally {
                             session.close()
@@ -679,6 +691,7 @@ class Vault constructor(
                 Arrays.fill(vaultKey, 0)
             }
         } finally {
+            pendingKey?.fill(0)
             Arrays.fill(password, '\u0000')
         }
     }

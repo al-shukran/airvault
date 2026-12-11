@@ -884,12 +884,16 @@ class VaultSession constructor(
 
     /**
      * Makes the pending photo key pair (see [PendingPhotoKey]) this vault's photo key, when photos were taken before the first setup, and
-     * removes its pending copy. Called once, when the vault is created, before [ensurePhotoKey], which then keeps the pair. The pair is
-     * stored before its copy is removed. If it cannot be stored, the pair and its photos are erased, since nothing can open them.
-     * Used by :vault.
+     * removes its pending copy. Called once, when the vault is created, before [ensurePhotoKey], which then keeps the pair. [privateKey] is
+     * the pair read before the vault was committed; null means no usable pair, and the pending pair is erased as [PendingPhotoKey.read]
+     * erases it. The pair is stored before its copy is removed. If it cannot be stored, the pair and its photos are erased, since nothing
+     * can open them. The caller zeroes [privateKey]. Used by :vault.
      */
-    fun adoptPendingPhotoKey(): Unit = synchronized(this) {
-        val privateKey = PendingPhotoKey.read(layout, keys) ?: return@synchronized
+    fun adoptPendingPhotoKey(privateKey: ByteArray?): Unit = synchronized(this) {
+        if (privateKey == null) {
+            PendingPhotoKey.erase(layout, keys)
+            return@synchronized
+        }
         val stored = try {
             putVaultRecord(VaultRecordNames.PHOTO_KEY, privateKey)
             true
@@ -897,8 +901,6 @@ class VaultSession constructor(
             false
         } catch (e: GeneralSecurityException) {
             false
-        } finally {
-            privateKey.fill(0)
         }
         if (stored) PendingPhotoKey.discard(layout, keys) else PendingPhotoKey.erase(layout, keys)
     }

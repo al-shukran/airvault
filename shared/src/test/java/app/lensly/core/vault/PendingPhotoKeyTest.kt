@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.camera.holds
 import java.io.File
+import java.security.ProviderException
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -11,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import javax.crypto.SecretKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -150,6 +152,41 @@ class PendingPhotoKeyTest {
     }
 
     @Test
+    fun aKeystoreErrorThatMayPassErasesNothingWhenAShotEnsuresThePair() {
+        val photo = Random(20).nextBytes(300)
+        shoot(photo)
+        val flaky = FlakyKeys(keys).apply { failNextPendingRead = true }
+
+        PendingPhotoKey.ensure(layout, flaky)
+
+        assertTrue(layout.pendingKeyFile.isFile, "the pending key was erased by a Keystore error that may pass")
+        assertTrue(layout.photoKeyFile(side = 0).isFile, "the public half was erased by a Keystore error that may pass")
+        assertOnlyPhotoOpens(photo, pendingPrivateKey())
+    }
+
+    @Test
+    fun aKeystoreErrorDuringTheVaultCreateErasesNothingAndTheCreateCanBeRetried() {
+        val photo = Random(21).nextBytes(300)
+        shoot(photo)
+        val flaky = FlakyKeys(keys).apply { failNextPendingRead = true }
+        val flakyVault = Vault(layout, flaky, clock, KDF)
+
+        assertEquals(CreateResult.DeviceUnsupported, runBlocking { flakyVault.create(APP.toCharArray()) })
+
+        assertFalse(flakyVault.exists())
+        assertOnlyPhotoOpens(photo, pendingPrivateKey())
+
+        createVault()
+
+        val session = unlockedSession()
+        try {
+            assertOnlyPhotoOpens(photo, session.getVaultRecord(VaultRecordNames.PHOTO_KEY))
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
     fun aShotAfterAnErasedPairMakesANewPair() {
         shoot(Random(9).nextBytes(300))
         keys.deletePendingPhotoKey()
@@ -238,6 +275,19 @@ class PendingPhotoKeyTest {
     }
 
     private fun filesUnder(dir: File): List<File> = dir.walkTopDown().filter { it.isFile }.toList()
+
+    /** The test's keystore, whose next read of the pending photo key fails with a Keystore error that may pass. */
+    private class FlakyKeys(private val inner: MemoryKeystore) : VaultKeys by inner {
+        var failNextPendingRead = false
+
+        override fun pendingPhotoKey(): SecretKey? {
+            if (failNextPendingRead) {
+                failNextPendingRead = false
+                throw ProviderException("The Keystore is busy.")
+            }
+            return inner.pendingPhotoKey()
+        }
+    }
 
     private companion object {
         const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
