@@ -42,6 +42,7 @@ import app.lensly.ui.settings.HideDelayScreen
 import app.lensly.ui.settings.NoticeBlock
 import app.lensly.ui.settings.SettingsScreen
 import app.lensly.ui.settings.ThirdPartyLicencesScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.settings.changeAppPassword
 import app.lensly.ui.settings.readThirdPartyNotice
 import kotlinx.coroutines.Dispatchers
@@ -60,10 +61,10 @@ internal fun NavGraphBuilder.settingsRoutes(navController: NavHostController, ga
     vaultComposable(HiddenRoute.DURESS_REMOVE) { HiddenBackdrop { RemoveDuressRoute(navController, gate) } }
     vaultComposable(HiddenRoute.FAILURE_CAP) { HiddenBackdrop { FailureCapRoute(navController, gate) } }
     vaultComposable(HiddenRoute.HIDE_DELAY) { HiddenBackdrop { HideDelayRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.BITCOIN_POLICY) { HiddenBackdrop { BitcoinPolicyRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.BITCOIN_FEE_WARNINGS) { HiddenBackdrop { BitcoinFeeWarningRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.PROXY_POLICY) { HiddenBackdrop { ProxyPolicyRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.LICENCES) { HiddenBackdrop { LicencesRoute(navController) } }
+    vaultComposable(HiddenRoute.BITCOIN_POLICY) { HiddenBackdrop { LenslyClearTheme { BitcoinPolicyRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.BITCOIN_FEE_WARNINGS) { HiddenBackdrop { LenslyClearTheme { BitcoinFeeWarningRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.PROXY_POLICY) { HiddenBackdrop { LenslyClearTheme { ProxyPolicyRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.LICENCES) { HiddenBackdrop { LenslyClearTheme { LicencesRoute(navController) } } }
     vaultComposable(HiddenRoute.WIPE) { HiddenBackdrop { WipeRoute(navController, gate) } }
     entryGestureRoutes(navController, gate)
     catalogRoutes(navController, gate)

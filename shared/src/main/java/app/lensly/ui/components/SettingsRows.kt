@@ -4,6 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
+import app.lensly.ui.theme.ClearAirSpacing
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -58,12 +64,37 @@ fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) 
  */
 @Composable
 fun SettingsIsland(title: String, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalLenslyClearPalette.current != null) {
+        // The approved Lensly look: the island card is gone. The label, then the rows across the page, with a hairline between them.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ClearSectionLabel(title)
+            content()
+        }
+        return
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.lg)) {
         WalletEyebrow(title)
         Spacer(Modifier.height(LenslySpacing.xs))
         LumioIsland {
             Column(modifier = Modifier.padding(horizontal = LenslySpacing.md), content = content)
         }
+    }
+}
+
+/**
+ * The label of a settings group under LenslyClearTheme: the eyebrow, 20 dp above it and 4 dp below it, in a row at least 48 dp high.
+ * [horizontal] is the space at the start and the end, for a page that has no gutter of its own.
+ */
+@Composable
+fun ClearSectionLabel(title: String, modifier: Modifier = Modifier, horizontal: Dp = 0.dp) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = ClearAirSpacing.touchTarget)
+            .padding(start = horizontal, end = horizontal, top = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        WalletEyebrow(title, modifier = Modifier.semantics { heading() })
     }
 }
 
@@ -235,12 +266,21 @@ fun <T> LazyListScope.settingsIslandItems(
 ) {
     if (rows.isEmpty()) return
     item(key = "island-title-$title") {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.lg)) {
-            WalletEyebrow(title)
-            Spacer(Modifier.height(LenslySpacing.xs))
+        if (LocalLenslyClearPalette.current != null) {
+            ClearSectionLabel(title)
+        } else {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = LenslySpacing.lg)) {
+                WalletEyebrow(title)
+                Spacer(Modifier.height(LenslySpacing.xs))
+            }
         }
     }
     itemsIndexed(rows, key = { _, item -> key(item) }) { index, item ->
+        if (LocalLenslyClearPalette.current != null) {
+            // The approved Lensly look: the rows are flat on the page, and a row draws its own hairline.
+            row(index, item)
+            return@itemsIndexed
+        }
         val position = when {
             rows.size == 1 -> IslandPosition.SINGLE
             index == 0 -> IslandPosition.FIRST

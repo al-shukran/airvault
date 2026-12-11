@@ -9,12 +9,15 @@ import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.ProxyBinding
 import app.lensly.core.registry.WhitelistEntry
 import app.lensly.ui.settings.ApprovedContractsScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
 
 /** Approved contracts: the empty state that names the signed update, and approved calls grouped by network, one of them a proxy. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,18 +65,18 @@ class ApprovedContractsScreenshotTest {
     )
 
     @Test
-    fun empty() = compose.snapshot("approved_contracts_empty") { EmptySnapshot() }
+    fun empty() = compose.snapshot("approved_contracts_empty", theme = CLEAR_THEME) { EmptySnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun emptyNight() = compose.snapshot("approved_contracts_empty_night") { EmptySnapshot() }
+    fun emptyNight() = compose.snapshot("approved_contracts_empty_night", theme = CLEAR_THEME) { EmptySnapshot() }
 
     @Test
-    fun populated() = compose.snapshot("approved_contracts_populated") { PopulatedSnapshot() }
+    fun populated() = compose.snapshot("approved_contracts_populated", theme = CLEAR_THEME) { PopulatedSnapshot() }
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun populatedNight() = compose.snapshot("approved_contracts_populated_night") { PopulatedSnapshot() }
+    fun populatedNight() = compose.snapshot("approved_contracts_populated_night", theme = CLEAR_THEME) { PopulatedSnapshot() }
 
     @Composable
     private fun EmptySnapshot() {

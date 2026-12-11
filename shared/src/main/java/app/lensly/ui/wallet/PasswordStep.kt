@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,8 @@ import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.PasswordField
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -39,6 +44,9 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
  * The App Password step, shared by every flow that asks for the App Password again: Show Secret, Delete Wallet, Wipe, the Hidden Entry
  * Gesture and the settings changes. [title], [prompt] and [stepCount] say which action it belongs to. [warning] is the line shown near
  * the erase (see eraseWarning in the gate), and it is hidden while a check runs.
+ *
+ * Under LenslyClearTheme the step line sits under its bar, "Password" is the question of the screen in the title role (the smaller title
+ * from 150% text), and the prompt is the small secondary text, as the approved 2026-12-11 frames draw them.
  */
 @Composable
 fun PasswordStep(
@@ -74,10 +82,22 @@ fun PasswordStep(
                 }
             },
         ) {
+            val clear = LocalLenslyClearPalette.current
             StepHeader(step = step, count = stepCount)
-            Spacer(Modifier.height(LenslySpacing.lg))
-            ScreenHeadline(text = "Password")
-            Spacer(Modifier.height(LenslySpacing.sm))
+            if (clear != null) {
+                Spacer(Modifier.height(ClearAirSpacing.gutter))
+                Text(
+                    text = "Password",
+                    style = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) ClearAirType.titleL else ClearAirType.titleXL,
+                    color = clear.ink,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(ClearAirSpacing.xs))
+            } else {
+                Spacer(Modifier.height(LenslySpacing.lg))
+                ScreenHeadline(text = "Password")
+                Spacer(Modifier.height(LenslySpacing.sm))
+            }
             Text(
                 text = prompt,
                 style = MaterialTheme.typography.bodyMedium,
@@ -117,6 +137,13 @@ fun PasswordStep(
 /** The step line at the top of a step: "Step N of [count]" and the progress bar underneath. */
 @Composable
 fun StepHeader(step: Int, count: Int) {
+    if (LocalLenslyClearPalette.current != null) {
+        // The 2026-12-11 frames draw the segments first and the step line under them.
+        StepSegments(count = count, filled = step)
+        Spacer(Modifier.height(ClearAirSpacing.xs))
+        WalletEyebrow("Step $step of $count")
+        return
+    }
     WalletEyebrow("Step $step of $count")
     Spacer(Modifier.height(LenslySpacing.xs))
     StepSegments(count = count, filled = step)
@@ -124,25 +151,31 @@ fun StepHeader(step: Int, count: Int) {
 
 /**
  * Progress through a flow with a known number of steps or pages: [count] short bars, the first [filled] of them lit.
- * TalkBack reads it as "[filled] of [count]".
+ * TalkBack reads it as "[filled] of [count]". Under LenslyClearTheme the bars are 3 dp high and 6 dp apart, in ink and the hairline colour.
+ * [gap] replaces the space between bars (Show Secret's 24 word marks are 2 dp apart).
  */
 @Composable
-fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier, gap: Dp = SEGMENT_GAP) {
-    // Under LenslyClearTheme the unlit bars are the line colour, and the lit ones the ink.
-    val unlit = LocalLenslyClearPalette.current?.hairline ?: MaterialTheme.colorScheme.surfaceContainerHighest
+fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier, gap: Dp? = null) {
+    val clear = LocalLenslyClearPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentDescription = "$filled of $count" },
-        horizontalArrangement = Arrangement.spacedBy(gap),
+        horizontalArrangement = Arrangement.spacedBy(gap ?: if (clear != null) CLEAR_SEGMENT_GAP else SEGMENT_GAP),
     ) {
         repeat(count) { index ->
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(SEGMENT_HEIGHT)
-                    .clip(LenslyPillShape)
-                    .background(if (index < filled) MaterialTheme.colorScheme.onSurface else unlit),
+                    .clip(if (clear != null) RoundedCornerShape(2.dp) else LenslyPillShape)
+                    .background(
+                        when {
+                            clear != null -> if (index < filled) clear.ink else clear.hairline
+                            index < filled -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                    ),
             )
         }
     }
@@ -151,3 +184,7 @@ fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier, gap: Dp
 private val PROGRESS_SLOT_HEIGHT = 24.dp
 private val SEGMENT_HEIGHT = 3.dp
 private val SEGMENT_GAP = 4.dp
+private val CLEAR_SEGMENT_GAP = 6.dp
+
+/** The font scale from which the question of a screen takes the smaller title, as the approved large-text frames do. */
+private const val LARGE_TEXT_SCALE = 1.5f

@@ -73,6 +73,15 @@ class ProviderConfigStoreTest {
         assertEquals(damaged, session.getVaultRecord(ProviderConfigStore.RECORD)!!.decodeToString())
     }
 
+    // #3566: a deleted record reads as no saved settings, so each provider takes its default, as in a new vault.
+    @Test
+    fun aDeletedRecordLoadsAsNoSettings() {
+        store.save(mapOf("mempool" to ProviderConfig(enabled = false)))
+        org.junit.Assert.assertTrue(session.vaultRecordFileForTesting(ProviderConfigStore.RECORD).delete())
+
+        assertEquals(emptyMap<String, ProviderConfig>(), store.load())
+    }
+
     @Test
     fun aSaveWithNoRecordSucceeds() {
         val configs = mapOf("mempool" to ProviderConfig(priority = 1))
