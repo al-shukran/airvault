@@ -1,0 +1,1 @@
+Pressing Back or the lock icon while Wipe, Delete Wallet or Remove Duress Password runs, or Back just as a new wallet is saved, no longer drops the result: the action finishes and its result is shown afterwards.

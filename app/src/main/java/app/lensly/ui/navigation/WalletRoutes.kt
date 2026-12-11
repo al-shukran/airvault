@@ -520,8 +520,9 @@ private fun NameRoute(navController: NavHostController, gate: VaultGate, entry: 
     var name by remember { mutableStateOf("") }
     var refusal by remember { mutableStateOf<String?>(null) }
     val saving = save == SaveState.Saving
-    // Back is ignored while the save runs, and the screen shows "Saving…" until it ends.
-    BackHandler(enabled = saving) {}
+    // Back is ignored while the save runs, and the screen shows "Saving…" until it ends. The state is read at the press, since
+    // a recomposition comes later: a Back in the frame the save starts would drop its outcome (#3574).
+    BackHandler { if (model.saveState.value != SaveState.Saving) navController.popBackStack() }
     FollowSave(navController, gate, save)
 
     WalletNameScreen(
@@ -581,8 +582,8 @@ private fun PassphraseBackupRoute(
     val session = rememberOpenSession(navController, gate) ?: return
     var writtenDown by remember { mutableStateOf(false) }
     val saving = save == SaveState.Saving
-    // Back is ignored while the save runs, and the button reads "Saving…" until it ends.
-    BackHandler(enabled = saving) {}
+    // Back is ignored while the save runs, and the button reads "Saving…" until it ends. The state is read at the press (#3574).
+    BackHandler { if (model.saveState.value != SaveState.Saving) navController.popBackStack() }
     FollowSave(navController, gate, save)
 
     PassphraseBackupScreen(
