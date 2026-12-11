@@ -1,5 +1,7 @@
 package app.lumio
 
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -39,7 +41,7 @@ class BtcPendingCoinsLineTest {
     fun theLineNamesTheAmountTheWholeAddressTheTimeAndTheFeeRate() {
         assertEquals(
             "0.73 BTC to bc1q xy2k gdyg jrsq tzq2 n0yr f249 3p83 kkfj hx0w lh · sent 14:02 · fee 3 sat/vB",
-            pendingCoinsLine(attempt(), name = null, zone = ZoneOffset.UTC).text.plain(),
+            pendingCoinsLine(attempt(), notes = null, zone = ZoneOffset.UTC).text.plain(),
         )
     }
 
@@ -47,7 +49,7 @@ class BtcPendingCoinsLineTest {
     fun aNamedRecipientIsNamedAndARateBetweenWholeNumbersKeepsItsTenthRoundedUp() {
         assertEquals(
             "0.73 BTC to \u2068Lena Park\u2069 · sent 14:02 · fee 3.1 sat/vB",
-            pendingCoinsLine(attempt(feeSats = 628), name = "Lena Park", zone = ZoneOffset.UTC).text.plain(),
+            pendingCoinsLine(attempt(feeSats = 628), notes = AddressNotes(null, AddressBookEntry("lena", recipient, "Lena Park", null)), zone = ZoneOffset.UTC).text.plain(),
         )
     }
 }

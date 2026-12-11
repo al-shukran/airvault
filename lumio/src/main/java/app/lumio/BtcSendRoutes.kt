@@ -20,6 +20,7 @@ import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
@@ -113,6 +114,7 @@ import app.lumio.ui.send.stopRate
 import app.lumio.ui.send.rememberSendOffline
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -205,6 +207,8 @@ internal fun BtcSendRoute(
     readFeeEstimates: (suspend () -> Map<Int, Double>?)? = null,
     readStoredAttempts: (suspend () -> List<SendAttempt>)? = null,
     replaceSendId: String? = null,
+    io: CoroutineContext = Dispatchers.IO,
+    compute: CoroutineContext = Dispatchers.Default,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -220,7 +224,7 @@ internal fun BtcSendRoute(
     val scope = rememberCoroutineScope()
     // The account [account] of the wallet, on the side the owner chose: a mainnet send never opens a testnet account, and a testnet send never a mainnet one.
     val load by produceState<BtcSendLoad?>(initialValue = null, session, walletId, account, mode) {
-        value = withContext(Dispatchers.IO) {
+        value = withContext(io) {
             bitcoinSendAccount(session, walletId, account, mode)?.let { BtcSendLoad.Ready(it) } ?: BtcSendLoad.Missing
         }
     }
@@ -308,7 +312,7 @@ internal fun BtcSendRoute(
             if (readFeeEstimates != null) {
                 readFeeEstimates()
             } else {
-                withContext(Dispatchers.IO) { app.scheduler.run(FeeEstimates(network.networkId()), Priority.FOREGROUND) }
+                withContext(io) { app.scheduler.run(FeeEstimates(network.networkId()), Priority.FOREGROUND) }
             }
         }.getOrNull()
         val suggestion = BtcSend.feeSuggestion(estimates)
@@ -327,7 +331,7 @@ internal fun BtcSendRoute(
     LaunchedEffect(onSendPage) {
         if (!onSendPage) return@LaunchedEffect
         if (spendable == null) {
-            runCatching { withContext(Dispatchers.IO) { readSpendable() to readAttempts() } }
+            runCatching { withContext(io) { readSpendable() to readAttempts() } }
                 .onSuccess { (pool, stored) ->
                     attempts = stored
                     spendable = pool
@@ -344,14 +348,14 @@ internal fun BtcSendRoute(
         replaceMinRate = null
         if (!onSendPage || pool == null) return@LaunchedEffect
         val chosen = chosenCoins(pool)
-        val outcome = withContext(Dispatchers.Default) { planTyped(selected.account, pool, recipient, amount, feeRate, chosen, replacing) }
+        val outcome = withContext(compute) { planTyped(selected.account, pool, recipient, amount, feeRate, chosen, replacing) }
         planned = outcome
         // A coin choice that cannot pay is refused in words here, as is a send that spends a pending send's coins; a wrong amount or fee is shown by its own field.
         coinRefusal = if (chosen != null || replacing != null) outcome?.exceptionOrNull()?.message else null
         // The automatic choice's own words can name a Pending Send that Lumio has no attempt for, so the page shows words true in every case instead.
         autoRefusal = if (outcome?.exceptionOrNull() is CoinChoiceShort) AUTO_CHOICE_SHORT_WORDS else null
         replaceMinRate = replaceable?.let { attempt ->
-            withContext(Dispatchers.Default) {
+            withContext(compute) {
                 runCatching {
                     BtcSend.replacementRate(
                         selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), attempt, chosen,
@@ -415,7 +419,7 @@ internal fun BtcSendRoute(
         busy = true
         notice = null
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
+            val outcome = withContext(io) {
                 runCatching {
                     val to = BtcSendInput.recipient(recipient, network)
                     val sats = BtcSendInput.amountSats(amount)
@@ -519,7 +523,7 @@ internal fun BtcSendRoute(
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
-            val signed = withContext(Dispatchers.IO) {
+            val signed = withContext(io) {
                 runCatching { BtcSend.signed(current.plan, ur) to BtcCancel.signedCancel(current.cancel, ur, System.currentTimeMillis()) }
             }
             scanBusy = false
@@ -535,7 +539,7 @@ internal fun BtcSendRoute(
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signedTx ->
-                            withContext(Dispatchers.IO) {
+                            withContext(io) {
                                 BtcSend.broadcastPlan(app.scheduler, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
                                     attempts.recordBtcBroadcast(current.plan, txid, cancel = cancel)
                                 }
@@ -700,8 +704,8 @@ internal fun BtcSendRoute(
             )
             val pendingRow = remember(replaceable, replaceMinRate, own, addressBook) {
                 replaceable?.let { attempt ->
-                    val name = attempt.recipient?.let { addressNotesOf(it, BITCOIN_FAMILY, own, addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
-                    PendingCoinsRow(pendingCoinsLine(attempt, name, ZoneId.systemDefault()), replaceMinRate)
+                    val notes = attempt.recipient?.let { addressNotesOf(it, BITCOIN_FAMILY, own, addressBook) }
+                    PendingCoinsRow(pendingCoinsLine(attempt, notes, ZoneId.systemDefault()), replaceMinRate)
                 }
             }
             // The field's text when the fee sheet opened. A close that applies the same text is no change, so the network's estimate can still replace it (#3101).
@@ -1170,11 +1174,15 @@ internal fun replacedAtReview(replaceTxid: String?, pool: BtcSpendable, stored: 
 }
 
 /**
- * The line of a pending send in the fee sheet's Coins section: its amount, to [name] or else its whole recipient address in groups of four in the address
+ * The line of a pending send in the fee sheet's Coins section: its amount, to the name its [notes] give ([notesName]) or else its whole recipient address in groups of four in the address
  * face, the time it was sent in [zone], and its fee rate, as "0.73 BTC to bc1q xy2k … lh · sent 14:02 · fee 3 sat/vB". The rate is the planned fee over
  * the vsize in tenths of a sat/vB, rounded up as [effectiveRateTenths] rounds it, and written without ".0". A part the attempt does not hold is left out.
+ * When a name before the one shown looks like part of an address ([nameDropped]), the line's first line says why (#3437).
  */
-internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId): AnnotatedString = buildAnnotatedString {
+internal fun pendingCoinsLine(attempt: SendAttempt, notes: AddressNotes?, zone: ZoneId): AnnotatedString = buildAnnotatedString {
+    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() }
+    if (nameDropped(notes)) append("$ADDRESS_LIKE_NAME_REASON\n")
+    val head = length
     val what = attempt.amount?.let { btcText(it.longValueExact()) }
     val recipient = attempt.recipient
     what?.let(::append)
@@ -1187,7 +1195,7 @@ internal fun pendingCoinsLine(attempt: SendAttempt, name: String?, zone: ZoneId)
             withStyle(PENDING_ADDRESS_STYLE) { append(AddressGroups.group(recipient)) }
         }
     }
-    if (length > 0) append(" · ")
+    if (length > head) append(" · ")
     append("sent$KEEP${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}")
     val vsize = (attempt.feeDetail as? AttemptFeeDetail.Bitcoin)?.vsize
     if (vsize != null && vsize > 0) {

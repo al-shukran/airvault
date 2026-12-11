@@ -9,6 +9,10 @@ import app.airvault.core.model.ChainId
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.text
+import app.lensly.app.ADDRESS_LIKE_NAME_REASON
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
+import app.lensly.app.InternalAccount
 import app.lensly.app.isolated
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcCoin
@@ -16,6 +20,7 @@ import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.wallet.WalletKeyAccess
+import app.lensly.ui.components.groupAddress
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -328,5 +333,19 @@ class BtcCancelTest {
         }
         assertEquals(fallback, BtcCancel.notice(IllegalArgumentException("The send does not hold its amount."), fallback))
         assertEquals(fallback, BtcCancel.notice(IllegalStateException(BELOW_DUST_WORDS), fallback))
+    }
+
+    /** A recipient whose only name looks like part of an address: the review's recipient line names its address alone and says why (#3437). */
+    @Test
+    fun aRecipientWhoseOnlyNameLooksLikeAnAddressIsNamedByItsAddressAndTheReviewSaysWhy() {
+        val send = attempt()
+        val cancel = BtcCancel.plan(watch, spendable, listOf(send), 22.0)
+        val notes = AddressNotes(null, AddressBookEntry("entry", checkNotNull(send.recipient), "0x71C7656EC7ab88b098defB751B7401B5f6d8976F", null))
+        val copy = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), notes, "Bitcoin Testnet4")
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(copy.recipient)}", copy.sendTo)
+        val plain = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), notes.copy(entry = notes.entry?.copy(name = "Lena")), "Bitcoin Testnet4")
+        assertEquals("To ${groupAddress(plain.recipient)} · ${isolated("Lena")}", plain.sendTo)
+        val standIn = BtcCancel.copyOf(cancel, listOf(send), SendAccountName("Savings", "Savings"), notes.copy(internal = InternalAccount("Lena", "Savings 1", null)), "Bitcoin Testnet4")
+        assertEquals("$ADDRESS_LIKE_NAME_REASON\nTo ${groupAddress(standIn.recipient)} · ${isolated("Lena")}", standIn.sendTo)
     }
 }

@@ -78,6 +78,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
@@ -575,6 +576,8 @@ class BtcSendRouteTest {
                         readFeeEstimates = { estimates.await() },
                         readStoredAttempts = { stored },
                         replaceSendId = replaceSendId,
+                        io = Dispatchers.Unconfined,
+                        compute = Dispatchers.Unconfined,
                     )
                 }
             }

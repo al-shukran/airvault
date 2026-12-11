@@ -1,5 +1,7 @@
 package app.lumio.send.solana
 
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lensly.app.isolated
 import app.lensly.core.wallet.toHex
 import app.lumio.data.tx.AttemptKind
@@ -76,7 +78,7 @@ class SolanaSendNonceReusedTest {
     fun theLineNamesTheAmountTheRecipientAndTheTimeSent() {
         // 14:02 UTC on 21 Nov 2026.
         val sentAt = 1_795_788_120_000L
-        val line = pendingNonceLine(attempt(sentAtMs = sentAt), "Lena Park", ZoneOffset.UTC)
+        val line = pendingNonceLine(attempt(sentAtMs = sentAt), AddressNotes(null, AddressBookEntry("lena", RECIPIENT, "Lena Park", null)), ZoneOffset.UTC)
         assertEquals("12.5 SOL to ${isolated("Lena Park")} · sent 14:02", line)
     }
 

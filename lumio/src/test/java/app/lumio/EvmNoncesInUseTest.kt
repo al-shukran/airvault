@@ -1,6 +1,8 @@
 package app.lumio
 
 import app.airvault.core.model.AddressGroups
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lensly.app.isolated
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
@@ -26,6 +28,7 @@ class EvmNoncesInUseTest {
     private val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
     private val base = EvmChain(8453L, "Base", "ETH", 18, false, "https://basescan.org")
     private val bob = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"
+    private val bobNotes = AddressNotes(null, AddressBookEntry("bob", bob, "Bob", null))
 
     /** 2026-12-07 14:02 UTC. */
     private val at1402 = 1_796_652_120_000L
@@ -105,7 +108,7 @@ class EvmNoncesInUseTest {
         val usdc = TxAsset(contract = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", symbol = "USDC", name = "USD Coin", decimals = 6)
         val sent = attempt(41).copy(amount = BigInteger.valueOf(1_000_000_000L), asset = usdc, recipient = bob, maxFeePerGas = BigInteger.valueOf(2_400_000_000L))
 
-        assertEquals("1,000 USDC to ${isolated("Bob")} · sent 14:02 · max fee 2.4 gwei", evmPendingNonceLine(sent, "Bob", ZoneOffset.UTC))
+        assertEquals("1,000 USDC to ${isolated("Bob")} · sent 14:02 · max fee 2.4 gwei", evmPendingNonceLine(sent, bobNotes, ZoneOffset.UTC))
         assertEquals(
             "1,000 USDC to ${AddressGroups.compact(canonicalAddress(bob))} · sent 14:02 · max fee 2.4 gwei",
             evmPendingNonceLine(sent, null, ZoneOffset.UTC),
@@ -124,6 +127,6 @@ class EvmNoncesInUseTest {
     /** An attempt stored before the amount, the recipient and the fee cap were kept shows the time it was sent alone. */
     @Test
     fun anAttemptWithoutItsAmountRecipientAndFeeShowsTheTimeAlone() {
-        assertEquals("sent 14:02", evmPendingNonceLine(attempt(41), "Bob", ZoneOffset.UTC))
+        assertEquals("sent 14:02", evmPendingNonceLine(attempt(41), bobNotes, ZoneOffset.UTC))
     }
 }
