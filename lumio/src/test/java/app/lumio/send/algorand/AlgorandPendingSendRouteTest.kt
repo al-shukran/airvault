@@ -63,7 +63,15 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
+import app.lensly.core.wallet.toHex
+import app.lumio.SEND_AGAIN_FAILED
+import app.lumio.SENT_AGAIN
+import app.lumio.data.provider.AlgorandPendingInfo
+import app.lumio.data.provider.ProviderError
 import app.lumio.transactions.AlgorandPendingSend
+import app.lumio.transactions.EvmPendingSend
+import java.util.concurrent.CopyOnWriteArrayList
+import org.robolectric.shadows.ShadowToast
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
@@ -122,6 +130,15 @@ class AlgorandPendingSendRouteTest {
     @Volatile private var round = ROUND
 
     @Volatile private var paramsDown = false
+
+    // No provider's pool holds any transaction (#3422); the pool's error of a transaction it holds; the ID a broadcast is answered with, else its own.
+    @Volatile private var unseen = false
+
+    @Volatile private var poolError = ""
+
+    @Volatile private var reportedTxid: String? = null
+
+    private val posted = CopyOnWriteArrayList<ByteArray>()
 
     private val privateKey = Ed25519PrivateKeyParameters(ByteArray(32) { 7 }, 0)
     private val signer: ByteArray = privateKey.generatePublicKey().encoded
@@ -246,6 +263,147 @@ class AlgorandPendingSendRouteTest {
         compose.onAllNodesWithText("Cancel This Send").assertCountEquals(0)
     }
 
+    /**
+     * #3422: no provider's pool holds the send, its last valid round has not passed and its signed bytes are held: the page says so, keeps Cancel This
+     * Send and Replace Send (the lease is unused), and Send Again sends the stored bytes, unchanged, with no trip to Lensly.
+     */
+    @Test
+    fun aSendNoProviderSeesOffersSendAgainOfItsOwnBytes() {
+        val opened = openVaultWithPendingSend(withBytes = true)
+        unseen = true
+        showPending(opened)
+
+        val lastValid = AlgorandPendingSend.roundText(slotOf(opened).lastValid)
+        awaitText(
+            "None of your providers sees this send now, and it can still confirm until round $lastValid. " +
+                "Send Again sends the same signed transaction again.",
+        )
+        compose.onNodeWithText(EvmPendingSend.NOT_SEEN).assertExists()
+        compose.onNodeWithText("Cancel This Send").assertExists()
+        compose.onNodeWithText("Replace Send").assertExists()
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posted.isNotEmpty() }
+        val stored = runBlocking { opened.vault.attempts.attempts(opened.sendId) }.single()
+        assertEquals(stored.raw, posted.single().toHex(), "Send Again sends the stored bytes, unchanged")
+        compose.waitUntil(timeoutMillis = WAIT_MS) { ShadowToast.getTextOfLatestToast() == SENT_AGAIN }
+        assertEquals(1, runBlocking { opened.vault.attempts.attempts(opened.sendId) }.size, "Send Again stores no new attempt")
+    }
+
+    /** #3422: without the send's bytes (a send stored before #3422) the page says no provider sees it, and offers no Send Again. */
+    @Test
+    fun aSendNoProviderSeesWithoutItsBytesOffersNoSendAgain() {
+        val opened = openVaultWithPendingSend()
+        unseen = true
+        showPending(opened)
+
+        val lastValid = AlgorandPendingSend.roundText(slotOf(opened).lastValid)
+        awaitText("None of your providers sees this send now, and it can still confirm until round $lastValid.")
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Cancel This Send").assertExists()
+    }
+
+    /** #3422: with a cancel out and no provider holding either attempt, the note counts both; the cancel's bytes are not held, so no Send Again. */
+    @Test
+    fun aSendAndItsCancelNoProviderSeesAreCountedTogether() {
+        val opened = openVaultWithPendingSend(withCancel = true)
+        unseen = true
+        showPending(opened)
+
+        val lastValid = AlgorandPendingSend.roundText(slotOf(opened).lastValid)
+        awaitText("None of your providers sees any of the 2 attempts now, and one of them can still confirm until round $lastValid.")
+        compose.onAllNodesWithText(EvmPendingSend.NOT_SEEN).assertCountEquals(2)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+    }
+
+    /**
+     * #3422: Send Again sends the bytes of the newest attempt, the one its note names, never an older attempt's: here attempt 1 and attempt 2 both
+     * hold bytes, and they differ.
+     */
+    @Test
+    fun sendAgainSendsTheNewestAttemptsBytesTheNoteNames() {
+        val opened = openVaultWithPendingSend(withBytes = true)
+        val newest = AlgorandSend.plan(TESTNET, funds, opened.fingerprint, 0, signer, recipient, BigInteger.valueOf(6_000_000L))
+        val newestRaw = AlgoSignedTxn.assemble(newest.txnBytes, sign(bytesToSign(newest.txnBytes)))
+        runBlocking {
+            opened.vault.attempts.recordBroadcast(
+                opened.sendId, newest.fromAddress, newest.network, AlgoSignedTxn.txid(newest.txnBytes), BigInteger.valueOf(10_000L), slotOf(opened),
+                AttemptKind.REPLACE, amount = newest.amount, asset = ALGO, recipient = newest.toAddress, feeDetail = AttemptFeeDetail.Algorand,
+                raw = newestRaw,
+            )
+        }
+        unseen = true
+        showPending(opened)
+
+        val lastValid = AlgorandPendingSend.roundText(slotOf(opened).lastValid)
+        awaitText(
+            "None of your providers sees any of the 2 attempts now, and one of them can still confirm until round $lastValid. " +
+                "Send Again sends attempt 2 again.",
+        )
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posted.isNotEmpty() }
+        val attempts = runBlocking { opened.vault.attempts.attempts(opened.sendId) }
+        assertEquals(newestRaw.toHex(), attempts.last().raw)
+        assertEquals(newestRaw.toHex(), posted.single().toHex(), "Send Again sends the bytes of attempt 2, the newest")
+    }
+
+    /** Decision (2026-12-11, #3422): a send past its last valid round is never offered Send Again, even when no provider holds it. */
+    @Test
+    fun aSendPastItsLastValidRoundIsNeverOfferedSendAgain() {
+        val opened = openVaultWithPendingSend(withBytes = true)
+        unseen = true
+        round = slotOf(opened).lastValid
+        showPending(opened)
+
+        awaitText(AlgorandPendingSend.ROUND_PASSED)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+        assertEquals(0, posted.size)
+    }
+
+    /** A pool that holds the send is no evidence that no provider sees it: no Send Again (#3422). */
+    @Test
+    fun aPoolThatHoldsTheSendOffersNoSendAgain() = assertNoSendAgainWithPoolError("")
+
+    /** A pool that holds the send with a pool error still holds it: no Send Again (#3422). */
+    @Test
+    fun aPoolThatHoldsTheSendWithAPoolErrorOffersNoSendAgain() = assertNoSendAgainWithPoolError("transaction rejected")
+
+    private fun assertNoSendAgainWithPoolError(error: String) {
+        val opened = openVaultWithPendingSend(withBytes = true)
+        poolError = error
+        showPending(opened)
+
+        awaitText("It can confirm until round", substring = true)
+        compose.onAllNodesWithText("Send Again", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText(EvmPendingSend.NOT_SEEN).assertCountEquals(0)
+    }
+
+    /** A provider counts as taking the send only when it answers with the send's own ID (#3422). */
+    @Test
+    fun aSendAgainAnsweredWithAnotherIdSaysNoProviderTookIt() {
+        val opened = openVaultWithPendingSend(withBytes = true)
+        unseen = true
+        reportedTxid = "O".repeat(52)
+        showPending(opened)
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(EvmPendingSend.SEND_AGAIN).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(EvmPendingSend.SEND_AGAIN).performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { ShadowToast.getTextOfLatestToast() == SEND_AGAIN_FAILED }
+        assertEquals(1, posted.size)
+    }
+
+    /** Only a 404 of the pool read says the pool does not hold a transaction; a failed or unreadable read, or any answer, does not (#3422). */
+    @Test
+    fun onlyThePoolsNotFoundSaysItDoesNotHoldTheTransaction() {
+        assertEquals(true, notInPool(Result.failure(ProviderError.NotFound())))
+        assertEquals(false, notInPool(Result.failure(ProviderError.Transient())))
+        assertEquals(false, notInPool(Result.failure(ProviderError.Unreadable("The answer does not have the documented shape."))))
+        assertEquals(false, notInPool(Result.failure(ProviderError.Fatal("The provider answered HTTP 500."))))
+        assertEquals(false, notInPool(Result.success(AlgorandPendingInfo(confirmedRound = 0L, poolError = "transaction rejected"))))
+        assertEquals(false, notInPool(Result.success(AlgorandPendingInfo(confirmedRound = 0L, poolError = ""))))
+    }
+
     /** Replace Send starts from the send, offers no fee Change (Algorand has no fee sheet), and sends the replacement in the send's lease. */
     @Test
     fun replaceSendStoresTheReplacementInTheSendsLeaseAtTheCancelsFee() {
@@ -280,6 +438,36 @@ class AlgorandPendingSendRouteTest {
         assertEquals(BigInteger.valueOf(10_000L), attempts.last().plannedFee)
     }
 
+    /**
+     * #3422: a replacement whose broadcast is answered with a reply that cannot be read may be on the network, so Replace Send stores it as the send's
+     * REPLACE attempt, under the ID of its own bytes and with them; the history gets no pending row, since the network did not say it took it.
+     */
+    @Test
+    fun aReplacementWithAnUnknownOutcomeIsStoredWithItsBytes() {
+        val opened = openVaultWithPendingSend()
+        reportedTxid = "not a transaction ID"
+        showReplace(opened)
+
+        awaitText("Review Replacement")
+        compose.onNodeWithText("Review Replacement").performClick()
+        awaitText("Show to Lensly")
+        compose.onNodeWithText("Show to Lensly").performClick()
+        awaitText("Next: Scan Lensly's Reply")
+        val plan = replacementOf(opened)
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(plan)))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        awaitText("Send Now")
+        compose.onNodeWithText("Send Now").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { posts.get() > 0 && runBlocking { opened.vault.attempts.attempts(opened.sendId) }.size == 2 }
+
+        val replacement = runBlocking { opened.vault.attempts.attempts(opened.sendId) }.last()
+        val txid = AlgoSignedTxn.txid(plan.txnBytes)
+        assertEquals(AttemptKind.REPLACE, replacement.kind)
+        assertEquals(txid, replacement.txid)
+        assertEquals(AlgoSignedTxn.assemble(plan.txnBytes, sign(bytesToSign(plan.txnBytes))).toHex(), replacement.raw)
+        assertEquals(null, runBlocking { opened.vault.txs.tx(address, txid) }, "no pending history row without the network's answer")
+    }
+
     /** A replacement of a send that confirmed is never offered: the page says why, never "Reading the network" with no end. */
     @Test
     fun replaceSendOfAConfirmedSendSaysWhy() {
@@ -306,9 +494,10 @@ class AlgorandPendingSendRouteTest {
 
     /**
      * A vault paired with one wallet whose Algorand account 0 is the test key, holding a pending 5 ALGO send of that account as its first attempt: in a
-     * lease, or with none ([lease] false) as sends made before #2796 hold, and with its cancel as attempt 2 when [withCancel].
+     * lease, or with none ([lease] false) as sends made before #2796 hold, and with its cancel as attempt 2 when [withCancel]. With [withBytes] the send
+     * is stored under the ID of its signed bytes, with them, as a send is since #3422.
      */
-    private fun openVaultWithPendingSend(lease: Boolean = true, withCancel: Boolean = false): Opened = runBlocking {
+    private fun openVaultWithPendingSend(lease: Boolean = true, withCancel: Boolean = false, withBytes: Boolean = false): Opened = runBlocking {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
         val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
         val account = PairingAccount(
@@ -319,7 +508,10 @@ class AlgorandPendingSendRouteTest {
         PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null))), nowMs = 100L)
         val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
         val send = AlgorandSend.plan(TESTNET, funds, wallet.fingerprint, 0, signer, recipient, BigInteger.valueOf(5_000_000L))
-        if (lease) {
+        if (withBytes) {
+            val raw = AlgoSignedTxn.assemble(send.txnBytes, sign(bytesToSign(send.txnBytes)))
+            vault.attempts.recordAlgorandBroadcast(send, AlgorandAssets.native, AlgoSignedTxn.txid(send.txnBytes), raw = raw)
+        } else if (lease) {
             vault.attempts.recordAlgorandBroadcast(send, AlgorandAssets.native, sendTxid)
         } else {
             val slot = AttemptSlot.Algorand(null, send.firstValid.toLong(), send.lastValid.toLong())
@@ -425,7 +617,8 @@ class AlgorandPendingSendRouteTest {
     }
 
     private fun scheduler(): Scheduler = Scheduler(
-        providers = listOf(AlgorandAlgod(mapOf("testnet" to server.url("/").toString().trimEnd('/')))),
+        // The local server is the indexer too, so no read leaves the machine.
+        providers = listOf(server.url("/").toString().trimEnd('/').let { local -> AlgorandAlgod(mapOf("testnet" to local), mapOf("testnet" to local)) }),
         configs = { ProviderCatalog.withDefaults(emptyMap()) },
         http = Http(OkHttpClient()),
         clock = MonotonicClock,
@@ -444,17 +637,22 @@ class AlgorandPendingSendRouteTest {
                     """{"genesis-id":"testnet-v1.0","genesis-hash":"$GENESIS_HASH","last-round":$round,"fee":0,"min-fee":1000}""",
                 ).build()
             }
-            request.target == "/v2/transactions/pending/$sendTxid" && sendUnheld -> MockResponse.Builder().code(404).build()
-            request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
-                if (sendConfirmed) """{"pool-error":"","confirmed-round":$CONFIRMED_ROUND}""" else """{"pool-error":""}""",
-            ).build()
-            request.target == "/v2/transactions/pending/$cancelTxid" -> MockResponse.Builder().body(
-                if (cancelConfirmed) """{"pool-error":"","confirmed-round":$CONFIRMED_ROUND}""" else """{"pool-error":""}""",
-            ).build()
+            request.target == "/health" -> MockResponse.Builder().body("""{"round":$round}""").build()
+            request.target.startsWith("/v2/transactions/pending/") -> {
+                // Any other transaction ID is the send's, stored under the ID of its bytes.
+                val cancel = request.target == "/v2/transactions/pending/$cancelTxid"
+                val confirmed = if (cancel) cancelConfirmed else sendConfirmed
+                when {
+                    unseen || !cancel && sendUnheld -> MockResponse.Builder().code(404).build()
+                    confirmed -> MockResponse.Builder().body("""{"pool-error":"","confirmed-round":$CONFIRMED_ROUND}""").build()
+                    else -> MockResponse.Builder().body("""{"pool-error":"$poolError"}""").build()
+                }
+            }
             request.method == "POST" && request.target == "/v2/transactions" -> {
                 posts.incrementAndGet()
                 val raw = checkNotNull(request.body).toByteArray()
-                MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.signedTxid(raw)}"}""").build()
+                posted.add(raw)
+                MockResponse.Builder().body("""{"txId":"${reportedTxid ?: AlgoSignedTxn.signedTxid(raw)}"}""").build()
             }
             else -> MockResponse.Builder().code(404).build()
         }

@@ -1,0 +1,1 @@
+Pending Send of an Algorand send that no provider sees any more offers Send Again while its last valid round has not passed, which sends the same signed transaction through every enabled provider with no trip to Lensly. Cancel This Send and Replace Send stay offered, since the lease is still unused.
