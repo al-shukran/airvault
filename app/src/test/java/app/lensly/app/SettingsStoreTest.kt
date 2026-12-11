@@ -7,6 +7,7 @@ import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -205,6 +206,57 @@ class SettingsStoreTest {
                 assertEquals(UNREADABLE_SETTINGS, SettingsStore(session).load())
             } finally {
                 session.close()
+            }
+        }
+    }
+
+    @Test
+    fun aSettingsRecordDeletedBeforeADuressPromotionReadsAsTheStrictest() {
+        // The claim of the promotion gives the deleted record a file; it must not read as never saved and relax the copied settings (#3561).
+        val layout = VaultLayout(tmp.newFolder("vault"), tmp.newFolder("photos"))
+        val vault = Vault(layout, keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        val saved = AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE).withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY)
+        runBlocking {
+            assertEquals(CreateResult.Created, vault.create("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()))
+            val real = (vault.unlock("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()) as UnlockResult.Unlocked).session
+            lateinit var settingsFile: java.io.File
+            val result = vault.setDuress(real, "Hj3\$kP9wQz!Lm6Tn2Ysd".toCharArray(), DecoyVault::populate) { decoy ->
+                DecoyVault.fillRecords(decoy, saved)
+                settingsFile = decoy.vaultRecordFileForTesting("settings")
+            }
+            assertEquals(DuressResult.Enabled, result)
+            real.close()
+            assertTrue(settingsFile.delete())
+
+            val promoted = (vault.unlock("Hj3\$kP9wQz!Lm6Tn2Ysd".toCharArray()) as UnlockResult.Unlocked).session
+            try {
+                assertTrue(settingsFile.isFile, "the claim gives the settings record a file")
+                assertEquals(UNREADABLE_SETTINGS, SettingsStore(promoted).load())
+            } finally {
+                promoted.close()
+                vault.awaitCleanup()
+            }
+        }
+    }
+
+    @Test
+    fun aKillBeforeTheDecoyGetsItsSettingsLeavesARecordThatReadsAsTheStrictest() {
+        // A setup whose fillRecords writes nothing leaves the decoy's records as a kill after their reset and before fillRecords does: the
+        // promoted vault must not read the defaults in place of the copied settings it never got (#3565).
+        val layout = VaultLayout(tmp.newFolder("vault"), tmp.newFolder("photos"))
+        val vault = Vault(layout, keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        runBlocking {
+            assertEquals(CreateResult.Created, vault.create("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()))
+            val real = (vault.unlock("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()) as UnlockResult.Unlocked).session
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, "Hj3\$kP9wQz!Lm6Tn2Ysd".toCharArray(), DecoyVault::populate) { })
+            real.close()
+
+            val promoted = (vault.unlock("Hj3\$kP9wQz!Lm6Tn2Ysd".toCharArray()) as UnlockResult.Unlocked).session
+            try {
+                assertEquals(UNREADABLE_SETTINGS, SettingsStore(promoted).load())
+            } finally {
+                promoted.close()
+                vault.awaitCleanup()
             }
         }
     }
