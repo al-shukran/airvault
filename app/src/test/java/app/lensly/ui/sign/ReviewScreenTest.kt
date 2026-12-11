@@ -36,6 +36,7 @@ import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
+import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
 import app.lensly.app.addressEnds
 import app.lensly.app.lookalikeWarningText
@@ -130,6 +131,62 @@ class ReviewScreenTest {
         setScreen(toReceiver())
 
         compose.onAllNodesWithText(FIRST_TIME_CHECK).assertCountEquals(1)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(1)
+    }
+
+    /**
+     * A review with a warning and a lookalike keeps the whole banner: its title, the warning and its check, which must be ticked before the
+     * review can be signed. Only the green line is left out (#3521).
+     */
+    @Test
+    fun aWarningBesideALookalikeKeepsTheBannerAndItsCheck() {
+        val saved = AddressBookEntry("entry-1", other, "Mum", null)
+        val warning = Warning(Danger.CAUTION, "evm.unknown", "Call C is unknown.", acknowledge = second)
+        setScreen(
+            review(sections = toReceiver().sections, warnings = listOf(warning)),
+            addressNotes = mapOf(addressKeyOf(receiver) to AddressNotes(internal = null, entry = null, lookalike = saved)),
+        )
+        compose.scrollReviewToEnd()
+
+        compose.onAllNodesWithText("1 Warning — Review before Signing").assertCountEquals(1)
+        compose.onAllNodesWithText("Call C is unknown.").assertCountEquals(1)
+        compose.onAllNodesWithText(lookalikeWarningText(saved)).assertCountEquals(1)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(0)
+        compose.onNodeWithText("Tick the checkbox above to sign").assertExists()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertIsNotEnabled()
+        compose.onNodeWithText(second).performClick()
+        compose.onNodeWithText("Tick the checkbox above to sign").assertDoesNotExist()
+    }
+
+    /** Only a lookalike keeps the green line away: an address saved in the Address Book is not a warning, so the review stays clean (#3521). */
+    @Test
+    fun aSavedAddressKeepsNoWarnings() {
+        val entry = AddressBookEntry("entry-1", receiver, "Mum", null)
+        setScreen(toReceiver(), addressNotes = mapOf(addressKeyOf(receiver) to AddressNotes(internal = null, entry = entry)))
+
+        compose.onAllNodesWithText("No warnings").assertCountEquals(1)
+    }
+
+    /** An account of this device is not a warning either, so the review stays clean (#3521). */
+    @Test
+    fun anAccountOfThisDeviceKeepsNoWarnings() {
+        val account = InternalAccount(displayName = null, autoName = "Savings 0", label = null)
+        setScreen(toReceiver(), addressNotes = mapOf(addressKeyOf(receiver) to AddressNotes(internal = account, entry = null)))
+
+        compose.onAllNodesWithText("No warnings").assertCountEquals(1)
+    }
+
+    /**
+     * The banner and the address read one rule: a lookalike on a saved address is not shown under it, so it does not keep the green line away
+     * either (#3521).
+     */
+    @Test
+    fun aLookalikeOnASavedAddressShowsNoWarningAndKeepsNoWarnings() {
+        val saved = AddressBookEntry("entry-2", other, "Mum", null)
+        val entry = AddressBookEntry("entry-1", receiver, "Dad", null)
+        setScreen(toReceiver(), addressNotes = mapOf(addressKeyOf(receiver) to AddressNotes(internal = null, entry = entry, lookalike = saved)))
+
+        compose.onAllNodesWithText(lookalikeWarningText(saved)).assertCountEquals(0)
         compose.onAllNodesWithText("No warnings").assertCountEquals(1)
     }
 
