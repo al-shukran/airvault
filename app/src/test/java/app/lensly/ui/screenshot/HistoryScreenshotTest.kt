@@ -1,6 +1,18 @@
 package app.lensly.ui.screenshot
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import app.lensly.app.sign.BitcoinRecordFacts
+import app.lensly.app.sign.BitcoinRecordOutput
+import app.lensly.app.sign.ReviewKind
+import app.lensly.app.sign.ReviewOutcome
+import app.lensly.app.sign.ReviewRecord
+import app.lensly.app.sign.SEND_EVM_RECIPIENT
+import app.lensly.app.sign.SEND_EVM_USDC
+import app.lensly.app.sign.algorandPaymentRecord
+import app.lensly.app.sign.bitcoinRecordAmountOf
+import app.lensly.app.sign.evmSendRecord
+import app.lensly.app.sign.solTransferRecord
+import app.lensly.app.sign.transferCalldata
 import app.lensly.ui.home.ActivityScreen
 import app.lensly.ui.home.WalletHistoryScreen
 import app.lensly.ui.home.sampleActivity
@@ -8,6 +20,8 @@ import app.lensly.ui.home.sampleActivityProfiles
 import app.lensly.ui.home.sampleHistory
 import app.lensly.ui.home.sampleNetworks
 import app.lensly.ui.home.sampleWallets
+import java.math.BigInteger
+import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.After
@@ -70,6 +84,60 @@ class HistoryScreenshotTest {
                 onBack = {},
             )
         }
+    }
+
+    /**
+     * Signed sends of every chain app as History lists them (#3536): a Bitcoin record as the Bitcoin app writes it, then an Ether send, a USDC
+     * transfer, a SOL transfer and an Algorand payment, each recorded from the review the real builder made. Each row shows its amount.
+     */
+    @Test
+    fun theHistoryOfSignedSendsOnEachChain() {
+        val noon = Instant.parse("2026-11-11T12:00:00Z").toEpochMilli()
+        val minute = 60_000L
+        compose.snapshot("wallet_history_sends") {
+            WalletHistoryScreen(
+                walletName = "Seed wallet",
+                records = listOf(
+                    bitcoinSend(noon),
+                    evmSendRecord(to = SEND_EVM_RECIPIENT, value = BigInteger.TEN.pow(16), atMs = noon - minute),
+                    evmSendRecord(to = SEND_EVM_USDC, value = BigInteger.ZERO, calldata = transferCalldata(1_500_000), atMs = noon - 2 * minute),
+                    solTransferRecord(lamports = 1_500_000_000L, atMs = noon - 3 * minute),
+                    algorandPaymentRecord(atMs = noon - 4 * minute),
+                ),
+                networks = EVM_NETWORKS,
+                onBack = {},
+            )
+        }
+    }
+
+    /** A signed Bitcoin send of 30,000 sat, as the Bitcoin app records it. */
+    private fun bitcoinSend(atMs: Long): ReviewRecord {
+        val facts = BitcoinRecordFacts(
+            scriptType = "Native Segwit P2WPKH",
+            accountAddress = "tb1qaccount",
+            outputs = listOf(BitcoinRecordOutput("tb1qrecipient", null, 30_000L, isOwnChange = false)),
+            feeSats = 10_000L,
+            feeRateTenths = 700L,
+            notices = emptyList(),
+        )
+        return ReviewRecord(
+            atMs = atMs,
+            outcome = ReviewOutcome.SIGNED,
+            kind = ReviewKind.BITCOIN_TRANSACTION,
+            networkName = "Bitcoin Testnet4",
+            accountIndex = 0,
+            address = null,
+            function = null,
+            to = null,
+            amount = bitcoinRecordAmountOf(facts),
+            tokenContract = null,
+            fee = emptyList(),
+            params = emptyList(),
+            origin = null,
+            refusal = null,
+            dataHash = "cd".repeat(32),
+            bitcoin = facts,
+        )
     }
 
     @Test
