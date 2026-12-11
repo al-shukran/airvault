@@ -991,7 +991,7 @@ private fun HistoryRoute(navController: NavHostController, gate: VaultGate, wall
     var wallet by remember(walletId) { mutableStateOf<WalletMeta?>(null) }
     var records by remember(walletId) { mutableStateOf<List<ReviewRecord>?>(null) }
     var networks by remember { mutableStateOf<List<NetworkEntry>?>(null) }
-    val book = rememberAddressBook(navController, session)
+    val book = rememberAddressBook(navController, session)?.getOrDefault(emptyList())
     val owned = rememberInternalAccounts(navController, session, signingWalletId = walletId)
     LaunchedEffect(walletId) {
         whileUnlocked(navController, gate) {
@@ -1025,7 +1025,7 @@ private fun ActivityRoute(navController: NavHostController, gate: VaultGate) {
     val listing = rememberWalletListing(navController, gate, session)
     var records by remember { mutableStateOf<List<WalletReviewRecord>?>(null) }
     var networks by remember { mutableStateOf<List<NetworkEntry>?>(null) }
-    val book = rememberAddressBook(navController, session)
+    val book = rememberAddressBook(navController, session)?.getOrDefault(emptyList())
     val owned = rememberInternalAccounts(navController, session, signingWalletId = null)
     LaunchedEffect(session) {
         whileUnlocked(navController, gate) {

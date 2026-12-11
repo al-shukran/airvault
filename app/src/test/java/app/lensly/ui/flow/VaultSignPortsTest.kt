@@ -812,6 +812,25 @@ class VaultSignPortsTest {
             assertNotNull(ready.addressNotes.notesOf(ownAddress)?.internal)
             assertTrue(bookAddress in ready.counterparties, ready.counterparties.toString())
             assertTrue(ownAddress in ready.counterparties, ready.counterparties.toString())
+            assertFalse(ready.addressBookUnread)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** A damaged Address Book still opens the Bitcoin review, which says it could not be read, so no lookalike check reads as done (#3533). */
+    @Test
+    fun aBitcoinReviewWithADamagedAddressBookSaysItCouldNotBeRead() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            session.putVaultRecord("address-book", byteArrayOf(9, 9, 9))
+            val ours = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val spends = listOf(BtcFixtures.Spend(BtcFixtures.funding(ours, 0, 5, 50_000L, salt = 2), ours, 0, 5))
+            val ports = VaultSignPorts(context, holderOf(session))
+            val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 19_000L))
+
+            assertTrue(reviewed(ports, id, bitcoinRequest(psbt, ours.masterFingerprint.toInt())).addressBookUnread)
         } finally {
             session.close()
         }

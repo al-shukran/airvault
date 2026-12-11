@@ -37,6 +37,7 @@ sealed interface AppPrepared {
      * The request names an account of the wallet and passed every rule. [request] is the parsed request, which the app signs. [accountIndex] is
      * the account that signs, or null for a key that is no account's, such as a BIP44 address key. [signer] is its name and address, and
      * [counterparties] the addresses the review names, looked up on [addressChain]. [acceptance] is the island's acceptance of [request].
+     * [addressBookUnread] is set when the Address Book could not be read, so [addressNotes] were not checked for a lookalike (#3533).
      */
     data class Ready(
         val walletId: String,
@@ -52,6 +53,7 @@ sealed interface AppPrepared {
         val bitcoin: BitcoinRecordFacts? = null,
         /** Whether the request asks to sign a cancel of its send too (#2806), which [review] shows, so one hold signs both. */
         val signsCancel: Boolean = false,
+        val addressBookUnread: Boolean = false,
     ) : AppPrepared
 
     /**

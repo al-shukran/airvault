@@ -9,7 +9,10 @@ import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmRequestParser
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.ParseOutcome
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressNotes
 import app.lensly.app.WalletStore
+import app.lensly.app.addressKeyOf
 import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.testVaultGate
@@ -21,10 +24,14 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.sign.ADDRESS_BOOK_UNREAD
 import app.lensly.ui.theme.LumenTheme
 import java.io.File
 import java.math.BigInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -99,6 +106,57 @@ class AppReviewStepTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    /**
+     * #3533: an Address Book that cannot be read leaves the lookalike check undone, so the review the real ports prepare says so in its banner
+     * and does not show the green "No warnings" line.
+     */
+    @Test
+    fun aDamagedAddressBookIsSaidAndTheReviewIsNotShownClean() {
+        session.putVaultRecord("address-book", byteArrayOf(9, 9, 9))
+        val ready = prepared(cancel = null)
+
+        assertTrue(ready.addressBookUnread)
+        show(ready)
+
+        compose.onAllNodesWithText(ADDRESS_BOOK_UNREAD).assertCountEquals(1)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(0)
+    }
+
+    /** A readable Address Book leaves the review as it was: no unread line, and the green line of a review with no warning (#3533). */
+    @Test
+    fun aReadableAddressBookKeepsTheReviewClean() {
+        val ready = prepared(cancel = null)
+
+        assertFalse(ready.addressBookUnread)
+        show(ready)
+
+        compose.onAllNodesWithText(ADDRESS_BOOK_UNREAD).assertCountEquals(0)
+        compose.onAllNodesWithText("No warnings").assertCountEquals(1)
+    }
+
+    /**
+     * A read of the Address Book that fails while the review is open keeps the notes the review was made with, so a lookalike an earlier read
+     * found stays, and says the book could not be read (#3533).
+     */
+    @Test
+    fun aFailedReReadKeepsTheEarlierLookalikeAndIsSaid() {
+        val saved = AddressBookEntry("entry-1", "0x9858EfFD232B4033E47d90003D41EC34EcaEda95", "Mum", null)
+        val ready = prepared(cancel = null).let { it.copy(addressNotes = mapOf(addressKeyOf(RECIPIENT) to AddressNotes(null, null, lookalike = saved))) }
+
+        val shown = notesNow(ready, Result.failure(IllegalStateException("damaged")), own = emptyMap())
+
+        assertEquals(ShownNotes(ready.addressNotes, bookUnread = true), shown)
+    }
+
+    /** A read that succeeds checks the book as it is now, so the review reads as checked (#3533). */
+    @Test
+    fun aSuccessfulReReadIsChecked() {
+        val ready = prepared(cancel = null).copy(addressBookUnread = true)
+
+        assertFalse(notesNow(ready, Result.success(emptyList()), own = emptyMap()).bookUnread)
+        assertTrue(notesNow(ready, book = null, own = emptyMap()).bookUnread)
     }
 
     /** The review the real ports prepare for a legacy Monad send from account 0, with [cancel] as its key 8 when it is set. */
