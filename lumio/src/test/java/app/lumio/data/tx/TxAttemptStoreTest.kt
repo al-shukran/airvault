@@ -394,7 +394,7 @@ class TxAttemptStoreTest {
         assertEquals(EVM_TO, attempt.recipient)
         assertEquals(BigInteger.valueOf(2_400_000_000L), attempt.maxFeePerGas)
         assertEquals(listOf(41L to attempt), pendingNonceAttempts(store.attemptsOf(EVM_FROM), evmNetwork(sepolia), confirmed = 41, pending = 42))
-        assertTrue(EvmSentNonces.holds(session, sepolia.chainId, EVM_FROM, 41))
+        assertEquals(true, EvmSentNonces.holds(session, sepolia.chainId, EVM_FROM, 41))
     }
 
     /** A retry of the same bytes that the network accepts after a lost reply is the same transaction: the send keeps one attempt. */
@@ -412,7 +412,7 @@ class TxAttemptStoreTest {
         assertFailsWith<RpcFailure> { broadcastEvm { throw RpcFailure(RpcFailure.Reason.ERROR, "nonce too low", ProviderError.Fatal("nonce too low")) } }
 
         assertEquals(emptyList(), store.attempts(SEND))
-        assertFalse(EvmSentNonces.holds(session, sepolia.chainId, EVM_FROM, 41))
+        assertEquals(false, EvmSentNonces.holds(session, sepolia.chainId, EVM_FROM, 41))
     }
 
     @Test

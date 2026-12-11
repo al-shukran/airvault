@@ -1,6 +1,9 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import app.lensly.app.AccountDraft
 import app.lensly.app.ProfileColour
 import app.lensly.app.ProfileField
@@ -104,7 +107,7 @@ class ProfileScreensScreenshotTest {
     }
 
     @Test
-    fun batchStyleWithAColourPickedAndALabelSet() = compose.snapshot("profile_style_accounts") {
+    fun batchStyleWithAColourPickedAndALabelSet() = compose.snapshot("profile_style_accounts", beforeCapture = { scrollTo("Rent_") }) {
         StyleAccountsScreen(
             count = 4,
             edits = StyleEdits(
@@ -123,4 +126,12 @@ class ProfileScreensScreenshotTest {
             onSave = {},
         )
     }
+}
+
+/** Scrolls the page until the node with [text] is in view, as it is when the keyboard comes up for that field (the field scrolls itself into view). */
+private fun ComposeContentTestRule.scrollTo(text: String) {
+    mainClock.autoAdvance = true
+    onNodeWithText(text).performScrollTo()
+    waitForIdle()
+    mainClock.autoAdvance = false
 }

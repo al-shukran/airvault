@@ -42,6 +42,7 @@ import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmOwnPending
+import app.lumio.evm.OwnPendingCheck
 import app.lumio.evm.PreparedSend
 import app.lumio.evm.SendKind
 import app.lumio.send.NoArrivalNotice
@@ -155,7 +156,7 @@ class RevokeFlowTest {
         failure: (Int) -> Exception? = { null },
         onLeave: () -> Unit = {},
         copy: RevokeCopy = this.copy,
-        ownPending: (PreparedSend) -> Boolean = { false },
+        ownPending: (PreparedSend) -> OwnPendingCheck = { OwnPendingCheck.CLEAR },
     ) {
         compose.setContent {
             LumenTheme {
@@ -203,9 +204,21 @@ class RevokeFlowTest {
      */
     @Test
     fun aRevokeAtAnOwnPendingSendsNonceNeedsTheTickBeforeShowToLensly() {
-        showFlow(revoke(), AtomicInteger(), ownPending = { true })
+        showFlow(revoke(), AtomicInteger(), ownPending = { OwnPendingCheck.PENDING })
 
         compose.waitUntil(timeoutMillis = 10_000) { shown(EvmOwnPending.revokeWarning(12)) }
+        compose.onNodeWithText(EvmOwnPending.REVOKE_HINT).assertExists()
+        compose.onNodeWithText(RevokeCopy.SHOW).assertIsNotEnabled()
+        compose.onNodeWithText(EvmOwnPending.TICK).performScrollTo().performClick()
+        compose.onNodeWithText(RevokeCopy.SHOW).assertIsEnabled()
+    }
+
+    /** A revoke whose record of own sends cannot be read shows the revoke's unreadable warning, and Show to Lensly waits for the tick (#3576). */
+    @Test
+    fun aRevokeWhenTheRecordCannotBeReadNeedsTheTickBeforeShowToLensly() {
+        showFlow(revoke(), AtomicInteger(), ownPending = { OwnPendingCheck.UNREADABLE })
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(EvmOwnPending.REVOKE_UNREADABLE) }
         compose.onNodeWithText(EvmOwnPending.REVOKE_HINT).assertExists()
         compose.onNodeWithText(RevokeCopy.SHOW).assertIsNotEnabled()
         compose.onNodeWithText(EvmOwnPending.TICK).performScrollTo().performClick()
@@ -219,7 +232,7 @@ class RevokeFlowTest {
     @Test
     fun aNonceTypedInTheSheetWarnsOnTheReviewAndIsCheckedForAnOwnPendingSend() {
         val asked = CopyOnWriteArrayList<Long>()
-        showFlow(revoke(), AtomicInteger(), ownPending = { asked += it.nonce; false })
+        showFlow(revoke(), AtomicInteger(), ownPending = { asked += it.nonce; OwnPendingCheck.CLEAR })
         compose.waitUntil(timeoutMillis = 10_000) { shown(RevokeCopy.SHOW) }
 
         compose.onNodeWithText(RevokeCopy.MAX_FEE).performClick()

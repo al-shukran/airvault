@@ -156,6 +156,13 @@ class WalletPartBScreenshotTest {
     )
 
     @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun showSecretWordsScreenNight() = showSecret(
+        "show_secret_words_screen_night",
+        revealed(RevealedSecret.ofMnemonic(Mnemonic.of(TEST_WORDS), null), RevealPart.WORDS, index = 2, secondsLeft = 45),
+    )
+
+    @Test
     fun showSecretPassphraseScreen() = showSecret(
         "show_secret_passphrase_screen",
         revealed(RevealedSecret.ofMnemonic(Mnemonic.of(TEST_WORDS), TEST_PASSPHRASE), RevealPart.PASSPHRASE, index = 0, secondsLeft = 8),
@@ -187,6 +194,21 @@ class WalletPartBScreenshotTest {
         name = NAME_AT_LIMIT.take(DISPLAY_NAME_MAX_LENGTH),
         placeholder = DEFAULT_WALLET_NAME,
     )
+
+    /** HOME-16: the rename of an account, as the Account Names route opens it. */
+    @Test
+    fun accountNamesBatchScreen() = compose.snapshot("rename_accounts") {
+        WalletNameScreen(
+            name = "",
+            onKey = {},
+            onBackspace = {},
+            onDone = {},
+            placeholder = "Base name",
+            title = "Account Names",
+            emptyHelp = "Leave empty to keep their names",
+            maxLength = 30,
+        )
+    }
 
     @Test
     fun accountNameResetScreen() = compose.snapshot("account_name_reset_screen") {

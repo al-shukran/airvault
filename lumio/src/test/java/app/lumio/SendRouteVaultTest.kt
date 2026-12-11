@@ -37,11 +37,14 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.Networks
+import app.lumio.evm.EvmOwnPending
+import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.evm.rpcInUse
@@ -202,7 +205,32 @@ class SendRouteVaultTest {
         DebugBtcFixture.take()
     }
 
-    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
+    /**
+     * #3576, #3583: on the real send route, a record of earlier sends that does not parse shows its warning with the tick, and Show to Lensly stays off
+     * while the check runs and until the tick.
+     */
+    @Test
+    fun aSendWhoseRecordOfEarlierSendsCannotBeReadNeedsTheTickBeforeShowToLensly() {
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        wallet.session.putVaultRecord(EvmSentNonces.RECORD, "not a record".encodeToByteArray())
+        showSend(wallet)
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        // The check reads the record under the session's lock, so holding it keeps the check running while the Review page is shown.
+        synchronized(wallet.session) {
+            compose.onNodeWithText("Review").performClick()
+            compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+            assertFalse(showEnabled(), "Show to Lensly is enabled before the check of an own pending send is done.")
+        }
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown(UNREADABLE) }
+
+        assertTrue(shown(EvmOwnPending.HINT), "The hint to tick the box is not shown.")
+        assertFalse(showEnabled(), "Show to Lensly is enabled before the tick.")
+        compose.onNodeWithText(EvmOwnPending.TICK).performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+    }
+
+    private class OpenWallet(val gate: VaultGate, val session: VaultSession, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
     private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false): OpenWallet = runBlocking {
@@ -219,7 +247,7 @@ class SendRouteVaultTest {
         if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
         val wallet = PairedWallets.list(session).single()
         EvmSettingsStore.write(session, EvmSettings(addressCount = 1, enabled = setOf(SEPOLIA_ID), rpc = mapOf(SEPOLIA_ID to rpcInUse(server.url("/").toString()))))
-        OpenWallet(gate, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), wallet.evmAccounts[0].address))
+        OpenWallet(gate, session, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), wallet.evmAccounts[0].address))
     }
 
     private fun showSend(wallet: OpenWallet) = compose.setContent {
@@ -303,6 +331,8 @@ class SendRouteVaultTest {
         // The words of #3581, written out so the test reads the screen, not the constants it checks.
         const val BOOK_UNREAD = "Lumio could not read your Address Book, so it could not check this address for a lookalike."
         const val BOOK_TICK = "I checked this address myself."
+        const val UNREADABLE =
+            "Lumio could not read the record of your earlier sends, so it could not check whether this send replaces one that is still pending."
         const val START = "start"
         const val SEND = "send"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)

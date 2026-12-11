@@ -1,13 +1,38 @@
 package app.lensly.ui.home
 
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import app.airvault.chains.algorand.algorandManifest
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.evmManifest
@@ -24,13 +49,16 @@ import app.lensly.core.wallet.BulkPolicy
 import app.lensly.core.wallet.formatAccounts
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.ChoiceDialogRow
-import app.lensly.ui.components.DetailTopBar
 import app.lensly.ui.components.InlineBanner
-import app.lensly.ui.components.LenslySegmentedControl
-import app.lensly.ui.components.NumberField
+import app.lensly.ui.components.LenslyScreen
+import app.lensly.ui.components.MAX_NUMBER_DIGITS
 import app.lensly.ui.components.PillButton
-import app.lensly.ui.theme.LenslySpacing
-import app.lensly.ui.wallet.WalletScaffold
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.LenslyPillShape
+import app.lensly.ui.theme.fullLine
+import app.lensly.ui.theme.lenslyClearPalette
 
 /**
  * The chain a Bulk Run makes accounts on, as the chain registry declares it (spec 2.1). [app] is the chain app's manifest: it names the app
@@ -78,94 +106,193 @@ fun BulkGenerateScreen(
     val canRun = !chain.needsSeed || bitcoinAllowed
     val scriptType = chain.scriptType
     val choosesNetwork = chain.app.networks.distinctBy { it.slip44 }.size > 1
-    WalletScaffold(
-        modifier = modifier,
-        topBar = { DetailTopBar(title = "Bulk Generate", onBack = { if (!running) onBack() }) },
-        footer = {
-            PillButton(
-                text = generateLabel(count),
-                onClick = onGenerate,
-                modifier = Modifier.fillMaxWidth(),
-                accent = true,
-                enabled = count != null && !running && canRun,
-            )
+    LenslyClearTheme {
+        val palette = lenslyClearPalette()
+        LenslyScreen(
+            title = "Bulk Generate",
+            modifier = modifier,
+            onBack = { if (!running) onBack() },
+            bottomAction = {
+                PillButton(
+                    text = generateLabel(count),
+                    onClick = onGenerate,
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = true,
+                    enabled = count != null && !running && canRun,
+                )
+            },
+        ) {
+            Text(text = subtitle(chain), style = ClearText.caption, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xs))
+            if (choosesNetwork) {
+                BulkNetworkControl(
+                    options = chain.app.networks,
+                    selected = chain.network,
+                    label = { network -> if (network.testnet) "Testnet" else "Mainnet" },
+                    onSelect = { network -> if (!running) onChain(chain.copy(network = network)) },
+                    modifier = Modifier.padding(top = ClearAirSpacing.xs),
+                )
+            }
+            if (scriptType != null && !bitcoinAllowed) {
+                InlineBanner(message = SINGLE_KEY_NO_BITCOIN, tone = BannerTone.Warning, modifier = Modifier.padding(top = ClearAirSpacing.sm))
+            }
+            if (scriptType != null) {
+                Box(modifier = Modifier.padding(top = ClearAirSpacing.xs)) {
+                    ChoiceDialogRow(
+                        label = "Script Type",
+                        value = scriptName(scriptType),
+                        options = BITCOIN_SCRIPT_TYPES,
+                        selected = scriptType,
+                        optionLabel = ::scriptName,
+                        onSelect = { chosen -> onChain(chain.copy(scriptType = chosen)) },
+                        description = "The address type every new account gets.",
+                        enabled = !running,
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)) {
+                CountField(
+                    text = digits,
+                    onText = { typed -> if (!running) onDigits(typed) },
+                    enabled = !running,
+                    error = refusal(check),
+                )
+                Text(
+                    text = "Up to ${cap.label} per run. Change the Bulk Cap in Settings.",
+                    style = ClearText.caption,
+                    color = palette.ink2,
+                    modifier = Modifier.padding(top = ClearAirSpacing.md),
+                )
+                if (count != null) {
+                    Text(
+                        text = if (scriptType != null) {
+                            bitcoinAddsLabel(scriptType, count)
+                        } else {
+                            addsLabel(autoNameBase, BulkPolicy.indexRange(existingAccounts, count))
+                        },
+                        style = ClearAirType.body.fullLine(),
+                        color = palette.ink,
+                        modifier = Modifier.padding(top = ClearAirSpacing.sm),
+                    )
+                }
+                if (running && count != null) {
+                    BulkProgress(derived = derived, count = count)
+                }
+                if (failure != null) {
+                    InlineBanner(message = failure, tone = BannerTone.Error, modifier = Modifier.padding(top = ClearAirSpacing.md))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The Count field as the approved frame draws it: the kit's text field, which takes the digits from the system number keyboard. The title is
+ * an eyebrow, the box is 52 dp high with a hairline edge, a 2 dp ink edge while it has focus and a 2 dp refusal-colour edge with an [error]
+ * under it, and the digits are followed by "accounts". Each edit that is digits only, and at most [MAX_NUMBER_DIGITS] of them, is passed to
+ * [onText]; any other edit is dropped. The field has 12 dp above it.
+ */
+@Composable
+private fun CountField(text: String, onText: (String) -> Unit, enabled: Boolean, error: String?) {
+    val palette = lenslyClearPalette()
+    var focused by remember { mutableStateOf(false) }
+    val edge = when {
+        error != null -> palette.rose
+        focused -> palette.ink
+        else -> palette.hairline
+    }
+    val shape = RoundedCornerShape(16.dp)
+    BasicTextField(
+        value = text,
+        onValueChange = { typed -> if (typed.length <= MAX_NUMBER_DIGITS && typed.all { it.isDigit() }) onText(typed) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = ClearAirSpacing.sm)
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { if (error != null) error(error) },
+        enabled = enabled,
+        singleLine = true,
+        textStyle = ClearAirType.rowTitle.copy(color = palette.ink).fullLine(),
+        cursorBrush = SolidColor(palette.sparkText),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        decorationBox = { field ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(text = "COUNT", style = ClearText.eyebrow, color = palette.ink2, modifier = Modifier.padding(bottom = 6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .alpha(if (enabled) 1f else DISABLED_FIELD_ALPHA)
+                        .border(if (focused || error != null) 2.dp else 1.dp, edge, shape)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
+                ) {
+                    Box(modifier = Modifier.weight(1f)) { field() }
+                    Text(text = "accounts", style = ClearText.small, color = palette.ink2)
+                }
+                if (error != null) {
+                    Text(text = error, style = ClearText.caption, color = palette.rose, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
+                }
+            }
         },
+    )
+}
+
+/** A field that cannot be edited is drawn at 40%, as the kit's text field is. */
+private const val DISABLED_FIELD_ALPHA = 0.4f
+
+/** The run's progress as the approved frame draws it: a 4 dp line in the hairline colour filled with ink, and its count under it. */
+@Composable
+private fun BulkProgress(derived: Int, count: Int) {
+    val palette = lenslyClearPalette()
+    val fraction = (derived.toFloat() / count).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .padding(top = ClearAirSpacing.md)
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(palette.hairline),
     ) {
-        Spacer(Modifier.height(LenslySpacing.lg))
-        Text(
-            text = subtitle(chain),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (choosesNetwork) {
-            Spacer(Modifier.height(LenslySpacing.sm))
-            LenslySegmentedControl(
-                options = chain.app.networks,
-                selected = chain.network,
-                label = { network -> if (network.testnet) "Testnet" else "Mainnet" },
-                onSelect = { network -> if (!running) onChain(chain.copy(network = network)) },
-            )
-        }
-        if (scriptType != null && !bitcoinAllowed) {
-            Spacer(Modifier.height(LenslySpacing.sm))
-            InlineBanner(message = SINGLE_KEY_NO_BITCOIN, tone = BannerTone.Warning)
-        }
-        if (scriptType != null) {
-            ChoiceDialogRow(
-                label = "Script Type",
-                value = scriptName(scriptType),
-                options = BITCOIN_SCRIPT_TYPES,
-                selected = scriptType,
-                optionLabel = ::scriptName,
-                onSelect = { chosen -> onChain(chain.copy(scriptType = chosen)) },
-                description = "The address type every new account gets.",
-                enabled = !running,
-            )
-        }
-        Spacer(Modifier.height(LenslySpacing.md))
-        NumberField(
-            title = "Count",
-            text = digits,
-            onText = { typed -> if (!running) onDigits(typed) },
-            suffix = "accounts",
-            enabled = !running,
-            error = refusal(check),
-        )
-        Text(
-            text = "Up to ${cap.label} per run. Change the Bulk Cap in Settings.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(LenslySpacing.md))
-        if (count != null) {
-            Text(
-                text = if (scriptType != null) {
-                    bitcoinAddsLabel(scriptType, count)
-                } else {
-                    addsLabel(autoNameBase, BulkPolicy.indexRange(existingAccounts, count))
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(LenslySpacing.sm))
-        }
-        if (failure != null) {
-            InlineBanner(message = failure, tone = BannerTone.Error)
-            Spacer(Modifier.height(LenslySpacing.sm))
-        }
-        if (running && count != null) {
-            LinearProgressIndicator(
-                progress = { derived.toFloat() / count },
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onSurface,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
-            Spacer(Modifier.height(LenslySpacing.xs))
-            Text(
-                text = "Deriving $derived of $count",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Box(modifier = Modifier.fillMaxWidth(fraction).height(4.dp).clip(RoundedCornerShape(2.dp)).background(palette.ink))
+    }
+    Text(
+        text = "Deriving $derived of $count",
+        style = ClearText.caption,
+        color = palette.ink2,
+        modifier = Modifier.padding(top = ClearAirSpacing.xs),
+    )
+}
+
+/**
+ * The Mainnet and Testnet control of a Bitcoin run as the approved frame draws it: the raised track across the page, 2 dp of padding, and
+ * segments of at least 44 dp that share it, the chosen one on the sheet colour.
+ */
+@Composable
+private fun <T> BulkNetworkControl(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val palette = lenslyClearPalette()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(LenslyPillShape)
+            .background(palette.raised)
+            .padding(2.dp)
+            .selectableGroup(),
+    ) {
+        options.forEach { option ->
+            val chosen = option == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(LenslyPillShape)
+                    .background(if (chosen) palette.sheet else Color.Transparent)
+                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
+                    .padding(horizontal = ClearAirSpacing.sm, vertical = ClearAirSpacing.xxs),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = label(option), style = ClearText.label, color = if (chosen) palette.ink else palette.ink2, maxLines = 1)
+            }
         }
     }
 }

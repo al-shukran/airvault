@@ -3,6 +3,7 @@ package app.lensly.ui.qr
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,13 +35,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.PillChip
+import app.lensly.ui.theme.ClearAirPalette
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.fullLine
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.delay
 
 private val CARD_CORNER = 24.dp
-
-/** The corner of the card under LenslyClearTheme, as the kit's QR card draws it. */
+/** The card corner of the 2026-12-11 Lensly look. */
 private val CLEAR_CARD_CORNER = 16.dp
 private val CARD_PADDING = 16.dp
 private val CARD_PAPER = Color.White
@@ -94,6 +98,7 @@ fun AnimatedQr(
         onDispose { view.keepScreenOn = wasOn }
     }
 
+    val clear = LocalLenslyClearPalette.current
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -102,7 +107,7 @@ fun AnimatedQr(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(if (LocalLenslyClearPalette.current != null) CLEAR_CARD_CORNER else CARD_CORNER))
+                .clip(RoundedCornerShape(if (clear != null) CLEAR_CARD_CORNER else CARD_CORNER))
                 .background(CARD_PAPER)
                 .padding(CARD_PADDING),
         ) {
@@ -130,9 +135,18 @@ fun AnimatedQr(
             }
         }
         if (frames.size > 1) {
-            Spacer(Modifier.height(12.dp))
-            PillChip(text = "Part ${index + 1} of ${frames.size}")
+            Spacer(Modifier.height(if (clear != null) 16.dp else 12.dp))
+            val label = "Part ${index + 1} of ${frames.size}"
+            if (clear != null) PartChip(label, clear) else PillChip(text = label)
         }
+    }
+}
+
+/** The part chip of the 2026-12-11 Lensly look: a hairline outline, 6 dp above and below and 12 dp at the sides, the label style in ink. */
+@Composable
+internal fun PartChip(text: String, palette: ClearAirPalette, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.border(1.dp, palette.hairline, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Text(text = text, style = ClearAirType.label.fullLine(), color = palette.ink)
     }
 }
 

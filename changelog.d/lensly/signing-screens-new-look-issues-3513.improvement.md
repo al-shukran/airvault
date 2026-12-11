@@ -1,0 +1,1 @@
+The scan, the signature code and the refusal page take the new look, with an ink Cancel on the scan, a part chip under the animated code, and flat rows on the refusal page; the words and the way each page works stay the same.

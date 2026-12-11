@@ -124,7 +124,7 @@ class RevokeAttemptTest {
         assertEquals(listOf(AttemptKind.SEND), store.attempts(pending.sendId).map { it.kind })
         assertTrue(store.attemptsOf(from).none { it.kind == AttemptKind.REVOKE })
         // A send at nonce 9 must not be told it can replace "a send you made" when only a revoke used it (#2764 review).
-        assertFalse(EvmSentNonces.holds(session, 1L, from, 9))
+        assertEquals(false, EvmSentNonces.holds(session, 1L, from, 9))
     }
 
     @Test

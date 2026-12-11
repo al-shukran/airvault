@@ -67,6 +67,8 @@ import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.camera.openAppSettings
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.fullLine
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -327,7 +329,7 @@ private fun DecodeFailedNotice(modifier: Modifier) {
         text = DECODE_FAILED_TEXT,
         modifier = modifier
             .padding(LenslySpacing.md)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(percent = 50))
+            .background(LocalLenslyClearPalette.current?.sheet ?: MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(percent = 50))
             .padding(horizontal = LenslySpacing.md, vertical = LenslySpacing.sm)
             .semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium,
@@ -347,6 +349,8 @@ fun ScanPermissionPrompt(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    // Under LenslyClearTheme the text is the body size, with 20 dp before the capsules and 8 dp between them.
+    val clear = LocalLenslyClearPalette.current != null
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -364,7 +368,7 @@ fun ScanPermissionPrompt(
         Text(
             text = if (refused) "Camera Is Off" else "Camera Access",
             modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
+            style = if (clear) MaterialTheme.typography.headlineSmall.fullLine() else MaterialTheme.typography.headlineSmall,
             color = colors.onSurface,
             textAlign = TextAlign.Center,
         )
@@ -375,11 +379,11 @@ fun ScanPermissionPrompt(
             } else {
                 "Lensly reads QR codes with the camera. Images never leave the phone."
             },
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (clear) MaterialTheme.typography.bodyLarge.fullLine() else MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(LenslySpacing.xl))
+        Spacer(Modifier.height(if (clear) 20.dp else LenslySpacing.xl))
         if (refused) {
             PillButton(
                 text = "Open Settings",
@@ -387,7 +391,7 @@ fun ScanPermissionPrompt(
                 accent = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(LenslySpacing.sm))
+            Spacer(Modifier.height(if (clear) 8.dp else LenslySpacing.sm))
             PillButton(text = "Allow Camera", onClick = onAllow, modifier = Modifier.fillMaxWidth())
         } else {
             PillButton(

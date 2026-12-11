@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.DotProgress
@@ -151,15 +152,16 @@ fun StepHeader(step: Int, count: Int) {
 /**
  * Progress through a flow with a known number of steps or pages: [count] short bars, the first [filled] of them lit.
  * TalkBack reads it as "[filled] of [count]". Under LenslyClearTheme the bars are 3 dp high and 6 dp apart, in ink and the hairline colour.
+ * [gap] replaces the space between bars (Show Secret's 24 word marks are 2 dp apart).
  */
 @Composable
-fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier) {
+fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier, gap: Dp? = null) {
     val clear = LocalLenslyClearPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .semantics { contentDescription = "$filled of $count" },
-        horizontalArrangement = Arrangement.spacedBy(if (clear != null) CLEAR_SEGMENT_GAP else SEGMENT_GAP),
+        horizontalArrangement = Arrangement.spacedBy(gap ?: if (clear != null) CLEAR_SEGMENT_GAP else SEGMENT_GAP),
     ) {
         repeat(count) { index ->
             Box(
