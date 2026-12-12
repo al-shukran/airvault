@@ -343,6 +343,17 @@ class RevokeFlowTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Revoke This USDC Approval?") }
     }
 
+    /** #3695: on the real revoke route, a code that is not part of Lensly's reply shows the line and Start Scan Again, which starts the scan again. */
+    @Test
+    fun aCodeThatIsNotPartOfTheReplyShowsStartScanAgain() {
+        showFlow(revoke(), AtomicInteger())
+        waitForShow()
+        compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", NotPartScan.REPLY))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        NotPartScan.assertStartScanAgain(compose)
+    }
+
     @Test
     fun aReplyThatSignsAnythingElseIsNeverSent() {
         val send = revoke()

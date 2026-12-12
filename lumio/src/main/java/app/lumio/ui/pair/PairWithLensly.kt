@@ -42,6 +42,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.scan.CameraDeniedNote
+import app.lumio.ui.scan.NotPartOfRequest
 import app.lumio.ui.scan.SegmentedViewfinder
 
 /** The Camera Denied words on Pair, which reads Lensly's code. */
@@ -89,8 +90,9 @@ sealed interface PairChrome {
  * The Pair with Lensly page (mock step 10, and K6 when the camera is refused): the two steps, the camera, what the scan says, and what Lumio reads,
  * with Where Is Pair on Lensly? at the foot. The first run and the manual pairing both show this page, so they cannot drift apart: only the [chrome]
  * around it differs. [progress] is how much of an animated code is in, and [status] says what the scan is doing. When [status] is a refusal ([alert]),
- * the camera's caption is empty and the refusal shows in full in a card under the camera, spoken when it appears (issue #2985). The camera is
- * [viewport], or the Camera Denied note when it is [denied], and then Open Settings joins the foot.
+ * the camera's caption is empty and the refusal shows in full in a card under the camera, spoken when it appears (issue #2985). With [onStartAgain],
+ * the scan read a code that is not part of the code being read: the caption stays, and the card says so above Start Scan Again (issue #3695). The camera
+ * is [viewport], or the Camera Denied note when it is [denied], and then Open Settings joins the foot.
  */
 @Composable
 fun PairWithLensly(
@@ -101,6 +103,7 @@ fun PairWithLensly(
     denied: Boolean,
     onOpenSettings: () -> Unit,
     alert: Boolean = false,
+    onStartAgain: (() -> Unit)? = null,
     viewport: @Composable (Modifier) -> Unit,
 ) {
     var help by remember { mutableStateOf(false) }
@@ -125,6 +128,10 @@ fun PairWithLensly(
             if (alert) {
                 Spacer(Modifier.height(12.dp))
                 RefusalCard(text = status)
+            }
+            onStartAgain?.let {
+                Spacer(Modifier.height(12.dp))
+                NotPartOfRequest(onStartAgain = it)
             }
             Spacer(Modifier.height(12.dp))
             Text(text = PAIR_PUBLIC_ONLY, style = PageSmall, color = LocalClearAirPalette.current.ink2)
@@ -164,7 +171,7 @@ fun PairWithLensly(
  * Option A draws it. The camera's one-line caption cuts a long refusal short, so a refusal never goes there.
  */
 @Composable
-private fun RefusalCard(text: String) {
+internal fun RefusalCard(text: String) {
     val palette = LocalClearAirPalette.current
     val shape = RoundedCornerShape(REFUSAL_CORNER)
     Row(

@@ -3,7 +3,9 @@ package app.lumio.ui.scan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,34 +42,50 @@ data class ReplyReading(val received: Int, val expected: Int)
 /**
  * The camera card of the reply scan, as the Send mock draws it: a dark card with the live camera, four paper corner brackets, the words that say how many
  * parts are read, and a bar with a segment per part that fills amber, with a tick, as each one is read. While the scanner cannot read, those words say so.
- * While the camera is refused, the Camera Denied note takes the card's place. [frameSource] is for tests, which pass their own frames.
+ * While the camera is refused, the Camera Denied note takes the card's place. With [onStartAgain], the scan read a code that is not part of the reply
+ * being read: under the card, 12 dp down, a card says so above Start Scan Again (issue #3695). The Camera Denied note shows neither, as no scan runs.
+ * [frameSource] is for tests, which pass their own frames.
  */
 @Composable
 fun ReplyScanCard(
     reading: ReplyReading?,
     onText: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onStartAgain: (() -> Unit)? = null,
     frameSource: FrameSource? = null,
 ) {
-    val palette = LocalClearAirPalette.current
     val camera = rememberCameraAccess(frameSource)
     val context = LocalContext.current
     val haptics = rememberLumioHaptics()
-    var unreadable by remember { mutableStateOf(false) }
     LaunchedEffect(reading?.received) {
         if (reading != null) haptics.tick()
     }
-    val frame = modifier.fillMaxWidth().height(CARD_HEIGHT)
     if (camera.refused && !camera.granted) {
-        CameraDeniedNote(onOpenSettings = { context.openAppSettings() }, modifier = frame)
+        CameraDeniedNote(onOpenSettings = { context.openAppSettings() }, modifier = modifier.fillMaxWidth().height(CARD_HEIGHT))
         return
     }
+    Column(modifier = modifier.fillMaxWidth()) {
+        CameraCard(reading = reading, onText = onText, granted = camera.granted, frameSource = frameSource)
+        onStartAgain?.let {
+            Spacer(Modifier.height(12.dp))
+            NotPartOfRequest(onStartAgain = it)
+        }
+    }
+}
+
+/** The dark card with the live camera, the brackets, the words that say how many parts are read, and the part bar. */
+@Composable
+private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted: Boolean, frameSource: FrameSource?) {
+    val palette = LocalClearAirPalette.current
+    var unreadable by remember { mutableStateOf(false) }
     Box(
-        modifier = frame
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(CARD_HEIGHT)
             .clip(RoundedCornerShape(CARD_CORNER))
             .drawBehind { drawCameraBackdrop() },
     ) {
-        if (camera.granted) QrScanner(onText = onText, modifier = Modifier.fillMaxSize(), frameSource = frameSource, viewfinder = false, onDecodeFailed = { unreadable = it })
+        if (granted) QrScanner(onText = onText, modifier = Modifier.fillMaxSize(), frameSource = frameSource, viewfinder = false, onDecodeFailed = { unreadable = it })
         Box(modifier = Modifier.fillMaxSize().drawBehind { drawCameraScrim(); drawCameraBrackets(palette.paper) })
         val caption = if (unreadable) DECODE_FAILED_TEXT else reading?.let { "Reading Lensly's reply · ${it.received} of ${it.expected}" }
         caption?.let {

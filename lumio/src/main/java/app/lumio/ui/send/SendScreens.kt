@@ -33,7 +33,8 @@ fun RecipientScanScreen(status: String, onText: (String) -> Unit, onCancel: () -
 /**
  * The camera scan of Lensly's reply (F6), the fourth step of the send. [reading] says how many parts are read, and [notice] says what the last scan did,
  * such as a code that could not be used, under the words that tell the owner what to do. Back returns to the code on Show to Lensly, and [leaveLabel] ends
- * the send. A cancel (#2805) passes its own [body], its [steps] with the [step] it is on, and "Go Back" as [leaveLabel].
+ * the send. A cancel (#2805) passes its own [body], its [steps] with the [step] it is on, and "Go Back" as [leaveLabel]. [onStartAgain] is set while
+ * the scan read a code that is not part of the reply being read: the camera card says so and offers Start Scan Again (issue #3695).
  */
 @Composable
 fun SignatureScanScreen(
@@ -48,6 +49,7 @@ fun SignatureScanScreen(
     step: Int = STEP_SEND - 1,
     steps: Int = SEND_STEPS,
     leaveLabel: String = "Cancel Send",
+    onStartAgain: (() -> Unit)? = null,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -68,7 +70,7 @@ fun SignatureScanScreen(
         },
     ) {
         SendStepper(current = step, steps = steps)
-        ReplyScanCard(reading = reading, onText = onText, modifier = Modifier.padding(top = 14.dp))
+        ReplyScanCard(reading = reading, onText = onText, modifier = Modifier.padding(top = 14.dp), onStartAgain = onStartAgain)
         Text(
             text = "Point at Lensly's Reply",
             style = ClearAirType.titleL,

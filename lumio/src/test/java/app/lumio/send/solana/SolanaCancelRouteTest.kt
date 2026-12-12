@@ -18,6 +18,8 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.CborRobolectricRunner
+import app.lumio.NotPartScan
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.solana.SOLANA_DEVNET
@@ -50,7 +52,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
@@ -60,7 +61,7 @@ import org.robolectric.annotation.Config
  * tap, stores it as the send's CANCEL attempt in the same nonce, and shows Your Cancel Is on Its Way. A reply that signs anything but the cancel is never
  * sent, and the network's refusal of a nonce that has moved says the send is no longer pending, with no Try Again.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(CborRobolectricRunner::class)
 @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
 class SolanaCancelRouteTest {
     @get:Rule
@@ -149,6 +150,14 @@ class SolanaCancelRouteTest {
         compose.onNodeWithText("Lensly shows: send 0 SOL back to this account (${addressLineText(send.senderAddress)}), nonce account", substring = true).assertExists()
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+    }
+
+    /** #3695: on the real Solana cancel route, a code that is not part of Lensly's reply shows the line and Start Scan Again, which starts the scan again. */
+    @Test
+    fun aCodeThatIsNotPartOfTheReplyShowsStartScanAgain() {
+        showFlow(cancelOfStoredSend(), AtomicInteger())
+        scanReply(NotPartScan.REPLY)
+        NotPartScan.assertStartScanAgain(compose)
     }
 
     @Test

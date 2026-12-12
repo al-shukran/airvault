@@ -44,6 +44,9 @@ class PairScreensScreenshotTest {
 
     private val frame = DpSize(360.dp, 740.dp)
 
+    /** The frames' 360 dp phone, at 130 % font. */
+    private val SMALL = DpSize(360.dp, 800.dp)
+
     @Test
     fun pairOnboarding() = compose.lumioSnapshot("pair_onboarding", frame = frame) { Page(PairChrome.Onboarding, camera = { SampleCode(it) }) }
 
@@ -82,6 +85,27 @@ class PairScreensScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun pairManualRefusedLight() = compose.lumioSnapshot("pair_manual_refused_light", frame = frame) { Page(manual("Pair with Lensly"), refusal = REFUSAL) }
+
+    /** A code that is not part of the code being read (#3695): the caption keeps the count, and a card says so above Start Scan Again. */
+    @Test
+    fun pairOnboardingNotPart() = compose.lumioSnapshot("pair_onboarding_not_part", frame = frame) { Page(PairChrome.Onboarding, notPart = true, camera = { SampleCode(it) }) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pairOnboardingNotPartLight() = compose.lumioSnapshot("pair_onboarding_not_part_light", frame = frame) {
+        Page(PairChrome.Onboarding, notPart = true, camera = { SampleCode(it) })
+    }
+
+    @Test
+    fun pairOnboardingNotPartLargeFont() = compose.lumioSnapshot("pair_onboarding_not_part_font_1_3", frame = SMALL, fontScale = 1.3f) {
+        Page(PairChrome.Onboarding, notPart = true, camera = { SampleCode(it) })
+    }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun pairOnboardingNotPartLargeFontLight() = compose.lumioSnapshot("pair_onboarding_not_part_font_1_3_light", frame = SMALL, fontScale = 1.3f) {
+        Page(PairChrome.Onboarding, notPart = true, camera = { SampleCode(it) })
+    }
 
     /** Camera Denied on a scan that reads any code, such as the address scan of Send. */
     @Test
@@ -123,7 +147,7 @@ class PairScreensScreenshotTest {
     private fun manual(title: String) = PairChrome.Page(title = title, onBack = {}, onLock = {})
 
     @Composable
-    private fun Page(chrome: PairChrome, denied: Boolean = false, refusal: String? = null, camera: @Composable (Modifier) -> Unit = {}) {
+    private fun Page(chrome: PairChrome, denied: Boolean = false, refusal: String? = null, notPart: Boolean = false, camera: @Composable (Modifier) -> Unit = {}) {
         // A refusal empties the bar, as the scan does when it refuses a code.
         PairWithLensly(
             chrome = chrome,
@@ -133,6 +157,7 @@ class PairScreensScreenshotTest {
             denied = denied,
             onOpenSettings = {},
             alert = refusal != null,
+            onStartAgain = if (notPart) ({}) else null,
             viewport = camera,
         )
     }
