@@ -87,12 +87,14 @@ object AlgorandReplace {
             noteAddress = if (review && alone) baseRecipient else null,
             attempts = attemptRows,
             slotLabel = SAME_LEASE,
+            baseUnits = if (review) plan.baseUnits else null,
         )
     }
 
     /**
      * What a replacement's pages show of its plan: its [recipient], its [amount] in base units of the coin [symbol] with [decimals] (an asset's ID as
-     * [assetId], or null for ALGO), its [fee] in microAlgos, and the lease and valid rounds it holds ([slot]).
+     * [assetId], or null for ALGO), its [fee] in microAlgos, the lease and valid rounds it holds ([slot]), and the review's Base Units row
+     * ([baseUnits], null when the review shows none: `AlgorandAssets.baseUnitsText`, #3780).
      */
     class Replacement(
         val recipient: String,
@@ -102,5 +104,6 @@ object AlgorandReplace {
         val assetId: String?,
         val fee: BigInteger,
         val slot: AttemptSlot.Algorand,
+        val baseUnits: String? = null,
     )
 }

@@ -102,12 +102,13 @@ object AlgorandAssets {
 
     /**
      * Refuses a send of [asset] on [network] whose decimals Lumio cannot confirm (#3774): [read], the asset's params read again at review, must give the
-     * decimals the form used, and so must the verified list for an asset it holds. A wrong scale would sign other base units than the form shows.
+     * decimals the form used, and so must the verified list for an asset it holds, and [stored], the decimals a pending send of the same asset was
+     * planned with when this send takes its lease (#3780). A wrong scale would sign other base units than the form shows.
      */
-    fun confirmDecimals(asset: AlgorandAsset, network: NetworkId, read: AsaInfo) {
+    fun confirmDecimals(asset: AlgorandAsset, network: NetworkId, read: AsaInfo, stored: Int? = null) {
         val assetId = asset.assetId ?: return
         val verified = verifiedDecimals(network, assetId)
-        require(read.decimals == asset.decimals && (verified == null || verified == asset.decimals)) {
+        require(read.decimals == asset.decimals && (verified == null || verified == asset.decimals) && (stored == null || stored == asset.decimals)) {
             "Lumio could not confirm the decimal places of ${asset.symbol}. Open Send again."
         }
     }

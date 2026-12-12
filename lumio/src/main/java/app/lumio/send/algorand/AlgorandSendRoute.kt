@@ -1178,6 +1178,7 @@ internal fun algorandReplacementOf(plan: AlgorandSendPlan, shown: AlgorandAsset)
     assetId = (plan as? AsaSendPlan)?.assetId?.toString(),
     fee = plan.fee,
     slot = AlgorandSend.attemptSlot(plan),
+    baseUnits = AlgorandAssets.baseUnitsText(plan),
 )
 
 /**
@@ -1496,8 +1497,13 @@ internal suspend fun reviewPlan(
     replacing: List<SendAttempt>? = null,
 ): AlgorandReviewRead {
     val key = AlgorandSend.recipientKey(recipient)
-    // The decimals that scale the amount are read again, so a wrong or changed answer refuses the send rather than signing other base units (#3774).
-    if (asset.assetId != null && asset.held != null) AlgorandAssets.confirmDecimals(asset, network, ChainHoldings.info(scheduler, network, asset.assetId, fresh = true))
+    // The decimals that scale the amount are read again, so a wrong or changed answer refuses the send rather than signing other base units (#3774). A
+    // send in a pending send's lease also keeps the decimals that send of the same asset was planned with: Replace Send fills its amount with them (#3780).
+    val stored = replacing?.let { attempts -> runCatching { attempts[AlgorandReplace.baseOf(attempts)].asset }.getOrNull() }
+        ?.takeIf { asset.assetId != null && it.contract == asset.assetId.toString() }?.decimals
+    if (asset.assetId != null && asset.held != null) {
+        AlgorandAssets.confirmDecimals(asset, network, ChainHoldings.info(scheduler, network, asset.assetId, fresh = true), stored)
+    }
     val units = AlgorandAssets.units(amount, asset.decimals, asset.symbol)
     val funds = AlgorandSend.funds(scheduler, network, address)
     var slot: Map<Int, AlgorandSlot.AttemptLanding>? = null

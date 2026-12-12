@@ -56,6 +56,30 @@ class ReplaceReviewTickTest {
         compose.onNodeWithText(EvmReplace.SHOW).assertIsEnabled()
     }
 
+    /** #3780: a replacement whose view carries base units shows them in a Base Units row under the amount. */
+    @Test
+    fun theBaseUnitsRowShowsWhenTheViewCarriesThem() {
+        compose.setContent {
+            ClearAirTheme {
+                ReplaceReviewPage(
+                    view = ReplaceFrames.rreviewEth().copy(baseUnits = "1500000 base units"),
+                    heading = AnnotatedString("Replace Your Send with 1.5 TKN to Lena Park?"),
+                    warnings = emptyList(),
+                    confirms = emptyList(),
+                    canShow = true,
+                    onShow = {},
+                    onExplorer = {},
+                    backLabel = "",
+                    offline = null,
+                    onBack = {},
+                    onLock = {},
+                )
+            }
+        }
+        compose.onNodeWithText(EvmReplace.BASE_UNITS).assertExists()
+        compose.onNodeWithText("1500000 base units").assertExists()
+    }
+
     private companion object {
         const val TICK = "I checked this."
     }
