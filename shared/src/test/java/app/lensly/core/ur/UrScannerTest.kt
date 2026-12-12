@@ -202,6 +202,23 @@ class UrScannerTest {
     }
 
     @Test
+    fun aFrameTheDecoderRefusesIsReportedWhenItTakesTheScanPastItsBudget() {
+        // Lumio's scans read a false receive as a code that is not part of the scan, so the frame that runs the budget out is
+        // reported as the refusal even when the decoder refuses that frame.
+        var now = 0L
+        val scanner = UrScanner { now += 5_000_000_000L; now }
+        val frames = firstDeclaredFrames(framesOf(UR("bytes", ByteArray(640) { it.toByte() }), maxFragment = 10))
+        val foreign = firstDeclaredFrames(framesOf(UR("bytes", ByteArray(640) { (it + 1).toByte() }), maxFragment = 10))[2]
+        assertFalse(UrScanner().apply { assertTrue(receive(frames[0])) }.receive(foreign), "the decoder refuses the other code's frame")
+        assertTrue(scanner.receive(frames[0]))
+        assertTrue(scanner.receive(frames[1]))
+        assertFalse(scanner.failed)
+        assertTrue(scanner.receive(foreign), "the refused frame that passes the budget is reported")
+        assertTrue(scanner.failed)
+        assertNull(scanner.result())
+    }
+
+    @Test
     fun theLargestLegitimateAnimatedUrStillDecodesWithinTheBudget() {
         // The most parts a UR may declare, of 69 bytes each, is the largest legitimate animation: MAX_UR_PARTS parts.
         // The CBOR header of a byte string takes a few bytes, so the payload is 16 bytes short of the full size.

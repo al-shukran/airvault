@@ -364,7 +364,8 @@ internal fun SolanaCancelFlow(
     fun onSignatureText(scanning: SolanaCancelStep.Scanning, text: String) {
         if (scanBusy) return
         val owner = scan
-        scanPump.submit(text, isCurrent = { scan === owner }, decode = { owner.onText(it) }) { result ->
+        // A step applies only while this scan page and this scan still show: Back or Cancel during a decode drops it (#3751).
+        scanPump.submit(text, isCurrent = { scan === owner && step === scanning }, decode = { owner.onText(it) }) { result ->
             // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
             if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
             when (result) {
