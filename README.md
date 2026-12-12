@@ -19,6 +19,8 @@ AirVault keeps your private keys on a spare Android phone that never goes online
 > **AirVault has no token and will never ask for your recovery phrase.**
 > Read the [full scam warning](#scam-warning) before you act on any message about AirVault.
 
+<img src="docs/brand/readme-signing-round-trip.gif" alt="How AirVault signs a transaction: Lumio, on your everyday phone, shows a QR code. Lensly, on a phone that never goes online, scans it, and you check and sign there. Lensly shows the signature as a QR code, and Lumio scans and broadcasts it." width="640">
+
 ## Why AirVault
 
 - **Your keys never touch the internet.** Lensly requests no network permission, and the release build fails if its APK requests one.
