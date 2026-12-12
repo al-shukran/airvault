@@ -247,12 +247,12 @@ on an emulator; `perf` on the self-hosted reference device (`[self-hosted, andro
 judges that phone.
 
 ```bash
-scripts/ci/run-extended.sh security   # lintDebug + dependencyCheckAnalyze, then check-manifest.sh
+scripts/ci/run-extended.sh security   # lintDebug + both dependencyCheckAnalyze, then check-manifest.sh
 CI=true scripts/ci/run-extended.sh e2e
 ```
 
-`security` is the on-demand trigger for guideline 2.7's "Lint (security) and OWASP" row: `:app:lintDebug` and
-`:app:dependencyCheckAnalyze` in one Gradle call, then `check-manifest.sh`; the first failure stops the run. Expect 10 to 15
+`security` is the on-demand trigger for guideline 2.7's "Lint (security) and OWASP" row: `:app:lintDebug`, `:app:dependencyCheckAnalyze` and `:lumio:dependencyCheckAnalyze` in one Gradle call (`--continue --no-parallel`,
+so one failing scan does not hide the other), then `check-manifest.sh`, which runs only when Gradle passes. Expect 10 to 15
 minutes, mostly the OWASP scan. `NVD_API_KEY` is optional: without it the NVD API is rate-limited, so the scan is slower but still runs.
 
 `fuzz` is real fuzzing, not a replay: it calls `fuzz-nightly.sh --seconds 60`, so each of the five targets fuzzes for 60 seconds.

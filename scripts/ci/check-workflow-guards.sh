@@ -675,7 +675,26 @@ for message in errors:
 sys.exit(1 if errors else 0)
 PY
 
+# (e) The CVE scan covers :lumio. nightly.yml and the local security gate (run-extended.sh security) each make one Gradle call of
+# dependencyCheckAnalyze that names :app and :lumio with --continue (one failing scan does not hide the other) and --no-parallel (the
+# two analyses share one NVD database and run one after the other). lumio/build.gradle.kts applies the plugin, so the :lumio task exists (#3681).
+check_owasp_call() {
+    local file=$1 calls count flag
+    calls=$(grep -E '\./gradlew .*dependencyCheckAnalyze' "$file" || true)
+    count=$(grep -c . <<<"$calls" || true)
+    if [ "$count" -ne 1 ]; then
+        fail "$file must have exactly one Gradle call of dependencyCheckAnalyze, found $count"
+        return
+    fi
+    for flag in --continue --no-parallel ' :app:dependencyCheckAnalyze' ' :lumio:dependencyCheckAnalyze'; do
+        case "$calls" in *"$flag"*) ;; *) fail "$file: its OWASP Gradle call lacks '$flag'" ;; esac
+    done
+}
+check_owasp_call "$workflows/nightly.yml"
+check_owasp_call scripts/ci/run-extended.sh
+grep -q 'id("org.owasp.dependencycheck")' lumio/build.gradle.kts || fail "lumio/build.gradle.kts does not apply org.owasp.dependencycheck, so :lumio:dependencyCheckAnalyze does not exist"
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job and the reproducible native build flags"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the reproducible native build flags and the OWASP scan of :app and :lumio"

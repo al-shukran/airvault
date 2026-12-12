@@ -251,11 +251,12 @@ jobs:
           done
           exit 1
 
-      # Step 2, the analysis. It always runs with autoUpdate off (-PowaspAutoUpdate=false, app/build.gradle.kts), so it
+      # Step 2, the analysis. It always runs with autoUpdate off (-PowaspAutoUpdate=false, app/build.gradle.kts and lumio/build.gradle.kts), so it
       # makes no NVD call and reads the local database. When step 1 did not succeed, it evaluates CVEs against the
       # restored cache, and the CVSS 7.0 gate still applies. With no cached database there is nothing to evaluate
       # against, so the step fails with a clear message. failOnError keeps its default (true): an analysis error
-      # still fails the job.
+      # still fails the job. Both modules are analysed in this one call: --continue keeps a failing :app scan from hiding the
+      # :lumio scan, and --no-parallel runs the two one after the other on the shared NVD database (#3681).
       - name: OWASP dependency check
         if: ${{ !cancelled() }}
         env:
@@ -269,7 +270,7 @@ jobs:
             fi
             echo "::warning::OWASP: the NVD update did not succeed ($UPDATE_OUTCOME); evaluating CVEs against the cached database."
           fi
-          ./gradlew :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze -PowaspAutoUpdate=false
+          ./gradlew --no-parallel --continue :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze -PowaspAutoUpdate=false
 
   # Records the Roborazzi goldens on the Linux runner (record-goldens.yml does the same by hand). A pixel change does not fail
   # the run: a changed golden goes to the goldens-refresh pull request, which a coordinator reviews and merges. A test that

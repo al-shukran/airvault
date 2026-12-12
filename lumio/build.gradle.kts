@@ -18,7 +18,7 @@ val gitCommitCount = providers.exec {
 // navigation and Home. It holds no key material. The network permission is its own: check-manifest.sh holds its manifest to an allow-list.
 android {
     namespace = "app.lumio"
-    // okhttp-android 5.5.1 needs API 37, and Compose 1.13 needs API 37.1. targetSdk stays 36.
+    // okhttp 5.5.1 needs API 37, and Compose 1.13 needs API 37.1. targetSdk stays 36.
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
