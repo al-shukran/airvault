@@ -78,10 +78,13 @@ object ChainHoldings {
 
     private val paramsCache = ConcurrentHashMap<String, AsaInfo>()
 
-    /** The params of [assetId] on [network]. A read is kept for the life of the process, since an asset's decimals and unit name do not change. */
-    suspend fun info(scheduler: Scheduler, network: NetworkId, assetId: ULong): AsaInfo {
+    /**
+     * The params of [assetId] on [network]. A read is kept for the life of the process, since an asset's decimals and unit name do not change. With
+     * [fresh], the network is read even when a read is kept, and the new read is kept: a send confirms the decimals at review (#3774).
+     */
+    suspend fun info(scheduler: Scheduler, network: NetworkId, assetId: ULong, fresh: Boolean = false): AsaInfo {
         val key = "${network.chain}/$assetId"
-        paramsCache[key]?.let { return it }
+        if (!fresh) paramsCache[key]?.let { return it }
         return scheduler.run(AsaAssetInfo(network, assetId), Priority.FOREGROUND).also { paramsCache[key] = it }
     }
 

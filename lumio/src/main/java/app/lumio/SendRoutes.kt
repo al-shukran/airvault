@@ -259,6 +259,8 @@ internal fun SendRoute(
     replaceSendId: String? = null,
     // Where Lensly's reply is checked and the stored attempts are read; a test holds it to leave the scan while the check runs.
     replyCheck: CoroutineContext = Dispatchers.IO,
+    // Where the request ID of a send is made; a test holds it to answer the request that the route names.
+    newRequestId: () -> ByteArray = { ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) } },
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -415,7 +417,7 @@ internal fun SendRoute(
     }
 
     fun confirm(send: PreparedSend) {
-        val requestId = ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) }
+        val requestId = newRequestId()
         // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before.
         val suggested = fee.suggested ?: send
         val cancel = EvmCancel.presigned(send, EvmFee(suggested.maxFeePerGas, suggested.maxPriorityFeePerGas), ready.wallet.signsCancel)
@@ -857,6 +859,7 @@ internal fun SendRoute(
         is SendStep.Declined -> SendDeclinedPage(
             amount = amountText(now.send),
             fromName = fromName,
+            fromAddress = now.send.from,
             backLabel = backLabel,
             onBack = { navController.popBackStack() },
             onLock = onLock,
@@ -872,6 +875,7 @@ internal fun SendRoute(
             network = now.send.chain.name,
             timing = EVM_SENT_TIMING,
             fromName = fromName,
+            fromAddress = now.send.from,
             arrival = app.arrivalsOf(session)?.let { arrivals ->
                 ArrivalWatch(
                     arrivals = arrivals,

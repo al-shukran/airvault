@@ -67,6 +67,26 @@ class AlgorandReplaceTest {
         )
     }
 
+    /** #3780: the review of a replacement carries the Base Units row its plan gives; the edit page shows none. */
+    @Test
+    fun theReviewOfAReplacementCarriesItsBaseUnits() {
+        val base = replacement()
+        val withUnits = AlgorandReplace.Replacement(
+            recipient = base.recipient,
+            amount = base.amount,
+            symbol = base.symbol,
+            decimals = base.decimals,
+            assetId = base.assetId,
+            fee = base.fee,
+            slot = base.slot,
+            baseUnits = "18000000000 base units",
+        )
+        val attempts = listOf(send())
+        assertEquals("18000000000 base units", AlgorandReplace.viewOf(attempts, withUnits, "Algorand Mainnet", review = true, null, null, emptyList()).baseUnits)
+        assertNull(AlgorandReplace.viewOf(attempts, withUnits, "Algorand Mainnet", review = false, null, null, emptyList()).baseUnits)
+        assertNull(AlgorandPendingFrames.rreviewAlgo().baseUnits)
+    }
+
     /** The page never calls a send with a new lease, or with other rounds, the same lease. */
     @Test
     fun aReplacementOutsideTheSendsLeaseOrRoundsIsRefused() {

@@ -378,7 +378,8 @@ object BtcSend {
         // do at send time: a send that another send or another wallet has just paid change to must not pay change there again.
         val usedChange = change.used.map { it.index }.toSet()
         val fresh = statsOf(cached = false)
-        val nextChangeIndex = generateSequence(0) { it + 1 }.first { it !in usedChange && !fresh(account.changeAddress(it)).used }
+        // The search stops at the same limit as the walks: a server that answers used for every change address fails the send here.
+        val nextChangeIndex = (0..BtcUsed.MAX_INDEX).firstOrNull { it !in usedChange && !fresh(account.changeAddress(it)).used } ?: throw pastLimit()
         return BtcSpendable(coins, nextChangeIndex, heldByPendingSend = held.isNotEmpty(), pendingCoins = pendingCoins, states = states)
     }
 
