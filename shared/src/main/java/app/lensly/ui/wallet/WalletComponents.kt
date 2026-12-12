@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.pressFeedback
@@ -257,7 +258,9 @@ val ClearHashStyle: TextStyle = ClearAirType.rowValue.copy(fontWeight = FontWeig
 fun HashLines(hex: String, modifier: Modifier = Modifier) {
     val clear = LocalLenslyClearPalette.current != null
     Column(modifier = modifier, verticalArrangement = if (clear) Arrangement.spacedBy(4.dp) else Arrangement.Top) {
-        for (line in formatHexLines(hex)) {
+        // At large text the approved frames show two groups to a line, so a full hash still fits the page.
+        val perLine = if (clear && LocalDensity.current.fontScale >= 1.5f) 2 else 4
+        for (line in formatHexLines(hex, perLine)) {
             Text(
                 text = line,
                 style = if (clear) ClearHashStyle else MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),

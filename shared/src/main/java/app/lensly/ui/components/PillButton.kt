@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,9 @@ import app.lensly.ui.theme.LocalUppercaseLabels
 
 /** The busy look of the approved frames: the capsule's own colours at 40%. */
 private const val BUSY_ALPHA = 0.4f
+
+/** From this font scale a capsule keeps only 8 dp at its sides, so a long label (Previous, Remove) wraps at its spaces and never inside a word. */
+private const val LARGE_TEXT_SCALE = 1.5f
 
 /**
  * Fully rounded text button on the surface-high fill, or the accent when [accent] is true. Its label is `onPrimary` on the accent fill,
@@ -96,7 +100,7 @@ private fun Capsule(text: String, onClick: () -> Unit, modifier: Modifier, enabl
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = if (clear != null) 24.dp else 28.dp, vertical = if (clear != null) 4.dp else 0.dp),
+            .padding(horizontal = if (clear != null) (if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) 8.dp else 24.dp) else 28.dp, vertical = if (clear != null) 4.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
