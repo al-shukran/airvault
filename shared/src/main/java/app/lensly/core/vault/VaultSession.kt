@@ -250,6 +250,9 @@ class WalletPad(
     private val random = SecureRandom()
     private val file = File(layout.root, WALLET_PAD_FILE_NAME)
 
+    /** This vault's key, to tell a listed slot that still holds one of its wallets (see [ownsSlot]). Zeroed by [close]. */
+    private val ownerKey: ByteArray = vaultKey.copyOf()
+
     /** This vault's key for its section. It is derived from the vault key, so the other vault's key cannot open it. */
     private val padKey: ByteArray = labelledHmac(vaultKey, "lensly.vault.wallet-pad")
 
@@ -258,21 +261,27 @@ class WalletPad(
     /** Zeroes the pad key. After this the section reads as no unused slot, which is safe. */
     fun close() {
         Arrays.fill(padKey, 0)
+        Arrays.fill(ownerKey, 0)
     }
 
     /**
      * Pads the store to its size for the wallets it holds, and gives every unused slot of this vault the wallet folder shape. Best
-     * effort, so an unlock still opens.
+     * effort, so an unlock still opens. A listed folder whose key file this vault's key still opens holds a live wallet, which a lost
+     * write left on the list: it is kept as it is and leaves the list (#3668). A Keystore failure while checking stops the pass and
+     * leaves the folder alone.
      */
-    fun ensure() {
+    fun ensure(): Unit = locked {
         try {
             val free = freeSlots()
             val used = folderDirs().size - free.size
             padTo(roundUp(maxOf(WALLET_SLOT_STEP, used)))
+            val live = mutableSetOf<String>()
             for (id in freeSlots()) {
                 val dir = layout.walletDir(id)
-                if (!WalletFolder.isUnused(dir)) WalletFolder.makeUnused(dir, keys)
+                if (WalletFolder.isUnused(dir)) continue
+                if (ownsSlot(id)) live += id else WalletFolder.makeUnused(dir, keys)
             }
+            if (live.isNotEmpty()) write(freeSlots() - live)
         } catch (e: VaultException) {
             // A pad that cannot be written leaves the wallets alone. The next unlock tries again.
         } catch (e: IOException) {
@@ -284,19 +293,36 @@ class WalletPad(
         }
     }
 
-    /** Takes one unused slot and returns its id, for a new wallet to write into. Grows the store first if none is free. */
-    fun take(): String? {
-        var free = freeSlots()
-        if (free.isEmpty()) {
-            val used = folderDirs().size
-            padTo(roundUp(maxOf(WALLET_SLOT_STEP, used + 1)))
-            free = freeSlots()
+    /**
+     * Takes one unused slot and returns its id, for a new wallet to write into. Grows the store first if none is free. A listed slot that
+     * this vault's key still opens holds a live wallet, which a lost write left on the list: it is not taken, and it leaves the list
+     * (#3668).
+     *
+     * @throws VaultException if the Keystore fails while a slot is checked, so no slot that may hold a wallet is taken.
+     */
+    fun take(): String? = locked {
+        val live = mutableSetOf<String>()
+        var id = firstNotOwned(freeSlots(), live)
+        if (id == null) {
+            padTo(roundUp(maxOf(WALLET_SLOT_STEP, folderDirs().size + 1)))
+            id = firstNotOwned(freeSlots() - live, live)
         }
-        val id = free.minOrNull() ?: return null
         // The slot stops being free before it is written, so a crash cannot make a real wallet look unused.
-        write(free - id)
-        return id
+        write(freeSlots() - live - setOfNotNull(id))
+        id
     }
+
+    /** The first of [free], in id order, that this vault's key does not open. Each one it opens is added to [live]. */
+    private fun firstNotOwned(free: Set<String>, live: MutableSet<String>): String? {
+        for (id in free.sorted()) {
+            if (!ownsSlot(id)) return id
+            live += id
+        }
+        return null
+    }
+
+    /** True when the key file of slot [id] opens under this vault's key, so the folder holds one of its wallets. */
+    private fun ownsSlot(id: String): Boolean = ownsWallet(keys, layout, ownerKey, id)
 
     /**
      * Turns the wallet folders [ids] into unused slots. Each folder's key goes first and its files are overwritten with random bytes of the
@@ -304,7 +330,7 @@ class WalletPad(
      * fails stops none of the others; the folders that became unused are listed as free, and the first failure is rethrown after (#2956). A
      * folder that failed is not listed, so the next cleanup releases it again.
      */
-    fun release(ids: Collection<String>): Boolean {
+    fun release(ids: Collection<String>): Boolean = locked {
         if (ids.isEmpty()) return true
         // A slot that is listed as free is retired too: a folder a wallet was written into stays a wallet's until it is overwritten.
         val dirs = folderDirs()
@@ -326,7 +352,7 @@ class WalletPad(
      * Decoy Vault starts with slots of its own and the store does not grow for it. The slots leave this section first, so a crash
      * cannot leave one in both lists.
      */
-    fun lend(other: WalletPad, count: Int) {
+    fun lend(other: WalletPad, count: Int): Unit = locked {
         val free = freeSlots()
         val given = free.sorted().take(count).toSet()
         if (given.isEmpty()) return
@@ -334,12 +360,12 @@ class WalletPad(
         other.receive(given)
     }
 
-    private fun receive(ids: Set<String>) {
+    private fun receive(ids: Set<String>) = locked {
         write(freeSlots() + ids)
     }
 
     /** Makes the store hold [target] folders, adding unused ones to this vault's list. */
-    fun padTo(target: Int) {
+    fun padTo(target: Int): Unit = locked {
         val dirs = folderDirs()
         if (dirs.size >= target) return
         val free = freeSlots()
@@ -356,7 +382,7 @@ class WalletPad(
      * Readies a taken slot for a new wallet. [release] already made an unused slot random bytes of the folder shape, so only a slot
      * that is not in that shape is made so again. No record of its last wallet can be read through the new one.
      */
-    fun clearForWallet(id: String) {
+    fun clearForWallet(id: String): Unit = locked {
         val dir = layout.walletDir(id)
         if (!WalletFolder.isUnused(dir)) WalletFolder.makeUnused(dir, keys)
     }
@@ -399,7 +425,7 @@ class WalletPad(
      * Seals [free] as this vault's unused-slot list and writes the file with the other section kept byte for byte. The file has a
      * fixed size, so a write never changes what the storage shows about the store.
      */
-    internal fun write(free: Set<String>) {
+    internal fun write(free: Set<String>): Unit = locked {
         val dirs = folderDirs().map { it.name }.toSet()
         val ids = free.filter { it in dirs }.sorted().take(PAD_CAPACITY)
         val plain = ByteArray(PAD_PLAIN_BYTES)
@@ -416,10 +442,26 @@ class WalletPad(
             val theirs = 1 - section
             val other = readFile()?.copyOfRange(theirs * PAD_SECTION_BYTES, (theirs + 1) * PAD_SECTION_BYTES)
                 ?: ByteArray(PAD_SECTION_BYTES).also { random.nextBytes(it) }
+            writeHookForTesting?.invoke()
             writeAtomically(file, if (section == 0) mine + other else other + mine)
         } finally {
             plain.fill(0)
         }
+    }
+
+    private inline fun <T> locked(block: () -> T): T = synchronized(LOCK, block)
+
+    companion object {
+        /**
+         * Held by every change of the pad file, on both sides. A write reads the other section and writes the whole file, and a take or
+         * release reads this section and writes it back, so a change that ran beside another could drop it (#3668). It guards only the pad
+         * file and the wallet folders it changes, so no other lock is taken inside it.
+         */
+        private val LOCK = Any()
+
+        /** Test hook: called inside [write], after the other section is read and before the file is written. */
+        @Volatile
+        internal var writeHookForTesting: (() -> Unit)? = null
     }
 }
 
@@ -527,6 +569,7 @@ class VaultSession constructor(
             writeAtomically(layout.walletRecordFile(walletId, name), WalletFolder.seal(walletKey, walletId, name, bytes))
         } finally {
             Arrays.fill(walletKey, 0)
+            WalletFolder.clearTimes(layout.walletDir(walletId))
         }
     }
 
@@ -628,6 +671,8 @@ class VaultSession constructor(
         } catch (e: Throwable) {
             restore(before, e)
             throw e
+        } finally {
+            WalletFolder.clearTimes(layout.walletDir(walletId))
         }
     }
 

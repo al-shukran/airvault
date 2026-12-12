@@ -52,6 +52,18 @@ fun writeAtomically(target: File, bytes: ByteArray) {
     commitTemp(writeTemp(target, bytes), target)
 }
 
+/**
+ * Replaces [target] with [bytes] as [writeAtomically] does, and overwrites the old file in place (best effort, see [overwriteBestEffort])
+ * after the new bytes are synced and before the rename, so the old bytes do not stay in freed storage (#3669). For a file whose old bytes
+ * still open under a key that stays, such as a sealed Vault Key. A stop between the overwrite and the rename leaves [target] as random
+ * bytes, so only a file that may be lost that way uses it. Used by :vault.
+ */
+fun replaceOverwritingOld(target: File, bytes: ByteArray) {
+    val temp = writeTemp(target, bytes)
+    overwriteBestEffort(target)
+    commitTemp(temp, target)
+}
+
 /** Syncs [dir] itself, so a file created or renamed in it is still there after a power cut. Used by :vault. */
 fun syncDirectory(dir: File) {
     FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }

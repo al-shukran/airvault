@@ -1,6 +1,8 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -118,6 +120,109 @@ class WalletPadTest {
         // The slot keeps the wallet's file names and sizes, filled with random bytes.
         assertEquals(shapeBefore, fileSet(layout.walletDir(wallet)))
         real.close()
+    }
+
+    // #3668: a live wallet that a lost pad write left on the free list.
+
+    /** Lists [wallet] alone as free in the pad of [session], as a take that a lost write dropped leaves it. */
+    private fun listAsFree(session: VaultSession, wallet: String) {
+        val pad = WalletPad(layout, keys, session.copyOfVaultKey(), session.side)
+        pad.write(setOf(wallet))
+        assertEquals(setOf(wallet), pad.freeSlots())
+        pad.close()
+    }
+
+    @Test
+    fun aLiveWalletLeftOnTheFreeListIsNotTakenByTheNextWallet() {
+        create()
+        val real = unlock()
+        val wallet = real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        listAsFree(real, wallet)
+
+        val next = real.createWallet()
+
+        assertNotEquals(wallet, next)
+        assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
+        val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
+        assertFalse(wallet in pad.freeSlots(), "the live wallet leaves the free list")
+        pad.close()
+        real.close()
+    }
+
+    @Test
+    fun ensureKeepsALiveWalletLeftOnTheFreeListAndTakesItOffTheList() {
+        create()
+        val real = unlock()
+        val wallet = real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        listAsFree(real, wallet)
+        // A folder out of the unused shape is the one ensure() would make unused.
+        File(layout.walletDir(wallet), WalletFolder.fileNameOf(WalletFolder.BITCOIN)).delete()
+
+        val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
+        pad.ensure()
+
+        assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
+        assertFalse(wallet in pad.freeSlots(), "the live wallet leaves the free list")
+        pad.close()
+        real.close()
+    }
+
+    @Test
+    fun padWritesOfTheTwoSidesShareOneLockSoNeitherDropsTheOther() {
+        create()
+        val real = unlock()
+        val key = real.copyOfVaultKey()
+        real.close()
+        val ids = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.sorted()
+        val mine = WalletPad(layout, keys, key, 0)
+        val theirs = WalletPad(layout, keys, ByteArray(key.size) { 9 }, 1)
+        val main = Thread.currentThread()
+        val started = AtomicBoolean(false)
+        var other: Thread? = null
+        // The other side writes while this side is between reading the other section and writing the file.
+        WalletPad.writeHookForTesting = {
+            if (Thread.currentThread() === main && started.compareAndSet(false, true)) {
+                other = thread { theirs.write(setOf(ids[1])) }.also { it.join(500) }
+            }
+        }
+        try {
+            mine.write(setOf(ids[0]))
+        } finally {
+            WalletPad.writeHookForTesting = null
+        }
+        other!!.join(10_000)
+
+        assertEquals(setOf(ids[0]), mine.freeSlots())
+        assertEquals(setOf(ids[1]), theirs.freeSlots(), "the other side's write is kept")
+        mine.close()
+        theirs.close()
+    }
+
+    // #3682: the times of the wallet folders.
+
+    @Test
+    fun everyFileOfEveryWalletFolderHasModificationTimeZeroAfterWritesAndReleases() {
+        create()
+        assertWalletFolderTimesAreZero()
+        val real = unlock()
+        val wallet = real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        assertWalletFolderTimesAreZero()
+
+        real.putRecords(wallet, mapOf("secret" to byteArrayOf(4)), emptyList())
+        real.deleteRecord(wallet, "secret")
+        real.deleteWallet(real.createWallet())
+        assertWalletFolderTimesAreZero()
+        real.close()
+    }
+
+    /** Every file of every wallet folder, and the folder itself, has modification time zero, so no time tells a used slot apart. */
+    private fun assertWalletFolderTimesAreZero() {
+        layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.forEach { dir ->
+            (dir.listFiles().orEmpty().toList() + dir).forEach { assertEquals(0L, it.lastModified(), "${dir.name}/${it.name}") }
+        }
     }
 
     private fun create() {
