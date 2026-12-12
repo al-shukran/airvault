@@ -5,10 +5,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.navigation
@@ -32,6 +30,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.lumio.ui.kit.typeInField
 
 private const val STRONG = "Vk8#Rw2!Lq6Zn4Tp9Xb"
 
@@ -112,9 +111,8 @@ class FirstRunPasswordBackTest {
     }
 
     private fun type(password: String, repeat: String) {
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput(password)
-        fields[1].performTextInput(repeat)
+        compose.typeInField(0, password)
+        compose.typeInField(1, repeat)
         settle()
     }
 

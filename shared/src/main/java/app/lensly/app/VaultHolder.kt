@@ -1,5 +1,6 @@
 package app.lensly.app
 
+import androidx.compose.runtime.mutableIntStateOf
 import app.lensly.core.vault.VaultSession
 
 /**
@@ -11,6 +12,9 @@ import app.lensly.core.vault.VaultSession
  * in between, the late session is closed and never kept, so a lock always wins.
  *
  * [attach] makes the state that an app keeps for each open session. The shared cover keeps none, so it defaults to nothing.
+ *
+ * [openSession] and [sessionAttachment] are observable: a composable that reads either one recomposes when [adopt] or [lock] changes the
+ * session, so a screen that needs the vault open reacts to a lock at once, not at its next recomposition (#3665).
  */
 class VaultHolder(
     private val attach: (VaultSession) -> SessionAttachment? = { null },
@@ -19,13 +23,22 @@ class VaultHolder(
     private var attachment: SessionAttachment? = null
     private var epoch = 0L
 
+    /** Counts the changes of [session]. Reading it in composition makes the reader recompose on the next change. */
+    private val changes = mutableIntStateOf(0)
+
     /** The open session, or null while the vault is locked. */
     @Synchronized
-    fun openSession(): VaultSession? = session
+    fun openSession(): VaultSession? {
+        changes.intValue
+        return session
+    }
 
     /** The attachment kept for the open session, or null while the vault is locked or the app keeps none. */
     @Synchronized
-    fun sessionAttachment(): SessionAttachment? = attachment
+    fun sessionAttachment(): SessionAttachment? {
+        changes.intValue
+        return attachment
+    }
 
     /** Marks the start of an unlock. Pass the value to [adopt]. */
     @Synchronized
@@ -33,7 +46,9 @@ class VaultHolder(
 
     /**
      * Keeps [opened] as the open session. Returns false, and closes [opened], if the vault was locked after [epoch]
-     * was read. A session that [opened] replaces goes as in [lock]: its attachment is wiped first, then it is closed.
+     * was read. A session that [opened] replaces goes as in [lock]: its attachment is wiped first, then it is closed. If that wipe or
+     * [attach] fails, [opened] is closed too and the vault stays locked, so no session is kept with the wiped attachment of another.
+     * Readers hear of the change once the new attachment is in place.
      */
     @Synchronized
     fun adopt(opened: VaultSession, epoch: Long): Boolean {
@@ -42,12 +57,21 @@ class VaultHolder(
             return false
         }
         try {
-            attachment?.wipe()
+            try {
+                attachment?.wipe()
+            } finally {
+                attachment = null
+                session?.close()
+                session = opened
+            }
+            attachment = attach(opened)
+        } catch (e: Throwable) {
+            session = null
+            opened.close()
+            throw e
         } finally {
-            session?.close()
+            changes.intValue++
         }
-        session = opened
-        attachment = attach(opened)
         return true
     }
 
@@ -64,6 +88,7 @@ class VaultHolder(
             attachment = null
             session?.close()
             session = null
+            changes.intValue++
         }
     }
 }

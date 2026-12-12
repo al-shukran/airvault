@@ -13,14 +13,12 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.flow.PasswordCheck
@@ -43,6 +41,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import app.lumio.ui.kit.typeInField
+import app.lensly.ui.components.typeOnKeyboard
 
 /**
  * Each settings page is its own screen. None of them has a Save button, because each control applies as the owner changes it. A page's controls
@@ -132,6 +132,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = {},
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -172,17 +173,16 @@ class SettingsPagesTest {
                         tried = Triple(current, password, repeat)
                         PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio)
                     },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {},
+                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
                     copy = PasswordFormCopy.Duress,
                 )
             }
         }
 
         compose.onNodeWithText("Repeat Duress Password").assertExists()
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput("the real password")
-        fields[1].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
-        fields[2].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(0, "the real password")
+        compose.typeInField(1, "Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(2, "Vk8#Rw2!Lq6Zn4Tp9Xb")
         compose.onNode(hasText("Set Duress Password") and hasClickAction()).performClick()
 
         assertEquals(Triple("the real password", "Vk8#Rw2!Lq6Zn4Tp9Xb", "Vk8#Rw2!Lq6Zn4Tp9Xb"), tried)
@@ -200,6 +200,7 @@ class SettingsPagesTest {
             onDuress = onDuress,
             onBiometric = {},
             checkPassword = { PasswordCheck.Accepted },
+            triesLeft = { null },
             onAutoLock = {},
             offline = null, onLock = {}, onBack = {},
         )
@@ -219,6 +220,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = {},
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -243,6 +245,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = { changed = it },
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = {},
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -266,6 +269,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = {},
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -289,6 +293,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = {},
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -313,6 +318,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = {},
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -343,6 +349,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = { biometricChange = it },
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = { autoLockChoice = it },
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -374,6 +381,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { PasswordCheck.Accepted },
+                    triesLeft = { null },
                     onAutoLock = { chosen = it },
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -384,7 +392,7 @@ class SettingsPagesTest {
         compose.onNodeWithText("Immediately").performClick()
         assertEquals(null, chosen)
         compose.onNodeWithText("Enter your current password to set Auto-Lock to Immediately.").assertExists()
-        compose.onNode(hasSetTextAction()).performTextInput("the password")
+        compose.typeOnKeyboard("the password")
         compose.onNodeWithText("Change").performClick()
         compose.waitForIdle()
 
@@ -400,6 +408,7 @@ class SettingsPagesTest {
                 AutoLockPasswordDialog(
                     choice = AutoLock.IMMEDIATELY,
                     checkPassword = { if (it.concatToString() == "the right one") PasswordCheck.Accepted else PasswordCheck.Rejected },
+                    triesLeft = { null },
                     onClose = {},
                     onAccepted = { accepted = true },
                     onErased = { error("A wrong password erases nothing here.") },
@@ -408,13 +417,13 @@ class SettingsPagesTest {
         }
 
         compose.onNodeWithText("Enter your current password to set Auto-Lock to Immediately.").assertExists()
-        compose.onNode(hasSetTextAction()).performTextInput("not the password")
+        compose.typeOnKeyboard("not the password")
         compose.onNodeWithText("Change").assertIsEnabled()
         compose.onNodeWithText("Change").performClick()
         // The field's error is drawn with its glyph in front, as "! That isn't your current password".
         compose.onNodeWithText(WRONG_CURRENT_PASSWORD, substring = true).assertExists()
         assertFalse(accepted)
-        compose.onNode(hasSetTextAction()).performTextInput("the right one")
+        compose.typeOnKeyboard("the right one")
         compose.onNodeWithText("Change").performClick()
         assertTrue(accepted)
     }
@@ -428,6 +437,7 @@ class SettingsPagesTest {
                 AutoLockPasswordDialog(
                     choice = AutoLock.IMMEDIATELY,
                     checkPassword = { PasswordCheck.Erased },
+                    triesLeft = { null },
                     onClose = { error("The erase is not a close.") },
                     onAccepted = { error("The erase is not an acceptance.") },
                     onErased = { erased++ },
@@ -435,7 +445,7 @@ class SettingsPagesTest {
             }
         }
 
-        compose.onNode(hasSetTextAction()).performTextInput("not the password")
+        compose.typeOnKeyboard("not the password")
         compose.onNodeWithText("Change").performClick()
         compose.waitForIdle()
 
@@ -459,6 +469,7 @@ class SettingsPagesTest {
                     onDuress = {},
                     onBiometric = {},
                     checkPassword = { withContext(NonCancellable) { gate.await(); PasswordCheck.Accepted } },
+                    triesLeft = { null },
                     onAutoLock = { chosen = it },
                     offline = null, onLock = {}, onBack = {},
                 )
@@ -467,7 +478,7 @@ class SettingsPagesTest {
 
         compose.onNodeWithText("Auto-Lock").performScrollTo().performClick()
         compose.onNodeWithText("Immediately").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("the password")
+        compose.typeOnKeyboard("the password")
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Enter your current password to set Auto-Lock to Immediately.").assertDoesNotExist()
@@ -489,15 +500,13 @@ class SettingsPagesTest {
                         tried = current
                         PasswordChange.WrongCurrent
                     },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {},
+                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
                 )
             }
         }
-
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput("not the password")
-        fields[1].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
-        fields[2].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(0, "not the password")
+        compose.typeInField(1, "Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(2, "Vk8#Rw2!Lq6Zn4Tp9Xb")
         compose.onNode(hasText("Change Password") and hasClickAction()).performClick()
 
         assertEquals("not the password", tried)
@@ -523,15 +532,13 @@ class SettingsPagesTest {
                 ChangePasswordSettingsPage(
                     offline = null,
                     onSubmit = { _, _, _ -> outcome },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {},
+                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
                 )
             }
         }
-
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput("not the password")
-        fields[1].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
-        fields[2].performTextInput(repeat)
+        compose.typeInField(0, "not the password")
+        compose.typeInField(1, "Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(2, repeat)
         compose.onNode(hasText("Change Password") and hasClickAction()).performClick()
 
         extra()

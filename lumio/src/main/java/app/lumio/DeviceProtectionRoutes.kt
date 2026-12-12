@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -25,6 +26,7 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.wallet.PasswordStep
+import app.lumio.ui.gate.lumioEraseWarning
 import app.lumio.ui.kit.lumioComposable
 import kotlinx.coroutines.launch
 
@@ -55,7 +57,7 @@ private fun DeviceProtectionEnableRoute(navController: NavHostController, gate: 
 
 /**
  * The App Password, checked through the shared flow. A right password runs the biometric prompt, which Lumio draws nothing over. A wrong one
- * shows nothing, as at the gate.
+ * shows nothing, as at the gate, except the tries left once the next wrong try can erase the vault.
  */
 @Composable
 private fun DeviceProtectionEnableScreen(
@@ -72,6 +74,9 @@ private fun DeviceProtectionEnableScreen(
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
     val awaitingPassword = (step as? BiometricEnableStep.Password)?.busy == false
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made (#3657).
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = gate.triesBeforeErase() }
 
     DisposableEffect(flow) {
         onDispose { password.clear() }
@@ -111,6 +116,7 @@ private fun DeviceProtectionEnableScreen(
             title = "Device Protection",
             prompt = "Enter your Application Password to turn on Biometric Unlock.",
             stepCount = 2,
+            warning = triesLeft?.let(::lumioEraseWarning),
         )
     }
 }

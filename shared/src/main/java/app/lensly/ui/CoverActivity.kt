@@ -15,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.lensly.DebugBtcFixture
 import app.lensly.DebugLaunch
 import app.lensly.ui.components.clearStaleCopy
 import app.lensly.ui.theme.CoverTheme
@@ -43,7 +42,7 @@ abstract class CoverActivity : ComponentActivity() {
         // A recreated activity (rotation) still has the launch intent, so only a fresh launch counts.
         if (savedInstanceState == null) {
             requestDebugHidden(intent)
-            DebugBtcFixture.offer(intent)
+            DebugLaunch.offerFixture(intent)
         }
 
         setContent {
@@ -61,7 +60,7 @@ abstract class CoverActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         requestDebugHidden(intent)
-        DebugBtcFixture.offer(intent)
+        DebugLaunch.offerFixture(intent)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

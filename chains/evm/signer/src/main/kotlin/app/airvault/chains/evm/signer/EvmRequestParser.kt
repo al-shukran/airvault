@@ -84,6 +84,8 @@ object EvmRequestParser : RequestParser {
      */
     internal const val TOO_LARGE = "This request is larger or more deeply nested than Lensly reads."
 
+    override val refusals: Set<String> get() = EvmRefusals.LIST
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType != EthSignRequest.UR_TYPE) return ParseOutcome.Refused(EthSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(EVM_LIMITS)

@@ -281,7 +281,7 @@ class TxAttemptStoreTest {
             """"chain":"${TxStore.networkKey(ETH)}","slot":{"type":"evm","nonce":3}}"""
         database.attempts().append(sendKey, accountKey) { index ->
             val aad = "lumio-tx-attempt-v1".toByteArray() + sendKey + accountKey + index.toString().toByteArray()
-            Aead.seal(keys.encKey, aad, earlier.encodeToByteArray())
+            keys.encKey.use { Aead.seal(it, aad, earlier.encodeToByteArray()) }
         }
 
         val attempt = store.attempts(SEND).single()

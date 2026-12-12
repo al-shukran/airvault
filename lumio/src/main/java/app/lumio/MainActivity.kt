@@ -20,6 +20,9 @@ class MainActivity : CoverActivity() {
         // A process that the system restores had locked its vault when it died, so the saved navigation could show a screen the vault
         // cannot serve. The app reopens on the camera instead, as it does after any lock.
         super.onCreate(if (firstInProcess) null else savedInstanceState)
+        // Other apps' overlay windows are not drawn while Lumio's window shows, so no overlay covers the sign-request QR, a review or a password
+        // prompt, on any route (#3653), as in Lensly. Needs HIDE_OVERLAY_WINDOWS, a normal permission in the manifest.
+        window.setHideOverlayWindows(true)
         DebugEvmFunds.offer(intent)
     }
 

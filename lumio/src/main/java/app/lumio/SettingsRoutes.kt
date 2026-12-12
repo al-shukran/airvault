@@ -344,6 +344,7 @@ private fun SecuritySettingsRoute(navController: NavHostController, gate: VaultG
         },
         onEntryGesture = { navController.navigate(LumioRoute.ENTRY_GESTURE) },
         checkPassword = { password -> checkAppPassword(gate, password) },
+        triesLeft = { gate.triesBeforeErase() },
         onAutoLock = { choice -> lockChoices.change { it.copy(autoLock = choice) } },
         onBack = { navController.popBackStack() },
         onLock = onLock,

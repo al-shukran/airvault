@@ -25,6 +25,7 @@ import app.lensly.app.addressBookEntryFor
 import app.lensly.app.canonicalAddressOn
 import app.lensly.app.chainOfAddress
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.VaultSessionClosed
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.PickerStop
 import app.lensly.ui.navigation.openHidden
@@ -32,7 +33,6 @@ import app.lumio.data.tx.CommentImportException
 import app.lumio.data.tx.TxCommentTransfer
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.LumioTx
-import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.TxQuery
 import app.lumio.data.tx.TxStore
 import app.lumio.pair.PairedWallet
@@ -241,12 +241,14 @@ private suspend fun exportComments(context: Context, app: LumioApp, session: Vau
     val vault = app.lumioVault()
     if (session == null || vault == null) return "Unlock Lumio to export the comments."
     return try {
-        val sealed = TxCommentTransfer.export(vault.txs, TxKeys.from(session))
+        val sealed = TxCommentTransfer.export(vault.txs, vault.txKeys)
         val stream = context.contentResolver.openOutputStream(uri) ?: return "The file could not be written."
         stream.use { it.write(sealed) }
         "The comments are exported."
     } catch (e: IOException) {
         "The file could not be written."
+    } catch (e: VaultSessionClosed) {
+        "Unlock Lumio to export the comments."
     }
 }
 
@@ -256,12 +258,14 @@ private suspend fun importComments(context: Context, app: LumioApp, session: Vau
     if (session == null || vault == null) return "Unlock Lumio to import the comments."
     return try {
         val bytes = context.contentResolver.openInputStream(uri)?.use { TxCommentTransfer.readExport(it) } ?: return "The file could not be read."
-        val applied = TxCommentTransfer.restore(vault.txs, TxKeys.from(session), bytes)
+        val applied = TxCommentTransfer.restore(vault.txs, vault.txKeys, bytes)
         if (applied == 0) "The comments here are already up to date." else "Restored $applied comments."
     } catch (e: CommentImportException) {
         e.message.orEmpty()
     } catch (e: IOException) {
         "The file could not be read."
+    } catch (e: VaultSessionClosed) {
+        "Unlock Lumio to import the comments."
     }
 }
 

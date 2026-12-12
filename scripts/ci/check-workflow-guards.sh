@@ -28,6 +28,10 @@
 # Changing the script means changing that constant in the same pull request: run `shasum -a 256 scripts/ci/sign-release.sh`
 # (or `sha256sum`) and paste the hash into SIGN_SCRIPT_SHA256 below, so a reviewer sees both edits together.
 #
+# comment-run.yml: /run-perf runs on the reference device only for a merged pull request (#3647). Every setup-gradle step is
+# cache-disabled or cache-read-only (#3650). The signing script must hash to the pin on the base branch as well, and CODEOWNERS names
+# the signing script and this guard (#3651).
+#
 # Usage: scripts/ci/check-workflow-guards.sh   (the static step: scripts/ci/run-step.sh static, in ci.yml)
 # WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script and CMAKE_LISTS another CMakeLists.txt; scripts/ci/selftest-guards.sh uses them to
 # check the guard against broken copies.
@@ -86,6 +90,37 @@ if ! grep -qxF '[ "$head_repo" = "$GH_REPO" ] || deny "the pull request head is 
     fail "codeql-command.yml: the on-demand gate does not refuse a pull request head outside this repository (#3674, #3662)"
 fi
 
+# (e) comment-run.yml: /run-perf runs on the self-hosted reference device only for a merged pull request (#3647). The gate step reads the
+# merge commit (mergeCommit) of the pull request, which is the commit the device checks out for perf.
+gate_run=$(yq '.jobs.gate.steps[] | select(.id == "gate") | .run' "$workflows/comment-run.yml")
+case "$gate_run" in
+    *'--json mergeCommit'*) ;;
+    *) fail "comment-run.yml gate step does not read the merge commit: /run-perf would run an unmerged pull request on the self-hosted reference device (#3647)" ;;
+esac
+
+# (f) Every setup-gradle step in every workflow is cache-disabled or cache-read-only, so a build of a pull request head never saves an
+# entry that a trusted job restores (#3650; ci.yml, release.yml, nightly.yml and record-goldens.yml already do this).
+for wf in "$workflows"/*.yml; do
+    unsafe=$(yq '[.jobs[].steps[]? | select((.uses // "") | test("^gradle/actions/setup-gradle@")) | select(((.with."cache-disabled" == true) or (.with."cache-read-only" == true)) | not)] | length' "$wf")
+    [ "$unsafe" = 0 ] || fail "$(basename "$wf") has a setup-gradle step with neither cache-disabled nor cache-read-only: its build would save cache entries that trusted jobs restore (#3650)"
+done
+
+# (g) CODEOWNERS names an owner for the signing script and for this guard, so a change to either asks for a code-owner review (#3651).
+for path in scripts/ci/sign-release.sh scripts/ci/check-workflow-guards.sh; do
+    awk -v p="/$path" '$1 == p && NF >= 2 { found = 1 } END { exit !found }' .github/CODEOWNERS \
+        || fail ".github/CODEOWNERS has no owner line for /$path: a change to it would not ask for a code-owner review (#3651)"
+done
+
+# (h) #3651: the signing script must hash to a pin the base branch accepts (origin/${GITHUB_BASE_REF:-master}): its SIGN_SCRIPT_SHA256
+# line or a hash on its SIGN_SCRIPT_ACCEPTED line. A deliberate script change lands in two pull requests: the first adds the new hash to
+# SIGN_SCRIPT_ACCEPTED with the script unchanged, the second changes the script. One pull request that changes the script and its pin
+# together fails, because its hash is not accepted on the base yet.
+base_pins=""
+if base_guard=$(git show "origin/${GITHUB_BASE_REF:-master}:scripts/ci/check-workflow-guards.sh" 2>/dev/null); then
+    base_pins=$(printf '%s\n' "$base_guard" | sed -n -e 's/^SIGN_SCRIPT_SHA256 = "\([0-9a-f]*\)"$/\1/p' -e 's/^SIGN_SCRIPT_ACCEPTED = "\([0-9a-f ]*\)"$/\1/p' | tr '\n' ' ')
+fi
+[ -n "$base_pins" ] || fail "cannot read SIGN_SCRIPT_SHA256 from origin/${GITHUB_BASE_REF:-master}: fetch the base branch, the signing-script pin is checked against it (#3651)"
+
 # (b) Secrets, in every workflow file, and the refusal order in release.yml (the python below; #624, #1408, #1451, #1465, #1470, #1481).
 # Every secret a workflow may read is listed here, one "file expression" per line. Anything else that mentions the secrets context
 # fails: secrets.*, secrets['x'], toJSON(secrets), a name not listed, a keystore name outside release.yml.
@@ -136,7 +171,7 @@ release.yml secrets.LUMIO_KEYSTORE_PASS
 #  - Every step after the refusal has only the keys name, id, run, env, uses and with, so no if (in any letter case), continue-on-error
 #    or timeout-minutes can make a step run, or keep running, after the refusal failed. The one exception is the keystore cleanup
 #    step: name "Delete the decoded keystore", only name, if and run, with if exactly "always()", which reads no secret.
-SECRET_ALLOW=$secret_allow python3 -I - "$workflows" "$sign_script" <<'PY' || failed=1
+SECRET_ALLOW=$secret_allow BASE_SIGN_PINS=$base_pins python3 -I - "$workflows" "$sign_script" <<'PY' || failed=1
 import hashlib
 import json
 import os
@@ -180,6 +215,9 @@ SIGN_RUN = "bash scripts/ci/sign-release.sh"
 # The SHA-256 of scripts/ci/sign-release.sh (#1581). The script runs with the keystore and its password, so its bytes are as much part
 # of the trust boundary as the workflow. After a deliberate edit of the script, replace this with `shasum -a 256 scripts/ci/sign-release.sh`.
 SIGN_SCRIPT_SHA256 = "42b3599188ad65a4fed0f0f4e7eebca67b968547bdc343ceab963dd40a7bd302"
+# Hashes the base branch accepts on top of SIGN_SCRIPT_SHA256 (#3651). The bash base-branch check reads this line. A deliberate change adds its
+# new hash here in one pull request, with the script unchanged, and changes the script in a second one.
+SIGN_SCRIPT_ACCEPTED = ""
 SIGN_ENV = {"APP", "EXPECTED_SHA256", "KEYSTORE_B64", "KEYSTORE_PASS"}
 # A sign job runs on the GitHub-hosted runner image and needs build, rebuild and verify_rebuild, as release.yml does today; a
 # self-hosted runner would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.
@@ -689,6 +727,8 @@ except OSError as e:
 else:
     if sign_hash != SIGN_SCRIPT_SHA256:
         errors.append("%s has SHA-256 %s, not the SIGN_SCRIPT_SHA256 pinned in check-workflow-guards.sh. It runs with the signing keystore: review the change, then replace the constant with this hash" % (sys.argv[2], sign_hash))
+    if sign_hash not in os.environ.get("BASE_SIGN_PINS", "").split():
+        errors.append("%s has SHA-256 %s, which the base branch does not accept (SIGN_SCRIPT_SHA256 or SIGN_SCRIPT_ACCEPTED there). A script change cannot land in the pull request that makes it: first add its hash to SIGN_SCRIPT_ACCEPTED in one pull request, then change the script in a second (#3651)" % (sys.argv[2], sign_hash))
 for message in errors:
     print("error: " + message, file=sys.stderr)
 sys.exit(1 if errors else 0)

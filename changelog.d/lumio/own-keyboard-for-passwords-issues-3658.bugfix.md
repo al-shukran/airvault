@@ -1,0 +1,1 @@
+The App Password and the Duress Password are typed on Lumio's own keyboard on first run, in Change Password, in Set Duress Password and in the Auto-Lock dialog, as at the gate, so the phone's keyboard app never receives them.

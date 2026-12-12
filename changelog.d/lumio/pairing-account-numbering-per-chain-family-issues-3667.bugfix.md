@@ -1,0 +1,1 @@
+Lumio now refuses a pairing code whose Ethereum, Solana or Algorand accounts are split over two networks of one chain, so every paired account keeps the Auto-Name and signing path of its own account number. Codes from Lensly are not affected.

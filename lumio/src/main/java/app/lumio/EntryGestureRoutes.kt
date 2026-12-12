@@ -16,6 +16,7 @@ import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.settings.EntryGestureChangeScreen
 import app.lensly.ui.settings.EntryGestureScreen
+import app.lumio.ui.gate.lumioEraseWarning
 import app.lumio.ui.kit.lumioComposable
 
 /**
@@ -64,6 +65,7 @@ private fun EntryGestureChangeRoute(navController: NavHostController, gate: Vaul
         onUnavailable = { navController.openHidden(GateRoutes.UNAVAILABLE) },
         onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
+        eraseWarning = ::lumioEraseWarning,
     )
 }
 

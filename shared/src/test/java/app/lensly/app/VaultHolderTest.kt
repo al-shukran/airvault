@@ -2,11 +2,13 @@ package app.lensly.app
 
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
+import androidx.compose.runtime.snapshots.Snapshot
 import app.lensly.core.vault.VaultSession
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -78,5 +80,49 @@ class VaultHolderTest {
 
         assertFailsWith<IllegalStateException>("The Vault Key is zeroed even when the wipe fails.") { session.deriveKey("probe") }
         assertNull(holder.openSession())
+    }
+
+    /** No open session is kept with the wiped attachment of the one it replaced: an adopt whose attach fails leaves the vault locked. */
+    @Test
+    fun anAdoptWhoseAttachFailsLeavesTheVaultLocked() {
+        val events = mutableListOf<String>()
+        var fails = false
+        val holder = VaultHolder { if (fails) error("attach failed") else Probe(it, events, ::isOpen) }
+        val old = open(3)
+        holder.adopt(old, holder.unlockEpoch())
+        val next = open(5)
+        fails = true
+
+        assertFailsWith<IllegalStateException> { holder.adopt(next, holder.unlockEpoch()) }
+
+        assertEquals(listOf("wiped while open"), events)
+        assertNull(holder.openSession(), "The vault is locked.")
+        assertNull(holder.sessionAttachment(), "The wiped attachment is not kept.")
+        assertEquals(false, isOpen(old))
+        assertEquals(false, isOpen(next), "The session that could not be attached is closed.")
+    }
+
+    /**
+     * #3665: [VaultHolder.openSession] and [VaultHolder.sessionAttachment] are snapshot reads, and [VaultHolder.adopt] and [VaultHolder.lock] write
+     * what they read, so a composable that reads either one recomposes on the change.
+     */
+    @Test
+    fun anAdoptAndALockReachEveryReaderOfTheSession() {
+        val holder = VaultHolder { object : SessionAttachment {} }
+        val readers = mapOf<String, () -> Any?>("openSession" to holder::openSession, "sessionAttachment" to holder::sessionAttachment)
+        val changes = mapOf("adopt" to { holder.adopt(open(3), holder.unlockEpoch()); Unit }, "lock" to holder::lock)
+        val written = mutableSetOf<Any>()
+        val observer = Snapshot.registerApplyObserver { changed, _ -> written.addAll(changed) }
+        try {
+            for ((change, run) in changes) {
+                val reads = readers.mapValues { (_, read) -> mutableSetOf<Any>().also { seen -> Snapshot.observe(readObserver = { seen += it }) { read() } } }
+                written.clear()
+                run()
+                Snapshot.sendApplyNotifications()
+                for ((reader, seen) in reads) assertTrue(seen.any { it in written }, "A reader of $reader hears of the $change.")
+            }
+        } finally {
+            observer.dispose()
+        }
     }
 }

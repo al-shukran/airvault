@@ -209,7 +209,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         if (text.isBlank()) return clearComment(txId)
         val id = keys.name(TX_LABEL, txId)
         val payload = json.encodeToString(CommentPayload.serializer(), CommentPayload(txId, text)).encodeToByteArray()
-        val sealed = Aead.seal(keys.encKey, commentAad(id), payload)
+        val sealed = keys.encKey.use { Aead.seal(it, commentAad(id), payload) }
         val terms = TxTerms.of(text).map { TxTermRow(id, COMMENT_KEY, keys.name(TERM_LABEL, it)) }
         if (dao.writeComment(id, COMMENT_KEY, TxComment(id, sealed, updatedAt), terms) > 0) checkpointLog()
     }
@@ -241,7 +241,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         assetKey = keys.name(ASSET_LABEL, assetNameOf(TxAssetRef(tx.network, tx.asset.contract))),
         spam = tx.spam,
         settled = tx.status != TxStatus.PENDING && tx.confirmations >= finalityOf(tx.network),
-        payload = Aead.seal(keys.encKey, rowAad(txId, accountKey), json.encodeToString(LumioTx.serializer(), tx).encodeToByteArray()),
+        payload = keys.encKey.use { Aead.seal(it, rowAad(txId, accountKey), json.encodeToString(LumioTx.serializer(), tx).encodeToByteArray()) },
     )
 
     /** The words that a transaction is found by: its hash, its counterparty, its asset's symbol and name, and its memo. */
@@ -275,7 +275,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     /** The row of [row] in the clear, or null when the payload does not open under the key or does not decode. */
     private fun open(row: TxRow): LumioTx? {
         val plain = try {
-            Aead.open(keys.encKey, rowAad(row.txId, row.accountKey), row.payload)
+            keys.encKey.use { Aead.open(it, rowAad(row.txId, row.accountKey), row.payload) }
         } catch (e: GeneralSecurityException) {
             return null
         } catch (e: IllegalArgumentException) {
@@ -315,7 +315,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     private fun opensComment(row: TxComment): Boolean = opensUnderKey(commentAad(row.txId), row.text)
 
     private fun opensUnderKey(aad: ByteArray, sealed: ByteArray): Boolean = try {
-        Aead.open(keys.encKey, aad, sealed)
+        keys.encKey.use { Aead.open(it, aad, sealed) }
         true
     } catch (e: GeneralSecurityException) {
         false
@@ -325,7 +325,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     private fun openComment(row: TxComment): TxNote? {
         val plain = try {
-            Aead.open(keys.encKey, commentAad(row.txId), row.text)
+            keys.encKey.use { Aead.open(it, commentAad(row.txId), row.text) }
         } catch (e: GeneralSecurityException) {
             return null
         } catch (e: IllegalArgumentException) {

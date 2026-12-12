@@ -57,12 +57,12 @@ class AlgorandScanWireTest {
     /** A refusal without a request keeps the plain refusal's bytes, and a refusal with one comes back with the same request. */
     @Test
     fun aRefusalWithoutARequestAndOneWithARequestBothCrossTheWire() {
-        val plain = ScanReply.Refused("reason")
+        val plain = ScanReply.Refused(AlgorandRequestCheck.NOT_A_TRANSACTION)
         assertEquals(plain, ParserWire.decodeScanReply(ParserWire.encodeScanReply(plain)))
         val request = AppRequest(headerOf(TESTNET, RequestKind.TRANSACTION), body = byteArrayOf(0xa1.toByte(), 1, 2, 3))
-        val refused = ScanReply.Refused("reason", request)
+        val refused = ScanReply.Refused(AlgorandRequestCheck.NOT_A_TRANSACTION, request)
         val decoded = assertIs<ScanReply.Refused>(ParserWire.decodeScanReply(ParserWire.encodeScanReply(refused)))
-        assertEquals("reason", decoded.reason)
+        assertEquals(AlgorandRequestCheck.NOT_A_TRANSACTION, decoded.reason)
         assertSameRequest(request, assertNotNull(decoded.request))
     }
 
@@ -70,7 +70,7 @@ class AlgorandScanWireTest {
     @Test
     fun aRefusalWhoseRequestIdIsNotSixteenBytesIsRefusedWhenItIsWritten() {
         val request = AppRequest(headerOf(TESTNET, RequestKind.TRANSACTION).copy(requestId = ByteArray(5)), body = byteArrayOf(1))
-        assertFailsWith<WireException> { ParserWire.encodeScanReply(ScanReply.Refused("reason", request)) }
+        assertFailsWith<WireException> { ParserWire.encodeScanReply(ScanReply.Refused(AlgorandRequestCheck.NOT_A_TRANSACTION, request)) }
     }
 
     /** A transaction the decoder refuses is refused by the sandbox, and never reaches the app as a request. */

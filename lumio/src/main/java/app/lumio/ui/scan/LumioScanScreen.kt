@@ -151,24 +151,35 @@ fun LumioScanScreen(
 class CameraAccess(val granted: Boolean, val refused: Boolean)
 
 /**
- * Asks for the camera when a scanner is shown, and reads the answer again each time the app comes back from Settings. It holds the idle lock while the
- * scanner is shown, since the camera is a launch of its own. A test's own [frameSource] needs no camera.
+ * Asks for the camera when a scanner is shown, and reads the answer again each time the app comes back from Settings. A test's own [frameSource]
+ * needs no camera.
+ *
+ * The scanner itself is a Lumio screen, so the chosen Auto-Lock time runs while it is shown. Only the camera permission prompt, an outside launch,
+ * holds the idle lock, from the ask until the answer or until the scanner goes (#3656).
  */
 @Composable
 fun rememberCameraAccess(frameSource: FrameSource? = null): CameraAccess {
-    DisposableEffect(Unit) {
-        PickerStop.hold()
-        onDispose { PickerStop.release() }
-    }
     val context = LocalContext.current
     var granted by remember { mutableStateOf(frameSource != null || context.hasCameraPermission()) }
     var refused by rememberSaveable { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answer ->
+        if (asking) {
+            asking = false
+            PickerStop.release()
+        }
         granted = answer
         refused = !answer
     }
+    DisposableEffect(Unit) {
+        onDispose { if (asking) PickerStop.release() }
+    }
     LaunchedEffect(Unit) {
-        if (!granted) askCamera.launch(Manifest.permission.CAMERA)
+        if (!granted) {
+            PickerStop.hold()
+            asking = true
+            askCamera.launch(Manifest.permission.CAMERA)
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {

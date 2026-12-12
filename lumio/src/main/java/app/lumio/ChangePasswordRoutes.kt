@@ -44,6 +44,7 @@ private fun LumioDuressPasswordRoute(navController: NavHostController, gate: Vau
         onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
         onLock = { leaveHidden(navController, gate) },
+        triesLeft = { gate.triesBeforeErase() },
         copy = PasswordFormCopy.Duress,
     )
 }
@@ -61,5 +62,6 @@ private fun LumioChangePasswordRoute(navController: NavHostController, gate: Vau
         onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
         onLock = { leaveHidden(navController, gate) },
+        triesLeft = { gate.triesBeforeErase() },
     )
 }

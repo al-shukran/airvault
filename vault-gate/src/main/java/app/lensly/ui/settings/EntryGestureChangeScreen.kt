@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,7 +35,8 @@ private const val GESTURE_STEP_COUNT = 2
  * then shows in the choice. A wrong password says nothing, as at the gate. [onSaved] runs once the gesture is saved, [onUnavailable]
  * when the vault cannot be checked, and [onErased] when the check erased the vault. The app keeps its own navigation: it decides where
  * [onBack] and the three outcomes go. The flow and its running check or save are held by [EntryGestureWork] in the screen's back stack entry,
- * so a rotation recreates the screen on the same step and still routes the outcome (#3608).
+ * so a rotation recreates the screen on the same step and still routes the outcome (#3608). With [eraseWarning], the password step shows the tries
+ * left before the erase in the app's words, read each time the password is asked, once the next wrong try can erase the vault (#3657).
  */
 @Composable
 fun EntryGestureChangeScreen(
@@ -45,6 +47,7 @@ fun EntryGestureChangeScreen(
     onUnavailable: () -> Unit,
     onErased: () -> Unit,
     onBack: () -> Unit,
+    eraseWarning: ((Int) -> String)? = null,
 ) {
     val work = viewModel { EntryGestureWork(EntryGestureChangeFlow(target, EntryGestureChangePorts(gate, gestures))) }
     val flow = work.flow
@@ -65,6 +68,10 @@ fun EntryGestureChangeScreen(
     BackHandler(onBack = back)
     val vaultLock = LocalVaultLock.current
     val lock: (() -> Unit)? = remember(vaultLock, flow) { vaultLock?.let { leave -> { if (!running()) leave() } } }
+
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made.
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword && eraseWarning != null) triesLeft = gate.triesBeforeErase() }
 
     DisposableEffect(flow) {
         onDispose { password.clear() }
@@ -104,6 +111,7 @@ fun EntryGestureChangeScreen(
                 title = "Hidden Entry Gesture",
                 prompt = "Enter your Application Password to change the gesture.",
                 stepCount = GESTURE_STEP_COUNT,
+                warning = triesLeft?.let { eraseWarning?.invoke(it) },
             )
             is EntryGestureStep.Practice -> EntryGesturePracticeStep(
                 gesture = target,

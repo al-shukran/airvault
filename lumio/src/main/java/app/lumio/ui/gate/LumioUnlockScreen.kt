@@ -141,16 +141,7 @@ private fun GateStatus(state: UnlockUi) {
                         style = ClearAirType.label,
                         color = palette.ink2,
                     )
-                    StatusKind.Tries -> {
-                        ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.rose, size = ICON_SIZE)
-                        Spacer(Modifier.width(ClearAirSpacing.xs))
-                        Text(
-                            text = lumioEraseWarning(state.triesLeft ?: 0),
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = ClearAirType.label,
-                            color = palette.rose,
-                        )
-                    }
+                    StatusKind.Tries -> EraseWarning(state.triesLeft ?: 0)
                     StatusKind.None -> Unit
                 }
             }
@@ -159,6 +150,25 @@ private fun GateStatus(state: UnlockUi) {
 }
 
 private enum class StatusKind { Unlocking, Waiting, Biometric, Tries, None }
+
+/**
+ * The tries left before the erase, as the gate shows them: the alert mark and [lumioEraseWarning] in rose, read out when it changes. Every Settings
+ * check of the current password shows the same line (#3657).
+ */
+@Composable
+internal fun EraseWarning(triesLeft: Int, modifier: Modifier = Modifier) {
+    val palette = LocalClearAirPalette.current
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.rose, size = ICON_SIZE)
+        Spacer(Modifier.width(ClearAirSpacing.xs))
+        Text(
+            text = lumioEraseWarning(triesLeft),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = ClearAirType.label,
+            color = palette.rose,
+        )
+    }
+}
 
 /** The warning as the last tries come, in Lumio's words: "2 tries left before Lumio is erased". */
 internal fun lumioEraseWarning(triesLeft: Int): String =
