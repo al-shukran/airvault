@@ -157,7 +157,8 @@ class BiometricUnlock internal constructor(
     }
 
     private suspend fun deleteSealedKey() = withContext(NonCancellable + Dispatchers.IO) {
-        file.delete()
+        // Overwritten in place before the delete, so the sealed Vault Key does not stay in freed storage (#3669).
+        shredFile(file)
         crypto.deleteKey()
     }
 
@@ -218,8 +219,10 @@ class BiometricUnlock internal constructor(
 
     /**
      * Seals [key] and its [side] again in the current form, after the owner's biometric opened them from the Lumio 1.1.0 form and they
-     * opened the vault. The new file is written atomically, and only then is the 1.1.0 key deleted. If the key, the seal or the write
-     * fails, the 1.1.0 file and key stay as they were, so this unlock still opens the vault and the next one tries again. If the Keystore
+     * opened the vault. The new file is written atomically, with the 1.1.0 file overwritten in place before the rename, and only then is the
+     * 1.1.0 key deleted. If the key, the seal or the write of the new bytes fails, the 1.1.0 file and key stay as they were, so this unlock
+     * still opens the vault and the next one tries again. A rename that fails after the overwrite leaves random bytes, which the next
+     * biometric unlock cannot open, so it turns biometric unlock off and the password opens the vault. If the Keystore
      * keeps the 1.1.0 key, or the process stops between the write and that delete, the key is left and opens nothing: the next unlock reads
      * the file by its length as the current form. It runs to its end once started, so the session that the caller gets back is never
      * dropped.
@@ -230,7 +233,8 @@ class BiometricUnlock internal constructor(
             withContext(NonCancellable + Dispatchers.IO) {
                 if (crypto.createKey()) {
                     val wrapped = crypto.wrap(plain)
-                    writeAtomically(file, wrapped.iv + wrapped.ciphertext)
+                    // The 1.1.0 file is overwritten in place, since a 1.1.0 key the Keystore keeps still opens it (#3669).
+                    replaceOverwritingOld(file, wrapped.iv + wrapped.ciphertext)
                     deleteReleasedKeyQuietly()
                 }
             }

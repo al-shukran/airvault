@@ -1,0 +1,1 @@
+Lensly no longer lets a wallet that a pad write left listed as unused be taken over or erased, overwrites the old sealed key of biometric unlock and retired vault records before it removes them, and gives every file of a wallet folder the same modification time, so file times no longer tell used wallet folders from unused ones.

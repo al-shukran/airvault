@@ -2,6 +2,7 @@ package app.lensly.core.vault
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
 import javax.crypto.Cipher
@@ -46,6 +47,38 @@ class BiometricUnlockTest {
         vault = Vault(layout, sharedKeys, clock, KDF)
         unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+    }
+
+    /** #3669: the sealed Vault Key is overwritten in place before the delete, so it does not stay in freed storage. */
+    @Test
+    fun disablingOverwritesTheSealedKeyInPlaceBeforeItIsDeleted() {
+        val session = openApp()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+        val file = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
+        val sealed = file.readBytes()
+        val oldBlocks = File(tmp.newFolder("links"), "sealed").toPath().also { Files.createLink(it, file.toPath()) }
+
+        runBlocking { unlock.disable() }
+
+        assertFalse(file.exists())
+        assertFalse(Files.readAllBytes(oldBlocks).contentEquals(sealed), "the old sealed key stays in its blocks")
+    }
+
+    /** #3669: the 1.1.0 file still opens under a 1.1.0 key the Keystore keeps, so the move overwrites it in place before the rename. */
+    @Test
+    fun theMoveToTheCurrentFormOverwritesTheReleasedFileInPlace() {
+        val session = openApp()
+        val blob = installReleasedForm(session)
+        session.close()
+        biometric.refuseReleasedDelete = true
+        val file = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
+        val oldBlocks = File(tmp.newFolder("links"), "released").toPath().also { Files.createLink(it, file.toPath()) }
+
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+
+        assertFalse(file.readBytes().contentEquals(blob), "the file is in the current form")
+        assertFalse(Files.readAllBytes(oldBlocks).contentEquals(blob), "the 1.1.0 file stays in its blocks")
     }
 
     @Test
