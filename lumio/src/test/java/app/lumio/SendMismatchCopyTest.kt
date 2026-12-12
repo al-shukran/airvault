@@ -1,8 +1,6 @@
 package app.lumio
 
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
-import app.lensly.app.AddressNotes
-import app.lensly.app.InternalAccount
 import app.lensly.app.isolated
 import app.lensly.ui.components.groupAddress
 import kotlin.test.assertEquals
@@ -13,10 +11,9 @@ class SendMismatchCopyTest {
     @Test
     fun theBodySaysNothingWasSentAndTheAmountIsStillInTheAccountWithItsAddress() {
         val address = "0x1020304050607080901112131415161718192021"
-        val sender = InternalAccount(displayName = "PulsarNova", autoName = "Air 1 5", label = null, walletName = "Air 1", index = 5)
         assertEquals(
             "Nothing was sent, and your 0.25 MON is still in ${isolated("PulsarNova")} (${groupAddress(address)}).",
-            mismatchBody("0.25 MON", AddressNotes(sender, null), address),
+            mismatchBody("0.25 MON", "PulsarNova", address),
         )
     }
 

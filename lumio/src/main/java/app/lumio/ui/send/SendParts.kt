@@ -212,6 +212,7 @@ internal fun SendFactRow(
     onClick: (() -> Unit)? = null,
     detail: String? = null,
     onChange: (() -> Unit)? = null,
+    detailAddress: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val base = if (text) ClearAirType.rowTitle.copy(fontSize = 14.sp, lineHeight = 20.sp) else ClearAirType.rowValue.copy(fontSize = 13.5.sp)
@@ -254,9 +255,10 @@ internal fun SendFactRow(
             }
             if (onClick != null) ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink, size = 18.dp)
         }
-        // A line under the value that says where it comes from, and the Change link of a value the owner can change from the review (#3320).
+        // A line under the value that says where it comes from, or the full address of the From row in the address face, and the Change link of a value
+        // the owner can change from the review (#3320).
         detail?.let {
-            Text(text = it, style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth().padding(top = 1.dp))
+            Text(text = it, style = if (detailAddress) ClearAirType.address else ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth().padding(top = 1.dp))
         }
         onChange?.let { change ->
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {

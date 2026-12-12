@@ -22,6 +22,7 @@ import app.lumio.nameWithAddress
 import app.lumio.nameWithEnds
 import app.lumio.ui.kit.spokenMintName
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,6 +119,21 @@ class SendReviewFontsTest {
         val shown = "${isolated("PulsarNova")} #5 · ${isolated("Air 1")}"
         val spoken = compose.onNodeWithText(shown, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
         assertEquals("$shown, " + spokenMintName(groups)!!.text, spoken)
+    }
+
+    /** #3762: the From row of a named sender shows its full address under the name, in the address face, on as many lines as it needs and never cut. */
+    @Test
+    fun theFromRowsFullAddressIsInTheAddressFaceAndNeverCut() {
+        val from = InternalAccount(displayName = "PulsarNova", autoName = "Air 1 5", label = null, walletName = "Air 1", index = 5)
+        compose.setContent { ClearAirTheme { reviewPage(rows = listOf(fromRowOf(evm, from, "PulsarNova", 5, "Air 1"))) } }
+        val node = compose.onNodeWithText(groups, useUnmergedTree = true)
+        assertEquals(ClearAirType.address.fontFamily, node.fontFamily())
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.single()
+        assertEquals(groups, layout.layoutInput.text.text)
+        assertFalse(layout.hasVisualOverflow, "The From row's address is cut: ${layout.lineCount} lines in ${layout.size}.")
+        assertEquals(groups.length, layout.getLineEnd(layout.lineCount - 1), "The From row's address does not end on its last line.")
     }
 
     @Composable
