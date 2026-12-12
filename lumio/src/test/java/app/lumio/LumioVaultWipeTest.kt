@@ -87,6 +87,25 @@ class LumioVaultWipeTest {
         assertClosed("A scan queue read") { queue.pending() }
     }
 
+    /** #3660: a drop that fails during the wipe still zeroes the derived keys; the failure reaches the caller. */
+    @Test
+    fun aWipeWhoseDropFailsStillZeroesTheDerivedKeys() = runBlocking {
+        val vault = vaultIn("failed-drop")
+        vault.cache.put(CachePolicy.LastKnown, "balance", byteArrayOf(1))
+        vault.txs.setComment("tx-1", "rent", updatedAt = 1L)
+        val queue = ScanQueue { vault.scanRows }
+        queue.enqueue(ScanJob(walletId = "wallet-1", net = arrivalNet, accountRef = "account-a", priority = Priority.FOREGROUND))
+        // The first drop, the cancel of the scan scope, fails.
+        vault.scans.coroutineContext.job.invokeOnCompletion { error("drop failed") }
+
+        assertTrue("The failed drop reaches the caller.", runCatching { vault.wipe() }.isFailure)
+
+        assertClosed("A cache read") { vault.cache.get(CachePolicy.LastKnown, "balance") }
+        assertClosed("A comment read") { vault.txs.comment("tx-1") }
+        assertClosed("A broadcast attempt read") { vault.attempts.attempts("send-1") }
+        assertClosed("A scan queue read") { queue.pending() }
+    }
+
     private suspend fun assertClosed(what: String, use: suspend () -> Unit) {
         val failure = runCatching { use() }.exceptionOrNull()
         assertTrue("$what after the wipe fails as a closed session, not with $failure.", failure is VaultSessionClosed)
