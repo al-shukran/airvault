@@ -21,7 +21,7 @@ private const val MAX_MEMO_CHARS = 1_000
  * among the receipt's logs. Only then is the row confirmed (or failed, as the receipt says), with the endpoint's depth as its confirmations. A row with
  * none is pending, with no block and no confirmations, as the explorer alone does not show that it is in the chain (#3062).
  */
-fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset, inclusionOf: (ExplorerTx) -> Inclusion?): List<LumioTx> {
+fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset, observedAtMs: Long, inclusionOf: (ExplorerTx) -> Inclusion?): List<LumioTx> {
     val me = account.lowercase()
     return map { row ->
         val direction = when {
@@ -39,7 +39,7 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 network = net,
                 account = account,
                 hash = row.hash,
-                timestampMs = row.timestampSec * MILLIS,
+                timestampMs = millisOf(row.timestampSec, observedAtMs),
                 asset = native,
                 amount = row.valueWei,
                 direction = direction,
@@ -60,7 +60,7 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 network = net,
                 account = account,
                 hash = row.hash,
-                timestampMs = row.timestampSec * MILLIS,
+                timestampMs = millisOf(row.timestampSec, observedAtMs),
                 asset = TxAsset(contract = row.contract, symbol = row.symbol, name = row.name, decimals = row.decimals),
                 amount = row.amount,
                 direction = direction,
@@ -143,4 +143,3 @@ internal fun memoOf(input: String): String? {
 
 private const val EMPTY_INPUT = "0x"
 private const val WORD_DIGITS = 64
-private const val MILLIS = 1_000L

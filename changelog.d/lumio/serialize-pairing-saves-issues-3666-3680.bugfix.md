@@ -1,0 +1,1 @@
+Saving a paired wallet runs one save at a time and disables Save Wallet while it runs, and Cancel and back wait for a save that runs, so a double tap or a leave during the save stores one wallet and still opens First sync.

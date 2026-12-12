@@ -814,6 +814,13 @@ expect_pass "the canonical refusal rewritten from the workflow" guard_with
 mutate release.yml "$refusal += {\"id\": \"refuse\"}"
 expect_pass "a refusal with an id" guard_with
 
+# --- check-workflow-guards.sh, the secrets scan and the CodeQL gate (#3670, #3674, #3662): each mutation is applied to a copy of ci.yml or codeql-command.yml.
+mutate ci.yml 'sed:s/git show "\$config_sha:\.gitleaks\.toml"/cat .gitleaks.toml/'
+expect_fail "a secrets scan that reads .gitleaks.toml from the checkout" guard_with
+mutate ci.yml 'sed:s/--config "\$config" --redact/--config .gitleaks.toml --redact/'
+expect_fail "a secrets scan that passes the checkout's config" guard_with
+mutate codeql-command.yml 'sed:/\[ "\$head_repo" = "\$GH_REPO" \]/d'
+expect_fail "a CodeQL gate that admits a fork head" guard_with
 # --- Signing secrets live in the release environment, in jobs that run no Gradle (#1493, and the advisory on repository-level secrets).
 # The old release.yml, one job that built and signed with repository secrets and no environment, must stay rejected.
 rm -rf "$work/workflows"

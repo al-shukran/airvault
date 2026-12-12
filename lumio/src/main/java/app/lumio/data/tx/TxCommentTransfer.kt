@@ -1,6 +1,8 @@
 package app.lumio.data.tx
 
 import app.lensly.core.vault.Aead
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.security.GeneralSecurityException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -19,6 +21,10 @@ object TxCommentTransfer {
     private const val VERSION = 1
     private const val MAX_TEXT_CHARS = 2_000
     private const val MAX_ID_CHARS = 300
+    private const val READ_CHUNK_BYTES = 8 * 1024
+
+    /** The most bytes a comment export may hold. A longer file is refused, and no more than one byte past this is buffered. */
+    internal const val MAX_EXPORT_BYTES = 4 * 1024 * 1024
     private val AAD = "lumio-tx-comments-export-v1".toByteArray(Charsets.UTF_8)
     private val json = Json
 
@@ -26,6 +32,24 @@ object TxCommentTransfer {
     suspend fun export(store: TxStore, keys: TxKeys): ByteArray {
         val file = ExportFile(FORMAT, VERSION, store.comments().map { ExportEntry(it.txId, it.text, it.updatedAt) })
         return keys.exportKey.use { Aead.seal(it, AAD, json.encodeToString(ExportFile.serializer(), file).encodeToByteArray()) }
+    }
+
+    /**
+     * Reads the sealed export from [input]. A stream longer than [MAX_EXPORT_BYTES] is refused with [CommentImportException] after one byte past the cap,
+     * so an oversized file is never buffered whole. The refusal reuses the format message of [open].
+     */
+    fun readExport(input: InputStream): ByteArray {
+        val limit = MAX_EXPORT_BYTES + 1
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(READ_CHUNK_BYTES)
+        // Same bounded loop as RegistryUpdate.readPackage: InputStream.readNBytes(limit) needs API 33, and minSdk is 31.
+        while (out.size() < limit) {
+            val read = input.read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        if (out.size() > MAX_EXPORT_BYTES) throw CommentImportException("The export is not in the comment format.")
+        return out.toByteArray()
     }
 
     /**
