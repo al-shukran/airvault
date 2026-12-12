@@ -31,15 +31,6 @@ val LumenMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono_variable, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
 )
 
-/** The mono style of section 1.2: addresses in groups of four, every other group dimmed by the caller. */
-val LumenMono = TextStyle(
-    fontFamily = LumenMonoFamily,
-    fontWeight = FontWeight.Medium,
-    fontSize = 14.sp,
-    lineHeight = 20.sp,
-    letterSpacing = 0.sp,
-)
-
 private fun lumioStyle(
     family: FontFamily,
     size: Float,

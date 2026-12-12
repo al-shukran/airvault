@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -32,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -158,59 +156,6 @@ fun SettingsRow(
                 }
             }
         }
-    }
-}
-
-/**
- * A settings row that switches one setting on or off. The whole row is the toggle: a tap anywhere on it flips [checked], and the
- * switch shows the state. [description] says what turning it on does.
- */
-@Composable
-fun SettingsSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    description: String? = null,
-    enabled: Boolean = true,
-    footer: (@Composable () -> Unit)? = null,
-    divided: Boolean = true,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val haptics = rememberKeyHaptics()
-    SettingsItem(divided) {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .then(if (enabled) Modifier.pressFeedback(interaction, enabled = true) else Modifier)
-                .toggleable(
-                    value = checked,
-                    enabled = enabled,
-                    role = Role.Switch,
-                    interactionSource = interaction,
-                    indication = null,
-                    onValueChange = onCheckedChange,
-                )
-                .tapHaptic(haptics, enabled)
-                .then(if (enabled) Modifier else Modifier.alpha(DISABLED_ROW_ALPHA))
-                .padding(vertical = LenslySpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                if (description != null) {
-                    Spacer(Modifier.height(LenslySpacing.xxs))
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.width(LenslySpacing.sm))
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-        }
-        footer?.invoke()
     }
 }
 
