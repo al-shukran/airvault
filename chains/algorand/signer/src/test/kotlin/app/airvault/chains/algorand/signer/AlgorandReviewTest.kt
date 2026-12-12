@@ -266,7 +266,8 @@ class AlgorandReviewTest {
         assertNull(warning.acknowledge, "a caution has no tick")
         assertEquals(
             "This uses a lease and sends 0 ALGO to this same account. A pending transaction from the same sender with the same lease can no longer " +
-                "confirm if this one confirms first. Until round 47,812,340, no other transaction from the same sender with this lease can confirm.",
+                "confirm if this one confirms first. Once this one confirms, no other transaction from the same sender with this lease can confirm until round " +
+                "47,812,340.",
             warning.message,
         )
         assertEquals(
@@ -326,25 +327,33 @@ class AlgorandReviewTest {
             }
         }
         assertEquals(
-            "This transaction carries a lease: another transaction from the same sender with the same lease cannot be confirmed until round 47812341.",
+            "This transaction carries a lease: once it confirms, another transaction from the same sender with the same lease cannot be confirmed " +
+                "until round 47812341.",
             reviewOf(payment(lease = lease, firstValid = first, lastValid = first + 1_001UL)).warnings.single().message,
         )
     }
 
     /**
-     * The protocol holds a lease for its sender only, so a transaction from another sender with the same lease can confirm. Every sentence of the
-     * lease and cancel cautions that says what a lease blocks names the same sender, and is true in every case it shows (#3683).
+     * The protocol holds a lease for its sender only, so a transaction from another sender with the same lease can confirm (#3683). A lease is
+     * held only once a transaction that carries it confirms, and the caution is shown before this one is signed or sent. Every sentence of the
+     * lease and cancel cautions that says what a lease lets confirm names the same sender and holds only once a transaction confirms, so it is
+     * true in every case it shows. The sentences are found by the words "lease" and "confirm", and their count is pinned, so a reworded one
+     * cannot drop out of the check.
      */
     @Test
-    fun everyLeaseSentenceNamesTheSameSender() {
+    fun everyLeaseSentenceNamesTheSameSenderAndHoldsOnlyOnceATransactionConfirms() {
         val cautions = mapOf(
-            "lease" to reviewOf(payment(lease = lease, firstValid = 47_811_340UL, lastValid = 47_812_341UL)).warnings.single { it.code == "algorand.lease" },
-            "cancel" to reviewOf(cancel()).warnings.single { it.code == "algorand.cancel" },
+            "lease" to (reviewOf(payment(lease = lease, firstValid = 47_811_340UL, lastValid = 47_812_341UL)).warnings.single { it.code == "algorand.lease" } to 1),
+            "cancel" to (reviewOf(cancel()).warnings.single { it.code == "algorand.cancel" } to 2),
         )
-        for ((name, caution) in cautions) {
-            val blocking = caution.message.split(". ").filter { "same lease" in it || "this lease" in it }
-            assertTrue(blocking.isNotEmpty(), name)
-            blocking.forEach { assertTrue("from the same sender" in it, "$name: $it") }
+        for ((name, expected) in cautions) {
+            val (caution, count) = expected
+            val blocking = caution.message.split(". ").filter { "lease" in it && "confirm" in it }
+            assertEquals(count, blocking.size, "$name: $blocking")
+            blocking.forEach {
+                assertTrue("from the same sender" in it, "$name: $it")
+                assertTrue("once it confirms" in it || "Once this one confirms" in it || "if this one confirms first" in it, "$name: $it")
+            }
         }
     }
 

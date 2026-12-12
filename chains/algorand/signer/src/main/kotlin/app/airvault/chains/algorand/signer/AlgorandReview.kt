@@ -106,11 +106,12 @@ fun AlgorandRequestReview.warningText(warning: AlgorandWarning): String = when (
         is Payment -> "Lensly does not know this asset."
     }
     AlgorandWarning.GROUP -> "Part of a group: other transactions in the group are not shown"
-    AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction from the same sender with the same lease cannot be confirmed until round ${unsignedText(txn.lastValid)}."
+    AlgorandWarning.LEASE -> "This transaction carries a lease: once it confirms, another transaction from the same sender with the same lease cannot be " +
+        "confirmed until round ${unsignedText(txn.lastValid)}."
     AlgorandWarning.HIGH_FEE -> "High fee: this transaction pays ${feeText()} ALGO to the network. Lensly warns above 0.1 ALGO."
     AlgorandWarning.CANCEL -> "This uses a lease and sends 0 ALGO to this same account. A pending transaction from the same sender with the same lease " +
-        "can no longer confirm if this one confirms first. Until round ${roundText(txn.lastValid)}, no other transaction from the same sender " +
-        "with this lease can confirm."
+        "can no longer confirm if this one confirms first. Once this one confirms, no other transaction from the same sender with this lease can " +
+        "confirm until round ${roundText(txn.lastValid)}."
 }
 
 /** The fee's number exactly as the Fee row prints it, without the unit, so the warning, its tick and the row show the same digits. */
