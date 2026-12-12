@@ -47,9 +47,16 @@ object PhotoKeyFile {
         return publicKey.takeIf { verifies }
     }
 
-    /** The public key that [bytes], a key file's content, holds, whether or not its tag verifies; null when it is not of the form. */
-    fun untaggedPublicKey(bytes: ByteArray): ByteArray? =
-        if (bytes.size == BYTES) bytes.copyOfRange(0, MediaEnvelope.KEY_BYTES) else null
+    /**
+     * The public key that [bytes], a key file's content, holds, whether or not its tag verifies: the first [MediaEnvelope.KEY_BYTES] of a
+     * tagged file, or the whole of a file of Lumio 1.1.0, which wrote the key with no tag. Null when it is of neither form. Nothing seals
+     * to it: only a caller that checks the key another way uses it, as [PendingPhotoKey] does with the pair's own private half.
+     */
+    fun untaggedPublicKey(bytes: ByteArray): ByteArray? = when (bytes.size) {
+        BYTES -> bytes.copyOfRange(0, MediaEnvelope.KEY_BYTES)
+        MediaEnvelope.KEY_BYTES -> bytes.copyOf()
+        else -> null
+    }
 
     private fun tag(key: SecretKey, side: Int, publicKey: ByteArray): ByteArray = keystoreCall {
         Mac.getInstance("HmacSHA256").run {

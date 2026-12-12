@@ -4,6 +4,7 @@ import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.camera.holds
 import java.io.File
 import kotlin.random.Random
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -100,9 +101,61 @@ class PhotoKeyFileTagTest {
     }
 
     @Test
+    fun theReleasedUntaggedKeyFileOfThePendingPairKeepsThePhotosTakenBeforeSetup() {
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(photo.copyOf(), nowMs = 1_000L))
+        writeReleasedKeyFiles()
+
+        PendingPhotoKey.ensure(layout, keys)
+
+        assertEquals(PhotoKeyFile.BYTES.toLong(), layout.photoKeyFile(0).length(), "0.bin was not written again with its tag")
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(photo.copyOf(), nowMs = 2_000L), "the camera does not save after the update")
+        assertEquals(2, pendingPhotos(), "the photos taken before setup were erased")
+    }
+
+    @Test
+    fun theReleasedUntaggedKeyFileOfThePendingPairIsAdoptedWhenTheVaultIsCreated() {
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(photo.copyOf(), nowMs = 1_000L))
+        writeReleasedKeyFiles()
+
+        val vault = Vault(layout, keys, clock, KDF)
+        assertTrue(runBlocking { vault.create(APP.toCharArray()) } == CreateResult.Created)
+        val session = (runBlocking { vault.unlock(APP.toCharArray()) } as UnlockResult.Unlocked).session
+        val privateKey = session.photoPrivateKey()
+        session.close()
+
+        assertEquals(1, PhotoStore.of(layout, 0, privateKey = privateKey).list().size, "the create erased the photos taken before setup")
+    }
+
+    @Test
+    fun theNextShotTagsTheKeyFileAgainAfterTheTagKeyIsLostAndKeepsTheEarlierPhotos() {
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(photo.copyOf(), nowMs = 1_000L))
+        // A failed create deletes every vault key but the pending photo key, the tag key with them.
+        keys.deleteAllButPendingPhotoKey()
+
+        PendingPhotoKey.ensure(layout, keys)
+
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(photo.copyOf(), nowMs = 2_000L), "the camera does not save after the tag key was lost")
+        assertEquals(2, pendingPhotos(), "a photo taken before setup does not open")
+    }
+
+    @Test
     fun bothKeyFilesHaveTheSameSizeWithOrWithoutADecoy() {
         assertTrue(layout.photoKeyFile(0).length() == layout.photoKeyFile(1).length())
         assertNotEquals(MediaEnvelope.KEY_BYTES.toLong(), layout.photoKeyFile(1).length(), "the key file carries no tag")
+    }
+
+    /** Lumio 1.1.0 wrote each key file as the bare public key, with no tag. */
+    private fun writeReleasedKeyFiles() {
+        listOf(0, 1).forEach { side ->
+            val file = layout.photoKeyFile(side)
+            file.writeBytes(file.readBytes().copyOf(MediaEnvelope.KEY_BYTES))
+        }
+    }
+
+    /** How many side-0 photos the pending pair opens. */
+    private fun pendingPhotos(): Int {
+        val privateKey = PendingPhotoKey.read(layout, keys) ?: return 0
+        return PhotoStore.of(layout, 0, privateKey = privateKey).list().size
     }
 
     private fun assertSaveFailsAndNothingOpensForTheAttacker() {
