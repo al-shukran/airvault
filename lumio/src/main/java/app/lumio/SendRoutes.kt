@@ -827,10 +827,11 @@ internal fun SendRoute(
             onStartAgain = if (scanNotPart) ({ scanAgain() }) else null,
         )
         is SendStep.Mismatch -> {
+            val fromNotes = notesFor(now.send.from, ready.accounts, ready.wallet.addressBook)
             val toNotes = notesFor(now.send.to, ready.accounts, ready.wallet.addressBook)
             SendOutcomePage(
                 heading = "This Signature Is for a Different Send",
-                body = mismatchBody(amountText(now.send), fromName),
+                body = mismatchBody(amountText(now.send), fromNotes, now.send.from),
                 notes = mismatchNotes(amountText(now.send), nameWithAddress(toNotes, now.send.to), nameDropped(toNotes)),
                 detail = null,
                 primary = "Scan Again",
@@ -1111,7 +1112,8 @@ internal fun reviewHeading(send: PreparedSend, fromName: String, toName: Annotat
     headingWithRecipient("Send ${amountText(send)} from ${isolated(fromName)} to ", toName)
 
 /** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */
-internal fun mismatchBody(amount: String, fromName: String): String = "Nothing was sent, and your $amount is still in ${isolated(fromName)}."
+internal fun mismatchBody(amount: String, fromNotes: AddressNotes?, from: String): String =
+    "Nothing was sent, and your $amount is still in ${nameWithAddress(fromNotes, from)}."
 
 /**
  * The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. The note that names the
@@ -1154,7 +1156,7 @@ internal fun reviewRows(
 }
 
 /**
- * The From row of a review. A named account of this device reads "Name #place · Wallet", as its frame does, and its full address is spoken in full; an
+ * The From row of a review. A named account of this device reads "Name #place · Wallet", as its frame does, shows its full address under the line and speaks it in full; an
  * unnamed one keeps "Name (address)".
  */
 internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String, index: Int, walletName: String): SummaryRow {
@@ -1163,7 +1165,7 @@ internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String
     }
     val line = "${isolated(fromName)} #$index · ${isolated(walletName)}"
     val address = groupAddress(from)
-    return SummaryRow("From", line, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address)))
+    return SummaryRow("From", line, detail = address, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address)))
 }
 
 private fun assetDetail(asset: SendAsset): String {
