@@ -162,7 +162,8 @@ internal fun AccountRow(
             FlowRow(
                 modifier = Modifier.weight(1f).heightIn(min = 36.dp),
                 horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
-                verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xxs),
+                // The lines sit in the middle of the 36 dp the avatar sets, so a one-line header is centred on the avatar.
+                verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xxs, Alignment.CenterVertically),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) { header() }
         }

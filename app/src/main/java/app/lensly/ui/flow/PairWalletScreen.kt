@@ -99,6 +99,7 @@ import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.qr.AnimatedQr
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.PasswordStep
@@ -530,7 +531,7 @@ private fun PairStepIndicator(step: PairStep) {
 /** The lead line of a step: running text in the secondary ink. */
 @Composable
 private fun Lead(text: String) {
-    Text(text = text, style = ClearAirType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text = text, style = ClearAirType.body.fullLine(), color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** The colour of the hairlines and of the edge of a tag: the hairline of the Lensly look. */
@@ -547,7 +548,7 @@ private fun Modifier.hairlineAbove(colour: Color, inset: Dp, visible: Boolean): 
 private fun Tag(text: String, colour: Color, edge: Color, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = ClearAirType.caption,
+        style = ClearAirType.caption.fullLine(),
         color = colour,
         modifier = modifier
             .border(1.dp, edge, RoundedCornerShape(6.dp))
@@ -579,7 +580,7 @@ private fun WalletStep(
     if (wallets.isEmpty()) {
         Text(
             text = "There are no wallets to pair yet. Create or restore one first.",
-            style = ClearAirType.body,
+            style = ClearAirType.body.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
         )
         return
@@ -633,8 +634,8 @@ private fun PairWalletRow(
     ) {
         ProfileAvatar(identity = identity, size = AVATAR_SIZE)
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = wallet.name, style = ClearAirType.rowTitle, color = colors.onSurface)
-            Text(text = details, style = ClearAirType.caption, color = colors.onSurfaceVariant)
+            Text(text = wallet.name, style = ClearAirType.rowTitle.fullLine(), color = colors.onSurface)
+            Text(text = details, style = ClearAirType.caption.fullLine(), color = colors.onSurfaceVariant)
             Tag(
                 text = if (wallet.kind == WalletKind.SINGLE_KEY) "Single Key" else "Mnemonic",
                 colour = colors.onSurfaceVariant,
@@ -672,7 +673,7 @@ private fun SingleKeyNotice() {
     Spacer(Modifier.height(ClearAirSpacing.md))
     Text(
         text = "To sign with this key, open SIGN on this wallet and scan a request that names its address.",
-        style = ClearAirType.body,
+        style = ClearAirType.body.fullLine(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -704,8 +705,8 @@ private fun PairNote(title: String, message: String, warning: Boolean) {
             modifier = Modifier.padding(top = 1.dp).size(18.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = ClearAirType.rowTitle, color = if (warning) caution else colors.onSurface)
-            Text(text = message, style = ClearAirType.small, color = colors.onSurface)
+            Text(text = title, style = ClearAirType.rowTitle.fullLine(), color = if (warning) caution else colors.onSurface)
+            Text(text = message, style = ClearAirType.small.fullLine(), color = colors.onSurface)
         }
     }
 }
@@ -731,13 +732,13 @@ private fun InstructionsStep(format: PairFormat?, walletEntry: WalletEntry?) {
     if (format == null) return
     Text(
         text = stringResource(format.instructionRes),
-        style = ClearAirType.rowTitle,
+        style = ClearAirType.rowTitle.fullLine(),
         color = MaterialTheme.colorScheme.onSurface,
     )
     Spacer(Modifier.height(ClearAirSpacing.xs))
     Text(
         text = "Then tap Show Code, and hold the camera of your online wallet over the code on this screen.",
-        style = ClearAirType.body,
+        style = ClearAirType.body.fullLine(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (walletEntry != null) {
@@ -763,31 +764,31 @@ private fun WalletEntryNote(entry: WalletEntry) {
         // The eyebrow is in capitals on screen and reads "Wallet Entry" to TalkBack and to a test, as the text always was.
         Text(
             text = "WALLET ENTRY",
-            style = ClearAirType.eyebrow,
+            style = ClearAirType.eyebrow.fullLine(),
             color = colors.onSurfaceVariant,
             modifier = Modifier.clearAndSetSemantics { text = AnnotatedString("Wallet Entry") },
         )
         Text(
             text = entry.name,
-            style = ClearAirType.rowTitle,
+            style = ClearAirType.rowTitle.fullLine(),
             color = colors.onSurface,
             modifier = Modifier.padding(top = ClearAirSpacing.xxs),
         )
         Text(
             text = entry.note,
-            style = ClearAirType.small,
+            style = ClearAirType.small.fullLine(),
             color = colors.onSurface,
             modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
         Text(
             text = "Formats: ${entry.formats.joinToString(", ")}. Apps: ${entry.ecosystems.joinToString(", ")}.",
-            style = ClearAirType.small,
+            style = ClearAirType.small.fullLine(),
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
         Text(
             text = "Known limitations: ${entry.limitations}",
-            style = ClearAirType.small,
+            style = ClearAirType.small.fullLine(),
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(top = ClearAirSpacing.xs),
         )
@@ -806,7 +807,7 @@ private fun CodeStep(format: PairFormat?, frames: List<String>?) {
             Text(
                 text = stringResource(format.instructionRes),
                 modifier = Modifier.weight(1f),
-                style = ClearAirType.body,
+                style = ClearAirType.body.fullLine(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -853,8 +854,8 @@ private fun PairOptionRow(format: PairFormat, first: Boolean, onClick: () -> Uni
                     modifier = Modifier.padding(bottom = ClearAirSpacing.xxs),
                 )
             }
-            Text(text = stringResource(format.labelRes), style = ClearAirType.rowTitle, color = colors.onSurface)
-            Text(text = stringResource(format.instructionRes), style = ClearAirType.caption, color = colors.onSurfaceVariant)
+            Text(text = stringResource(format.labelRes), style = ClearAirType.rowTitle.fullLine(), color = colors.onSurface)
+            Text(text = stringResource(format.instructionRes), style = ClearAirType.caption.fullLine(), color = colors.onSurfaceVariant)
         }
         RowArrow()
     }

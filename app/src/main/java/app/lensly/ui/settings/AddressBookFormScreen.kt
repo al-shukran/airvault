@@ -36,6 +36,7 @@ import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 
 /** The fields of the Address Book form. */
 enum class AddressBookField { ADDRESS, NAME, GROUP, LABEL, NOTES }
@@ -103,7 +104,7 @@ fun AddressBookFormScreen(
             ) {
                 if (addressFixed) {
                     ReadOnlyValue(label = "Address") {
-                        Text(text = groupAddress(address), style = ClearAirType.address, color = MaterialTheme.colorScheme.onSurface)
+                        Text(text = groupAddress(address), style = ClearAirType.address.fullLine(), color = MaterialTheme.colorScheme.onSurface)
                     }
                 } else {
                     FormField(
@@ -117,7 +118,7 @@ fun AddressBookFormScreen(
                     )
                 }
                 ReadOnlyValue(label = "Network") {
-                    Text(text = addressNetworkName(address) ?: "Set by the address", style = ClearAirType.body, color = MaterialTheme.colorScheme.onSurface)
+                    Text(text = addressNetworkName(address) ?: "Set by the address", style = ClearAirType.body.fullLine(), color = MaterialTheme.colorScheme.onSurface)
                 }
                 FormField(
                     label = "Address Name",
@@ -157,7 +158,7 @@ fun AddressBookFormScreen(
                 ListRow(onClick = onDelete, modifier = Modifier.heightIn(min = 62.dp), contentPadding = PaddingValues(vertical = ClearAirSpacing.xs)) {
                     Text(
                         text = "Delete Address",
-                        style = ClearAirType.rowTitle,
+                        style = ClearAirType.rowTitle.fullLine(),
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
                     )
@@ -203,7 +204,7 @@ private fun FormField(
 @Composable
 private fun ReadOnlyValue(label: String, value: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(text = label.uppercase(), style = ClearAirType.eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = label.uppercase(), style = ClearAirType.eyebrow.fullLine(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(ClearAirSpacing.xxs))
         value()
     }
