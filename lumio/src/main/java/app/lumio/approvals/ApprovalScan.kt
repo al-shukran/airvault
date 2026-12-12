@@ -131,6 +131,8 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         } else {
             coroutineScope {
                 val head = reads.head(chain)
+                // [logs] adds one to a head of Long.MAX_VALUE and overflows (#3725): such a check ends as incomplete before any event read.
+                if (head == Long.MAX_VALUE) return@coroutineScope ApprovalCheck.Incomplete
                 val proposals = launch { propose(chain, sortedTokens, distinctOwners, head, found) }
                 checked(chain, sortedTokens, distinctOwners, head).also { proposals.cancel() }
             }

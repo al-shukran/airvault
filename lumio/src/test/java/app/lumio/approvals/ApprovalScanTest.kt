@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -493,5 +494,24 @@ class ApprovalScanTest {
             scan(chain),
         )
         assertEquals(9_937L..20_000L, chain.permit2Windows.last())
+    }
+
+    @Test
+    fun aHeadAtTheLargestBlockNumberEndsTheCheckAsIncompleteBeforeAnyEventReadWhenEveryWindowIsRefused() {
+        val chain = FakeChain(head = Long.MAX_VALUE)
+        chain.failWindow = { true }
+
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(3_000) { ApprovalScan(chain, cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+        assertTrue(chain.windows.isEmpty())
+        assertTrue(chain.indexerReads.isEmpty())
+    }
+
+    @Test
+    fun aHeadAtTheLargestBlockNumberEndsTheCheckAsIncompleteBeforeAnyEventReadWhenEveryWindowIsAnswered() {
+        val chain = FakeChain(head = Long.MAX_VALUE)
+
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(3_000) { ApprovalScan(chain, cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+        assertTrue(chain.windows.isEmpty())
+        assertTrue(chain.indexerReads.isEmpty())
     }
 }
