@@ -7,8 +7,6 @@ import app.lumio.LumioVault
 import app.lumio.btc.BtcPortfolio
 import app.lumio.data.net.NetworkId
 import app.lumio.data.price.Price
-import app.lumio.data.sched.Priority
-import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.ALGO_ASSET
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptOfTx
@@ -18,7 +16,6 @@ import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxSpam
 import app.lumio.data.tx.TxStatus
 import app.lumio.data.tx.TxStore
-import app.lumio.data.tx.algorandOptIns
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
@@ -52,17 +49,22 @@ data class TxDetail(
 data class PendingAttempt(val number: Int, val attempts: Int, val maxFee: String, val gwei: String?, val sendId: String? = null, val account: String? = null)
 
 /**
- * The detail of the transaction [txId] of [account] in [vault], or null when the store does not hold it. Its spam reasons count an Algorand asset that
- * the account has opted in to as added, as the history does ([algorandOptIns], read through [scheduler]).
+ * The detail of the transaction [txId] of [account] in [vault], or null when the store does not hold it. It reads only the vault, never the network: the
+ * row that opens the page awaits it before the page is pushed.
+ *
+ * The history judged the stored row with the Algorand assets that the account has opted in to (#3711), and the page reads the opt-in from that verdict: a
+ * stored Algorand asset row that is not flagged counts as added, so the page lists no value or name reason that the history did not flag. A flagged one
+ * counts as not added, as when the opt-ins could not be read, so its page lists the reasons (warn unless shown clean).
  */
-internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: String, txId: String, scheduler: Scheduler = app.scheduler): TxDetail? {
+internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: String, txId: String): TxDetail? {
     val tx = vault.txs.tx(account, txId) ?: return null
     val chains = vaultChains(app, vault)
     val chain = chains[tx.network]
     val asset = assetIdOf(tx)
     val price = app.prices.assetPrices(listOf(asset))[asset]
     val spam = app.txSpam(vault.session)
-    val reasons = spam.reasons(tx, vault.txs.counterparties(account), algorandOptIns(scheduler, account, listOf(tx), Priority.FOREGROUND))
+    val optedIn = tx.asset.contract?.takeIf { tx.network.isAlgo && !tx.spam }?.let { setOf(tx.network to it) }.orEmpty()
+    val reasons = spam.reasons(tx, vault.txs.counterparties(account), optedIn)
     val attempt = if (tx.status == TxStatus.PENDING) vault.attempts.attemptOf(tx.hash)?.let { pageAttemptOf(tx, chain, it) } else null
     return TxDetail(
         tx = tx,

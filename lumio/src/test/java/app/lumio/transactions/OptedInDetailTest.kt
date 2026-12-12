@@ -13,15 +13,8 @@ import app.lensly.ui.navigation.GateOutcome
 import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.createFirstVault
-import app.lumio.data.FakeProvider
-import app.lumio.data.FakeClock as SchedulerClock
 import app.lumio.data.db.LumioDatabase
-import app.lumio.data.provider.AsaHolding
-import app.lumio.data.provider.Http
-import app.lumio.data.provider.Ops
-import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
-import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.SpamReason
 import app.lumio.data.tx.TxAsset
@@ -29,11 +22,8 @@ import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
 import java.io.File
 import java.math.BigInteger
-import kotlin.random.Random
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -42,8 +32,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * #3711: the transaction page judges an Algorand asset that the account has opted in to as added, as the history does, so it lists no value or name
- * reason for it; when the opt-ins cannot be read, it lists them as before.
+ * #3711: the transaction page reads the opt-in of an Algorand asset from the stored verdict of the history, which judged it with the account's opt-ins. A
+ * row the history did not flag lists no value or name reason, and a row it flagged, as when the opt-ins could not be read, lists them. The page reads no
+ * network, so it opens at once and cannot disagree with the history (#3714 review).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LumioApp::class)
@@ -61,20 +52,24 @@ class OptedInDetailTest {
     private val friend = AlgorandAccount.addressOf(ByteArray(32) { 2 })
 
     @Test
-    fun anOptedInAssetsPageListsNoValueOrNameReason() = runBlocking {
+    fun aRowTheHistoryDidNotFlagListsNoValueOrNameReason() = runBlocking {
+        val vault = open()
+        vault.txs.put(listOf(received().copy(spam = false)))
+        assertEquals(emptyList(), checkNotNull(txDetailOf(app, vault, me, ROW_ID)).flags, "the history judged the asset as added")
+    }
+
+    @Test
+    fun aRowTheHistoryFlaggedListsItsValueAndNameReasons() = runBlocking {
+        val vault = open()
+        vault.txs.put(listOf(received().copy(spam = true)))
+        val reasons = listOf(flagLabel(SpamReason.ZERO_VALUE), flagLabel(SpamReason.NAME)).sorted()
+        assertEquals(reasons, checkNotNull(txDetailOf(app, vault, me, ROW_ID)).flags, "the history judged the asset as not added")
+    }
+
+    private suspend fun open(): LumioVault {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, PASSWORD.toCharArray()))
         checkNotNull(gate.openSession())
-        val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
-        vault.txs.put(listOf(received()))
-        val provider = FakeProvider("algorand", networks = setOf(ALGORAND_MAINNET), ops = setOf(Ops.ALGO_TOKEN_BALANCES))
-        val scheduler = Scheduler(listOf(provider), { emptyMap() }, Http(OkHttpClient()), SchedulerClock(0L), Random(7), this)
-
-        provider.outcomes.add(listOf(AsaHolding(ASSET_ID, BigInteger.ZERO, frozen = false)))
-        assertTrue(checkNotNull(txDetailOf(app, vault, me, ROW_ID, scheduler)).flags.isEmpty(), "the account has opted in")
-
-        provider.outcomes.add(ProviderError.Fatal("down"))
-        val unread = listOf(flagLabel(SpamReason.ZERO_VALUE), flagLabel(SpamReason.NAME)).sorted()
-        assertEquals(unread, checkNotNull(txDetailOf(app, vault, me, ROW_ID, scheduler)).flags, "the opt-ins could not be read")
+        return checkNotNull(gate.sessionAttachment() as? LumioVault)
     }
 
     private fun received() = LumioTx(

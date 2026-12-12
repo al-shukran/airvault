@@ -297,7 +297,7 @@ class TxHistory(
  * the account's holdings list every asset it has opted in to, zero balances included. Testnet rows are never flagged, so no testnet is read. A network
  * whose holdings cannot be read gives no pair, so its rows are judged as before, as assets the account did not add.
  */
-internal suspend fun algorandOptIns(scheduler: Scheduler, address: String, txs: List<LumioTx>, priority: Priority): Set<Pair<NetworkId, String>> =
+private suspend fun algorandOptIns(scheduler: Scheduler, address: String, txs: List<LumioTx>, priority: Priority): Set<Pair<NetworkId, String>> =
     txs.filter { it.network.isAlgo && !it.network.testnet && it.asset.contract != null }.mapTo(HashSet()) { it.network }.flatMapTo(HashSet()) { net ->
         val held = try {
             scheduler.run(AsaHoldings(net, address), priority)

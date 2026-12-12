@@ -240,4 +240,38 @@ class AlgorandHistoryTest {
         history(this, provider).refresh(ALGORAND_MAINNET, me)
         assertTrue(rows().single().spam, "the account no longer holds the asset")
     }
+
+    /**
+     * #3711: rows of one address on mainnet and testnet share one stored account, so a testnet refresh judges the stored mainnet rows too. It reads the
+     * mainnet holdings for them, so an opted-in mainnet asset stays clean, and it reads no testnet holdings, whose rows are never flagged (#3714 review).
+     */
+    @Test
+    fun aTestnetRefreshReadsTheMainnetOptInsOfTheStoredMainnetRowsAndNoTestnetHoldings() = runBlocking {
+        val mainnet = holdingsReader()
+        mainnet.outcomes.add(AlgorandTxPage(500L, null, listOf(received(1, 777UL))))
+        mainnet.outcomes.add(AsaInfo(0, "CLAIM", "Visit claim"))
+        mainnet.outcomes.add(listOf(AsaHolding(777UL, BigInteger.ZERO, frozen = false)))
+        history(this, mainnet).refresh(ALGORAND_MAINNET, me)
+        assertFalse(rows().single().spam)
+
+        val mainnetHoldings = FakeProvider("algod", networks = setOf(ALGORAND_MAINNET), ops = setOf(Ops.ALGO_TOKEN_BALANCES))
+        val testnet = FakeProvider("algorand", networks = setOf(ALGORAND_TESTNET), ops = setOf(Ops.ALGO_TX_HISTORY, Ops.ALGO_ASSET_INFO, Ops.ALGO_TOKEN_BALANCES))
+        mainnetHoldings.outcomes.add(listOf(AsaHolding(777UL, BigInteger.ZERO, frozen = false)))
+        testnet.outcomes.add(AlgorandTxPage(600L, null, listOf(received(2, 888UL))))
+        testnet.outcomes.add(AsaInfo(0, "TEST", "Test asset"))
+        val clock = FakeClock(0L)
+        TxHistory(
+            scheduler = Scheduler(listOf(mainnetHoldings, testnet), { emptyMap() }, Http(OkHttpClient()), clock, Random(7), this),
+            store = store,
+            spam = TxSpam(isKnownToken = { _, _ -> false }, isCustomToken = { _, _ -> false }),
+            nativeAsset = { null },
+            preferRpc = { false },
+            clock = clock,
+            algorandLastValid = { lastValid[it] },
+        ).refresh(ALGORAND_TESTNET, me)
+        assertEquals(2, rows().size)
+        assertFalse(rows().single { it.network == ALGORAND_MAINNET }.spam, "the mainnet opt-in was read")
+        assertEquals(1, mainnetHoldings.calls, "one mainnet holdings read")
+        assertEquals(2, testnet.calls, "the testnet page and asset, and no testnet holdings read")
+    }
 }
