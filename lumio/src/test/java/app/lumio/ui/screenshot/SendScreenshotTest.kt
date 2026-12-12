@@ -33,6 +33,7 @@ import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChoice
 import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
+import app.lumio.ui.send.namedWithAddress
 import app.lumio.ui.send.SendFeeSheet
 import app.lumio.ui.send.SET_GAS_LIMIT
 import app.lumio.ui.send.noEstimateAmountNote
@@ -508,7 +509,8 @@ class SendScreenshotTest {
     fun ethereumSendFailed() = compose.lumioSnapshot("ethereum_send_failed", frame = SEND_FRAME) {
         OnTestnet { SendOutcomePage(
             heading = "Nothing Left Your Account",
-            body = "Your 0.25 MON is still in PulsarNova. The network did not take this send.",
+            body = "Your 0.25 MON is still in ${namedWithAddress("PulsarNova", from)}. The network did not take this send.",
+            bodyAddress = from,
             notes = listOf(
                 "What Happened" to "The transaction could not be sent. Check the balance, then try again.",
                 "What You Can Do" to "Try Again sends the same signed transaction. Lensly does not need to sign it again.",
@@ -528,7 +530,7 @@ class SendScreenshotTest {
 
     @Test
     fun ethereumSendLenslyDidntSign() = compose.lumioSnapshot("ethereum_send_lensly_didnt_sign", frame = SEND_FRAME) {
-        OnTestnet { SendDeclinedPage(amount = "0.25 MON", fromName = "PulsarNova", backLabel = "", onBack = {}, onLock = {}) }
+        OnTestnet { SendDeclinedPage(amount = "0.25 MON", fromName = "PulsarNova", fromAddress = from, backLabel = "", onBack = {}, onLock = {}) }
     }
 
     /** Lensly's reply answers another send, so the page says so and never broadcasts it. Scan Again is the one way on. */

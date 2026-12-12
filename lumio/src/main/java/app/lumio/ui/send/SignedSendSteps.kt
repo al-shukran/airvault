@@ -38,7 +38,7 @@ private const val COUNT_STEP_MS = 1_000L
  * retried goes, so the owner can start the send again. [onCancel] opens the cancel of the send from its Pending Send card; null, for a transfer with
  * nothing to cancel such as the Solana one-time setup, leaves the card with no Cancel This Send row (#2805). [onPendingSend] opens Pending Send from
  * the card; null leaves its first row with no action (#2764). [droppedWords] names what the page of a dropped transaction calls it: a send, the setup
- * or an opt-in.
+ * or an opt-in. [fromAddress] is given on EVM only and names the sender's full address on the failed page (#3766).
  */
 @Composable
 internal fun SignedSendSteps(
@@ -50,6 +50,7 @@ internal fun SignedSendSteps(
     network: String,
     timing: String,
     fromName: String,
+    fromAddress: String? = null,
     arrival: ArrivalWatch?,
     explorerUrl: (String) -> String?,
     onExplorer: (String) -> Unit,
@@ -157,6 +158,7 @@ internal fun SignedSendSteps(
                 failed = now,
                 amount = amount,
                 fromName = fromName,
+                fromAddress = fromAddress,
                 onTryAgain = { if (now.retryable) scope.launch { machine.submit() } else onReview() },
                 onDone = onDone,
                 backLabel = backLabel,
@@ -212,13 +214,15 @@ internal enum class DroppedSend(val heading: String, private val noun: String, v
  * null [onTryAgain] leaves Try Again out, and the page's one action goes back to the account.
  * [notTaken] replaces the line that says where the [amount] is when the network did not take the transaction, and [notTakenHeading] the heading
  * that says nothing left the account, as a cancel's page does: a send that confirmed while its cancel was signed has left the account (#3153).
- * [startAgain] is the words after [NO_LONGER_SENDABLE] that say how to start over.
+ * [startAgain] is the words after [NO_LONGER_SENDABLE] that say how to start over. [fromAddress] names the sender's full address after its name, in the
+ * address face, when it is given (#3766).
  */
 @Composable
 internal fun SendFailedPage(
     failed: SubmitState.Failed,
     amount: String,
     fromName: String,
+    fromAddress: String? = null,
     onTryAgain: (() -> Unit)?,
     onDone: () -> Unit,
     backLabel: String,
@@ -230,9 +234,9 @@ internal fun SendFailedPage(
     SendOutcomePage(
         heading = if (failed.unknown) "We Couldn't Confirm It Was Sent" else notTakenHeading ?: "Nothing Left Your Account",
         body = if (failed.unknown) {
-            "Your $amount may have left ${isolated(fromName)}. Check its activity before you try again."
+            "Your $amount may have left ${namedWithAddress(fromName, fromAddress)}. Check its activity before you try again."
         } else {
-            notTaken ?: "Your $amount is still in ${isolated(fromName)}. The network did not take this send."
+            notTaken ?: "Your $amount is still in ${namedWithAddress(fromName, fromAddress)}. The network did not take this send."
         },
         notes = listOf(
             "What Happened" to failed.message,
@@ -251,6 +255,7 @@ internal fun SendFailedPage(
             },
         ),
         detail = failed.detail,
+        bodyAddress = fromAddress,
         bodyMinHeight = 62.dp,
         noteMinHeights = listOf(104.dp, 96.dp),
         primary = if (onTryAgain != null) "Try Again" else "Back to ${isolated(fromName)}",

@@ -244,6 +244,50 @@ class SendRouteVaultTest {
     }
 
     /**
+     * #3766: Cancel Send on Show to Lensly leaves the send with "Lensly Didn't Sign". Its body names the sending account with its full address, in the
+     * address face, as the Review names it.
+     */
+    @Test
+    fun declinedPageNamesTheSenderWithItsFullAddressInTheAddressFace() {
+        DebugBtcFixture.take()
+        lateinit var nav: NavHostController
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    nav = rememberNavController()
+                    NavHost(nav, startDestination = START) {
+                        composable(START) { Text(START) }
+                        composable(SEND) { sendRouteOf(wallet, nav) }
+                    }
+                    LaunchedEffect(Unit) { nav.navigate(SEND) }
+                }
+            }
+        }
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Next: Scan Lensly's Reply") }
+        compose.onNodeWithText("Cancel Send").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Lensly Didn't Sign, and That's Fine") }
+        val sender = groupAddress(wallet.accountId.caip10.substringAfterLast(':'))
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Nothing was sent", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val body = layouts.single().layoutInput.text
+        val start = body.text.indexOf(sender, ignoreCase = true)
+        assertTrue(start >= 0, "The declined body does not show the sender's address ${sender}: ${body.text}")
+        assertEquals(
+            ClearAirType.address.fontFamily,
+            body.spanStyles.lastOrNull { it.start <= start && it.end >= start + sender.length }?.item?.fontFamily,
+            "The sender's address in the declined body is not in the address face.",
+        )
+        DebugBtcFixture.take()
+    }
+
+    /**
      * #3763: Back on the scan page while Lensly's reply is still checked leaves that scan. The check that finishes afterwards changes nothing: the page
      * stays on Show to Lensly and never moves on to the result of the scan that was left, here "This Signature Is for a Different Send".
      */

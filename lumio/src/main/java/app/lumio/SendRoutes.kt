@@ -857,6 +857,7 @@ internal fun SendRoute(
         is SendStep.Declined -> SendDeclinedPage(
             amount = amountText(now.send),
             fromName = fromName,
+            fromAddress = now.send.from,
             backLabel = backLabel,
             onBack = { navController.popBackStack() },
             onLock = onLock,
@@ -872,6 +873,7 @@ internal fun SendRoute(
             network = now.send.chain.name,
             timing = EVM_SENT_TIMING,
             fromName = fromName,
+            fromAddress = now.send.from,
             arrival = app.arrivalsOf(session)?.let { arrivals ->
                 ArrivalWatch(
                     arrivals = arrivals,

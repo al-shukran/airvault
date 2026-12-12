@@ -8,7 +8,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import app.lensly.app.isolated
+import app.lensly.ui.components.groupAddress
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.net.NetworkId
@@ -25,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +60,7 @@ class SignedSendStepsTest {
         droppedWords: DroppedSend = DroppedSend.SEND,
         recipient: String = "FelixStone",
         nameDropped: Boolean = false,
+        fromAddress: String? = null,
     ) {
         compose.setContent {
             LumenTheme {
@@ -82,6 +88,7 @@ class SignedSendStepsTest {
                         onCancel = {},
                         droppedWords = droppedWords,
                         nameDropped = nameDropped,
+                        fromAddress = fromAddress,
                     )
                 }
             }
@@ -101,6 +108,30 @@ class SignedSendStepsTest {
         compose.mainClock.advanceTimeBy(2_000L)
         compose.waitForIdle()
         assertEquals(1, broadcasts.get())
+    }
+
+    /** #3766: the failed page of an EVM send names the sender with its full address, in the address face. */
+    @Test
+    fun theFailedPageNamesTheSenderWithItsFullAddressInTheAddressFace() {
+        compose.mainClock.autoAdvance = false
+        val from = "0x1020000000000000000000000000000000001234"
+        show(failing(ProviderError.Transient(SocketTimeoutException("timeout"))), seconds = 0, fromAddress = from)
+
+        compose.waitForIdle()
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("may have left", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val body = layouts.single().layoutInput.text
+        val run = groupAddress(from)
+        val start = body.text.indexOf(run)
+        assertTrue(start >= 0, "The failed page does not show the sender's address ${run}: ${body.text}")
+        assertEquals(
+            ClearAirType.address.fontFamily,
+            body.spanStyles.lastOrNull { it.start <= start && it.end >= start + run.length }?.item?.fontFamily,
+            "The sender's address on the failed page is not in the address face.",
+        )
     }
 
     /** Taps Send Now: at zero seconds it is the only way the signed send goes out. */
