@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.roborazzi)
+    id("org.owasp.dependencycheck")
 }
 
 // The version code is the number of commits on HEAD, as in :app: each build from the same history is newer than the one before, so an
@@ -127,6 +128,23 @@ tasks.withType<Test>().configureEach {
     // Screens print times in the system zone (clockOf), so a render and a golden depend on the host's zone unless the tests pin it: a Mac in
     // Asia/Kolkata drew 19:32 where the frames and CI (UTC) have 14:02. Pinned here, every host renders the same screens.
     systemProperty("user.timezone", "UTC")
+}
+
+// OWASP dependency-check (guideline 1.8), run by the nightly workflow only, as in :app. Lumio ships its own runtime
+// dependencies (OkHttp, Room, lifecycle-process, the chain wallets), so it is scanned on its own runtime classpath.
+dependencyCheck {
+    // Fail on a high-severity finding, CVSS 7.0 and above, as in :app.
+    getFailBuildOnCVSS().set(7.0f)
+    // Scan what ships: Lumio's runtime classpath.
+    getScanConfigurations().set(listOf("releaseRuntimeClasspath"))
+    // The same reviewed suppressions as :app (app/owasp-suppressions.xml).
+    getSuppressionFiles().set(listOf(rootProject.file("app/owasp-suppressions.xml").absolutePath))
+    // The NVD key is read from the environment, never from the repo (see :app).
+    getNvd().getApiKey().set(providers.environmentVariable("NVD_API_KEY").orElse(""))
+    // An Android APK is a zip of dex files, not a .NET assembly (see :app).
+    getAnalyzers().getAssemblyEnabled().set(false)
+    // The nightly passes -PowaspAutoUpdate=false after its own dependencyCheckUpdate step (see :app).
+    getAutoUpdate().set((findProperty("owaspAutoUpdate") as String?)?.toBoolean() ?: true)
 }
 
 dependencies {

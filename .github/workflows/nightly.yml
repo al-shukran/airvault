@@ -269,7 +269,7 @@ jobs:
             fi
             echo "::warning::OWASP: the NVD update did not succeed ($UPDATE_OUTCOME); evaluating CVEs against the cached database."
           fi
-          ./gradlew :app:dependencyCheckAnalyze -PowaspAutoUpdate=false
+          ./gradlew :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze -PowaspAutoUpdate=false
 
   # Records the Roborazzi goldens on the Linux runner (record-goldens.yml does the same by hand). A pixel change does not fail
   # the run: a changed golden goes to the goldens-refresh pull request, which a coordinator reviews and merges. A test that
