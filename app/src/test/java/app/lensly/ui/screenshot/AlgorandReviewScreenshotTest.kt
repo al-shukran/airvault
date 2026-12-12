@@ -1,5 +1,7 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
@@ -52,6 +54,12 @@ class AlgorandReviewScreenshotTest {
         CompositionLocalProvider(LocalVaultLock provides {}) {
             ReviewScreen(review = review(TESTNET_USDC_OPT_OUT).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = ALGORAND_FAMILY, onApprove = {}, onReject = {})
         }
+    }
+
+    /** The opt-out review at 200% text on a 360 dp phone, as the closing pass of #3520 checks it against the approved frame. */
+    @Test
+    fun reviewTestnetUsdcOptOutLarge() = compose.snapshotFramed("algorand_review_opt_out_large", DpSize(360.dp, 800.dp), 2f, {}) {
+        ReviewScreen(review = review(TESTNET_USDC_OPT_OUT).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = ALGORAND_FAMILY, onApprove = {}, onReject = {})
     }
 
     @Test

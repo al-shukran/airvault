@@ -1107,13 +1107,13 @@ private fun ComposeContentTestRule.scrollToEndShowing(label: String) {
 }
 
 /** The size of a review frame at the phone's width, 720 x 1600 px, as [snapshotScrolled] draws it. */
-private val REVIEW_FRAME = DpSize((720f / REVIEW_DENSITY).dp, (1600f / REVIEW_DENSITY).dp)
+internal val REVIEW_FRAME = DpSize((720f / REVIEW_DENSITY).dp, (1600f / REVIEW_DENSITY).dp)
 
 /**
  * A review frame like [snapshotScrolled]'s, but of [frame] at [fontScale], with the vault lock in its top bar, as the approved frames of
  * 2026-12-11 show it. [scroll] runs once the entrance has settled, and the frame is captured after it.
  */
-private fun ComposeContentTestRule.snapshotFramed(
+internal fun ComposeContentTestRule.snapshotFramed(
     name: String,
     frame: DpSize,
     fontScale: Float,
@@ -1322,6 +1322,80 @@ class SignScreenshotTest {
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
     fun refusedUnknownRequestNight() = compose.snapshotUnknownRequestRefusal("sign_refused_unknown_request_night")
+
+    // Closing pass of #3520: each review at 200% text on a 360 dp phone, and at the phone size at night, with the vault lock in the top bar as the approved frames show it.
+    @Test
+    fun closingNativeLarge() = compose.snapshotFramed("tx_review_native_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = sampleNativeReview) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingNativeNight() = compose.snapshotFramed("tx_review_native_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = sampleNativeReview) }
+
+    @Test
+    fun closingOutsideLarge() = compose.snapshotFramed("tx_review_outside_registry_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = sampleUnknownChainReview) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingOutsideNight() = compose.snapshotFramed("tx_review_outside_registry_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = sampleUnknownChainReview) }
+
+    @Test
+    fun closingMessageLarge() = compose.snapshotFramed("tx_review_message_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = sampleMessageReview) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingMessageNight() = compose.snapshotFramed("tx_review_message_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = sampleMessageReview) }
+
+    @Test
+    fun closingBlockedLarge() = compose.snapshotFramed("tx_review_blocked_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = shortWarningSample) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingBlockedNight() = compose.snapshotFramed("tx_review_blocked_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = shortWarningSample) }
+
+    @Test
+    fun closingLeftoverLarge() = compose.snapshotFramed("tx_review_router_leftover_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = urWrapLeftInRouterSample()) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingLeftoverNight() = compose.snapshotFramed("tx_review_router_leftover_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = urWrapLeftInRouterSample()) }
+
+    @Test
+    fun closingListedLarge() = compose.snapshotFramed("tx_review_whitelisted_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = whitelistedSample()) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingListedNight() = compose.snapshotFramed("tx_review_whitelisted_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = whitelistedSample()) }
+
+    @Test
+    fun closingAaveLarge() = compose.snapshotFramed("tx_review_aave_supply_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = aaveSupplySample()) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingAaveNight() = compose.snapshotFramed("tx_review_aave_supply_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = aaveSupplySample()) }
+
+    @Test
+    fun closingHypercoreLarge() = compose.snapshotFramed("tx_review_move_to_hypercore_large", DpSize(360.dp, 800.dp), 2f, {}) { EvmReviewScreen(review = hyperCoreMoveSample) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingHypercoreNight() = compose.snapshotFramed("tx_review_move_to_hypercore_framed_night", REVIEW_FRAME, 1f, {}) { EvmReviewScreen(review = hyperCoreMoveSample) }
+
+    @Test
+    fun closingCancelLarge() = compose.snapshotFramed("lensly_cancel_eth_large", DpSize(360.dp, 800.dp), 2f, {}) { CancelReviewScreen(review = cancelEthSample()) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun closingCancelNight() = compose.snapshotFramed("lensly_cancel_eth_framed_night", REVIEW_FRAME, 1f, {}) { CancelReviewScreen(review = cancelEthSample()) }
+
+    @Test
+    fun closingSolanaUnknownProgramLarge() = compose.snapshotFramed("solana_spl_unknown_program_large", DpSize(360.dp, 800.dp), 2f, {}) {
+        ReviewScreen(review = solanaReviewOf("spl-unknown-program-usdc", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+    }
+
+    @Test
+    fun closingRefusedUnknownRequestLarge() = compose.snapshotFramed("sign_refused_unknown_request_large", DpSize(360.dp, 800.dp), 2f, {}) {
+        SignRefusedScreen(reason = unknownRequestRefusal(), onDone = {})
+    }
 
     // The approved cancel frame lensly-eth (#2807): the real review of a cancel of nonce 41, at the phone size and at 360 dp, font 1.3.
     @Test
