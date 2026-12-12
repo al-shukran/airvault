@@ -120,12 +120,13 @@ fun ReviewScreen(
                             ChainNetworkLogo(chain = review.chain, networkName = review.network.name, networks = networks, size = 18.dp)
                         },
                     )
-                    Spacer(Modifier.height(ClearAirSpacing.sm))
-                    ReviewSummary(
-                        sentence = summarySentence(review.summary, addressNotes, signer, LocalMonoFamily.current, LocalLumenPalette.current),
-                        facts = review.facts.map { fact(it) },
-                        icon = summaryIcon,
-                    )
+                    val sentence = summarySentence(review.summary, addressNotes, signer, LocalMonoFamily.current, LocalLumenPalette.current)
+                    val facts = review.facts.map { fact(it) }
+                    // The approved frames draw no gap and no empty line for a review that has no summary sentence and no facts (#3515).
+                    if (sentence.isNotEmpty() || facts.isNotEmpty()) {
+                        Spacer(Modifier.height(ClearAirSpacing.sm))
+                        ReviewSummary(sentence = sentence, facts = facts, icon = summaryIcon)
+                    }
                     Spacer(Modifier.height(LenslySpacing.md))
                     val risks = riskItems(review.warnings, ticked, onTick) +
                         listOfNotNull(RiskItem(ADDRESS_BOOK_UNREAD, BannerTone.Warning).takeIf { addressBookUnread })
