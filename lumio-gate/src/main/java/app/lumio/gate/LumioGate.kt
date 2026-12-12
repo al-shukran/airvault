@@ -14,19 +14,19 @@ import app.lensly.core.vault.VaultSession
  */
 class LumioGate(
     private val vault: Vault,
-    attach: (VaultSession) -> SessionAttachment? = { null },
     purge: (suspend (VaultSession) -> Unit)? = null,
+    attach: (VaultSession) -> SessionAttachment? = { null },
 ) {
     /** Lumio's gate around its vault, which [onErased] follows after the vault erased itself. [purge] is the gate's, see [VaultGate]. */
     constructor(
         context: Context,
         onErased: () -> Unit,
-        attach: (VaultSession) -> SessionAttachment? = { null },
         purge: (suspend (VaultSession) -> Unit)? = null,
-    ) : this(Vault(context, onErased = onErased, readsLumio110 = true), attach, purge)
+        attach: (VaultSession) -> SessionAttachment? = { null },
+    ) : this(Vault(context, onErased = onErased, readsLumio110 = true), purge = purge, attach = attach)
 
     /** The gate that every call but [reset] goes through. */
-    val gate: VaultGate = VaultGate(vault, attach, purge)
+    val gate: VaultGate = VaultGate(vault, purge = purge, attach = attach)
 
     /**
      * Reset Lumio: wipes the vault with its Keystore keys, which the owner confirmed on the Reset screen. The gate locks first, so its keys

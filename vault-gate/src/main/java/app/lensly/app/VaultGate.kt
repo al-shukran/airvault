@@ -33,13 +33,14 @@ class VaultGate private constructor(
      */
     constructor(
         vault: Vault,
-        attach: (VaultSession) -> SessionAttachment? = { null },
         purge: (suspend (VaultSession) -> Unit)? = null,
+        // Last, so a trailing lambda is the attach, as before the purge was added.
+        attach: (VaultSession) -> SessionAttachment? = { null },
     ) : this(vault, VaultHolder(attach), purge)
 
     /** The app's gate. */
     constructor(context: Context, onErased: () -> Unit, attach: (VaultSession) -> SessionAttachment? = { null }) :
-        this(Vault(context, onErased = onErased), attach)
+        this(Vault(context, onErased = onErased), attach = attach)
 
     /** Runs [purge] for the sessions that [release] closes. */
     private val releases = CoroutineScope(SupervisorJob() + Dispatchers.IO)
