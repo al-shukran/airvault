@@ -162,4 +162,22 @@ class TxSpamTest {
     fun anOrdinaryTransferOfAnUnlistedTokenIsNotSpam() {
         assertFalse(spam.isSpam(token(), setOf(friend)))
     }
+    /**
+     * #3711: an Algorand asset that the account has opted in to counts as added, so its value and its name are not judged; the lookalike test still runs.
+     * The opt-in is read per network: the same asset ID opted in to on another network adds nothing.
+     */
+    @Test
+    fun anOptedInAlgorandAssetIsNotJudgedForItsValueOrNameButItsLookalikeSenderIs() {
+        val mainnet = app.lumio.data.provider.algorand.ALGORAND_MAINNET
+        val asset = "31566704"
+        val row = token(amount = BigInteger.ZERO, contract = asset, name = "Visit claim", network = mainnet)
+        val optedIn = setOf(mainnet to asset)
+
+        assertEquals(setOf(SpamReason.ZERO_VALUE, SpamReason.NAME), spam.reasons(row, emptySet()))
+        assertTrue(spam.reasons(row, emptySet(), optedIn).isEmpty())
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(row.copy(counterparty = lookalike), setOf(friend), optedIn))
+        assertEquals(setOf(SpamReason.ZERO_VALUE, SpamReason.NAME), spam.reasons(row, emptySet(), setOf(app.lumio.data.provider.algorand.ALGORAND_TESTNET to asset)))
+        assertEquals(setOf(row.id), spam.spamIds(listOf(row)))
+        assertTrue(spam.spamIds(listOf(row), optedIn).isEmpty())
+    }
 }
