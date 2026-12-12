@@ -8,8 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import app.lensly.app.SettingsStore
 import app.lensly.app.VaultGate
@@ -29,16 +31,29 @@ import kotlinx.coroutines.withContext
  * The proxy policy, in the hidden graph, from Settings. The owner picks how a whitelisted proxy is handled and continues. The App
  * Password is then checked through the vault's own check, so a running Failure Delay refuses the change and a wrong password counts
  * as a failure. The policy is saved only when the password is right, and the owner returns to Settings. A wrong password clears the
- * field and shows nothing, as at the gate.
+ * field and shows nothing, as at the gate. The step and the running check are held by [ProxyPolicyWork], so a rotation keeps them and
+ * still routes the outcome (#3608).
  */
 @Composable
 internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate) {
-    rememberOpenSession(navController, gate) ?: return
-    val scope = rememberCoroutineScope()
+    val work = viewModel { ProxyPolicyWork() }
+    // An outcome that leaves is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed. Each
+    // exit leaves this screen, so it is routed once. It is routed before the session is read: the erase closes the session, and the screen
+    // then leaves as after any erase, not for the gate.
+    val exit = work.exit
+    LaunchedEffect(exit) {
+        when (exit) {
+            PolicyOutcome.Saved -> navController.popBackStack()
+            PolicyOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
+            PolicyOutcome.Erased -> leaveHidden(navController, gate)
+            PolicyOutcome.Rejected, null -> Unit
+        }
+    }
+    if (exit == null) rememberOpenSession(navController, gate) ?: return
+    val step = work.step
     val password = remember { PasswordBuffer() }
     var saved by remember { mutableStateOf<ProxyPolicy?>(null) }
     var selected by remember { mutableStateOf<ProxyPolicy?>(null) }
-    var step by remember { mutableStateOf<ProxyPolicyStep>(ProxyPolicyStep.Choose) }
     var length by remember { mutableIntStateOf(0) }
     val shown = selected ?: saved
 
@@ -52,7 +67,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
     fun backToChoose() {
         password.clear()
         length = 0
-        step = ProxyPolicyStep.Choose
+        work.step = ProxyPolicyStep.Choose
     }
 
     // Back leaves the App Password step only when no check is running, and otherwise returns to the choice.
@@ -72,7 +87,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
         onContinue = {
             val choice = shown
             if (choice != null && saved != null && choice != saved) {
-                step = ProxyPolicyStep.Password(choice, busy = false)
+                work.step = ProxyPolicyStep.Password(choice, busy = false)
             }
         },
         onKey = { c ->
@@ -91,15 +106,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
             val entered = password.toCharArray()
             password.clear()
             length = 0
-            step = current.copy(busy = true)
-            scope.launch {
-                when (savePolicy(gate, entered, current.policy)) {
-                    PolicyOutcome.Saved -> navController.popBackStack()
-                    PolicyOutcome.Rejected -> step = current.copy(busy = false)
-                    PolicyOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
-                    PolicyOutcome.Erased -> leaveHidden(navController, gate)
-                }
-            }
+            work.save(gate, entered, current)
         },
         onBack = {
             when (val current = step) {
@@ -108,6 +115,29 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
             }
         },
     )
+}
+
+/**
+ * The step of [ProxyPolicyRoute] and its running check. It is a view model of the screen's back stack entry, so a configuration change
+ * (rotation) recreates the screen on the same step with the check still running, and the screen routes the outcome when it ends (#3608).
+ */
+internal class ProxyPolicyWork : ViewModel() {
+    var step by mutableStateOf<ProxyPolicyStep>(ProxyPolicyStep.Choose)
+
+    /** An outcome that leaves the screen. The screen routes it. */
+    var exit by mutableStateOf<PolicyOutcome?>(null)
+        private set
+
+    /** Saves [step]'s policy behind [password], which the vault zeroes. A wrong password returns to the step, as at the gate. */
+    fun save(gate: VaultGate, password: CharArray, step: ProxyPolicyStep.Password) {
+        this.step = step.copy(busy = true)
+        viewModelScope.launch {
+            when (val outcome = savePolicy(gate, password, step.policy)) {
+                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = step.copy(busy = false)
+                else -> exit = outcome
+            }
+        }
+    }
 }
 
 /** What a save of the policy found. */

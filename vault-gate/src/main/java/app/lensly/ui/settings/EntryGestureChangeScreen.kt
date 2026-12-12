@@ -7,9 +7,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.VaultGate
 import app.lensly.ui.camera.EntryGesture
@@ -28,7 +30,8 @@ private const val GESTURE_STEP_COUNT = 2
  * The change to [target]: the App Password, then the practice of [target]. Only a practice that works saves it, and the saved gesture
  * then shows in the choice. A wrong password says nothing, as at the gate. [onSaved] runs once the gesture is saved, [onUnavailable]
  * when the vault cannot be checked, and [onErased] when the check erased the vault. The app keeps its own navigation: it decides where
- * [onBack] and the three outcomes go.
+ * [onBack] and the three outcomes go. The flow and its running check or save are held by [EntryGestureWork] in the screen's back stack entry,
+ * so a rotation recreates the screen on the same step and still routes the outcome (#3608).
  */
 @Composable
 fun EntryGestureChangeScreen(
@@ -40,8 +43,8 @@ fun EntryGestureChangeScreen(
     onErased: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val flow = remember(target) { EntryGestureChangeFlow(target, EntryGestureChangePorts(gate, gestures)) }
+    val work = viewModel { EntryGestureWork(EntryGestureChangeFlow(target, EntryGestureChangePorts(gate, gestures))) }
+    val flow = work.flow
     val password = remember { PasswordBuffer() }
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
@@ -77,7 +80,7 @@ fun EntryGestureChangeScreen(
                 val entered = password.toCharArray()
                 password.clear()
                 length = 0
-                scope.launch { flow.submitPassword(entered) }
+                work.submitPassword(entered)
             },
             onBack = onBack,
             modifier = Modifier,
@@ -87,9 +90,24 @@ fun EntryGestureChangeScreen(
         )
         is EntryGestureStep.Practice -> EntryGesturePracticeStep(
             gesture = target,
-            onPerformed = { scope.launch { flow.practiced() } },
+            onPerformed = work::practiced,
             onBack = onBack,
         )
         is EntryGestureStep.Ended -> Unit
+    }
+}
+
+/**
+ * Holds the [EntryGestureChangeFlow] of one visit to the change and runs its work on the view model scope, which is cancelled only when the
+ * screen is left. A configuration change (rotation) recreates the screen around the same flow, so its outcome is still routed (#3608).
+ */
+internal class EntryGestureWork(val flow: EntryGestureChangeFlow) : ViewModel() {
+    /** [password] is zeroed by the flow. */
+    fun submitPassword(password: CharArray) {
+        viewModelScope.launch { flow.submitPassword(password) }
+    }
+
+    fun practiced() {
+        viewModelScope.launch { flow.practiced() }
     }
 }

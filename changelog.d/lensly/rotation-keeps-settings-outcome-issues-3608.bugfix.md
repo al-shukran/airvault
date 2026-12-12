@@ -1,0 +1,1 @@
+Turning the phone while Wrong Password Lockout, Proxy Policy or Hidden Entry Gesture checks the App Password no longer drops the result: the screen still shows that the check runs, and afterwards it saves, opens the practice, or leaves after the erase that the last allowed wrong password caused.
