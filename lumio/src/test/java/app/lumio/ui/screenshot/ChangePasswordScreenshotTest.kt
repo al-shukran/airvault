@@ -2,12 +2,10 @@ package app.lumio.ui.screenshot
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
 import app.lumio.PasswordChange
 import app.lumio.ui.firstrun.NewPasswordProblem
 import app.lumio.ui.settings.ChangePasswordSettingsPage
@@ -18,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import app.lumio.ui.kit.typeInField
 
 private const val NEW_PASSWORD = "Vk8#Rw2!Lq6Zn4Tp9Xb"
 
@@ -44,10 +43,9 @@ class ChangePasswordScreenshotTest {
         beforeCapture = {
             // The snapshot holds the clock still, but typing needs the field's focus to land first.
             mainClock.autoAdvance = true
-            val fields = onAllNodes(hasSetTextAction())
-            fields[0].performTextInput("not the password")
-            fields[1].performTextInput(NEW_PASSWORD)
-            fields[2].performTextInput(NEW_PASSWORD)
+            typeInField(0, "not the password")
+            typeInField(1, NEW_PASSWORD)
+            typeInField(2, NEW_PASSWORD)
             submit("Change Password")
         },
     ) {
@@ -60,6 +58,7 @@ class ChangePasswordScreenshotTest {
             onErased = {},
             onBack = {},
             onLock = {},
+            triesLeft = { null },
         )
     }
 
@@ -75,6 +74,7 @@ class ChangePasswordScreenshotTest {
             onErased = {},
             onBack = {},
             onLock = {},
+            triesLeft = { null },
             copy = PasswordFormCopy.Duress,
         )
     }
@@ -85,10 +85,9 @@ class ChangePasswordScreenshotTest {
         "settings_duress_password_same_as_lumio",
         beforeCapture = {
             mainClock.autoAdvance = true
-            val fields = onAllNodes(hasSetTextAction())
-            fields[0].performTextInput(NEW_PASSWORD)
-            fields[1].performTextInput(NEW_PASSWORD)
-            fields[2].performTextInput(NEW_PASSWORD)
+            typeInField(0, NEW_PASSWORD)
+            typeInField(1, NEW_PASSWORD)
+            typeInField(2, NEW_PASSWORD)
             submit("Set Duress Password")
         },
     ) {
@@ -101,6 +100,7 @@ class ChangePasswordScreenshotTest {
             onErased = {},
             onBack = {},
             onLock = {},
+            triesLeft = { null },
             copy = PasswordFormCopy.Duress,
         )
     }

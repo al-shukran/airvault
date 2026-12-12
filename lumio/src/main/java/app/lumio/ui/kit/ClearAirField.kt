@@ -3,7 +3,11 @@ package app.lumio.ui.kit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +46,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import kotlinx.coroutines.delay
 
 /**
  * The mock's field is a CSS border box: at least 56 dp tall with the edge counted, 6 dp of padding inside the edge (16 dp at the start), and its
@@ -74,7 +83,6 @@ private val VALUE_LINE = 21.sp
 /** The mock sets an address inside a field at 13.5 sp on a 20 sp line with no tracking, a little larger and looser than the address style of a row. */
 private val ADDRESS_VALUE_LINE = 20.sp
 
-/** A masked value is dots in the mono face, 0.14 em apart, as the mock sets a password. */
 /** A line set in the middle of its line box, as the mock's CSS sets it. */
 private val FieldLine = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
@@ -124,11 +132,7 @@ fun ClearAirField(
         ClearAirType.body.copy(lineHeight = VALUE_LINE, lineHeightStyle = FieldLine)
     }
     // The placeholder keeps the body face: only the dots of a masked value take the mono face and its tracking.
-    val valueStyle = if (masked) {
-        ClearAirType.address.copy(fontSize = 15.sp, lineHeight = VALUE_LINE, letterSpacing = MASK_TRACKING, lineHeightStyle = FieldLine)
-    } else {
-        style
-    }
+    val valueStyle = if (masked) maskStyle() else style
     var focused by remember { mutableStateOf(false) }
     // Done or Enter leaves a field with onCommit, which applies its value. Otherwise a secret field's last Enter submits, and any other Enter
     // hands focus to the next field.
@@ -139,6 +143,137 @@ fun ClearAirField(
             else -> focus.moveFocus(FocusDirection.Next)
         }
     }
+    FieldFrame(label = label, error = error, focused = focused, modifier = modifier) {
+        // A masked field, or one on a password keyboard, holds a secret: it gets the secret input flags and no autocorrect.
+        val secret = masked || keyboard == KeyboardType.Password
+        val input: @Composable () -> Unit = {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                readOnly = readOnly,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = ClearAirSpacing.xs)
+                    .then(inputTag?.let { Modifier.testTag(it) } ?: Modifier)
+                    .onFocusChanged { state ->
+                        if (focused && !state.isFocused) onCommit?.invoke()
+                        focused = state.isFocused
+                    }
+                    .onPreviewKeyEvent { event ->
+                        val enterKey = secret && event.key == Key.Enter
+                        if (enterKey && event.type == KeyEventType.KeyDown) enter()
+                        enterKey
+                    },
+                textStyle = valueStyle.copy(color = palette.ink),
+                singleLine = secret,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = keyboard,
+                    autoCorrectEnabled = !secret,
+                    imeAction = when {
+                        onCommit != null -> ImeAction.Done
+                        !secret -> ImeAction.Default
+                        onSubmit != null -> ImeAction.Done
+                        else -> ImeAction.Next
+                    },
+                ),
+                keyboardActions = KeyboardActions(onNext = { enter() }, onDone = { enter() }),
+                visualTransformation = if (masked) PasswordVisualTransformation() else transformation,
+                cursorBrush = SolidColor(palette.ink),
+                decorationBox = { inner ->
+                    if (value.isEmpty() && placeholder.isNotEmpty()) {
+                        Text(text = placeholder, style = style, color = palette.ink3)
+                    }
+                    inner()
+                },
+            )
+        }
+        if (secret) SecretInput(input) else input()
+        trailing?.let { Trailing(trailingHeight, it) }
+    }
+}
+
+/** The test tag of every [ClearAirKeyboardField], so a test can find the fields of a page. */
+const val KEYBOARD_FIELD_TAG = "keyboard-field"
+
+/**
+ * A password field typed on Lumio's own keyboard, as at the gate, so the password never reaches the system keyboard (#3658). It has the outline,
+ * label, error and [trailing] action of [ClearAirField], but it holds no text input, so no input method is started for it. A tap calls [onFocus],
+ * and the page sends the keys of its [app.lensly.ui.components.SecureKeyboard] to the field that is [focused]. [masked] shows [value] as dots, and a
+ * screen reader hears only its length, as at the gate.
+ */
+@Composable
+fun ClearAirKeyboardField(
+    label: String,
+    value: String,
+    focused: Boolean,
+    onFocus: () -> Unit,
+    modifier: Modifier = Modifier,
+    masked: Boolean = true,
+    placeholder: String = "",
+    error: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val palette = LocalClearAirPalette.current
+    val style = ClearAirType.body.copy(lineHeight = VALUE_LINE, lineHeightStyle = FieldLine)
+    val empty = value.isEmpty()
+    val tap = Modifier.testTag(KEYBOARD_FIELD_TAG).clickable(role = Role.Button, onClick = onFocus)
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(focused) {
+        // The keyboard slides in under the page and the page's room shrinks, so the field is brought into view once the slide is over.
+        if (focused) {
+            delay(KEYBOARD_SLIDE_MS)
+            bring.bringIntoView()
+        }
+    }
+    FieldFrame(label = label, error = error, focused = focused, modifier = modifier.bringIntoViewRequester(bring), frame = tap) {
+        Text(
+            text = when {
+                empty -> placeholder
+                masked -> MASK_DOT.toString().repeat(value.length)
+                else -> value
+            },
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = ClearAirSpacing.xs)
+                .then(
+                    if (masked) {
+                        Modifier.clearAndSetSemantics { contentDescription = if (empty) "Password empty" else "${value.length} characters entered" }
+                    } else {
+                        Modifier
+                    },
+                ),
+            style = if (masked && !empty) maskStyle() else style,
+            color = if (empty) palette.ink3 else palette.ink,
+            maxLines = 1,
+            softWrap = false,
+        )
+        trailing?.let { Trailing(TRAILING_HEIGHT, it) }
+    }
+}
+
+/** A little longer than the in-app keyboard's 220 ms slide. */
+private const val KEYBOARD_SLIDE_MS = 250L
+
+/** The dot a masked value shows for each character, the one PasswordVisualTransformation draws. */
+private const val MASK_DOT = '\u2022'
+
+/** A masked value is dots in the mono face, 0.14 em apart, as the mock sets a password. */
+private fun maskStyle() = ClearAirType.address.copy(fontSize = 15.sp, lineHeight = VALUE_LINE, letterSpacing = MASK_TRACKING, lineHeightStyle = FieldLine)
+
+/**
+ * The outline of a field with its [label] in a notch of the top edge, and the [error] under it with a mark. The edge is 2 dp in ink while the field is
+ * [focused], and rose with an error. [frame] goes on the outlined row, such as the tap of a field that holds no text input.
+ */
+@Composable
+private fun FieldFrame(
+    label: String,
+    error: String?,
+    focused: Boolean,
+    modifier: Modifier,
+    frame: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val palette = LocalClearAirPalette.current
     val edge = when {
         error != null -> palette.rose
         focused -> palette.ink
@@ -154,6 +289,7 @@ fun ClearAirField(
                     .fillMaxWidth()
                     .then(rejectOf(failed = error != null))
                     .heightIn(min = FIELD_HEIGHT)
+                    .then(frame)
                     .drawBehind {
                         val stroke = edgeWidth.toPx()
                         val notchStart = stroke + NOTCH_START.toPx()
@@ -177,51 +313,7 @@ fun ClearAirField(
                 horizontalArrangement = Arrangement.spacedBy(FIELD_GAP),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // A masked field, or one on a password keyboard, holds a secret: it gets the secret input flags and no autocorrect.
-                val secret = masked || keyboard == KeyboardType.Password
-                val input: @Composable () -> Unit = {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        readOnly = readOnly,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = ClearAirSpacing.xs)
-                            .then(inputTag?.let { Modifier.testTag(it) } ?: Modifier)
-                            .onFocusChanged { state ->
-                                if (focused && !state.isFocused) onCommit?.invoke()
-                                focused = state.isFocused
-                            }
-                            .onPreviewKeyEvent { event ->
-                                val enterKey = secret && event.key == Key.Enter
-                                if (enterKey && event.type == KeyEventType.KeyDown) enter()
-                                enterKey
-                            },
-                        textStyle = valueStyle.copy(color = palette.ink),
-                        singleLine = secret,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = keyboard,
-                            autoCorrectEnabled = !secret,
-                            imeAction = when {
-                                onCommit != null -> ImeAction.Done
-                                !secret -> ImeAction.Default
-                                onSubmit != null -> ImeAction.Done
-                                else -> ImeAction.Next
-                            },
-                        ),
-                        keyboardActions = KeyboardActions(onNext = { enter() }, onDone = { enter() }),
-                        visualTransformation = if (masked) PasswordVisualTransformation() else transformation,
-                        cursorBrush = SolidColor(palette.ink),
-                        decorationBox = { inner ->
-                            if (value.isEmpty() && placeholder.isNotEmpty()) {
-                                Text(text = placeholder, style = style, color = palette.ink3)
-                            }
-                            inner()
-                        },
-                    )
-                }
-                if (secret) SecretInput(input) else input()
-                trailing?.let { Trailing(trailingHeight, it) }
+                content()
             }
             Text(
                 text = label,

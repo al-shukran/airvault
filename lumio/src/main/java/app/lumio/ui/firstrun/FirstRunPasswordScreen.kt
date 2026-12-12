@@ -13,16 +13,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.core.vault.PasswordForm
 import app.lensly.core.vault.PasswordPolicy
 import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
+import app.lensly.ui.components.BottomSlot
+import app.lensly.ui.components.KeyboardHost
+import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.theme.ClearAirSpacing
 import androidx.compose.ui.text.TextStyle
@@ -30,7 +37,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.R
 import app.lumio.ui.kit.ClearAirEyeToggle
-import app.lumio.ui.kit.ClearAirField
+import app.lumio.ui.kit.ClearAirKeyboardField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirLineBox
 import app.lumio.ui.kit.NoteCard
@@ -116,8 +123,9 @@ internal data class FirstRunPasswordCopy(
 }
 
 /**
- * Steps I7 and I8's password: a password typed with the system keyboard as the spec asks, in a field and its repeat. The strength line and the hint
- * sit under the first field, and a mismatch shows under the second. Next stays tappable, and [onNext] decides what the problem is. [copy] says
+ * Steps I7 and I8's password: a password and its repeat, typed on Lumio's own keyboard as at the gate, never on the system keyboard (#3658). A tap
+ * on a field shows the keyboard over the footer for it, and Done moves to the repeat, or runs [onNext] from the repeat. The strength line and the
+ * hint sit under the first field, and a mismatch shows under the second. [onPassword] and [onRepeat] apply a key's change to the value they hold. Next stays tappable, and [onNext] decides what the problem is. [copy] says
  * whether it is the App Password or the Duress Password.
  */
 @Composable
@@ -127,59 +135,97 @@ internal fun FirstRunPasswordScreen(
     shown: Boolean,
     problem: NewPasswordProblem?,
     busy: Boolean,
-    onPassword: (String) -> Unit,
-    onRepeat: (String) -> Unit,
+    onPassword: ((String) -> String) -> Unit,
+    onRepeat: ((String) -> String) -> Unit,
     onToggleShown: () -> Unit,
     onNext: () -> Unit,
     copy: FirstRunPasswordCopy = FirstRunPasswordCopy.Create,
 ) {
     val palette = LocalClearAirPalette.current
-    FirstRunPage(
-        step = copy.step,
-        eyebrow = copy.eyebrow,
-        title = copy.title,
-        footer = { ClearAirPrimaryButton(text = copy.button, onClick = onNext, enabled = !busy, labelStyle = copy.buttonStyle) },
-        spacing = PageSpacing(eyebrowTop = 25.5.dp, bodyTop = 9.2.dp),
-    ) {
-        Text(
-            text = copy.body,
-            style = PageBody,
-            color = palette.ink2,
-        )
-        copy.warning?.let {
-            Spacer(Modifier.height(ClearAirSpacing.sm))
-            Text(text = stringResource(it), style = PageBody, color = palette.ink2)
+    // The field the keyboard types into: true for the repeat, false for the password, null while the keyboard is hidden.
+    var typingRepeat by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // A key's change is applied to the value the caller holds, not to the one of the last composition, so two keys in one frame both count.
+    val type: ((String) -> String) -> Unit = { change ->
+        when (typingRepeat) {
+            false -> onPassword(change)
+            true -> onRepeat(change)
+            null -> Unit
         }
-        // A field's label reaches 9 dp above its outline, so the mock's 22 dp above the first field and 20 dp above the second come out as these.
-        Spacer(Modifier.height(11.3.dp))
-        ClearAirField(
-            label = copy.label,
-            value = password,
-            onValueChange = onPassword,
-            keyboard = KeyboardType.Password,
-            masked = !shown,
-            error = policyMessage(problem),
-            trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
-        )
-        Spacer(Modifier.height(8.4.dp))
-        StrengthLine(segments = strengthSegments(password))
-        Spacer(Modifier.height(9.8.dp))
-        ClearAirField(
-            label = copy.repeatLabel,
-            value = repeat,
-            onValueChange = onRepeat,
-            keyboard = KeyboardType.Password,
-            masked = !shown,
-            onSubmit = onNext,
-            error = if (problem == NewPasswordProblem.Mismatch) "The passwords don't match" else null,
-            trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
-        )
-        Spacer(Modifier.height(18.7.dp))
-        NoteCard(
-            glyph = ClearAirGlyph.INFO,
-            text = copy.note,
-            modifier = Modifier,
-        )
+    }
+    KeyboardHost(focused = typingRepeat != null, onUnfocus = { typingRepeat = null }) {
+        FirstRunPage(
+            step = copy.step,
+            eyebrow = copy.eyebrow,
+            title = copy.title,
+            footer = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    BottomSlot(visible = typingRepeat != null) {
+                        SecureKeyboard(
+                            onKey = { c -> type { it + c } },
+                            onBackspace = { type { it.dropLast(1) } },
+                            onDone = {
+                                if (typingRepeat == false) {
+                                    typingRepeat = true
+                                } else {
+                                    typingRepeat = null
+                                    onNext()
+                                }
+                            },
+                            enabled = !busy,
+                        )
+                    }
+                    ClearAirPrimaryButton(
+                        text = copy.button,
+                        onClick = {
+                            typingRepeat = null
+                            onNext()
+                        },
+                        enabled = !busy,
+                        labelStyle = copy.buttonStyle,
+                    )
+                }
+            },
+            spacing = PageSpacing(eyebrowTop = 25.5.dp, bodyTop = 9.2.dp),
+        ) {
+            Text(
+                text = copy.body,
+                style = PageBody,
+                color = palette.ink2,
+            )
+            copy.warning?.let {
+                Spacer(Modifier.height(ClearAirSpacing.sm))
+                Text(text = stringResource(it), style = PageBody, color = palette.ink2)
+            }
+            // A field's label reaches 9 dp above its outline, so the mock's 22 dp above the first field and 20 dp above the second come out as these.
+            Spacer(Modifier.height(11.3.dp))
+            ClearAirKeyboardField(
+                label = copy.label,
+                value = password,
+                focused = typingRepeat == false,
+                onFocus = { typingRepeat = false },
+                masked = !shown,
+                error = policyMessage(problem),
+                trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
+            )
+            Spacer(Modifier.height(8.4.dp))
+            StrengthLine(segments = strengthSegments(password))
+            Spacer(Modifier.height(9.8.dp))
+            ClearAirKeyboardField(
+                label = copy.repeatLabel,
+                value = repeat,
+                focused = typingRepeat == true,
+                onFocus = { typingRepeat = true },
+                masked = !shown,
+                error = if (problem == NewPasswordProblem.Mismatch) "The passwords don't match" else null,
+                trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
+            )
+            Spacer(Modifier.height(18.7.dp))
+            NoteCard(
+                glyph = ClearAirGlyph.INFO,
+                text = copy.note,
+                modifier = Modifier,
+            )
+        }
     }
 }
 
