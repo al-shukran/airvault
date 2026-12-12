@@ -1,0 +1,1 @@
+Lensly refuses an animated code's frame numbered 0, ends a scan that takes far more distinct frames than its declared parts can need, and refuses a single-frame code shown while an animated request is partly read, so it cannot replace that request.
