@@ -7,18 +7,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -125,43 +118,6 @@ fun WalletPill(
             text = labelCase(text),
             style = textStyle,
             color = labelColor,
-        )
-    }
-}
-
-/**
- * Page frame for every wallet screen, laid out as LenslyScreen lays out its pages: safe-drawing insets, then the [topBar] on the full
- * width, pinned above the content. The content and the [footer] sit inside the page gutter, and the [footer] sits under the content.
- * With [scrollable] the content scrolls when it is taller than the space left, so it still fits a 720x1600 screen. Without it the
- * content takes the remaining height, which lets children use `Modifier.weight`.
- */
-@Composable
-fun WalletScaffold(
-    modifier: Modifier = Modifier,
-    scrollable: Boolean = true,
-    topBar: @Composable () -> Unit = {},
-    footer: @Composable ColumnScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        topBar()
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = WALLET_GUTTER),
-            content = content,
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = WALLET_GUTTER),
-            content = footer,
         )
     }
 }

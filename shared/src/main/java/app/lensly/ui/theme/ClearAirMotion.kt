@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.ui.unit.IntOffset
 
 /**
  * Clear Air's motion, from the Visual System of the proposal. Motion shows where you went or what changed. Nothing loops except the spark while
@@ -28,20 +27,6 @@ object ClearAirMotion {
     /** A full-screen push, which is a new place: 240 ms on a decelerating curve, sliding in from the right over a still screen. */
     const val PUSH_MS = 240
     val pushEasing: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-
-    /** A digit of an amount rolling to its new value: spring ζ0.9, k700, about 180 ms. A value shown on open never animates. */
-    val numbers: SpringSpec<IntOffset> = spring(dampingRatio = 0.9f, stiffness = 700f)
-
-    /** The spark travelling along the line to the next step: 260 ms, on the emphasized curve. */
-    const val STEP_MS = 260
-    val emphasizedEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-    /** One QR part being read: the segment fills in 120 ms, with a clock tick for each part. */
-    const val QR_SEGMENT_MS = 120
-
-    /** The success check's stroke takes 300 ms, and the rows of a timeline come in 40 ms apart. */
-    const val SUCCESS_MS = 300
-    const val STAGGER_MS = 40
 
     /** The spark's breath while Lensly holds the request: opacity 0.5 to 1 and back, over 2.4 s. It is the only loop in the app. */
     const val BREATH_MS = 2400

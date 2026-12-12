@@ -12,7 +12,6 @@ object LenslySpacing {
     val md: Dp = 16.dp
     val lg: Dp = 24.dp
     val xl: Dp = 32.dp
-    val xxl: Dp = 48.dp
 }
 
 /** Fully round ends for pills, chips and buttons at any height. Both themes share it. */
