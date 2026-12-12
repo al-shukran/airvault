@@ -61,9 +61,8 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
     }
     firstRunScreen(FirstRunStep.CreatePassword) {
         // The fields, the running create and its outcome live in the step's back stack entry, so a rotation keeps them (#3602).
-        val work = viewModel { PasswordWork<GateOutcome?>(password = DebugDemoData.text("new"), repeat = DebugDemoData.text("repeat")) }
+        val work = viewModel { PasswordWork<GateOutcome?, NewPasswordProblem>(password = DebugDemoData.text("new"), repeat = DebugDemoData.text("repeat")) }
         var shown by remember { mutableStateOf(false) }
-        var problem by remember { mutableStateOf<NewPasswordProblem?>(null) }
         // Leaving while the vault is made would cancel the step half way, with a vault on disk and no session. busy is read at the press, not
         // from the last composition, so a Back in the frame the work starts is held too.
         BackHandler { if (!work.busy) navController.popBackStack() }
@@ -87,21 +86,21 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
             password = work.password,
             repeat = work.repeat,
             shown = shown,
-            problem = problem,
+            problem = work.problem,
             busy = work.busy,
             onPassword = {
                 work.password = it
-                problem = null
+                work.problem = null
             },
             onRepeat = {
                 work.repeat = it
-                problem = null
+                work.problem = null
             },
             onToggleShown = { shown = !shown },
             onNext = submit@{
                 if (work.busy) return@submit
-                problem = newPasswordProblem(work.password, work.repeat)
-                if (problem != null) return@submit
+                work.problem = newPasswordProblem(work.password, work.repeat)
+                if (work.problem != null) return@submit
                 val password = work.password.toCharArray()
                 work.start { createFirstVault(gate, password) }
             },
@@ -138,17 +137,20 @@ internal fun openPairStep(navController: NavHostController, home: String) {
 @Composable
 private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate) {
     // The fields, the running set and its outcome live in the step's back stack entry, so a rotation keeps them (#3602).
-    val work = viewModel { PasswordWork<PasswordChange>() }
+    val work = viewModel { PasswordWork<PasswordChange, NewPasswordProblem>() }
     var shown by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<NewPasswordProblem?>(null) }
     // Leaving while the set runs would leave the owner not knowing whether the password took. busy is read at the press, not from the last
     // composition, so a Back in the frame the set starts is held too.
     BackHandler { if (!work.busy) navController.popBackStack() }
     val ended = work.ended
     LaunchedEffect(ended) {
         when (val outcome = ended?.value ?: return@LaunchedEffect) {
-            PasswordChange.Changed -> navController.navigate(FirstRunStep.DeviceProtection.route)
-            is PasswordChange.NewPassword -> problem = outcome.problem
+            // The step is done: popping it ends the view model, so the Duress Password typed here goes with it. Back on I9 leaves the
+            // hidden area, so the step is never returned to.
+            PasswordChange.Changed -> navController.navigate(FirstRunStep.DeviceProtection.route) {
+                popUpTo(FirstRunStep.DuressPassword.route) { inclusive = true }
+            }
+            is PasswordChange.NewPassword -> work.problem = outcome.problem
             PasswordChange.Locked -> navController.openHidden(GateRoutes.GATE)
             PasswordChange.Erased -> leaveHidden(navController, gate)
             else -> navController.openHidden(GateRoutes.UNAVAILABLE)
@@ -159,15 +161,15 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
         password = work.password,
         repeat = work.repeat,
         shown = shown,
-        problem = problem,
+        problem = work.problem,
         busy = work.busy,
         onPassword = {
             work.password = it
-            problem = null
+            work.problem = null
         },
         onRepeat = {
             work.repeat = it
-            problem = null
+            work.problem = null
         },
         onToggleShown = { shown = !shown },
         copy = FirstRunPasswordCopy.Duress,

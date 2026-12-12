@@ -123,6 +123,19 @@ class ChangePasswordRotationTest {
     }
 
     @Test
+    fun aRotationAfterTheWrongPasswordIsShownStillShowsIt() {
+        show(held(PasswordChange.WrongCurrent))
+        fillAndSubmit()
+        release.complete(Unit)
+        awaitUntil { showing(WRONG_CURRENT_PASSWORD) }
+        assertEquals(true, showing(WRONG_CURRENT_PASSWORD), "the wrong current password is shown")
+
+        rotate()
+        assertEquals(true, showing(WRONG_CURRENT_PASSWORD), "a rotation keeps the wrong current password with the fields kept as typed")
+        assertEquals(true, capsuleOn(), "the three fields are kept as typed")
+    }
+
+    @Test
     fun aSessionEndDuringTheChangeShowsTheGateAndNeverTheSuccess() {
         show(held(PasswordChange.Changed))
         fillAndSubmit()

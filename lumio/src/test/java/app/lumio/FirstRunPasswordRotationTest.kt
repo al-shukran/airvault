@@ -8,8 +8,10 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.navigation
@@ -43,6 +45,7 @@ import org.robolectric.annotation.Config
 
 private const val STRONG = "Vk8#Rw2!Lq6Zn4Tp9Xb"
 private const val DURESS = "Hq3!Zm8#Tc5Wv2Np7Ry"
+private const val MISMATCH = "The passwords don't match"
 
 /**
  * A configuration change (rotation) while the first run's Create Password step makes the vault, or its Duress Password step sets the password,
@@ -93,6 +96,48 @@ class FirstRunPasswordRotationTest {
         awaitUntil { route() == FirstRunStep.DeviceProtection.route }
         assertEquals(FirstRunStep.DeviceProtection.route, route(), "the Duress Password set across the rotation opens the next step")
     }
+
+    @Test
+    fun aRotationAfterAMismatchStillShowsIt() {
+        show(start = FirstRunStep.PrepareLensly, open = FirstRunStep.CreatePassword)
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput(STRONG)
+        fields[1].performTextInput(DURESS)
+        settle()
+        compose.onNode(hasText(FirstRunPasswordCopy.Create.button) and hasClickAction()).performClick()
+        settle()
+        assertEquals(true, showing(MISMATCH), "the mismatch is shown")
+
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+        assertEquals(true, showing(MISMATCH), "a rotation keeps the mismatch with the passwords kept as typed")
+    }
+
+    @Test
+    fun aSetDuressPasswordLeavesNoPasswordOnTheStep() {
+        runBlocking {
+            assertEquals(CreateResult.Created, vault.create(STRONG.toCharArray()))
+            gate.adopt((vault.unlock(STRONG.toCharArray()) as UnlockResult.Unlocked).session, gate.unlockEpoch())
+        }
+        show(start = FirstRunStep.Duress, open = FirstRunStep.DuressPassword)
+        val work = stepWork(FirstRunStep.DuressPassword)
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput(DURESS)
+        fields[1].performTextInput(DURESS)
+        settle()
+        assertEquals(listOf(DURESS, DURESS), listOf(work.password, work.repeat))
+        compose.onNode(hasText(FirstRunPasswordCopy.Duress.button) and hasClickAction()).performClick()
+
+        awaitUntil { route() == FirstRunStep.DeviceProtection.route && work.password.isEmpty() && work.repeat.isEmpty() }
+        assertEquals(FirstRunStep.DeviceProtection.route, route())
+        assertEquals(listOf("", ""), listOf(work.password, work.repeat), "the set Duress Password is not kept once the step is done")
+    }
+
+    /** The [PasswordWork] of [step]'s back stack entry, the one the step made. */
+    private fun stepWork(step: FirstRunStep) =
+        ViewModelProvider.create(nav.getBackStackEntry(step.route).viewModelStore, object : ViewModelProvider.Factory {}).get(PasswordWork::class)
+
+    private fun showing(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Types [password] twice, presses [button] while the stretch is held, rotates, then releases the stretch. */
     private fun runWhileRotating(button: String, password: String = STRONG) {

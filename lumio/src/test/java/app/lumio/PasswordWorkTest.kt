@@ -13,7 +13,7 @@ class PasswordWorkTest {
     @Test
     fun leavingThePageClearsItsPasswords() {
         val store = ViewModelStore()
-        val work = ViewModelProvider.create(store, viewModelFactory { initializer { PasswordWork<PasswordChange>("current", "new one", "new one") } })
+        val work = ViewModelProvider.create(store, viewModelFactory { initializer { PasswordWork<PasswordChange, PasswordChange>("current", "new one", "new one") } })
             .get(PasswordWork::class)
         assertEquals(listOf("current", "new one", "new one"), listOf(work.current, work.password, work.repeat))
 

@@ -83,11 +83,11 @@ fun ChangePasswordSettingsPage(
     val palette = LocalClearAirPalette.current
     // The fields, the running check or change and its outcome live in the page's back stack entry, so a rotation keeps them (#3602).
     val work = viewModel {
-        PasswordWork<PasswordChange>(DebugDemoData.text("current"), DebugDemoData.text("new"), DebugDemoData.text("repeat"))
+        PasswordWork<PasswordChange, PasswordChange>(DebugDemoData.text("current"), DebugDemoData.text("new"), DebugDemoData.text("repeat"))
     }
     var shown by remember { mutableStateOf(false) }
     // What the last submit found and left on the page. Editing a field clears it, so an old problem does not stay on screen.
-    var problem by remember { mutableStateOf<PasswordChange?>(null) }
+    val problem = work.problem
     val filled = work.current.isNotEmpty() && work.password.isNotEmpty() && work.repeat.isNotEmpty()
     val refused = (problem as? PasswordChange.NewPassword)?.problem
 
@@ -108,14 +108,14 @@ fun ChangePasswordSettingsPage(
             PasswordChange.Locked -> onLocked()
             PasswordChange.Unavailable -> onUnavailable()
             PasswordChange.Erased -> onErased()
-            else -> problem = outcome
+            else -> work.problem = outcome
         }
         work.taken()
     }
 
     fun submit() {
         if (work.busy || !filled) return
-        problem = null
+        work.problem = null
         val current = work.current
         val password = work.password
         val repeat = work.repeat
@@ -141,7 +141,7 @@ fun ChangePasswordSettingsPage(
                 value = work.current,
                 onValueChange = {
                     work.current = it
-                    problem = null
+                    work.problem = null
                 },
                 keyboard = KeyboardType.Password,
                 masked = !shown,
@@ -154,7 +154,7 @@ fun ChangePasswordSettingsPage(
                 value = work.password,
                 onValueChange = {
                     work.password = it
-                    problem = null
+                    work.problem = null
                 },
                 placeholder = "At least $MIN_PASSWORD_LENGTH characters",
                 keyboard = KeyboardType.Password,
@@ -168,7 +168,7 @@ fun ChangePasswordSettingsPage(
                 value = work.repeat,
                 onValueChange = {
                     work.repeat = it
-                    problem = null
+                    work.problem = null
                 },
                 keyboard = KeyboardType.Password,
                 masked = !shown,

@@ -12,11 +12,15 @@ import kotlinx.coroutines.launch
  * Password and Duress Password steps. It is a view model of the page's back stack entry, so a configuration change (rotation) recreates the page
  * with its fields, the work still running, and the outcome shown or routed when it ends (#3602). The work runs on the view model scope, which is
  * cancelled only when the page is left. A session end leaves the page for the gate, which removes the entry, so its outcome is never shown.
+ * [P] is the kind of problem the page shows on its fields.
  */
-internal class PasswordWork<T>(current: String = "", password: String = "", repeat: String = "") : ViewModel() {
+internal class PasswordWork<T, P>(current: String = "", password: String = "", repeat: String = "") : ViewModel() {
     var current by mutableStateOf(current)
     var password by mutableStateOf(password)
     var repeat by mutableStateOf(repeat)
+
+    /** What the last submit found and left on the page. It lives with the fields, so a rotation keeps both or neither. */
+    var problem by mutableStateOf<P?>(null)
 
     /** The work runs, or its outcome waits in [ended] for the page. Back and the lock icon wait for it. */
     var busy by mutableStateOf(false)
