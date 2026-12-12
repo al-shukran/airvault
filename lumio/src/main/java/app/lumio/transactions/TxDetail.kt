@@ -7,6 +7,8 @@ import app.lumio.LumioVault
 import app.lumio.btc.BtcPortfolio
 import app.lumio.data.net.NetworkId
 import app.lumio.data.price.Price
+import app.lumio.data.sched.Priority
+import app.lumio.data.sched.Scheduler
 import app.lumio.data.tx.ALGO_ASSET
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptOfTx
@@ -16,6 +18,7 @@ import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxSpam
 import app.lumio.data.tx.TxStatus
 import app.lumio.data.tx.TxStore
+import app.lumio.data.tx.algorandOptIns
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
@@ -48,15 +51,18 @@ data class TxDetail(
  */
 data class PendingAttempt(val number: Int, val attempts: Int, val maxFee: String, val gwei: String?, val sendId: String? = null, val account: String? = null)
 
-/** The detail of the transaction [txId] of [account] in [vault], or null when the store does not hold it. */
-internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: String, txId: String): TxDetail? {
+/**
+ * The detail of the transaction [txId] of [account] in [vault], or null when the store does not hold it. Its spam reasons count an Algorand asset that
+ * the account has opted in to as added, as the history does ([algorandOptIns], read through [scheduler]).
+ */
+internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: String, txId: String, scheduler: Scheduler = app.scheduler): TxDetail? {
     val tx = vault.txs.tx(account, txId) ?: return null
     val chains = vaultChains(app, vault)
     val chain = chains[tx.network]
     val asset = assetIdOf(tx)
     val price = app.prices.assetPrices(listOf(asset))[asset]
     val spam = app.txSpam(vault.session)
-    val reasons = spam.reasons(tx, vault.txs.counterparties(account))
+    val reasons = spam.reasons(tx, vault.txs.counterparties(account), algorandOptIns(scheduler, account, listOf(tx), Priority.FOREGROUND))
     val attempt = if (tx.status == TxStatus.PENDING) vault.attempts.attemptOf(tx.hash)?.let { pageAttemptOf(tx, chain, it) } else null
     return TxDetail(
         tx = tx,

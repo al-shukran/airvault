@@ -1,0 +1,1 @@
+The spam check counts an Algorand asset that the account has opted in to as added: a transfer of it is no longer hidden or flagged for its value or its name, and rows flagged before are cleared on the next history read. The lookalike check still runs on every received transfer. When the opt-ins cannot be read, the rows are judged as before.

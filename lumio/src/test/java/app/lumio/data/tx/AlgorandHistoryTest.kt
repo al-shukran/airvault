@@ -11,6 +11,7 @@ import app.lumio.data.provider.ALGORAND_TX_PAGE
 import app.lumio.data.provider.AlgorandIndexerTx
 import app.lumio.data.provider.AlgorandMove
 import app.lumio.data.provider.AlgorandTxPage
+import app.lumio.data.provider.AsaHolding
 import app.lumio.data.provider.AsaInfo
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.Ops
@@ -192,5 +193,51 @@ class AlgorandHistoryTest {
         provider.outcomes.add(AlgorandTxPage(10_000L, null, emptyList()))
         history(this, provider).refresh(net, me)
         assertEquals(null, store.tx(me, pending(1).id))
+    }
+    private fun received(n: Int, assetId: ULong) = AlgorandIndexerTx(
+        id = txid(n), type = "axfer", sender = friend, fee = BigInteger.valueOf(1000), roundTime = 1_700_000_000L + n, confirmedRound = 100L + n,
+        assetTransfer = AlgorandMove(me, BigInteger.ZERO, assetId = assetId),
+    )
+
+    private fun holdingsReader(): FakeProvider =
+        FakeProvider("algorand", networks = setOf(ALGORAND_MAINNET), ops = setOf(Ops.ALGO_TX_HISTORY, Ops.ALGO_ASSET_INFO, Ops.ALGO_TOKEN_BALANCES))
+
+    /**
+     * #3711: an asset the account has opted in to counts as added, so a transfer of it is not hidden for its value or its name. The row here moves 0 of
+     * an asset named with a call to action, which both rules flag for an asset the account did not add.
+     */
+    @Test
+    fun aTransferOfAnOptedInAssetIsNotHiddenForItsValueOrItsName() = runBlocking {
+        val provider = holdingsReader()
+        provider.outcomes.add(AlgorandTxPage(500L, null, listOf(received(1, 777UL))))
+        provider.outcomes.add(AsaInfo(0, "CLAIM", "Visit claim"))
+        provider.outcomes.add(listOf(AsaHolding(777UL, BigInteger.ZERO, frozen = false)))
+        history(this, provider).refresh(ALGORAND_MAINNET, me)
+        assertFalse(rows().single().spam)
+    }
+
+    /**
+     * #3711: the flag follows the opt-in each time the history is judged. A holdings read that fails keeps the flag (warn unless shown clean); a read that
+     * shows the opt-in clears the stored flag; a read that shows no opt-in sets it again.
+     */
+    @Test
+    fun aStoredFlagClearsOnceTheOptInIsReadAndStaysWhileItCannotBe() = runBlocking {
+        val provider = holdingsReader()
+        fun read(holdings: Any) {
+            provider.outcomes.add(AlgorandTxPage(500L, null, listOf(received(1, 777UL))))
+            provider.outcomes.add(AsaInfo(0, "CLAIM", "Visit claim"))
+            provider.outcomes.add(holdings)
+        }
+        read(ProviderError.Fatal("down"))
+        history(this, provider).refresh(ALGORAND_MAINNET, me)
+        assertTrue(rows().single().spam, "no opt-in was read")
+
+        read(listOf(AsaHolding(777UL, BigInteger.ZERO, frozen = false)))
+        history(this, provider).refresh(ALGORAND_MAINNET, me)
+        assertFalse(rows().single().spam, "the opt-in was read")
+
+        read(listOf(AsaHolding(778UL, BigInteger.ZERO, frozen = false)))
+        history(this, provider).refresh(ALGORAND_MAINNET, me)
+        assertTrue(rows().single().spam, "the account no longer holds the asset")
     }
 }

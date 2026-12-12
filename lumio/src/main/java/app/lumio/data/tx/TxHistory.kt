@@ -9,6 +9,7 @@ import app.lumio.data.provider.ALGORAND_TX_PAGE
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.AlgorandAccountTxs
 import app.lumio.data.provider.AsaAssetInfo
+import app.lumio.data.provider.AsaHoldings
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.HeadBlock
@@ -102,7 +103,7 @@ class TxHistory(
             if (page > MAX_EVM_HISTORY_PAGES || clock.nowMs() - started >= HISTORY_DEADLINE_MS) return stored
             val rows = scheduler.run(AddressTxHistory(net, address, page, MAX_TX_PAGE), priority)
             val shown = rows.associateWith { inclusions.of(address, it) }
-            stored += write(address, rows.toLumioTxs(address, net, native, clock.nowMs()) { shown[it] })
+            stored += write(address, rows.toLumioTxs(address, net, native, clock.nowMs()) { shown[it] }, priority)
             if (rows.size < MAX_TX_PAGE) return stored
             page++
         }
@@ -174,7 +175,7 @@ class TxHistory(
                 (store.isSettled(address, txIdOf(net, tx.txid)) || checked.getOrPut(height to hash) { scheduler.isBlockAt(net, height, hash, priority) })
             tx.toLumioTx(address, net, tipHeight, observedAt, inItsBlock)
         }
-        val stored = write(address, fetched)
+        val stored = write(address, fetched, priority)
         store.dropPending(address, net, fetched.mapTo(HashSet()) { it.id })
         return stored
     }
@@ -213,7 +214,7 @@ class TxHistory(
         val assets = algorandAssetIds(txs, address).associateWith { id -> algorandAssetOf(id, scheduler.run(AsaAssetInfo(net, id), priority)) }
         val observedAt = clock.nowMs()
         val fetched = txs.flatMap { it.toLumioTxs(address, net, first.currentRound, observedAt, assets) }
-        val stored = write(address, fetched)
+        val stored = write(address, fetched, priority)
         if (truncated) return stored
         val listed = fetched.mapTo(HashSet()) { it.id }
         for (tx in store.pendingOf(address, net)) {
@@ -281,9 +282,29 @@ class TxHistory(
         return valueWei == row.amount && from.equals(sender, ignoreCase = true) && to.equals(recipient, ignoreCase = true)
     }
 
-    /** [fetched], written with the spam flags that the heuristic gives the whole history of [address] (see [TxSpam.spamIds]). Returns the number written. */
-    private suspend fun write(address: String, fetched: List<LumioTx>): Int {
-        store.putJudged(address, fetched, spam::spamIds)
+    /**
+     * [fetched], written with the spam flags that the heuristic gives the whole history of [address] (see [TxSpam.spamIds]), with the Algorand assets that
+     * the account has opted in to as added ones ([algorandOptIns]). Returns the number written.
+     */
+    private suspend fun write(address: String, fetched: List<LumioTx>, priority: Priority): Int {
+        store.putJudged(address, fetched) { rows -> spam.spamIds(rows, algorandOptIns(scheduler, address, rows, priority)) }
         return fetched.size
     }
 }
+
+/**
+ * The network and the asset ID of each Algorand asset that [address] has opted in to, on each Algorand mainnet that an asset row of [txs] is on (#3711):
+ * the account's holdings list every asset it has opted in to, zero balances included. Testnet rows are never flagged, so no testnet is read. A network
+ * whose holdings cannot be read gives no pair, so its rows are judged as before, as assets the account did not add.
+ */
+internal suspend fun algorandOptIns(scheduler: Scheduler, address: String, txs: List<LumioTx>, priority: Priority): Set<Pair<NetworkId, String>> =
+    txs.filter { it.network.isAlgo && !it.network.testnet && it.asset.contract != null }.mapTo(HashSet()) { it.network }.flatMapTo(HashSet()) { net ->
+        val held = try {
+            scheduler.run(AsaHoldings(net, address), priority)
+        } catch (e: ProviderError) {
+            emptyList()
+        } catch (e: IllegalArgumentException) {
+            emptyList()
+        }
+        held.map { net to it.assetId.toString() }
+    }
