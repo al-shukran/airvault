@@ -50,6 +50,7 @@ import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.chains.solana.signer.SolanaCancelShape
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.SolanaRequestFixtures
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
@@ -1109,8 +1110,8 @@ private fun ComposeContentTestRule.scrollToEndShowing(label: String) {
 private val REVIEW_FRAME = DpSize((720f / REVIEW_DENSITY).dp, (1600f / REVIEW_DENSITY).dp)
 
 /**
- * A review frame like [snapshotScrolled]'s, but of [frame] at [fontScale], and without the vault lock that [snapshot] draws in its top bar,
- * as the approved frames show none. [scroll] runs once the entrance has settled, and the frame is captured after it.
+ * A review frame like [snapshotScrolled]'s, but of [frame] at [fontScale], with the vault lock in its top bar, as the approved frames of
+ * 2026-12-11 show it. [scroll] runs once the entrance has settled, and the frame is captured after it.
  */
 private fun ComposeContentTestRule.snapshotFramed(
     name: String,
@@ -1129,7 +1130,7 @@ private fun ComposeContentTestRule.snapshotFramed(
                         .requiredSize(width = frame.width, height = frame.height)
                         .background(MaterialTheme.colorScheme.background),
                 ) {
-                    content()
+                    CompositionLocalProvider(LocalVaultLock provides {}) { content() }
                 }
             }
         }
@@ -1182,7 +1183,9 @@ class SignScreenshotTest {
 
     @Test
     fun reviewSolanaSplTransferChecked() = compose.snapshotScrolled("solana_spl_transfer_checked", label = "Priority Fee") {
-        ReviewScreen(review = solanaReviewOf("spl-usdc-first-transfer", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+        CompositionLocalProvider(LocalVaultLock provides {}) {
+            ReviewScreen(review = solanaReviewOf("spl-usdc-first-transfer", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+        }
     }
 
     @Test
@@ -1190,7 +1193,9 @@ class SignScreenshotTest {
         "solana_spl_unknown_program",
         label = solanaWarningText(SolanaWarning.UNKNOWN_PROGRAM),
     ) {
-        ReviewScreen(review = solanaReviewOf("spl-unknown-program-usdc", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+        CompositionLocalProvider(LocalVaultLock provides {}) {
+            ReviewScreen(review = solanaReviewOf("spl-unknown-program-usdc", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+        }
     }
 
     @Test
@@ -1198,7 +1203,9 @@ class SignScreenshotTest {
         "solana_plain_transfer",
         label = solanaWarningText(SolanaWarning.DECIMALS_UNKNOWN),
     ) {
-        ReviewScreen(review = solanaReviewOf("spl-transfer-plain", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+        CompositionLocalProvider(LocalVaultLock provides {}) {
+            ReviewScreen(review = solanaReviewOf("spl-transfer-plain", SOLANA_USDC_TOKENS).toReview(), signer = SAMPLE_SIGNER, addressNotes = emptyMap(), addressChain = SOLANA_FAMILY, onApprove = {}, onReject = {})
+        }
     }
 
     @Test

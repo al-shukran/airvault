@@ -1,6 +1,14 @@
 package app.lensly.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -11,16 +19,25 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressBookStore
 import app.lensly.app.SessionReads
 import app.lensly.app.VaultGate
+import app.lensly.app.WalletRecords
+import app.lensly.app.WalletStore
+import app.lensly.app.installAll
 import app.lensly.app.testVaultGate
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.BulkCap
 import app.lensly.ui.camera.EntryGesture
+import app.lensly.ui.theme.CoverTheme
 import kotlin.math.abs
 import kotlin.test.assertTrue
 import org.junit.After
@@ -51,12 +68,29 @@ class HiddenRoutesThemeTest {
     private val keys = MemoryKeystore()
     private val key = ByteArray(32) { (it + 5).toByte() }
     private lateinit var gate: VaultGate
+    private lateinit var walletId: String
+    private lateinit var damagedWalletId: String
 
     @Before
     fun openVault() {
         val session = VaultSession(VaultLayout(tmp.root), keys, key.copyOf())
         gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
         assertTrue(gate.adopt(session, gate.unlockEpoch()))
+        // A route for a wallet, an account or an entry that does not exist leads away from itself, so the wallets and the entry are real.
+        val store = WalletStore(session)
+        val words = List(23) { "abandon" } + "art"
+        walletId = store.create(name = "Seed wallet", deviceGenerated = false, words = words, passphrase = null, nowMs = 1L)
+        store.installAll(walletId)
+        store.addAccount(walletId)
+        val cap = BulkCap.DEFAULT.accounts
+        store.addBitcoinAccounts(walletId, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, 1, cap)
+        damagedWalletId = store.create(name = "Damaged wallet", deviceGenerated = false, words = words, passphrase = "x", nowMs = 2L)
+        store.installAll(damagedWalletId)
+        val record = VaultLayout(tmp.root).walletRecordFile(damagedWalletId, WalletRecords.BITCOIN)
+        val sealed = record.readBytes()
+        sealed[sealed.size / 2] = (sealed[sealed.size / 2].toInt() xor 1).toByte()
+        record.writeBytes(sealed)
+        AddressBookStore(session).put(AddressBookEntry(id = ENTRY_ID, address = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", name = "Sample", label = null))
     }
 
     @After
@@ -65,8 +99,9 @@ class HiddenRoutesThemeTest {
     }
 
     /**
-     * Every route of [HiddenRoute], found by reflection so that a route added later is checked too. A route that needs an argument gets a sample one.
-     * Each is opened in turn and the failures are listed together, so one run names every route that misses the theme.
+     * Every route of [HiddenRoute], found by reflection so that a route added later is checked too. A route that needs an argument gets a sample one
+     * of a wallet, an account or an entry that exists, since a route for one that does not exist leads away from itself. Each route is opened in a
+     * new NavHost, so the page read is its own and not the one left by the route before (#3611). The failures are listed together.
      */
     @Test fun everyHiddenRouteDrawsTheClearPage() {
         val routes = HiddenRoute::class.java.declaredFields
@@ -74,20 +109,29 @@ class HiddenRoutesThemeTest {
             .map { it.isAccessible = true; it.get(null) as String }
             .sorted()
         assertTrue(routes.size > 40, "only ${routes.size} routes found")
+        var current by mutableStateOf("")
         lateinit var nav: NavHostController
         compose.setContent {
-            nav = rememberNavController()
-            val controller = remember { nav }
-            NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
-                composable(LenslyRoute.CAMERA) {}
-                hiddenGraph(controller, gate)
+            // A new NavHost for every route, so the page read is the route's own and not the one left by the route before.
+            // The gate is drawn under the cover's theme, as in the app, and each of its pages sets the Lensly look itself.
+            CoverTheme {
+                key(current) {
+                    nav = rememberNavController()
+                    val controller = remember { nav }
+                    NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
+                        composable(LenslyRoute.CAMERA) { Box(Modifier.fillMaxSize().background(Color.Magenta)) }
+                        hiddenGraph(controller, gate)
+                    }
+                }
             }
         }
         val failures = routes.mapNotNull { pattern ->
-            val route = sample(pattern)
-            compose.runOnUiThread { nav.navigate(route) }
+            compose.runOnUiThread { current = pattern }
+            compose.waitForIdle()
+            compose.runOnUiThread { nav.navigate(sample(pattern)) }
             compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == pattern }
             compose.waitForIdle()
+            compose.waitUntil(timeoutMillis = 5_000) { runCatching { compose.onRoot().fetchSemanticsNode().size.width > 0 }.getOrDefault(false) }
             val pixels = compose.onRoot().captureToImage().toPixelMap()
             val page = pixels[1, pixels.height / 2]
             if (close(page, CLEAR_INK)) null else "$pattern draws its page in #${Integer.toHexString(page.toArgb())}"
@@ -95,13 +139,45 @@ class HiddenRoutesThemeTest {
         assertTrue(failures.isEmpty(), "These routes do not draw the Lensly Clear ink colour (#151317):\n" + failures.joinToString("\n"))
     }
 
+    /**
+     * The password gate pages draw the gate's own look, always dark (the approved foundation, 2026-12-11): the page colour is the dark Lensly Clear ink
+     * whatever the system theme. They are in the hidden graph but are not [HiddenRoute] constants, so they are listed here. The gate route itself decides where to go and draws no page.
+     */
+    @Test fun everyGatePageDrawsTheClearPage() {
+        gate.lock()
+        val routes = listOf(GateRoutes.CREATE_PASSWORD, GateRoutes.UNLOCK, GateRoutes.UNAVAILABLE, GateRoutes.DAMAGED, GateRoutes.NO_SCREEN_LOCK)
+        var current by mutableStateOf("")
+        lateinit var nav: NavHostController
+        compose.setContent {
+            key(current) {
+                nav = rememberNavController()
+                val controller = remember { nav }
+                NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
+                    composable(LenslyRoute.CAMERA) { Box(Modifier.fillMaxSize().background(Color.Magenta)) }
+                    hiddenGraph(controller, gate)
+                }
+            }
+        }
+        val failures = routes.mapNotNull { route ->
+            compose.runOnUiThread { current = route }
+            compose.waitForIdle()
+            compose.runOnUiThread { nav.navigate(route) }
+            compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == route }
+            compose.waitForIdle()
+            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            val page = pixels[1, pixels.height / 2]
+            if (close(page, CLEAR_INK)) null else "$route draws its page in #${Integer.toHexString(page.toArgb())}"
+        }
+        assertTrue(failures.isEmpty(), "These gate pages do not draw the Lensly Clear ink colour (#151317):\n" + failures.joinToString("\n"))
+    }
+
     /** [pattern] with a sample value for each argument. */
     private fun sample(pattern: String): String = pattern
-        .replace("{walletId}", "00000000-0000-4000-8000-000000000001")
-        .replace("{app}", "ethereum")
+        .replace("{walletId}", if (pattern.startsWith("app-unreadable")) damagedWalletId else walletId)
+        .replace("{app}", if (pattern.startsWith("app-unreadable")) "bitcoin" else "ethereum")
         .replace("{index}", "0")
         .replace("{indices}", "0")
-        .replace("{entryId}", "e1")
+        .replace("{entryId}", ENTRY_ID)
         .replace("{address}", "")
         .replace("{gestureId}", EntryGesture.entries.last { it != EntryGesture.DEFAULT }.storedId.toString())
 
@@ -111,6 +187,7 @@ class HiddenRoutesThemeTest {
     private companion object {
         /** The page colour of the dark Lensly Clear theme (ClearAirInkPalette.background); Lumen night draws #0A0C10. */
         val CLEAR_INK = Color(0xFF151317)
+        const val ENTRY_ID = "e1"
         const val TOLERANCE = 2f / 255f
 
         /** Constants of HiddenRoute that are not pages: the argument names, the notice key and the gate routes the hidden area draws itself. */
