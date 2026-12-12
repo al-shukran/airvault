@@ -4,10 +4,13 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.db.LumioDatabase
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
@@ -103,6 +106,38 @@ class TxCommentTransferTest {
 
         assertFailsWith<CommentImportException> { TxCommentTransfer.restore(target, keys(seed = 2), sealed) }
         assertNull(target.comment(first))
+    }
+
+    @Test
+    fun aStreamLongerThanTheCapIsRefusedWithoutReadingItToTheEnd() {
+        // An endless stream: reading it whole would never return, so the refusal must come from the cap.
+        val endless = object : InputStream() {
+            var served = 0L
+
+            override fun read(): Int = 0
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                served += len
+                return len
+            }
+        }
+
+        assertFailsWith<CommentImportException> { TxCommentTransfer.readExport(endless) }
+        assertTrue(endless.served <= 2L * TxCommentTransfer.MAX_EXPORT_BYTES, "read " + endless.served + " bytes")
+    }
+
+    @Test
+    fun aStreamOfExactlyTheCapIsRead() {
+        val sealed = ByteArray(TxCommentTransfer.MAX_EXPORT_BYTES) { 7 }
+
+        assertEquals(sealed.toList(), TxCommentTransfer.readExport(ByteArrayInputStream(sealed)).toList())
+    }
+
+    @Test
+    fun aStreamOneByteOverTheCapIsRefused() {
+        val sealed = ByteArray(TxCommentTransfer.MAX_EXPORT_BYTES + 1) { 7 }
+
+        assertFailsWith<CommentImportException> { TxCommentTransfer.readExport(ByteArrayInputStream(sealed)) }
     }
 
     @Test
