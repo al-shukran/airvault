@@ -4,7 +4,9 @@ import app.airvault.core.model.AccountId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.tokens.TokenHolding
+import app.lumio.ui.kit.INCOMPLETE
 import app.lumio.wallets.WalletAccount
+import app.lumio.wallets.bitcoinIncomplete
 import app.lumio.watchlist.WatchedAsset
 import java.math.BigDecimal
 
@@ -65,6 +67,15 @@ internal fun holdingsOf(
  */
 internal fun canHold(account: WalletAccount, asset: WatchedAsset): Boolean =
     if (asset.contract == null) account.coin?.network == asset.network else account.namespace == asset.network.chain.namespace
+
+/**
+ * True when what [accounts] hold of [asset] may be less than the coins held: [bitcoinIncomplete] over the accounts that can hold it, so an account with
+ * no scan yet, or a partial scan that read nothing, marks the total of the others (#3791).
+ */
+internal fun holdingsIncomplete(accounts: List<WalletAccount>, asset: WatchedAsset): Boolean = bitcoinIncomplete(accounts.filter { canHold(it, asset) })
+
+/** The note under [account]'s [amount] in the Send and Receive pickers: [INCOMPLETE] when that amount is drawn and may be less than the coins held. */
+internal fun pickerNote(account: WalletAccount, amount: BigDecimal?): String? = INCOMPLETE.takeIf { amount != null && account.incomplete }
 
 /** The name of [account] as the Asset page writes it: the owner's name, else its label, else its network. */
 internal fun accountName(account: WalletAccount): String = account.name ?: account.label ?: account.networkName
