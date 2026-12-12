@@ -108,7 +108,8 @@ class UnreadableSecret(cause: Exception? = null) : IOException("The wallet's sec
 /**
  * A change, or a read of a profile, refused because records of a wallet that this vault holds cannot be read: the metadata, the base name,
  * the Bitcoin, Solana or Algorand record, or an account or wallet profile record the metadata names (#3187). Nothing is saved, so no write
- * replaces a record that cannot be read, and no profile reads as the default in its place. A screen that does not handle the refusal itself
+ * replaces a record that cannot be read, and no profile reads as the default in its place. A change to a wallet or an account that is no longer
+ * there is refused the same way (#3700). A screen that does not handle the refusal itself
  * shows the notice that the wallet could not be read (#3033, #3043). It is an [IllegalArgumentException] with the message such a refusal
  * always had, so a caller that handles any refused change keeps doing so, with the same text.
  */
@@ -353,11 +354,10 @@ class WalletStore(
     /**
      * The metadata of wallet [id] for a change to it.
      *
-     * @throws UnreadableWallet if the vault holds the wallet but [meta] cannot read it.
-     * @throws IllegalArgumentException if the vault holds no wallet [id].
+     * @throws UnreadableWallet if the vault holds the wallet but [meta] cannot read it, or holds no wallet [id]. A change to a wallet that is no
+     * longer there is refused as one that cannot be read, so no screen shows the wallet id the message names (#3700).
      */
-    private fun requireMeta(id: String): WalletMeta =
-        meta(id) ?: if (id in session.listWallets()) throw UnreadableWallet("No wallet $id.") else throw IllegalArgumentException("No wallet $id.")
+    private fun requireMeta(id: String): WalletMeta = meta(id) ?: throw UnreadableWallet("No wallet $id.")
 
     /**
      * The secret of wallet [id], or null if it has no secret record. Throws [UnreadableSecret] when the record is there but does not open,
@@ -926,7 +926,8 @@ class WalletStore(
         val clean = profile.checked()
         synchronized(session) {
             val record = bitcoinRecord(id)
-            val stored = requireNotNull(record.accounts.find { it.key == account.key }) { "Wallet $id holds no such Bitcoin account." }
+            // An account no longer there is refused as a wallet that cannot be read, so no screen shows the wallet id (#3700).
+            val stored = record.accounts.find { it.key == account.key } ?: throw UnreadableWallet("Wallet $id holds no such Bitcoin account.")
             requireNotAddressLike(clean.name, stored.profile.name)
             putBitcoinRecord(id, record.copy(accounts = record.accounts.map { if (it.key == account.key) it.copy(profile = clean) else it }))
         }
@@ -1540,11 +1541,14 @@ class WalletStore(
         return meta
     }
 
-    /** The metadata of wallet [id] for a change to the accounts in [accounts], each of which must exist. */
+    /**
+     * The metadata of wallet [id] for a change to the accounts in [accounts], each of which must exist. An account no longer there is refused as
+     * a wallet that cannot be read, as [requireMeta] refuses a wallet no longer there, so no screen shows the wallet id (#3700).
+     */
     private fun requireAccounts(id: String, accounts: List<Int>): WalletMeta {
         val current = requireMeta(id)
         accounts.forEach { index ->
-            require(index in 0 until current.accountCount) { "Wallet $id has no account $index." }
+            if (index !in 0 until current.accountCount) throw UnreadableWallet("Wallet $id has no account $index.")
         }
         return current
     }

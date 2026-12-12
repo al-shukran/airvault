@@ -1,0 +1,1 @@
+Delete Wallet, Wipe, Remove Duress Password, Account Export, Pair Wallet, Proxy Policy, the Hidden Entry Gesture change, Change Password and Set Duress Password now show how many tries are left before the vault is erased, as the unlock screen does, once the next wrong password can erase it.

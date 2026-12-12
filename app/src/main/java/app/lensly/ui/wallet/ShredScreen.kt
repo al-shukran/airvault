@@ -33,7 +33,7 @@ private const val SHRED_STEP_COUNT = 2
 /**
  * A destructive action, one step at a time: the App Password, then the warning with CANCEL and the action. Nothing here
  * erases anything, since the route does that on confirm. [ShredStep.Ended] draws nothing, since the route leaves. The page takes the Lensly
- * Clear look (the 2026-12-11 settings design), and the action is the red button.
+ * Clear look (the 2026-12-11 settings design), and the action is the red button. [warning] is the gate's tries-left line of the password step.
  */
 @Composable
 fun ShredScreen(
@@ -46,6 +46,7 @@ fun ShredScreen(
     onConfirm: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    warning: String? = null,
 ) = LenslyClearTheme {
     when (step) {
         is ShredStep.Password -> PasswordStep(
@@ -59,6 +60,7 @@ fun ShredScreen(
             title = copy.title,
             prompt = copy.prompt,
             stepCount = SHRED_STEP_COUNT,
+            warning = warning,
         )
         is ShredStep.Confirm -> ConfirmStep(
             busy = step.busy,

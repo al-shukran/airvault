@@ -42,6 +42,7 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.ClearHintChip
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.gate.PolicyError
@@ -88,7 +89,8 @@ data class ChangeCopy(
 /**
  * What the change-password screen shows. The screen never sees a password, only its length. [error] is set only on
  * the new-password steps, where the owner can be told why a password was refused. [busy] covers a key derivation,
- * which takes about a second. [changed] is set once the vault accepts the new password.
+ * which takes about a second. [changed] is set once the vault accepts the new password. [eraseWarning] is the gate's tries-left line, shown
+ * under the field of the current-password step, whose check counts a wrong try toward the erase (#3701).
  */
 data class ChangePasswordState(
     val step: ChangeStep = ChangeStep.Current,
@@ -96,6 +98,7 @@ data class ChangePasswordState(
     val error: PolicyError? = null,
     val busy: Boolean = false,
     val changed: Boolean = false,
+    val eraseWarning: String? = null,
 )
 
 /**
@@ -231,6 +234,7 @@ private fun StatusSlot(state: ChangePasswordState, copy: ChangeCopy, minHeight: 
                 label = if (state.step == ChangeStep.Confirm) copy.savingLabel else "Checking the Password",
             )
             error != null -> InlineBanner(message = error.sentence(), tone = BannerTone.Error)
+            state.step == ChangeStep.Current && state.eraseWarning != null -> GateStatusLine(text = state.eraseWarning)
         }
     }
 }

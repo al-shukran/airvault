@@ -1,0 +1,1 @@
+The Account Style screen no longer shows the wallet's internal id when the wallet cannot be read or is no longer there. It opens the notice that the wallet could not be read, as the other profile screens do.

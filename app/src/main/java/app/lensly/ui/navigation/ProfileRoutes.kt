@@ -315,6 +315,10 @@ private fun StyleAccountsRoute(navController: NavHostController, gate: VaultGate
                 try {
                     withContext(Dispatchers.IO) { WalletStore(session).changeAccountStyles(walletId, indices, changes) }
                     navController.popBackStack()
+                } catch (e: UnreadableWallet) {
+                    // A record that cannot be read, or a wallet no longer there, leads to the notice that the wallet could not be read, as on the
+                    // other profile screens, so no internal wallet id is shown (#3187, #3700).
+                    throw e
                 } catch (e: IllegalArgumentException) {
                     // A refused label is not written, and the screen says why (#3326).
                     refusal = e.message

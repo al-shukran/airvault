@@ -88,6 +88,7 @@ import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.PasswordBuffer
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.home.WALLET_CARD_TAG
 import app.lensly.ui.home.accountCountLabel
 import app.lensly.ui.navigation.HiddenRoute
@@ -196,6 +197,7 @@ internal fun PairWalletRoute(navController: NavHostController, gate: VaultGate, 
             }
         },
         checkPassword = { password -> checkAppPassword(gate, password) },
+        triesBeforeErase = { gate.triesBeforeErase() },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
         onErased = { leaveHidden(navController, gate) },
         onUnreadable = { navController.openHidden(HiddenRoute.UNREADABLE_WALLET) },
@@ -234,6 +236,8 @@ internal fun PairWizard(
      * password, so a caller that does not check one never shows the code.
      */
     checkPassword: suspend (CharArray) -> PasswordCheck = { PasswordCheck.Rejected },
+    /** The tries left before the erase, read each time the App Password is asked, so the step warns in the gate's words (#3701). */
+    triesBeforeErase: suspend () -> Int? = { null },
     /** The check could not read the vault, so the wizard leaves for the unavailable notice. */
     onUnavailable: () -> Unit = {},
     /** The check was the last wrong try the Failure Limits allow and erased the vault, so the wizard leaves as after every erase. */
@@ -345,6 +349,10 @@ internal fun PairWizard(
         work.check(checkPassword, entered)
     }
     BackHandler { back() }
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    val awaitingPassword = passwordAsked && !checking
+    // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made (#3701).
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = triesBeforeErase() }
     if (passwordAsked) {
         // The App Password step, as Show Secret asks it. It is the code's step, so it reads step 4 of 4 like the code does.
         PasswordStep(
@@ -366,6 +374,7 @@ internal fun PairWizard(
             prompt = PAIR_PASSWORD_PROMPT,
             stepCount = PairStep.entries.size,
             step = PairStep.CODE.ordinal + 1,
+            warning = triesLeft?.let(::eraseWarning),
         )
     } else {
         PairWizardScreen(
