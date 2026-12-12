@@ -60,6 +60,13 @@ class PaymentCodeTest {
     }
 
     @Test
+    fun anEip681ExponentThatOverflowsAnIntIsRefusedAsTooLargeWithoutBeingExpanded() {
+        assertEquals(TOO_LARGE_WORDS, refusal { evm("ethereum:$RECIPIENT?value=1e2147483647") })
+        assertEquals(TOO_LARGE_WORDS, refusal { evm("ethereum:$RECIPIENT?value=1e2147483648") })
+        assertEquals(TOO_LARGE_WORDS, refusal { evm("ethereum:$RECIPIENT?value=1234567890e2147483640") })
+    }
+
+    @Test
     fun anEip681RequestForAnotherChainIsRefusedWithTheChainItIsFor() {
         assertEquals(
             "This code is for chain 1, but Sepolia is selected. Choose that network to scan it.",
