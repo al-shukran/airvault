@@ -171,6 +171,26 @@ class LargeTextWordsTest {
         nodes("New Password", ignoreCase = true).forEach(::assertShownWhole)
     }
 
+    /** #3537: the shared top bar wraps the Duress Password title at 200% text instead of ending it in an ellipsis. */
+    @Test
+    fun theSetDuressPasswordTopBarTitleShowsEveryWord() {
+        show {
+            ChangePasswordScreen(
+                copy = ChangeCopy.DURESS_PASSWORD.copy(warning = stringResource(R.string.duress_password_warning)),
+                state = ChangePasswordState(step = ChangeStep.New, length = 6),
+                onKey = {},
+                onBackspace = {},
+                onSubmit = {},
+                onBack = {},
+                onDone = {},
+            )
+        }
+        val title = compose.onAllNodes(hasText("Duress Password", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.config.getOrNull(SemanticsProperties.Heading) != null }
+        assertTrue(title.isNotEmpty(), "no top bar title reads Duress Password")
+        title.forEach(::assertShownWhole)
+    }
+
     private fun show(fontScale: Float = 2f, content: @Composable () -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale)) {

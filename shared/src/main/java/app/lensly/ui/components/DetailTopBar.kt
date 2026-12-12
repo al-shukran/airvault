@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,7 +34,7 @@ import app.lensly.ui.theme.LocalUppercaseLabels
  */
 val LocalVaultLock = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/** The height of the top bar. The back button is 48 dp and sits centred in it. */
+/** The least height of the top bar; it grows when the title wraps. The back button is 48 dp and sits centred in it. */
 private val TOP_BAR_HEIGHT = 56.dp
 
 /** The least height of the top bar under LenslyClearTheme. */
@@ -48,7 +47,7 @@ private val CLEAR_TOP_BAR_HEIGHT = 52.dp
  * so a screen can move it to the next screen.
  *
  * Under LenslyClearTheme it takes the 2026-12-11 Lensly look: at least 52 dp high, the top bar type role, outline Back and lock glyphs, and a
- * title that wraps instead of being cut.
+ * title that wraps instead of being cut. The other themes wrap the title too, so at 200% text size no word is lost.
  */
 @Composable
 fun DetailTopBar(
@@ -67,7 +66,7 @@ fun DetailTopBar(
             .fillMaxWidth()
             .then(
                 if (clear) Modifier.heightIn(min = CLEAR_TOP_BAR_HEIGHT).padding(horizontal = 6.dp, vertical = 2.dp)
-                else Modifier.height(TOP_BAR_HEIGHT).padding(horizontal = LenslySpacing.xxs),
+                else Modifier.heightIn(min = TOP_BAR_HEIGHT).padding(horizontal = LenslySpacing.xxs, vertical = 4.dp),
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -92,8 +91,7 @@ fun DetailTopBar(
                     .semantics { heading() },
                 style = if (clear) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = if (clear) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Clip,
             )
         } else {
             Spacer(Modifier.weight(1f))
