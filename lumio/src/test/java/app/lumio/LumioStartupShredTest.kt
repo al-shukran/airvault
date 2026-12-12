@@ -1,8 +1,9 @@
 package app.lumio
 
 import app.lensly.core.vault.VaultLayout
-import java.io.File
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,20 +18,16 @@ class LumioStartupShredTest {
     @Test
     fun startingLumioShredsALeftoverPlainVideo() {
         val app = RuntimeEnvironment.getApplication() as LumioApp
+        // Robolectric already started the app, so its startup shred must be over before the leftover is written.
+        runBlocking { app.startupShred!!.join() }
         val leftover = VaultLayout.of(app).recording!!
         leftover.parentFile!!.mkdirs()
         leftover.writeBytes(ByteArray(4096) { 7 })
         assertTrue(leftover.exists())
 
         app.onCreate()
+        runBlocking { app.startupShred!!.join() }
 
-        assertTrue(waitUntilGone(leftover), "the leftover recording is still in the cache after the start of Lumio")
-    }
-
-    /** The shred runs in the background, so the file is checked for up to 5 s. */
-    private fun waitUntilGone(file: File): Boolean {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        return !file.exists()
+        assertFalse(leftover.exists(), "the leftover recording is still in the cache after the start of Lumio")
     }
 }
