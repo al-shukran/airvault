@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lensly.DebugLaunch
 import android.content.Intent
 import app.airvault.chains.algorand.algorandMainnet
 import app.airvault.chains.bitcoin.bitcoinMainnet
@@ -28,7 +29,7 @@ import app.lensly.core.wallet.Mnemonic
 
 /**
  * Debug-only: a Lensly pairing that the scan screen reads without a camera, so the pairing can be shown on an emulator. Launch with
- * `am start -n app.lumio/.MainActivity --ez debugHidden true --es debugPairFixture lensly`. The fixture is the wallet "Demo" of the public
+ * `am start -n app.lumio/.DebugEntry --ez debugHidden true --es debugPairFixture lensly`. The fixture is the wallet "Demo" of the public
  * BIP39 test mnemonic: two Ethereum accounts, one with a label and one with a group, the Bitcoin accounts of both networks, and two Solana and
  * two Algorand accounts. It holds no real key.
  *
@@ -48,9 +49,11 @@ internal object DebugPairFixture {
 
     /**
      * The frames a scan reads, in order, or null when [intent] names none: the named fixture, or the space-separated frames of [PARTS_EXTRA].
-     * The second is how frames that a debug build shows on screen reach the scan without a camera.
+     * The second is how frames that a debug build shows on screen reach the scan without a camera. Only a launch through the debug entry names
+     * them, so no other installed app can hand the scan a pairing (#3648).
      */
     fun partsFor(intent: Intent?): List<String>? {
+        if (!DebugLaunch.fromEntry(intent)) return null
         intent?.getStringExtra(PARTS_EXTRA)?.let { parts -> return parts.trim().split(' ').filter { it.isNotEmpty() } }
         return when (intent?.getStringExtra(EXTRA)) {
             "lensly" -> PairingCodec.urParts(payloadOf(testVectorSeed), brotli = null)

@@ -88,12 +88,12 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
             shown = shown,
             problem = work.problem,
             busy = work.busy,
-            onPassword = {
-                work.password = it
+            onPassword = { change ->
+                work.password = change(work.password)
                 work.problem = null
             },
-            onRepeat = {
-                work.repeat = it
+            onRepeat = { change ->
+                work.repeat = change(work.repeat)
                 work.problem = null
             },
             onToggleShown = { shown = !shown },
@@ -163,12 +163,12 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
         shown = shown,
         problem = work.problem,
         busy = work.busy,
-        onPassword = {
-            work.password = it
+        onPassword = { change ->
+            work.password = change(work.password)
             work.problem = null
         },
-        onRepeat = {
-            work.repeat = it
+        onRepeat = { change ->
+            work.repeat = change(work.repeat)
             work.problem = null
         },
         onToggleShown = { shown = !shown },

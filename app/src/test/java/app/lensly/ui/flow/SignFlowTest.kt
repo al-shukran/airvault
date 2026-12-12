@@ -15,6 +15,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.ScopedKeyAccess
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.app.EVM_FAMILY
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.WalletApp
 import app.lensly.app.export.PairingExport
 import app.lensly.app.export.partsOf
@@ -130,6 +131,8 @@ private class FakePorts(
     private val passwordCheck: suspend (CharArray) -> PasswordCheck = { PasswordCheck.Accepted },
     private val keysOf: () -> KeyAccess = { WalletKeyAccess(SEED, accountCount = 2) },
     private val unreadable: Boolean = false,
+    /** True when signing meets a wallet record that cannot be read, which the vault reports with the wallet id in its message. */
+    private val recordUnreadable: Boolean = false,
     private val recordFails: Boolean = false,
     private val prepareGate: CompletableDeferred<Unit>? = null,
     private val signGate: CompletableDeferred<Unit>? = null,
@@ -178,6 +181,7 @@ private class FakePorts(
         keyRequests++
         keyWalletIds += ready.walletId
         if (unreadable) throw WalletUnavailable()
+        if (recordUnreadable) throw UnreadableWallet("No wallet $WALLET_ID.")
         signCalls++
         signGate?.await()
         val response = EvmSigner.sign(EvmSigner.decode(ready.request), approval, ScopedKeyAccess(evmManifest.keys, keysOf()))
@@ -655,6 +659,21 @@ class SignFlowTest {
         runBlocking { flow.confirm("pass".toCharArray()) }
 
         assertIs<SignStep.Refused>(flow.state.value)
+        assertEquals(0, ports.signCalls)
+    }
+
+    /** A wallet record that cannot be read at signing shows the fixed wallet-unreadable text, so no wallet id is shown or recorded (#3673). */
+    @Test
+    fun aWalletRecordThatCannotBeReadAtSigningShowsTheFixedTextWithoutTheWalletId() {
+        val ports = FakePorts(recordUnreadable = true)
+        val flow = SignFlow(ports, WALLET_ID)
+        reviewOf(flow)
+        flow.approve()
+
+        runBlocking { flow.confirm("pass".toCharArray()) }
+
+        assertEquals("The wallet could not be read. Nothing was signed.", assertIs<SignStep.Refused>(flow.state.value).reason)
+        assertEquals("The wallet could not be read. Nothing was signed.", ports.records.last().refusal)
         assertEquals(0, ports.signCalls)
     }
 

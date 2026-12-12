@@ -5,13 +5,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -27,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import app.lumio.ui.kit.typeInField
 
 private const val HOME = "test-settings"
 private const val CHANGE = "test-change"
@@ -166,6 +165,7 @@ class ChangePasswordBackTest {
                                 onErased = { leave("erased") },
                                 onBack = { leave("back") },
                                 onLock = { leave("lock") },
+                                triesLeft = { null },
                             )
                         }
                     }
@@ -183,10 +183,9 @@ class ChangePasswordBackTest {
     }
 
     private fun fill() {
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput("the current password")
-        fields[1].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
-        fields[2].performTextInput("Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(0, "the current password")
+        compose.typeInField(1, "Vk8#Rw2!Lq6Zn4Tp9Xb")
+        compose.typeInField(2, "Vk8#Rw2!Lq6Zn4Tp9Xb")
     }
 
     /** Submits, waits until the work runs, then presses the system Back, the top-bar Back and the lock icon; none leaves. */

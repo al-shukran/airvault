@@ -89,7 +89,8 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
  * pass [PasswordPolicy]. [change] makes the change once the new password is confirmed: [changeAppPassword] for the App Password, or the app's
  * own change such as the Duress Password. [onLeave] is Back and Done; Back and the lock icon do nothing while the check or the change runs. [onLocked] runs when the vault was locked before the change could run,
  * [onUnavailable] when the vault cannot be checked or changed, and [onErased] when the change or the current-password check erased the vault.
- * The app decides where each of them goes.
+ * The app decides where each of them goes. With [eraseWarning], the current-password step shows the tries left before the erase in the app's
+ * words, read each time that password is asked, once the next wrong try can erase the vault (#3701).
  */
 @Composable
 fun ChangePasswordFlow(
@@ -100,6 +101,7 @@ fun ChangePasswordFlow(
     onLocked: () -> Unit,
     onUnavailable: () -> Unit,
     onErased: () -> Unit,
+    eraseWarning: ((Int) -> String)? = null,
 ) {
     // The step, the running check or change and its outcome live in the screen's back stack entry, so a rotation keeps them (#3596).
     val work = viewModel { ChangePasswordWork() }
@@ -115,6 +117,10 @@ fun ChangePasswordFlow(
     DisposableEffect(Unit) {
         onDispose { buffer.clear() }
     }
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    val awaitingCurrent = work.step == ChangeStep.Current && !work.busy
+    // The tries left are read each time the current password is asked, so the warning counts the wrong tries just made.
+    LaunchedEffect(awaitingCurrent) { if (awaitingCurrent && eraseWarning != null) triesLeft = gate.triesBeforeErase() }
     // An outcome that leaves is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
     val exit = work.exit
     LaunchedEffect(exit) {
@@ -134,7 +140,14 @@ fun ChangePasswordFlow(
 
     CompositionLocalProvider(LocalVaultLock provides lock) {
         ChangePasswordScreen(
-            state = ChangePasswordState(step = work.step, length = length, error = work.error, busy = work.busy, changed = work.changed),
+            state = ChangePasswordState(
+                step = work.step,
+                length = length,
+                error = work.error,
+                busy = work.busy,
+                changed = work.changed,
+                eraseWarning = triesLeft?.let { eraseWarning?.invoke(it) },
+            ),
             onKey = { c ->
                 if (!work.busy && !work.changed && buffer.append(c)) {
                     length = buffer.length

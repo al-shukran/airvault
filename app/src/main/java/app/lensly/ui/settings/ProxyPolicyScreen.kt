@@ -54,7 +54,7 @@ internal val ProxyPolicy.explanation: String
  * The proxy policy, in two steps. On the first, the owner picks how a whitelisted proxy is handled, and each choice says in plain
  * words what it does. Continue is off until the pick differs from the saved policy. The second step asks for the App Password, and
  * the caller checks it before anything is saved. [saved] is the policy in force, null while it is read. [selected] is the owner's
- * pick, or null before one is made, and the saved policy is shown until then.
+ * pick, or null before one is made, and the saved policy is shown until then. [warning] is the gate's tries-left line of the password step.
  */
 @Composable
 fun ProxyPolicyScreen(
@@ -69,6 +69,7 @@ fun ProxyPolicyScreen(
     onSubmit: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    warning: String? = null,
 ) {
     when (step) {
         ProxyPolicyStep.Choose -> ChooseContent(
@@ -91,6 +92,7 @@ fun ProxyPolicyScreen(
             prompt = "Enter your Application Password to save this policy.",
             stepCount = STEP_COUNT,
             step = 2,
+            warning = warning,
         )
     }
 }

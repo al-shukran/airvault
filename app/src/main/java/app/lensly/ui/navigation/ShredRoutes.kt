@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +26,7 @@ import app.lensly.ui.flow.ShredOutcome
 import app.lensly.ui.flow.ShredStep
 import app.lensly.ui.flow.WipeVaultPorts
 import app.lensly.ui.gate.PasswordBuffer
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.wallet.ShredCopy
 import app.lensly.ui.wallet.ShredScreen
 import kotlinx.coroutines.launch
@@ -119,6 +121,10 @@ internal fun ShredRoute(
     val vaultLock = LocalVaultLock.current
     val lock: (() -> Unit)? = remember(vaultLock, flow) { vaultLock?.let { leave -> { if (!running()) leave() } } }
 
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made (#3701).
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = gate.triesBeforeErase() }
+
     DisposableEffect(flow) {
         onDispose { password.clear() }
     }
@@ -154,6 +160,7 @@ internal fun ShredRoute(
             },
             onConfirm = work::confirm,
             onBack = back,
+            warning = triesLeft?.let(::eraseWarning),
         )
     }
 }

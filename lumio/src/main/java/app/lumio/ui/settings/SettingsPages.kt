@@ -122,7 +122,7 @@ const val BIOMETRIC_UNAVAILABLE_REASON = "Set up a fingerprint or face unlock on
 /**
  * The Security page: the App Password, whose row opens its change, the Duress Password, whose row opens its set and reads "Set" once it is set, and Device Protection, whose switch turns Biometric Unlock off, or on after the App
  * Password step, the Hidden Entry Gesture, whose row opens the choice of another gesture, and Auto-Lock, whose row opens the choice of when Lumio locks
- * itself. Every change except turning off Device Protection asks for the App Password first: [checkPassword] checks it, and [onAutoLock] applies a checked choice. The switch is unavailable
+ * itself. Every change except turning off Device Protection asks for the App Password first: [checkPassword] checks it, [triesLeft] reads the tries left before the erase for its warning, and [onAutoLock] applies a checked choice. The switch is unavailable
  * until the phone has a strong biometric enrolled, and its row says why.
  */
 @Composable
@@ -136,6 +136,7 @@ fun SecuritySettingsPage(
     onBiometric: (Boolean) -> Unit,
     onEntryGesture: () -> Unit,
     checkPassword: suspend (CharArray) -> PasswordCheck,
+    triesLeft: suspend () -> Int?,
     onAutoLock: (AutoLock) -> Unit,
     onBack: () -> Unit,
     onLock: () -> Unit,
@@ -148,6 +149,7 @@ fun SecuritySettingsPage(
         AutoLockPasswordDialog(
             choice = choice,
             checkPassword = checkPassword,
+            triesLeft = triesLeft,
             onClose = { pending = null },
             onAccepted = {
                 pending = null

@@ -20,6 +20,7 @@ import app.lensly.core.vault.VaultException
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
 import app.lensly.ui.gate.PasswordBuffer
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.settings.ProxyPolicyScreen
 import app.lensly.ui.settings.ProxyPolicyStep
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,10 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
     var selected by remember { mutableStateOf<ProxyPolicy?>(null) }
     var length by remember { mutableIntStateOf(0) }
     val shown = selected ?: saved
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    val awaitingPassword = (step as? ProxyPolicyStep.Password)?.busy == false
+    // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made (#3701).
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = gate.triesBeforeErase() }
 
     LaunchedEffect(Unit) {
         saved = readProxyPolicy(gate)
@@ -114,6 +119,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
                 is ProxyPolicyStep.Password -> if (!current.busy) backToChoose()
             }
         },
+        warning = triesLeft?.let(::eraseWarning),
     )
 }
 

@@ -30,6 +30,7 @@ import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.settings.BitcoinPolicyScreen
 import app.lensly.ui.settings.Catalog
 import app.lensly.ui.settings.ChangeCopy
@@ -327,6 +328,8 @@ private fun ChangePasswordRoute(navController: NavHostController, gate: VaultGat
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
         // An erase leaves the hidden area, as the erase of the failure limits does.
         onErased = { leaveHidden(navController, gate) },
+        // The current-password check counts a wrong try toward the erase, so it warns of the tries left, as the gate does (#3701).
+        eraseWarning = ::eraseWarning,
     )
 }
 

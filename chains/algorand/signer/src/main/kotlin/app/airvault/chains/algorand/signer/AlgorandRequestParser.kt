@@ -24,6 +24,8 @@ internal val ALGORAND_LIMITS = ParserLimits(
  * names, so the sign flow records it under the wallet. A message carries no genesis hash, so its header names the Algorand mainnet.
  */
 object AlgorandRequestParser : RequestParser {
+    override val refusals: Set<String> get() = AlgorandRefusals.LIST
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType != AlgoSignRequest.UR_TYPE) return ParseOutcome.Refused(AlgoSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(ALGORAND_LIMITS)

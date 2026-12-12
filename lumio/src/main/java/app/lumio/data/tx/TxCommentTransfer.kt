@@ -31,7 +31,7 @@ object TxCommentTransfer {
     /** Seals every comment in [store] under the export key of [keys]. */
     suspend fun export(store: TxStore, keys: TxKeys): ByteArray {
         val file = ExportFile(FORMAT, VERSION, store.comments().map { ExportEntry(it.txId, it.text, it.updatedAt) })
-        return Aead.seal(keys.exportKey, AAD, json.encodeToString(ExportFile.serializer(), file).encodeToByteArray())
+        return keys.exportKey.use { Aead.seal(it, AAD, json.encodeToString(ExportFile.serializer(), file).encodeToByteArray()) }
     }
 
     /**
@@ -70,7 +70,7 @@ object TxCommentTransfer {
 
     private fun open(keys: TxKeys, sealed: ByteArray): ExportFile {
         val plain = try {
-            Aead.open(keys.exportKey, AAD, sealed)
+            keys.exportKey.use { Aead.open(it, AAD, sealed) }
         } catch (e: GeneralSecurityException) {
             throw CommentImportException("The export does not open under this vault.")
         } catch (e: IllegalArgumentException) {
