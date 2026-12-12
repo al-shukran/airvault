@@ -91,6 +91,9 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
     var parts by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
+    // The page is still the current destination only while it shows: Back and the top bar's back pop it before a check or the pause ends (#3768).
+    fun onThisPage(): Boolean = navController.currentBackStackEntry?.destination?.route == route
+
     fun onText(text: String) {
         if (finished) return
         val owner = scan
@@ -113,6 +116,8 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
                         // A refusal that cannot be read here leaves the check to the save, which makes it again (issue #1901).
                         val session = gate.openSession()
                         val refusal = session?.let { open -> onVault(null) { PairedWallets.refusalOf(open, step.pairing) } }
+                        // Back or the top bar's back during the read left this page: the result is dropped (#3768).
+                        if (!onThisPage()) return@launch
                         if (refusal != null) {
                             scan = PairScan()
                             progress = null
@@ -121,11 +126,13 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
                             finished = false
                             return@launch
                         }
-                        draft.pairing = step.pairing
                         progress = 1f
                         complete = true
                         // The bar fills and the check shows for a moment before the review opens (section 2.1).
                         delay(COMPLETE_MS)
+                        // Back during the pause left this page, so the review does not open over the page Back opened (#3768).
+                        if (!onThisPage()) return@launch
+                        draft.pairing = step.pairing
                         navController.navigate(LumioRoute.PAIR_REVIEW) {
                             popUpTo(route) { inclusive = true }
                         }
