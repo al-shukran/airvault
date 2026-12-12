@@ -168,7 +168,7 @@ class ShowSecretDuressTest {
     private fun assertTheLockedScreenGoesToTheGate() {
         compose.onNodeWithText("Show").performClick()
         // The secret is read off the main thread, so the navigation follows the click by an unknown time.
-        compose.waitUntil(WAIT_MS) { nav.currentDestination?.route == HiddenRoute.GATE }
+        awaitRoute(HiddenRoute.GATE)
     }
 
     /**
@@ -246,6 +246,19 @@ class ShowSecretDuressTest {
             hold.reached.countDown()
             hold.release.await(WAIT_MS, TimeUnit.MILLISECONDS)
         }
+    }
+
+    /**
+     * Idles the UI until the route is [route]. The screen's work runs in its view model, on the main looper, which only a wait for idle runs
+     * here; a wait that only reads the route would not.
+     */
+    private fun awaitRoute(route: String) {
+        val deadline = System.currentTimeMillis() + WAIT_MS
+        while (nav.currentDestination?.route != route && System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            Thread.sleep(5)
+        }
+        assertEquals(route, nav.currentDestination?.route)
     }
 
     private companion object {

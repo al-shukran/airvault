@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import app.lensly.R
 import app.lensly.app.AppNotInstalled
@@ -104,7 +104,6 @@ import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val DEFAULT_PAIR_NAME = "Lensly"
@@ -289,17 +288,16 @@ internal fun PairWizard(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val password = remember { PasswordBuffer() }
     var passwordLength by remember { mutableIntStateOf(0) }
-    var checking by remember { mutableStateOf(false) }
-    // Counts the stops. A check that began before a stop must not unlock, even when the app is started again before it ends.
-    var stops by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
+    // The check is held by a view model of the screen's back stack entry, so a rotation still routes its outcome (#3608).
+    val work = viewModel { PasswordCheckWork() }
+    val checking = work.checking
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
-                stops++
+                work.stopped()
             }
         }
         lifecycle.addObserver(observer)
@@ -323,29 +321,27 @@ internal fun PairWizard(
             }
         }
     }
+    // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    val result = work.result
+    LaunchedEffect(result) {
+        when (result) {
+            null -> return@LaunchedEffect
+            // A check that ends after the app left the foreground does not unlock the code, as the lock on leaving has already run. Nor does
+            // one that ends once the password step is no longer shown, as on a wizard that a rotation started again.
+            PasswordCheck.Accepted ->
+                if (passwordAsked && work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
+            PasswordCheck.Rejected -> Unit
+            PasswordCheck.Erased -> onErased()
+            PasswordCheck.Unavailable -> onUnavailable()
+        }
+        work.routed()
+    }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
-        checking = true
-        val stopsAtSubmit = stops
-        scope.launch {
-            val check = try {
-                checkPassword(entered)
-            } finally {
-                entered.fill('\u0000')
-            }
-            checking = false
-            when (check) {
-                // A check that ends after the app left the foreground does not unlock the code, as the lock on leaving has already run.
-                PasswordCheck.Accepted ->
-                    if (stops == stopsAtSubmit && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
-                PasswordCheck.Rejected -> Unit
-                PasswordCheck.Erased -> onErased()
-                PasswordCheck.Unavailable -> onUnavailable()
-            }
-        }
+        work.check(checkPassword, entered)
     }
     BackHandler { back() }
     if (passwordAsked) {
