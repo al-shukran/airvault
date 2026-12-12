@@ -20,6 +20,8 @@ import app.airvault.core.signer.SignerRef
 import app.airvault.core.signer.ScopedKeyAccess
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.parse.READER_FALLBACK
+import app.lensly.core.registry.UnknownCallPolicy
+import app.airvault.core.model.checkLabels
 import app.lensly.core.solana.SolanaMessageEncoder
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
@@ -40,8 +42,8 @@ class SolanaSignerTest {
     fun theAddressCodecGivesTheBase58AddressOfAKey() {
         // The all-zero key is the System Program's address, which is 32 ones in base58.
         val address = "11111111111111111111111111111111"
-        assertEquals(address, SolanaSigner.addresses.fromPublicKey(chain, ByteArray(32), AddressKind.DEFAULT))
-        assertEquals(AddressResult.Valid(address, AddressKind.DEFAULT), SolanaSigner.addresses.parse(chain, address))
+        assertEquals(address, SolanaSigner().addresses.fromPublicKey(chain, ByteArray(32), AddressKind.DEFAULT))
+        assertEquals(AddressResult.Valid(address, AddressKind.DEFAULT), SolanaSigner().addresses.parse(chain, address))
     }
 
     /** The approved transaction is signed with the key derived for its path: the sign data as it is, and the response echoes the request. */
@@ -49,7 +51,7 @@ class SolanaSignerTest {
     fun aTransactionIsSignedWithTheKeyOfItsNamedAccountAndAnswersWithItsRequestId() {
         val keys = FakeKeys(derived = SIGNER)
 
-        val response = SolanaSigner.sign(SolanaSigner.decode(request()), approval(request()), keys)
+        val response = SolanaSigner().sign(SolanaSigner().decode(request()), approval(request()), keys)
 
         assertEquals(SolSignResponse.UR_TYPE, response.urType)
         assertContentEquals(MESSAGE, keys.signed.single())
@@ -64,7 +66,7 @@ class SolanaSignerTest {
         val named = request(address = SIGNER)
         val keys = FakeKeys(derived = OTHER_KEY)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(named), approval(named), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner().sign(SolanaSigner().decode(named), approval(named), keys) }
 
         assertEquals(SolanaRequestCheck.DIFFERENT_ADDRESS, refused.message)
         assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")
@@ -75,7 +77,7 @@ class SolanaSignerTest {
     fun aKeyThatDoesNotSignTheTransactionSignsNothing() {
         val keys = FakeKeys(derived = OTHER_KEY)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(request()), approval(request()), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner().sign(SolanaSigner().decode(request()), approval(request()), keys) }
 
         assertEquals(SolanaRequestCheck.NOT_A_SIGNER, refused.message)
         assertTrue(keys.signed.isEmpty())
@@ -86,7 +88,7 @@ class SolanaSignerTest {
         val devnet = request(cluster = "devnet")
         val keys = FakeKeys(derived = SIGNER)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(devnet), approval(request()), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner().sign(SolanaSigner().decode(devnet), approval(request()), keys) }
 
         assertEquals("The approval is for another chain.", refused.message)
         assertEquals(SOLANA_DEVNET, devnet.header.chain)
@@ -98,7 +100,7 @@ class SolanaSignerTest {
         val unnamed = request(requestId = null)
         val keys = FakeKeys(derived = SIGNER)
 
-        assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(unnamed), approval(unnamed), keys) }
+        assertFailsWith<IllegalArgumentException> { SolanaSigner().sign(SolanaSigner().decode(unnamed), approval(unnamed), keys) }
 
         assertTrue(keys.signed.isEmpty())
     }
@@ -109,7 +111,7 @@ class SolanaSignerTest {
         val keys = FakeKeys(derived = SIGNER)
         val scoped = ScopedKeyAccess(scopes = emptyList(), delegate = keys)
 
-        assertFailsWith<KeyScopeViolation> { SolanaSigner.sign(SolanaSigner.decode(request()), approval(request()), scoped) }
+        assertFailsWith<KeyScopeViolation> { SolanaSigner().sign(SolanaSigner().decode(request()), approval(request()), scoped) }
 
         assertTrue(keys.signed.isEmpty())
     }
@@ -126,7 +128,7 @@ class SolanaSignerTest {
         val keys = FakeKeys(derived = SIGNER)
 
         val refused = assertFailsWith<IllegalArgumentException> {
-            SolanaSigner.sign(SolanaDecoded.Ok(original, sol, changed, emptyList()), approval(original), keys)
+            SolanaSigner().sign(SolanaDecoded.Ok(original, sol, changed, emptyList()), approval(original), keys)
         }
 
         assertEquals(READER_FALLBACK, refused.message)
@@ -142,7 +144,7 @@ class SolanaSignerTest {
         val create = request(message = ataCreate(byteArrayOf(0)))
         val keys = FakeKeys(derived = SIGNER)
 
-        SolanaSigner.sign(SolanaSigner.decode(create), approval(create), keys)
+        SolanaSigner().sign(SolanaSigner().decode(create), approval(create), keys)
 
         assertContentEquals(ataCreate(byteArrayOf(0)), keys.signed.single())
     }
@@ -156,7 +158,7 @@ class SolanaSignerTest {
         for ((name, reason, request) in requestOnlyRefusals()) {
             val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(request.body), name).request
             assertEquals(reason, assertIs<SolanaRequestCheck.Result.Refused>(SolanaRequestCheck.check(sol, listOf(SIGNER)), name).reason, name)
-            assertEquals(reason, assertIs<SolanaDecoded.Rejected>(SolanaSigner.decode(request), name).reason, name)
+            assertEquals(reason, assertIs<SolanaDecoded.Rejected>(SolanaSigner().decode(request), name).reason, name)
         }
     }
 
@@ -169,7 +171,7 @@ class SolanaSignerTest {
             val unchecked = SolanaDecoded.Ok(request, sol, signData, SolanaRequestCheck.instructionsOf(signData))
             val keys = FakeKeys(derived = SIGNER)
 
-            val refused = assertFailsWith<IllegalArgumentException>(name) { SolanaSigner.sign(unchecked, approval(request()), keys) }
+            val refused = assertFailsWith<IllegalArgumentException>(name) { SolanaSigner().sign(unchecked, approval(request()), keys) }
 
             assertEquals(reason, refused.message, name)
             assertEquals(0, keys.publicKeyReads, name)
@@ -200,11 +202,11 @@ class SolanaSignerTest {
             val signData = SolanaRequestCheck.readSignData(sol)
             val unchecked = SolanaDecoded.Ok(request, sol, signData, SolanaRequestCheck.instructionsOf(signData))
             val keys = FakeKeys(derived = SIGNER)
-            val refused = assertFailsWith<IllegalArgumentException>(name) { SolanaSigner.sign(unchecked, approval(valid), keys) }
+            val refused = assertFailsWith<IllegalArgumentException>(name) { SolanaSigner().sign(unchecked, approval(valid), keys) }
             assertEquals(reason, refused.message, name)
             assertEquals(0, keys.publicKeyReads, name)
 
-            assertEquals(reason, assertIs<SolanaDecoded.Rejected>(SolanaSigner.decode(request), name).reason, name)
+            assertEquals(reason, assertIs<SolanaDecoded.Rejected>(SolanaSigner().decode(request), name).reason, name)
         }
     }
 
@@ -212,8 +214,32 @@ class SolanaSignerTest {
     @Test
     fun decodeAcceptsTheValidRequests() {
         for (valid in listOf(request(), request(address = SIGNER), request(cluster = "devnet"), request(message = twoAccounts(ACCOUNT)))) {
-            assertIs<SolanaDecoded.Ok>(SolanaSigner.decode(valid))
+            assertIs<SolanaDecoded.Ok>(SolanaSigner().decode(valid))
         }
+    }
+
+    /**
+     * The signer's own check applies the Unknown Contract Calls setting it is built with (#3546): a call to a program Lensly does not read is
+     * refused before any signature under Refuse, and by a signer built with no setting, so an omitted setting does not sign it. Under Warn it is
+     * signed as approved.
+     */
+    @Test
+    fun theSignersOwnCheckAppliesTheUnknownCallSettingItIsBuiltWith() {
+        val unknown = request(message = legacy(listOf(SIGNER, ByteArray(32) { 0x42 }), listOf(instruction(1, listOf(0), byteArrayOf(1)))))
+        val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(unknown.body)).request
+        val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(sol, listOf(SIGNER), unknownCalls = UnknownCallPolicy.WARN)).review.toReview()
+        val approved = requireNotNull(Approval.of(review, review.checkLabels().toSet(), "wallet", 0, unknown.canonicalBytes()))
+
+        for ((name, signer) in listOf("Refuse" to SolanaSigner(UnknownCallPolicy.REFUSE), "no setting" to SolanaSigner())) {
+            val keys = FakeKeys(derived = SIGNER)
+            val refused = assertFailsWith<IllegalArgumentException>(name) { signer.sign(signer.decode(unknown), approved, keys) }
+            assertEquals(SolanaRequestCheck.UNKNOWN_PROGRAM_REFUSAL, refused.message, name)
+            assertTrue(keys.signed.isEmpty(), name)
+        }
+        val keys = FakeKeys(derived = SIGNER)
+        val warn = SolanaSigner(UnknownCallPolicy.WARN)
+        warn.sign(warn.decode(unknown), approved, keys)
+        assertEquals(1, keys.signed.size)
     }
 
     /**

@@ -1,0 +1,1 @@
+Turning the phone while Change App Password, Set Duress Password, Wipe, Delete Wallet or Remove Duress Password checks the password or does its work no longer drops the result: the screen still shows that the work runs, and its result is shown afterwards.

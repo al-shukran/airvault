@@ -1755,6 +1755,36 @@ class VaultSignPortsTest {
     }
 
     /**
+     * The Solana signer's own check applies the saved Unknown Contract Calls setting (#3546). The request check is replaced by one that always
+     * reviews under Warn, as a prepare that skipped the setting would, so only the signer's own check stands between a saved Refuse and a
+     * signature on a call to a program Lensly does not read. Under a saved Warn the same request is signed.
+     */
+    @Test
+    fun aSavedRefuseIsAppliedByTheSolanaSignersOwnCheck() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addSolanaAccounts(id, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session), checkSolana = { r, keys, t, _, f ->
+                SolanaRequestCheck.check(r, keys, t, UnknownCallPolicy.WARN, f)
+            })
+            val payer = SolanaAccount.publicKey(seed(), 0)
+            val program = ByteArray(32) { 0x42 }
+            val call = SolanaRequestFixtures.Instruction(program, listOf(payer), byteArrayOf(1))
+            val signData = SolanaRequestFixtures.message(listOf(payer), emptyList(), ByteArray(32) { 7 }, listOf(call), readonly = listOf(program))
+            val ready = reviewed(ports, id, solanaRequest(signData, fingerprintOf(ports)))
+            SettingsStore(session).save(AppSettings(unknownCallPolicy = UnknownCallPolicy.REFUSE))
+
+            val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approvalOf(ready)) } }
+
+            assertEquals(SolanaRequestCheck.UNKNOWN_PROGRAM_REFUSAL, refused.message)
+            SettingsStore(session).save(AppSettings(unknownCallPolicy = UnknownCallPolicy.WARN))
+            assertEquals(1, runBlocking { ports.appSign(ready, approvalOf(ready)) }.size)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * A Solana request that names another address is refused even when the request check accepts it, because the island decides the address. The check
      * is replaced by one that skips the account and address rules, as in the test above.
      */

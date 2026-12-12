@@ -10,27 +10,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.PasswordChange
+import app.lumio.PasswordWork
 import app.lumio.R
 import app.lumio.ui.firstrun.NewPasswordProblem
 import app.lumio.ui.firstrun.policyMessage
 import app.lumio.ui.kit.ClearAirEyeToggle
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirPrimaryButton
-import kotlinx.coroutines.launch
 
 /** The words of the three-field password page: Change Password is the App Password's change, and Duress Password sets the second password. [warning] is a string resource shown under [intro]. */
 data class PasswordFormCopy(
@@ -64,8 +64,9 @@ data class PasswordFormCopy(
  * until all three fields are filled, and a hint under the fields says so. A problem shows on the field it belongs to, in the gate's words, and a
  * wrong current password never says how close a lockout is. [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
  * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used, and [onErased] leaves as every erase
- * does. [onBack] leaves the page, and Back and the lock icon do nothing while the check or the change runs. [copy] turns the page into the
- * Duress Password's set, which asks for the current password in the same way.
+ * does. [onBack] leaves the page, and Back and the lock icon do nothing while the check or the change runs. A rotation keeps the fields and
+ * the running work, and the outcome is still shown or routed (#3602). [copy] turns the page into the Duress Password's set, which asks for the
+ * current password in the same way.
  */
 @Composable
 fun ChangePasswordSettingsPage(
@@ -80,48 +81,45 @@ fun ChangePasswordSettingsPage(
     copy: PasswordFormCopy = PasswordFormCopy.Change,
 ) {
     val palette = LocalClearAirPalette.current
-    val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf(DebugDemoData.text("current")) }
-    var password by remember { mutableStateOf(DebugDemoData.text("new")) }
-    var repeat by remember { mutableStateOf(DebugDemoData.text("repeat")) }
-    var shown by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    // What the last submit found and left on the page. Editing a field clears it, so an old problem does not stay on screen.
-    var problem by remember { mutableStateOf<PasswordChange?>(null) }
-    val filled = current.isNotEmpty() && password.isNotEmpty() && repeat.isNotEmpty()
-    val refused = (problem as? PasswordChange.NewPassword)?.problem
-
-    // The fields hold the App Password as Strings, which the JVM cannot zero, so clearing them only ends their life on this page.
-    fun clearFields() {
-        current = ""
-        password = ""
-        repeat = ""
+    // The fields, the running check or change and its outcome live in the page's back stack entry, so a rotation keeps them (#3602).
+    val work = viewModel {
+        PasswordWork<PasswordChange, PasswordChange>(DebugDemoData.text("current"), DebugDemoData.text("new"), DebugDemoData.text("repeat"))
     }
-    DisposableEffect(Unit) { onDispose { clearFields() } }
+    var shown by remember { mutableStateOf(false) }
+    // What the last submit found and left on the page. Editing a field clears it, so an old problem does not stay on screen.
+    val problem = work.problem
+    val filled = work.current.isNotEmpty() && work.password.isNotEmpty() && work.repeat.isNotEmpty()
+    val refused = (problem as? PasswordChange.NewPassword)?.problem
 
     // Back and the lock icon do not leave while the check or the change runs: only this page reads its outcome, so leaving would drop it
     // (#3593). busy is read at the press, not from the last composition, so a press in the frame the work starts is held too.
-    val back: () -> Unit = { if (!busy) onBack() }
-    val lock: () -> Unit = { if (!busy) onLock() }
+    val back: () -> Unit = { if (!work.busy) onBack() }
+    val lock: () -> Unit = { if (!work.busy) onLock() }
     BackHandler(onBack = back)
 
-    fun submit() {
-        if (busy || !filled) return
-        busy = true
-        problem = null
-        scope.launch {
-            val outcome = onSubmit(current, password, repeat)
-            busy = false
-            // A wrong current password keeps the three fields as they were typed, so the owner corrects the one that is wrong.
-            if (outcome != PasswordChange.WrongCurrent) clearFields()
-            when (outcome) {
-                PasswordChange.Changed -> onChanged()
-                PasswordChange.Locked -> onLocked()
-                PasswordChange.Unavailable -> onUnavailable()
-                PasswordChange.Erased -> onErased()
-                else -> problem = outcome
-            }
+    // The outcome is shown or routed by the page on show, so one that ends while a rotation recreates the page is still shown or routed.
+    val ended = work.ended
+    LaunchedEffect(ended) {
+        val outcome = ended?.value ?: return@LaunchedEffect
+        // A wrong current password keeps the three fields as they were typed, so the owner corrects the one that is wrong.
+        if (outcome != PasswordChange.WrongCurrent) work.clearFields()
+        when (outcome) {
+            PasswordChange.Changed -> onChanged()
+            PasswordChange.Locked -> onLocked()
+            PasswordChange.Unavailable -> onUnavailable()
+            PasswordChange.Erased -> onErased()
+            else -> work.problem = outcome
         }
+        work.taken()
+    }
+
+    fun submit() {
+        if (work.busy || !filled) return
+        work.problem = null
+        val current = work.current
+        val password = work.password
+        val repeat = work.repeat
+        work.start { onSubmit(current, password, repeat) }
     }
 
     val reveal: @Composable () -> Unit = {
@@ -140,10 +138,10 @@ fun ChangePasswordSettingsPage(
             if (copy.intro != null || copy.warning != null) Spacer(Modifier.height(ClearAirSpacing.lg))
             ClearAirField(
                 label = "Current Password",
-                value = current,
+                value = work.current,
                 onValueChange = {
-                    current = it
-                    problem = null
+                    work.current = it
+                    work.problem = null
                 },
                 keyboard = KeyboardType.Password,
                 masked = !shown,
@@ -153,10 +151,10 @@ fun ChangePasswordSettingsPage(
             Spacer(Modifier.height(ClearAirSpacing.lg))
             ClearAirField(
                 label = copy.newLabel,
-                value = password,
+                value = work.password,
                 onValueChange = {
-                    password = it
-                    problem = null
+                    work.password = it
+                    work.problem = null
                 },
                 placeholder = "At least $MIN_PASSWORD_LENGTH characters",
                 keyboard = KeyboardType.Password,
@@ -167,10 +165,10 @@ fun ChangePasswordSettingsPage(
             Spacer(Modifier.height(ClearAirSpacing.lg))
             ClearAirField(
                 label = copy.repeatLabel,
-                value = repeat,
+                value = work.repeat,
                 onValueChange = {
-                    repeat = it
-                    problem = null
+                    work.repeat = it
+                    work.problem = null
                 },
                 keyboard = KeyboardType.Password,
                 masked = !shown,
@@ -187,7 +185,7 @@ fun ChangePasswordSettingsPage(
                 text = copy.button,
                 onClick = { submit() },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = filled && !busy,
+                enabled = filled && !work.busy,
             )
         }
     }

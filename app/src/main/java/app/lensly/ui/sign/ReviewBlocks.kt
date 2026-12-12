@@ -34,9 +34,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -388,7 +391,8 @@ internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
 /**
  * The one banner for every warning a review holds. Its colour is the highest severity among its rows, and its title counts them. A
  * row's check sits inside that row, under its text. With no warnings it shows a quiet green line instead; [ReviewScreen] leaves that line
- * out when a note of the review has a lookalike that [shownLookalike] gives, even one on an address no row draws (#3521).
+ * out when a note of the review has a lookalike that [shownLookalike] gives, even one on an address no row draws (#3521). The banner is a
+ * polite live region, so a warning that joins it after the first frame, such as [ADDRESS_BOOK_UNREAD], is announced (#3600).
  */
 @Composable
 internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
@@ -419,7 +423,8 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
             .clip(shape)
             .background(color.copy(alpha = 0.12f))
             .border(1.dp, color.copy(alpha = 0.5f), shape)
-            .padding(LenslySpacing.sm),
+            .padding(LenslySpacing.sm)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(LenslySpacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -654,7 +659,8 @@ internal fun AddressNotes.shownLookalike(): AddressBookEntry? = lookalike?.takeI
 
 /**
  * The warning of an address that is not saved but looks like [saved]: the same first and last 4 characters. It names the saved entry and
- * shows its full address, so the two can be compared. The address above it is never given the entry's name.
+ * shows its full address, so the two can be compared. The address above it is never given the entry's name. Its line is a polite live
+ * region, since the warning can join the review after the first frame, once the Address Book is read (#3621).
  */
 @Composable
 private fun LookalikeWarning(saved: AddressBookEntry) {
@@ -664,7 +670,7 @@ private fun LookalikeWarning(saved: AddressBookEntry) {
     }
     val color = LocalLumenPalette.current.warning
     Spacer(Modifier.height(LenslySpacing.xs))
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Warning, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(LenslySpacing.xs))
         Text(

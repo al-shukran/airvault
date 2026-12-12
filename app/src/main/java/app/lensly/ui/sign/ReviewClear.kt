@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -294,7 +296,8 @@ private fun NoWarnings() {
 
 /**
  * The one banner for every warning: a wash by the highest level (the caution amber, the danger and block rose, the information raised), 16 dp
- * corners, no edge, a title that counts the warnings, then each warning with the check it needs.
+ * corners, no edge, a title that counts the warnings, then each warning with the check it needs. A polite live region, so a warning that
+ * joins it after the first frame is announced (#3600).
  */
 @Composable
 internal fun ClearRiskBanner(items: List<RiskItem>, modifier: Modifier) {
@@ -316,7 +319,7 @@ internal fun ClearRiskBanner(items: List<RiskItem>, modifier: Modifier) {
     }
     val count = items.size
     val title = if (count == 1) "1 Warning — Review before Signing" else "$count Warnings — Review before Signing"
-    Column(modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(wash).padding(horizontal = 14.dp, vertical = 12.dp)) {
+    Column(modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(wash).padding(horizontal = 14.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
         NoteTitle(
             icon = if (top == BannerTone.Info) KitIcons.Info else KitIcons.Warning,
             accent = accent,
@@ -348,7 +351,10 @@ internal fun ClearAckCheckbox(label: String, checked: Boolean, onCheckedChange: 
     )
 }
 
-/** The warning of an unsaved address that looks like [saved]: a caution wash, the sentence, and the saved address to compare with. */
+/**
+ * The warning of an unsaved address that looks like [saved]: a caution wash, the sentence, and the saved address to compare with. A polite
+ * live region, since the warning can join the review after the first frame, once the Address Book is read (#3621).
+ */
 @Composable
 internal fun ClearLookalike(saved: AddressBookEntry) {
     val palette = lenslyClearPalette()
@@ -358,7 +364,8 @@ internal fun ClearLookalike(saved: AddressBookEntry) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(palette.wash(palette.spark))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         NoteTitle(icon = KitIcons.Warning, accent = palette.sparkText, title = lookalikeWarningText(saved), titleColor = palette.sparkText)
         Row(modifier = Modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget), verticalAlignment = Alignment.CenterVertically) {

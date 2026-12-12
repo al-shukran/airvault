@@ -4,12 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.PasswordForm
@@ -98,27 +101,30 @@ fun ChangePasswordFlow(
     onUnavailable: () -> Unit,
     onErased: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
+    // The step, the running check or change and its outcome live in the screen's back stack entry, so a rotation keeps them (#3596).
+    val work = viewModel { ChangePasswordWork() }
     val buffer = remember { PasswordBuffer() }
-    var step by remember { mutableStateOf(ChangeStep.Current) }
     var length by remember { mutableIntStateOf(0) }
-    var error by remember { mutableStateOf<PolicyError?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var changed by remember { mutableStateOf(false) }
-    // The first new password, held only between the New and Confirm steps.
-    var first by remember { mutableStateOf<CharArray?>(null) }
 
     // Back and the lock icon do not leave while the check or the change runs: only this flow reads its outcome, so leaving would drop it
     // (#3590, #3595). busy is read at the press, not from the last composition, so a press in the frame the work starts is held too.
-    val back: () -> Unit = { if (!busy) onLeave() }
+    val back: () -> Unit = { if (!work.busy) onLeave() }
     BackHandler(onBack = back)
     val vaultLock = LocalVaultLock.current
-    val lock: (() -> Unit)? = remember(vaultLock) { vaultLock?.let { leave -> { if (!busy) leave() } } }
+    val lock: (() -> Unit)? = remember(vaultLock) { vaultLock?.let { leave -> { if (!work.busy) leave() } } }
     DisposableEffect(Unit) {
-        onDispose {
-            buffer.clear()
-            first?.fill('\u0000')
+        onDispose { buffer.clear() }
+    }
+    // An outcome that leaves is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    val exit = work.exit
+    LaunchedEffect(exit) {
+        when (exit) {
+            null -> return@LaunchedEffect
+            ChangeOutcome.Locked -> onLocked()
+            ChangeOutcome.Erased -> onErased()
+            else -> onUnavailable()
         }
+        work.routed()
     }
 
     fun clearEntry() {
@@ -128,40 +134,27 @@ fun ChangePasswordFlow(
 
     CompositionLocalProvider(LocalVaultLock provides lock) {
         ChangePasswordScreen(
-            state = ChangePasswordState(step = step, length = length, error = error, busy = busy, changed = changed),
+            state = ChangePasswordState(step = work.step, length = length, error = work.error, busy = work.busy, changed = work.changed),
             onKey = { c ->
-                if (!busy && !changed && buffer.append(c)) {
+                if (!work.busy && !work.changed && buffer.append(c)) {
                     length = buffer.length
-                    error = null
+                    work.error = null
                 }
             },
             onBackspace = {
-                if (!busy && !changed) {
+                if (!work.busy && !work.changed) {
                     buffer.backspace()
                     length = buffer.length
-                    error = null
+                    work.error = null
                 }
             },
             onSubmit = submit@{
-                if (busy || changed || buffer.isEmpty()) return@submit
-                when (step) {
+                if (work.busy || work.changed || buffer.isEmpty()) return@submit
+                when (work.step) {
                     ChangeStep.Current -> {
                         val current = buffer.toCharArray()
                         clearEntry()
-                        busy = true
-                        scope.launch {
-                            val outcome = verifyCurrent(gate, current)
-                            busy = false
-                            when (outcome) {
-                                ChangeOutcome.Verified -> {
-                                    step = ChangeStep.New
-                                }
-                                // A wrong password, or a running delay, is silent, as it is at the gate.
-                                ChangeOutcome.Rejected -> Unit
-                                ChangeOutcome.Erased -> onErased()
-                                else -> onUnavailable()
-                            }
-                        }
+                        work.verify(gate, current)
                     }
                     ChangeStep.New -> {
                         val entered = buffer.toCharArray()
@@ -169,49 +162,29 @@ fun ChangePasswordFlow(
                         when (val policy = PasswordPolicy.check(entered)) {
                             is PolicyResult.Refused -> {
                                 entered.fill('\u0000')
-                                error = policy.reason.toPolicyError()
+                                work.error = policy.reason.toPolicyError()
                             }
                             PolicyResult.Accepted -> {
-                                first?.fill('\u0000')
-                                first = entered
-                                step = ChangeStep.Confirm
+                                work.first?.fill('\u0000')
+                                work.first = entered
+                                work.step = ChangeStep.Confirm
                             }
                         }
                     }
                     ChangeStep.Confirm -> {
                         val second = buffer.toCharArray()
-                        val expected = first
+                        val expected = work.first
                         val matches = expected != null && PasswordForm.sameText(expected, second)
                         second.fill('\u0000')
                         clearEntry()
                         if (expected == null || !matches) {
-                            error = PolicyError.Mismatch
+                            work.error = PolicyError.Mismatch
                         } else {
                             // The vault zeroes the array it is given, so the change gets a copy.
                             val next = expected.copyOf()
                             expected.fill('\u0000')
-                            first = null
-                            busy = true
-                            scope.launch {
-                                val outcome = change(next)
-                                busy = false
-                                when (outcome) {
-                                    ChangeOutcome.Changed -> {
-                                        changed = true
-                                    }
-                                    is ChangeOutcome.Refused -> {
-                                        step = ChangeStep.New
-                                        error = outcome.reason.toPolicyError()
-                                    }
-                                    ChangeOutcome.SameAsApp -> {
-                                        step = ChangeStep.New
-                                        error = PolicyError.SameAsApp
-                                    }
-                                    ChangeOutcome.Locked -> onLocked()
-                                    ChangeOutcome.Erased -> onErased()
-                                    else -> onUnavailable()
-                                }
-                            }
+                            work.first = null
+                            work.change(change, next)
                         }
                     }
                 }
@@ -220,6 +193,80 @@ fun ChangePasswordFlow(
             onDone = onLeave,
             copy = copy,
         )
+    }
+}
+
+/**
+ * The state and the running work of [ChangePasswordFlow]. It is a view model of the screen's back stack entry, so a configuration change
+ * (rotation) recreates the screen with the same step, the check or change still running, and its outcome shown or routed when it ends
+ * (#3596). The work runs to its end on the view model scope, which is cancelled only when the screen is left.
+ */
+internal class ChangePasswordWork : ViewModel() {
+    var step by mutableStateOf(ChangeStep.Current)
+    var error by mutableStateOf<PolicyError?>(null)
+
+    /** The check or the change runs, or an outcome in [exit] waits to be routed. Back and the lock icon wait for it. */
+    var busy by mutableStateOf(false)
+        private set
+    var changed by mutableStateOf(false)
+        private set
+
+    /** An outcome that leaves the flow: [ChangeOutcome.Locked], [ChangeOutcome.Erased] or Unavailable. The screen routes it. */
+    var exit by mutableStateOf<ChangeOutcome?>(null)
+        private set
+
+    /** The screen routed [exit]. */
+    fun routed() {
+        exit = null
+        busy = false
+    }
+
+    /** The first new password, held only between the New and Confirm steps. Zeroed when the screen is left. */
+    var first: CharArray? = null
+
+    /** Checks [current], which [verifyCurrent] zeroes. */
+    fun verify(gate: VaultGate, current: CharArray) {
+        busy = true
+        viewModelScope.launch {
+            when (val outcome = verifyCurrent(gate, current)) {
+                ChangeOutcome.Verified -> {
+                    step = ChangeStep.New
+                    busy = false
+                }
+                // A wrong password, or a running delay, is silent, as it is at the gate.
+                ChangeOutcome.Rejected -> busy = false
+                else -> exit = outcome
+            }
+        }
+    }
+
+    /** Makes the change with [next], which [change] zeroes. */
+    fun change(change: suspend (CharArray) -> ChangeOutcome, next: CharArray) {
+        busy = true
+        viewModelScope.launch {
+            when (val outcome = change(next)) {
+                ChangeOutcome.Changed -> {
+                    changed = true
+                    busy = false
+                }
+                is ChangeOutcome.Refused -> {
+                    step = ChangeStep.New
+                    error = outcome.reason.toPolicyError()
+                    busy = false
+                }
+                ChangeOutcome.SameAsApp -> {
+                    step = ChangeStep.New
+                    error = PolicyError.SameAsApp
+                    busy = false
+                }
+                else -> exit = outcome
+            }
+        }
+    }
+
+    override fun onCleared() {
+        first?.fill('\u0000')
+        first = null
     }
 }
 

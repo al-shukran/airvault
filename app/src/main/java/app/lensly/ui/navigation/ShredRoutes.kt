@@ -9,9 +9,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
@@ -34,11 +36,10 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun DeleteWalletRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
     rememberOpenSession(navController, gate) ?: return
-    val flow = remember(walletId) { ShredFlow(DeleteWalletPorts(gate, walletId)) }
     ShredRoute(
         navController = navController,
         gate = gate,
-        flow = flow,
+        newFlow = { ShredFlow(DeleteWalletPorts(gate, walletId)) },
         copy = DELETE_WALLET_COPY,
         onErased = { outcome ->
             // A pending key is still a deleted wallet, so Home shows the same way out, with a note about the key.
@@ -59,46 +60,47 @@ internal fun DeleteWalletRoute(navController: NavHostController, gate: VaultGate
 internal fun WipeRoute(navController: NavHostController, gate: VaultGate) {
     // The wipe resets the Hidden Entry Gesture.
     val gestures = LocalContext.current.entryGestureHolder()
-    val flow = remember { ShredFlow(WipeVaultPorts(gate, gestures)) }
     ShredRoute(
         navController = navController,
         gate = gate,
-        flow = flow,
+        newFlow = { ShredFlow(WipeVaultPorts(gate, gestures)) },
         copy = WIPE_COPY,
         onErased = { navController.openHidden(HiddenRoute.GATE) },
     )
 }
 
 /**
- * The shared screen of a destructive action. It collects the App Password as Show Secret does, through [PasswordBuffer]. Each
- * outcome of the erase leaves the screen: erased runs [onErased], a lock returns to the camera, and a vault that cannot be
- * changed shows the neutral screen.
- */
-/**
  * Remove the Duress Password, from Settings. The owner enters the App Password again, reads the warning, and confirms. The
  * Duress Password stops opening anything, and the wallets it opened are erased. The real vault's wallets stay.
  */
 @Composable
 internal fun RemoveDuressRoute(navController: NavHostController, gate: VaultGate) {
-    val flow = remember { ShredFlow(RemoveDuressPorts(gate)) }
     ShredRoute(
         navController = navController,
         gate = gate,
-        flow = flow,
+        newFlow = { ShredFlow(RemoveDuressPorts(gate)) },
         copy = REMOVE_DURESS_COPY,
         onErased = { navController.popBackStack() },
     )
 }
 
+/**
+ * The shared screen of a destructive action. It collects the App Password as Show Secret does, through [PasswordBuffer]. Each
+ * outcome of the erase leaves the screen: erased runs [onErased], a lock returns to the camera, and a vault that cannot be
+ * changed shows the neutral screen. [newFlow] makes its [ShredFlow] once per visit: the flow and its running check or erase are
+ * held by [ShredWork] in the screen's back stack entry, so a rotation recreates the screen with the same step and still routes the outcome
+ * when it ends (#3596).
+ */
 @Composable
 internal fun ShredRoute(
     navController: NavHostController,
     gate: VaultGate,
-    flow: ShredFlow,
+    newFlow: () -> ShredFlow,
     copy: ShredCopy,
     onErased: (ShredOutcome) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
+    val work = viewModel { ShredWork(newFlow()) }
+    val flow = work.flow
     val password = remember { PasswordBuffer() }
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
@@ -148,11 +150,26 @@ internal fun ShredRoute(
                 val entered = password.toCharArray()
                 password.clear()
                 length = 0
-                scope.launch { flow.submitPassword(entered) }
+                work.submitPassword(entered)
             },
-            onConfirm = { scope.launch { flow.confirm() } },
+            onConfirm = work::confirm,
             onBack = back,
         )
+    }
+}
+
+/**
+ * Holds the [ShredFlow] of one visit to a shred screen and runs its work on the view model scope, which is cancelled only when the screen
+ * is left. A configuration change (rotation) recreates the screen around the same flow, so its outcome is still routed (#3596).
+ */
+internal class ShredWork(val flow: ShredFlow) : ViewModel() {
+    /** [password] is zeroed by the flow. */
+    fun submitPassword(password: CharArray) {
+        viewModelScope.launch { flow.submitPassword(password) }
+    }
+
+    fun confirm() {
+        viewModelScope.launch { flow.confirm() }
     }
 }
 
