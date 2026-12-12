@@ -55,6 +55,7 @@ import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.PasswordBuffer
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.qr.AnimatedQr
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirSpacing
@@ -143,7 +144,8 @@ internal fun AccountExportScreen(
  * The export of [count] accounts, behind the App Password, as the pairing code is. Nothing of it is loaded or composed until
  * [checkPassword] accepts the password: [load] runs then. The export locks again when the owner leaves it or the app leaves the
  * foreground. An unavailable vault leaves through [onUnavailable], and a check that erased the vault through [onErased]. The check is held by
- * [PasswordCheckWork], so a rotation still routes its outcome (#3608).
+ * [PasswordCheckWork], so a rotation still routes its outcome (#3608). [triesBeforeErase] is read each time the password is asked, and the step
+ * warns of the tries left before the erase in the gate's words (#3701).
  */
 @Composable
 internal fun AccountExportGate(
@@ -155,6 +157,7 @@ internal fun AccountExportGate(
     onDone: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    triesBeforeErase: suspend () -> Int? = { null },
 ) {
     var unlocked by remember { mutableStateOf(false) }
     val accounts by produceState<List<AccountExportView>?>(initialValue = null, unlocked) {
@@ -201,6 +204,9 @@ internal fun AccountExportGate(
         passwordLength = 0
         work.check(checkPassword, entered)
     }
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+    // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made (#3701).
+    LaunchedEffect(checking, unlocked) { if (!checking && !unlocked) triesLeft = triesBeforeErase() }
     if (unlocked) {
         accounts?.let { AccountExportScreen(accounts = it, onDone = onDone, onBack = onBack, modifier = modifier) }
     } else {
@@ -221,6 +227,7 @@ internal fun AccountExportGate(
             prompt = EXPORT_PASSWORD_PROMPT,
             stepCount = 2,
             step = 1,
+            warning = triesLeft?.let(::eraseWarning),
         )
     }
 }

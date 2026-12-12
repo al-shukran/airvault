@@ -1078,6 +1078,7 @@ private fun ExportAccountsRoute(navController: NavHostController, gate: VaultGat
     AccountExportGate(
         count = indices.size,
         checkPassword = { password -> checkAppPassword(gate, password) },
+        triesBeforeErase = { gate.triesBeforeErase() },
         load = {
             withContext(Dispatchers.IO) {
                 val store = WalletStore(session)

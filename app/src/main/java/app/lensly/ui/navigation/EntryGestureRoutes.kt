@@ -11,6 +11,7 @@ import androidx.navigation.navArgument
 import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.ui.camera.EntryGesture
+import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.settings.EntryGestureChangeScreen
 import app.lensly.ui.settings.EntryGestureScreen
 import app.lensly.ui.theme.LenslyClearTheme
@@ -58,5 +59,7 @@ private fun EntryGestureChangeRoute(navController: NavHostController, gate: Vaul
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
         onErased = { leaveHidden(navController, gate) },
         onBack = { navController.popBackStack() },
+        // The check counts a wrong try toward the erase, so the step warns of the tries left, as the gate does (#3701).
+        eraseWarning = ::eraseWarning,
     )
 }
