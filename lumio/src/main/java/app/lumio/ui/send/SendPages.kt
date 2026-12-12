@@ -133,6 +133,8 @@ class SummaryRow(
     /** A line under the value that says where it comes from, and [onChange], the Change link under it (#3320). */
     val detail: String? = null,
     val onChange: (() -> Unit)? = null,
+    /** Whether [detail] is an address, drawn in the address face. */
+    val detailAddress: Boolean = false,
     /** Opens what the row offers, with a chevron, as the Network Fee row of the Amount page opens its sheet (#3465). */
     val onClick: (() -> Unit)? = null,
 )
@@ -582,6 +584,7 @@ fun SendReviewPage(
                 padTop = if (index == 0) 8.dp else if (figure) 10.dp else 11.dp,
                 padBottom = if (figure) 9.dp else 8.dp,
                 detail = row.detail,
+                detailAddress = row.detailAddress,
                 onChange = row.onChange,
                 onClick = row.onClick,
             )
