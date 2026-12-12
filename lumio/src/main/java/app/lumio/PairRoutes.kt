@@ -181,6 +181,10 @@ internal fun PairReviewRoute(
     // The review keeps the pairing it opened with. Save clears the draft, and that must not send the review back to Wallets as it leaves for First sync.
     val pairing = remember { draft.pairing }
     var error by remember { mutableStateOf<String?>(null) }
+    // True while a save runs: Save is disabled, and a tap during the save does nothing (#3666, #3680).
+    var saving by remember { mutableStateOf(false) }
+    // System back waits for a save that runs, so the save's outcome (First sync) still follows it (#3574, #3590).
+    BackHandler(enabled = saving) {}
     val scope = rememberCoroutineScope()
     // The paired wallet of the pairing's fingerprint, by its name, and what the pairing changes in its accounts. Null for a wallet that is not paired.
     val stored by produceState<Pair<String, AccountDiff>?>(initialValue = null, session, pairing) {
@@ -212,13 +216,17 @@ internal fun PairReviewRoute(
         added = diff?.added.orEmpty(),
         removed = diff?.removed.orEmpty(),
         book = book,
+        busy = saving,
         onSave = {
+            if (saving) return@PairReviewScreen
+            saving = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching { PairedWallets.save(session, pairing, System.currentTimeMillis()) }.onSuccess {
                         runCatching { FinishSetupStore.tick(session, FinishItem.PAIR) }
                     }
                 }
+                saving = false
                 val saved = result.getOrNull()
                 if (saved == null) {
                     error = (result.exceptionOrNull() as? PairingRefusal)?.message ?: SAVE_FAILED
@@ -235,6 +243,8 @@ internal fun PairReviewRoute(
             }
         },
         onCancel = {
+            // Cancel and the top bar's back wait for a save that runs, for the same reason (#3574, #3590).
+            if (saving) return@PairReviewScreen
             draft.clear()
             navController.backToAccounts()
         },

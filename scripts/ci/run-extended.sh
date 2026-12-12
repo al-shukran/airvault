@@ -6,7 +6,7 @@
 #   e2e                1.6  :app:connectedDebugAndroidTest -P...class=app.lensly.e2e.WalletSignFlowTest
 #   screenshot-testing 1.5  :app:verifyRoborazziDebug, then :lumio:verifyRoborazziDebug
 #   perf               1.7  :app:connectedBenchmarkAndroidTest (reference device, self-hosted runner)
-#   security           1.8  :app:lintDebug + :app:dependencyCheckAnalyze, then check-manifest.sh (10 to 15 min)
+#   security           1.8  :app:lintDebug + both dependencyCheckAnalyze (:app, :lumio), then check-manifest.sh (10 to 15 min)
 #   fuzz               1.8  scripts/ci/fuzz-nightly.sh --seconds 60 (real fuzzing, all five targets)
 #
 # Layers that have not landed yet print "not configured yet" and exit 0, so the script is
@@ -96,11 +96,12 @@ case "$kind" in
         ;;
     security)
         # Guideline 2.7: lint and OWASP in one Gradle invocation, then check-manifest.sh (offline, so it runs after the online
-        # call has fetched the dependencies). No --continue: the first failure stops the run.
+        # call has fetched the dependencies). --continue keeps one failing scan from hiding the other: :app and :lumio are both
+        # analysed one after the other (--no-parallel), because they share one NVD database (#3681).
         #
         # NVD_API_KEY is optional and read from the environment by app/build.gradle.kts. Without it
         # the NVD API is rate-limited, so the scan takes longer but still runs.
-        ./gradlew :app:lintDebug :app:dependencyCheckAnalyze
+        ./gradlew --continue --no-parallel :app:lintDebug :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze
         "$ROOT/scripts/ci/check-manifest.sh"
         ;;
     fuzz)

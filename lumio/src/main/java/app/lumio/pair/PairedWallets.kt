@@ -302,8 +302,9 @@ object PairedWallets {
      * refused, and nothing is written (see [refusalOf]).
      * @throws PairingRefusal with the refusal that [refusalOf] gives.
      */
-    fun save(session: VaultSession, pairing: PairingPayload, nowMs: Long): PairSaved {
+    fun save(session: VaultSession, pairing: PairingPayload, nowMs: Long): PairSaved = synchronized(saveLock) {
         val stored = list(session).firstOrNull { it.fingerprint == pairing.fingerprint }
+        onSaveRead?.invoke()
         // The check runs here, not only on the review, so no caller can store a changed key (issue #1901).
         refusalFor(stored, pairing)?.let { throw PairingRefusal(it) }
         val paired = stored?.let { it.id to it.createdAtMs } ?: unreadableWith(session, pairing.fingerprint)
@@ -315,8 +316,18 @@ object PairedWallets {
             if (paired == null) session.deleteWallet(id)
             throw e
         }
-        return PairSaved(id, created = paired == null)
+        PairSaved(id, created = paired == null)
     }
+
+    /**
+     * Saves run one at a time. The read of the stored wallets and the create that follows it must not interleave with another save of the
+     * same fingerprint, or both create a wallet and the vault holds two (#3666, #3680).
+     */
+    private val saveLock = Any()
+
+    /** Internal for tests only: runs in [save] after it reads the stored wallets, inside the save lock, so a test can hold a save there. */
+    @Volatile
+    internal var onSaveRead: (() -> Unit)? = null
 
     /**
      * The refusal that [save] gives [pairing], or null when it would save it: a pairing with the fingerprint of a readable paired wallet that gives

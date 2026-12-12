@@ -13,6 +13,8 @@
 # verify_rebuild; rebuild repeats build's steps on its own runner, and both hold only what the allow-list in check_rebuild names (no
 # cache, artifact, container, token or other run's output); verify_rebuild fails unless both reported the same unsigned SHA-256 (#1944). CMakeLists.txt keeps the prefix-map and build-id flags the rebuild match needs (check (d)).
 #
+# ci.yml: the secrets scan reads .gitleaks.toml from a base commit, never the checkout (#3670). codeql-command.yml: the on-demand gate
+# refuses a pull request head outside this repository (#3674, #3662).
 # ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
 # GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
 # any pull request or push with its head commit (#1604). The checks job keeps its Kani scope step and its Kani step (#2596). check_ci pins
@@ -66,6 +68,23 @@ for flag in '-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.' '-fdebug-prefix-ma
         fail "$cmake_lists lacks $flag outside a comment: without it the native library depends on the build folder and the release rebuild cannot match (#1944)"
     fi
 done
+
+# (e) ci.yml: the secrets scan names the base-commit copy of .gitleaks.toml and passes that copy to gitleaks, never the checkout's (#3670).
+scan_run=$(yq '.jobs.checks.steps[] | select(.name == "Scan the commits of the event for secrets") | .run' "$workflows/ci.yml")
+if ! grep -qF 'git show "$config_sha:.gitleaks.toml" > "$config"' <<<"$scan_run"; then
+    fail "ci.yml: the secrets scan does not read .gitleaks.toml from a base commit (#3670)"
+fi
+if ! grep -qF -- '--config "$config"' <<<"$scan_run" || grep -qF -- '--config .gitleaks.toml' <<<"$scan_run"; then
+    fail "ci.yml: the secrets scan passes a config other than the base-commit copy (#3670)"
+fi
+
+# (f) codeql-command.yml: the on-demand gate refuses a pull request head that is not in this repository, so fork code never reaches
+# the job that writes the CodeQL check (#3674, #3662).
+gate_run=$(yq '.jobs.gate.steps[] | select(.id == "trust") | .run' "$workflows/codeql-command.yml")
+gate_trimmed=$(sed 's/^[[:space:]]*//' <<<"$gate_run")
+if ! grep -qxF '[ "$head_repo" = "$GH_REPO" ] || deny "the pull request head is not in this repository"' <<<"$gate_trimmed"; then
+    fail "codeql-command.yml: the on-demand gate does not refuse a pull request head outside this repository (#3674, #3662)"
+fi
 
 # (b) Secrets, in every workflow file, and the refusal order in release.yml (the python below; #624, #1408, #1451, #1465, #1470, #1481).
 # Every secret a workflow may read is listed here, one "file expression" per line. Anything else that mentions the secrets context
@@ -675,7 +694,26 @@ for message in errors:
 sys.exit(1 if errors else 0)
 PY
 
+# (e) The CVE scan covers :lumio. nightly.yml and the local security gate (run-extended.sh security) each make one Gradle call of
+# dependencyCheckAnalyze that names :app and :lumio with --continue (one failing scan does not hide the other) and --no-parallel (the
+# two analyses share one NVD database and run one after the other). lumio/build.gradle.kts applies the plugin, so the :lumio task exists (#3681).
+check_owasp_call() {
+    local file=$1 calls count flag
+    calls=$(grep -E '\./gradlew .*dependencyCheckAnalyze' "$file" || true)
+    count=$(grep -c . <<<"$calls" || true)
+    if [ "$count" -ne 1 ]; then
+        fail "$file must have exactly one Gradle call of dependencyCheckAnalyze, found $count"
+        return
+    fi
+    for flag in --continue --no-parallel ' :app:dependencyCheckAnalyze' ' :lumio:dependencyCheckAnalyze'; do
+        case "$calls" in *"$flag"*) ;; *) fail "$file: its OWASP Gradle call lacks '$flag'" ;; esac
+    done
+}
+check_owasp_call "$workflows/nightly.yml"
+check_owasp_call scripts/ci/run-extended.sh
+grep -q 'id("org.owasp.dependencycheck")' lumio/build.gradle.kts || fail "lumio/build.gradle.kts does not apply org.owasp.dependencycheck, so :lumio:dependencyCheckAnalyze does not exist"
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job and the reproducible native build flags"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the reproducible native build flags and the OWASP scan of :app and :lumio"
