@@ -43,6 +43,7 @@ import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
+import app.lumio.scan.rememberScanPump
 import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.outcomeUnknown
@@ -283,6 +284,7 @@ internal fun AlgorandCancelFlow(
     var step by remember { mutableStateOf<AlgorandCancelStep>(if (stored != null && storedCopy != null) AlgorandCancelStep.Presigned else AlgorandCancelStep.Review) }
     var notice by remember { mutableStateOf<String?>(null) }
     var scan by remember { mutableStateOf(SignatureScan()) }
+    val scanPump = rememberScanPump()
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
     // True while the scan read a code that is not part of the reply being read: the scan page says so, with Start Scan Again (#3695).
     var scanNotPart by remember { mutableStateOf(false) }
@@ -378,21 +380,23 @@ internal fun AlgorandCancelFlow(
 
     fun onSignatureText(scanning: AlgorandCancelStep.Scanning, text: String) {
         if (scanBusy) return
-        val result = scan.onText(text)
-        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
-        if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
-        when (result) {
-            is SignatureStep.Reading -> scanReading = ReplyReading(result.received, result.expected)
-            is SignatureStep.Complete -> {
-                scanReading = scanReading?.let { ReplyReading(it.expected, it.expected) }
-                applySignature(scanning, result.ur)
+        val owner = scan
+        scanPump.submit(text, isCurrent = { scan === owner }, decode = { owner.onText(it) }) { result ->
+            // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+            if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
+            when (result) {
+                is SignatureStep.Reading -> scanReading = ReplyReading(result.received, result.expected)
+                is SignatureStep.Complete -> {
+                    scanReading = scanReading?.let { ReplyReading(it.expected, it.expected) }
+                    applySignature(scanning, result.ur)
+                }
+                SignatureStep.Refused -> {
+                    scan = SignatureScan()
+                    scanReading = null
+                    notice = SIGNATURE_FAILED
+                }
+                SignatureStep.NotPart, SignatureStep.Ignored -> Unit
             }
-            SignatureStep.Refused -> {
-                scan = SignatureScan()
-                scanReading = null
-                notice = SIGNATURE_FAILED
-            }
-            SignatureStep.NotPart, SignatureStep.Ignored -> Unit
         }
     }
 
