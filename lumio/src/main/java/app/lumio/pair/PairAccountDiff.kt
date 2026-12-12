@@ -7,6 +7,7 @@ import app.lensly.app.autoAccountName
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.plainNameOrNull
 import app.lensly.core.algorand.AlgorandAccount
+import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.toHex
@@ -16,10 +17,10 @@ import app.lumio.ui.transactions.AccountFace
 
 /**
  * One account that a pairing of an already-paired wallet adds or removes: its [name], its app ([chain]), its derivation [path], and its [address]
- * in full. A Bitcoin account has no single address, so its [address] is null and it shows its name, app and path only. [addressLikeName] is true when
- * its name looks like part of an address, so [name] is its Auto-Name and the row says why (#3386).
+ * in full. A Bitcoin account shows its first receive address (m/.../0/0), the address Lumio names the account by, so its key can be compared with
+ * Lensly (#3654). [addressLikeName] is true when its name looks like part of an address, so [name] is its Auto-Name and the row says why (#3386).
  */
-data class DiffAccount(val chain: PairChain, val name: String, val path: String, val address: String?, val addressLikeName: Boolean = false)
+data class DiffAccount(val chain: PairChain, val name: String, val path: String, val address: String, val addressLikeName: Boolean = false)
 
 /**
  * What a pairing changes in the accounts of the paired wallet of its fingerprint. [conflict] is true when it gives an account path that the wallet
@@ -65,7 +66,7 @@ object PairAccountDiff {
         wallet.bitcoin.forEachIndexed { index, account ->
             val auto = wallet.bitcoinAutoNameAt(index)
             val name = shownName(wallet.bitcoinNameAt(index) ?: auto, auto)
-            add(bitcoin(account.path.path, account.xpub.publickeybytes.toByteArray(), account.xpub.chaincode.toByteArray(), name))
+            add(bitcoin(account, name))
         }
         wallet.solana.forEachIndexed { index, key ->
             val auto = autoAccountName(wallet.autoNameBase, index)
@@ -86,7 +87,7 @@ object PairAccountDiff {
         PairImport.bitcoinAccountsOf(pairing).zip(PairImport.accountsOf(pairing, Networks.BIP122)) { account, sent ->
             val place = (account.path.path[PairedWallet.ACCOUNT_STEP] and INDEX_MASK).toInt()
             val name = shownName(sent.name, autoAccountName(pairing.autoNameBase, place))
-            add(bitcoin(account.path.path, account.xpub.publickeybytes.toByteArray(), account.xpub.chaincode.toByteArray(), name))
+            add(bitcoin(account, name))
         }
         val solana = PairImport.accountsOf(pairing, Networks.SOLANA)
         PairImport.solanaPublicKeysOf(pairing).forEachIndexed { index, key ->
@@ -102,8 +103,11 @@ object PairAccountDiff {
     private fun evm(index: Int, address: String, name: ShownName) =
         Held(address.lowercase(), DiffAccount(PairChain.EVM, name.text, pathText(EvmWallet.pathOf(index)), address, name.addressLike))
 
-    private fun bitcoin(path: List<Long>, key: ByteArray, chainCode: ByteArray, name: ShownName) =
-        Held(key.toHex() + chainCode.toHex(), DiffAccount(PairChain.BITCOIN, name.text, keyPathText(path), address = null, addressLikeName = name.addressLike))
+    // A Bitcoin account's value is its extended public key: the key and the chain code.
+    private fun bitcoin(account: BtcWatchOnlyAccount, name: ShownName) = Held(
+        account.xpub.publickeybytes.toByteArray().toHex() + account.xpub.chaincode.toByteArray().toHex(),
+        DiffAccount(PairChain.BITCOIN, name.text, keyPathText(account.path.path), account.receiveAddress(0), name.addressLike),
+    )
 
     private fun solana(index: Int, key: ByteArray, name: ShownName) =
         Held(key.toHex(), DiffAccount(PairChain.SOLANA, name.text, pathText(SolanaWallet.pathOf(index)), SolanaAccount.addressOf(key), name.addressLike))
