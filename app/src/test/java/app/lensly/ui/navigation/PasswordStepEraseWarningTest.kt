@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config
  * Every Lensly step that checks the App Password counts a wrong try toward the erase, so each one warns of the tries left in the gate's words
  * before the last allowed try (#3701): Delete Wallet, Wipe, Remove Duress Password, Account Export, Pair Wallet, Proxy Policy, the Hidden Entry
  * Gesture change, Change Password and Set Duress Password. Each step is opened through Lensly's real hidden graph, so a route that stops reading
- * the vault's count fails here. One step also reads the count again after a wrong try made through it.
+ * the vault's count fails here. Each password route also reads the count again after a wrong try made through it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h914dp-port-mdpi")
@@ -138,9 +138,56 @@ class PasswordStepEraseWarningTest {
     }
 
     @Test
-    fun aWrongTryThroughAStepReadsTheCountAgain() {
+    fun aWrongTryThroughDeleteWalletReadsTheCountAgain() {
         noWrongTryYet()
         show(HiddenRoute.deleteWallet(walletId))
+        assertCountReadAgainAfterAWrongTry()
+    }
+
+    @Test
+    fun aWrongTryThroughAccountExportReadsTheCountAgain() {
+        noWrongTryYet()
+        show(HiddenRoute.exportAccounts(walletId, listOf(0)))
+        assertCountReadAgainAfterAWrongTry()
+    }
+
+    @Test
+    fun aWrongTryThroughPairWalletReadsTheCountAgain() {
+        noWrongTryYet()
+        show(HiddenRoute.PAIR)
+        click(LUMIO_OPTION)
+        click("Show Code")
+        assertCountReadAgainAfterAWrongTry()
+    }
+
+    @Test
+    fun aWrongTryThroughProxyPolicyReadsTheCountAgain() {
+        noWrongTryYet()
+        show(HiddenRoute.PROXY_POLICY)
+        click("Refuse All Proxies")
+        click("Continue")
+        assertCountReadAgainAfterAWrongTry()
+    }
+
+    @Test
+    fun aWrongTryThroughTheEntryGestureChangeReadsTheCountAgain() {
+        noWrongTryYet()
+        show(HiddenRoute.entryGestureChange(EntryGesture.entries.last { it != EntryGesture.DEFAULT }))
+        assertCountReadAgainAfterAWrongTry()
+    }
+
+    @Test
+    fun aWrongTryThroughChangePasswordReadsTheCountAgain() {
+        noWrongTryYet()
+        show(HiddenRoute.CHANGE_PASSWORD)
+        assertCountReadAgainAfterAWrongTry()
+    }
+
+    /**
+     * Makes one wrong try through the step on screen and checks that it then warns of the two tries left: the count is read again after
+     * the check, not only when the step opened, so the warning never overstates the tries left.
+     */
+    private fun assertCountReadAgainAfterAWrongTry() {
         awaitUntil { compose.onAllNodes(hasContentDescription("Done")).fetchSemanticsNodes().isNotEmpty() }
         assertFalse(showing(ERASED), "no warning before the first wrong try")
         WRONG.forEach { c -> compose.onAllNodes(hasContentDescription(c.toString()))[0].performClick() }
