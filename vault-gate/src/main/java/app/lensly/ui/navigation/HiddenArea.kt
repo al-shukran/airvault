@@ -247,7 +247,7 @@ internal class GateWork : ViewModel() {
     var outcome by mutableStateOf<GateOutcome?>(null)
         private set
 
-    /** Runs [work], which zeroes the password it was given. */
+    /** Runs [work], which zeroes any password it was given. */
     fun run(work: suspend () -> GateOutcome) {
         busy = true
         viewModelScope.launch { outcome = work() }
@@ -262,8 +262,8 @@ internal class GateWork : ViewModel() {
 
 @Composable
 private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGate, home: String) {
+    // work.busy is read at the press, not from the last composition, so a second press in the frame the work starts is held too.
     val work = viewModel { GateWork() }
-    val busy = work.busy
     val buffer = remember { PasswordBuffer() }
     var first by remember { mutableStateOf<CharArray?>(null) }
     var state by remember { mutableStateOf(CreatePasswordState()) }
@@ -290,18 +290,18 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
 
     CreatePasswordScreen(
         state = state,
-        busy = busy,
+        busy = work.busy,
         onKey = { c ->
-            if (!busy && buffer.append(c)) state = state.copy(length = buffer.length, error = null)
+            if (!work.busy && buffer.append(c)) state = state.copy(length = buffer.length, error = null)
         },
         onBackspace = {
-            if (!busy) {
+            if (!work.busy) {
                 buffer.backspace()
                 state = state.copy(length = buffer.length, error = null)
             }
         },
         onSubmit = submit@{
-            if (busy) return@submit
+            if (work.busy) return@submit
             if (state.step == CreateStep.Enter) {
                 val entered = buffer.toCharArray()
                 buffer.clear()
@@ -365,8 +365,9 @@ private fun UnlockRoute(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
+    // work.busy is read at the press, not from the last composition, so a second Done in the frame the unlock starts never opens the
+    // biometric prompt.
     val work = viewModel { GateWork() }
-    val busy = work.busy
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
     var refused by remember { mutableStateOf(false) }
@@ -417,9 +418,10 @@ private fun UnlockRoute(
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 val epoch = gate.unlockEpoch()
                 when (val outcome = biometric.unlock.unlock(gate.vault)) {
-                    is BiometricOutcome.Unlocked -> {
+                    // The session is adopted, and home opened, by the work of the screen, so a rotation from here on still opens home.
+                    is BiometricOutcome.Unlocked -> work.run {
                         val kept = withContext(Dispatchers.IO + NonCancellable) { gate.adopt(outcome.session, epoch) }
-                        if (kept) navController.openHidden(home)
+                        if (kept) GateOutcome.Opened else GateOutcome.Cancelled
                     }
                     BiometricOutcome.Declined -> {}
                     BiometricOutcome.TurnedOff -> biometricOff = true
@@ -433,23 +435,23 @@ private fun UnlockRoute(
     gateLook.Unlock(
         UnlockUi(
             length = length,
-            busy = busy,
+            busy = work.busy,
             refused = refused,
             triesLeft = triesLeft,
             biometricOff = biometricOff,
             waitMs = waitLeft,
             onClose = { leaveHidden(navController, gate) },
             onKey = { c ->
-                if (!busy && buffer.append(c)) length = buffer.length
+                if (!work.busy && buffer.append(c)) length = buffer.length
             },
             onBackspace = {
-                if (!busy) {
+                if (!work.busy) {
                     buffer.backspace()
                     length = buffer.length
                 }
             },
             onSubmit = submit@{
-                if (busy) return@submit
+                if (work.busy) return@submit
                 if (buffer.isEmpty()) {
                     askBiometric()
                     return@submit

@@ -1,6 +1,13 @@
 package app.lensly.ui.navigation
 
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
@@ -10,6 +17,7 @@ import androidx.navigation.compose.rememberNavController
 import app.lensly.app.GateBiometric
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
+import app.lensly.core.vault.Argon2Kdf
 import app.lensly.core.vault.BiometricCrypto
 import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.CreateResult
@@ -22,6 +30,8 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.WrappedKey
 import app.lensly.core.vault.testBiometricUnlock
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -49,7 +59,7 @@ class UnlockBiometricTest {
 
     // The v2 rule resumes the gate's coroutines on the main thread, as the app does.
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var layout: VaultLayout
     private lateinit var vault: Vault
@@ -58,13 +68,31 @@ class UnlockBiometricTest {
     private val biometric = CountingBiometric()
     private lateinit var nav: NavHostController
 
+    // While set, keeping an opened session waits for it, so the adoption stays running until the test releases it.
+    @Volatile
+    private var holdAdopt: CountDownLatch? = null
+    private val adopting = CountDownLatch(1)
+
+    // While set, every password stretch waits for it, so a password unlock stays running until the test releases it.
+    @Volatile
+    private var holdStretch: CountDownLatch? = null
+
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
-        vault = Vault(layout, MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        vault = Vault(layout, MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1), argon2 = { password, salt, params ->
+            holdStretch?.await(10, TimeUnit.SECONDS)
+            Argon2Kdf.derive(password, salt, params)
+        })
         assertEquals(CreateResult.Created, runBlocking { vault.create(PASSWORD.toCharArray()) })
         unlock = testBiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
-        gate = testVaultGate(vault)
+        gate = testVaultGate(vault, attach = {
+            holdAdopt?.let {
+                adopting.countDown()
+                it.await(10, TimeUnit.SECONDS)
+            }
+            null
+        })
     }
 
     private fun turnBiometricOn() {
@@ -75,21 +103,37 @@ class UnlockBiometricTest {
         biometric.prompts = 0
     }
 
-    private fun showUnlockPage(biometricUnlock: BiometricUnlock? = unlock) {
+    private fun showUnlockPage(biometricUnlock: BiometricUnlock? = unlock, restoration: StateRestorationTester? = null) {
         val gateBiometric = biometricUnlock?.let { GateBiometric(it) }
-        compose.setContent {
+        val content = @Composable {
             nav = rememberNavController()
             NavHost(navController = nav, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
                 hiddenArea(nav, gate, home = HOME, appName = "Test", biometric = gateBiometric) { composable(HOME) {} }
             }
         }
+        if (restoration != null) restoration.setContent(content) else compose.setContent(content)
         compose.runOnUiThread { nav.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true } }
         compose.waitUntil(timeoutMillis = 5_000) { route() == GateRoutes.UNLOCK }
         compose.waitForIdle()
     }
 
     private fun route(): String? = nav.currentBackStackEntry?.destination?.route
+
+    /** Waits for [done]. The work of the screen writes its outcome outside a composition, so each check first sends the writes on. */
+    private fun waitFor(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            Snapshot.sendApplyNotifications()
+            compose.waitForIdle()
+            if (done()) return
+            Thread.sleep(5)
+        }
+        assertTrue(done(), "the screen did not get there in 5 s")
+    }
+
+    private fun showing(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun theUnlockPageDoesNotOpenTheBiometricPromptByItself() {
@@ -108,10 +152,55 @@ class UnlockBiometricTest {
         showUnlockPage()
 
         compose.onNodeWithContentDescription("Done").performClick()
-        compose.waitUntil(timeoutMillis = 5_000) { route() == HOME }
+        waitFor { route() == HOME }
 
         assertEquals(1, biometric.prompts)
         assertEquals(0, assertNotNull(gate.openSession()).side)
+    }
+
+    /** A rotation while the session of a passed prompt is adopted still opens home (#3608). */
+    @Test
+    fun aRotationWhileTheBiometricSessionIsAdoptedStillOpensHome() {
+        turnBiometricOn()
+        val restoration = StateRestorationTester(compose)
+        showUnlockPage(restoration = restoration)
+        holdAdopt = CountDownLatch(1)
+
+        compose.onNodeWithContentDescription("Done").performClick()
+        waitFor { adopting.count == 0L }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        assertEquals(GateRoutes.UNLOCK, route(), "the rotation keeps the screen")
+        holdAdopt?.countDown()
+        holdAdopt = null
+
+        waitFor { route() == HOME }
+        assertEquals(1, biometric.prompts)
+        assertNotNull(gate.openSession())
+    }
+
+    /** A second Done in the frame a password unlock starts is held: it never opens the biometric prompt (#3608). */
+    @Test
+    fun aSecondDoneInTheFrameTheUnlockStartsOpensNoPrompt() {
+        turnBiometricOn()
+        showUnlockPage()
+        compose.onNodeWithContentDescription("a").performClick()
+        val done = compose.onNodeWithContentDescription("Done").fetchSemanticsNode()
+        val press = assertNotNull(done.config.getOrNull(SemanticsActions.OnClick)?.action, "Done takes a click")
+
+        holdStretch = CountDownLatch(1)
+
+        // Both presses land before the screen is composed again.
+        compose.runOnUiThread { repeat(2) { press() } }
+        waitFor { showing("Unlocking") }
+        assertEquals(0, biometric.prompts, "the second Done opened the biometric prompt")
+        holdStretch?.countDown()
+        holdStretch = null
+        waitFor { !showing("Unlocking") }
+
+        assertEquals(0, biometric.prompts, "the second Done opened the biometric prompt")
+        assertEquals(GateRoutes.UNLOCK, route())
+        assertNull(gate.openSession())
     }
 
     @Test
