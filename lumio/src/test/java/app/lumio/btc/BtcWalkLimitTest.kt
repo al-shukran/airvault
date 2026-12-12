@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -31,6 +32,12 @@ import org.junit.Test
 /** An address that answers as used, with one transaction and no coins. */
 private val USED_STATS = EsploraAddressStats(
     chain = EsploraSide(fundedCount = 1, fundedSum = 1_000L, spentCount = 0, spentSum = 0, txCount = 1),
+    mempool = EsploraSide(fundedCount = 0, fundedSum = 0, spentCount = 0, spentSum = 0, txCount = 0),
+)
+
+/** An address that answers as unused: no transaction names it. */
+private val UNUSED_STATS = EsploraAddressStats(
+    chain = EsploraSide(fundedCount = 0, fundedSum = 0, spentCount = 0, spentSum = 0, txCount = 0),
     mempool = EsploraSide(fundedCount = 0, fundedSum = 0, spentCount = 0, spentSum = 0, txCount = 0),
 )
 
@@ -52,18 +59,14 @@ private class UsedExceptReceiveServer(private val unusedReceive: Set<String>, pr
     override suspend fun <T> execute(req: Request<T>, cfg: ProviderConfig, http: Http): T {
         check(requests.incrementAndGet() <= limit) { "the search asked for more addresses than the limit" }
         val address = (req as AddressStats).address
-        val stats = if (address in unusedReceive) EMPTY_STATS else USED_STATS
+        val stats = if (address in unusedReceive) UNUSED_STATS else USED_STATS
         @Suppress("UNCHECKED_CAST")
         return stats as T
     }
-
-    private companion object {
-        val EMPTY_STATS = EsploraAddressStats(
-            chain = EsploraSide(fundedCount = 0, fundedSum = 0, spentCount = 0, spentSum = 0, txCount = 0),
-            mempool = EsploraSide(fundedCount = 0, fundedSum = 0, spentCount = 0, spentSum = 0, txCount = 0),
-        )
-    }
 }
+
+/** The index of an address that the tests name "address-<index>". */
+private fun indexOf(address: String): Int = address.removePrefix("address-").toInt()
 
 /**
  * Regression tests for the gap-limit walks and the change search without an upper bound: a server that answers used for every address must end
@@ -80,12 +83,12 @@ class BtcWalkLimitTest {
                 addressAt = { "address-$it" },
                 statsOf = {
                     // A walk that does not stop fails the test here, once it passes the limit.
-                    check(asked.incrementAndGet() <= BtcUsed.MAX_INDEX + 1) { "the walk asked for more addresses than the limit" }
+                    check(asked.incrementAndGet() <= LAST_WALK_INDEX + 1) { "the walk asked for more addresses than the limit" }
                     USED_STATS
                 },
             )
         }
-        assertEquals(BtcUsed.MAX_INDEX + 1, asked.get(), "the walk asks each index up to the limit, and no further")
+        assertTrue(asked.get() in BtcUsed.MAX_INDEX + 2..LAST_WALK_INDEX + 1, "the walk reads the used address past the limit, and no window past it")
     }
 
     @Test
@@ -95,12 +98,33 @@ class BtcWalkLimitTest {
             electrumChain(
                 addressAt = { "address-$it" },
                 read = { addresses ->
-                    check(asked.addAndGet(addresses.size) <= BtcUsed.MAX_INDEX + 1) { "the walk asked for more addresses than the limit" }
+                    check(asked.addAndGet(addresses.size) <= LAST_WALK_INDEX + 1) { "the walk asked for more addresses than the limit" }
                     addresses.map { AddressReading(used = true, confirmedSats = 1_000L, unconfirmedSats = 0L) }
                 },
             )
         }
-        assertEquals(BtcUsed.MAX_INDEX + 1, asked.get(), "the walk asks each index up to the limit, and no further")
+        assertTrue(asked.get() in BtcUsed.MAX_INDEX + 2..LAST_WALK_INDEX + 1, "the walk reads the used address past the limit, and no window past it")
+    }
+
+    @Test
+    fun aGapLimitWalkWhoseUsedAddressesEndAtTheLimitFindsThemAll() = runBlocking {
+        // Every index up to the limit is used and the gap after it is not: the walk reads that gap, as it does for any account, and does not fail.
+        val scan = scanChain(
+            addressAt = { "address-$it" },
+            statsOf = { address -> if (indexOf(address) <= BtcUsed.MAX_INDEX) USED_STATS else UNUSED_STATS },
+        )
+        assertEquals((0..BtcUsed.MAX_INDEX).toList(), scan.used.map { it.index }.sorted())
+    }
+
+    @Test
+    fun anElectrumWalkWhoseUsedAddressesEndAtTheLimitFindsThemAll() = runBlocking {
+        val scan = electrumChain(
+            addressAt = { "address-$it" },
+            read = { addresses ->
+                addresses.map { AddressReading(used = indexOf(it) <= BtcUsed.MAX_INDEX, confirmedSats = 0L, unconfirmedSats = 0L) }
+            },
+        )
+        assertEquals((0..BtcUsed.MAX_INDEX).toList(), scan.used.map { it.index }.sorted())
     }
 
     @Test

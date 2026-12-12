@@ -1,1 +1,1 @@
-Lumio stops a Bitcoin scan or a change-address search at index 10,000 and shows it as failed, instead of running on when a server answers used for every address.
+Lumio fails a Bitcoin scan that finds a used address past index 10,000, and a change-address search that finds no unused change address up to it, instead of running on when a server answers used for every address. An account whose used addresses end at or below index 10,000 scans in full.
