@@ -93,7 +93,8 @@ internal class ScanSession(val id: Long) {
 
     /**
      * Reads [parts] in order and replies for the last one. A part that the scanner does not take is not part of the request: it is not
-     * counted, it leaves the scanner as it was, and it is [ScanReply.NotPart] when it comes last.
+     * counted, it leaves the scanner as it was, and it is [ScanReply.NotPart] when it comes last. Once the scanner has failed it takes no
+     * part, so the reply is the refusal, whichever part of the call made it fail.
      */
     fun read(parts: List<String>): ScanReply {
         var taken = true
@@ -101,7 +102,7 @@ internal class ScanSession(val id: Long) {
             taken = scanner.receive(part)
             if (taken) accepted++
         }
-        if (!taken) return ScanReply.NotPart
+        if (!taken) return if (scanner.failed) ScanReply.Refused(CANNOT_BE_READ) else ScanReply.NotPart
         val ur = scanner.result() ?: return if (scanner.failed) ScanReply.Refused(CANNOT_BE_READ) else ScanReply.Incomplete(scanner.progress)
         return InProcessParser.replyOf(ur)
     }
