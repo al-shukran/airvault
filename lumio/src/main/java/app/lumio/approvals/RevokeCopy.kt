@@ -6,6 +6,7 @@ import app.lensly.ui.components.groupAddress
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.PreparedSend
 import app.lumio.tokens.Permit2
+import app.lumio.tokens.TokenCatalog
 import app.lumio.ui.kit.addressLineText
 import java.math.BigInteger
 
@@ -30,7 +31,8 @@ enum class SpenderSource(val detail: String) {
  * "Unknown Spender" when nothing names it ([source]), and [spenderAddress] its address. [account], [index], [walletName] and [owner] are the account that
  * holds the approval. Every sentence that is not about an allowance read of 0 says the spender may still be able to move the token. A [permit2] revoke
  * is of an allowance held inside Permit2 (#3341). [accountAddressLike] and [spenderAddressLike]: the account's Display Name, or the name Lumio holds
- * for the spender, is not shown because it looks like part of an address, so the From row and the spender card say why (#3386).
+ * for the spender, is not shown because it looks like part of an address, so the From row and the spender card say why (#3386). [customContract] is
+ * the contract of a token only the owner added, which no list of Lumio's holds: the Token row marks it and a Contract row names it (#3724).
  */
 class RevokeCopy(
     val symbol: String,
@@ -50,6 +52,7 @@ class RevokeCopy(
     val permit2: Boolean = false,
     val accountAddressLike: Boolean = false,
     val spenderAddressLike: Boolean = false,
+    val customContract: String? = null,
 ) {
     private val spenderWithAddress: String get() = "$spender ${groupAddress(spenderAddress)}"
     private val mayStillMove: String get() = "$spenderWithAddress may still be able to move your $symbol."
@@ -57,6 +60,12 @@ class RevokeCopy(
     // The review (t-revoke, rv-*).
     val heading: String get() = "Revoke This $symbol Approval?"
     val networkValue: String get() = "$network · ID $chainId"
+
+    /** The Token row's value: the symbol, marked as a custom token that is not verified for a [customContract], as a send's review marks it (#1896). */
+    val tokenValue: String get() = if (customContract != null) TokenCatalog.customTokenValue(symbol) else symbol
+
+    /** The Contract row's value, the full [customContract] in groups, or null for a token Lumio lists, which has no Contract row. */
+    val contractValue: String? get() = customContract?.let(::groupAddress)
     val fromTitle: String get() = index?.let { "$account #$it" } ?: account
     val fromDetail: String get() = withAddressLikeReason(listOf(walletName, addressLineText(owner)).filter { it.isNotEmpty() }.joinToString(" · "), accountAddressLike)
 
@@ -124,6 +133,7 @@ class RevokeCopy(
         const val SPENDER = "Spender"
         const val TOKEN = "Token"
         const val NETWORK = "Network"
+        const val CONTRACT = "Contract"
         const val FROM = "From"
         const val ALLOWANCE = "Allowance"
         const val PERMIT2_ALLOWANCE = "Permit2 Allowance"

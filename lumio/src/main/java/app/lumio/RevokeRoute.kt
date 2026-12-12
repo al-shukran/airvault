@@ -188,7 +188,8 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
 
 /**
  * The words of the revoke of [key] by [account] of [token] on [chain], with the names [setup] and the own accounts of [wallets] hold: where the
- * spender's name comes from, and whether the account's Display Name or the spender's name is not shown because it looks like part of an address (#3386).
+ * spender's name comes from, whether the account's Display Name or the spender's name is not shown because it looks like part of an address (#3386),
+ * and the contract of a token only the owner added (#3724).
  */
 internal fun revokeCopyOf(setup: ApprovalsSetup, wallets: List<PairedWallet>, key: ApprovalKey, chain: EvmChain, account: ApprovalAccount, token: Token): RevokeCopy {
     val name = setup.spenderName(key.chainId, key.spender)
@@ -217,6 +218,7 @@ internal fun revokeCopyOf(setup: ApprovalsSetup, wallets: List<PairedWallet>, ke
         permit2 = key.permit2,
         accountAddressLike = account.addressLikeName,
         spenderAddressLike = key.spender in setup.addressLike,
+        customContract = Keys.toChecksumAddress(token.contract).takeIf { setup.isCustom(key.chainId, key.token) },
     )
 }
 

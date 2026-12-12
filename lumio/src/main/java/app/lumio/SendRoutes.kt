@@ -1135,7 +1135,7 @@ internal fun reviewRows(
     add(SummaryRow("Amount", amountText(send)))
     val token = send.token
     if (token != null && !TokenCatalog.isBundled(bundled, token)) {
-        add(SummaryRow("Token", "${isolated(plainNameOf(token.symbol))} · custom token, not verified"))
+        add(SummaryRow("Token", TokenCatalog.customTokenValue(token.symbol)))
         add(SummaryRow("Contract", groupAddress(token.contract), mono = true))
         add(SummaryRow("Base Units", "${send.valueWei} (${token.decimals} decimals, as the network reports)"))
     }

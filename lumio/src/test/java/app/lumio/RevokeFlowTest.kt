@@ -25,6 +25,7 @@ import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.approvals.ApprovalKey
@@ -50,6 +51,7 @@ import app.lumio.send.SendArrivals
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Permit2
 import app.lumio.tokens.Token
+import app.lumio.tokens.TokenCatalog
 import com.sparrowwallet.hummingbird.URDecoder
 import java.io.IOException
 import java.math.BigInteger
@@ -197,6 +199,22 @@ class RevokeFlowTest {
      * that state, not for the button to exist.
      */
     private fun waitForShow() = compose.waitUntil(timeoutMillis = 10_000) { enabled(RevokeCopy.SHOW) }
+
+    /** #3724: the review of a revoke of a token only the owner added marks the token as a custom token that is not verified and names its contract. */
+    @Test
+    fun theReviewOfAnAddedTokenMarksItAndNamesItsContract() {
+        val contract = org.web3j.crypto.Keys.toChecksumAddress(usdc.contract)
+        val added = RevokeCopy(
+            symbol = "USDC", tokenName = "USD Coin", decimals = 6, network = "Sepolia", chainId = chain.chainId, coin = "ETH", coinDecimals = 18,
+            spender = "Unknown Spender", source = SpenderSource.UNKNOWN, spenderAddress = spender, account = "PulsarNova", index = 0, walletName = "Air 1",
+            owner = from, customContract = contract,
+        )
+        showFlow(revoke(), AtomicInteger(), copy = added)
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown(TokenCatalog.customTokenValue("USDC")) }
+        compose.onNodeWithText(RevokeCopy.CONTRACT).assertExists()
+        compose.onNodeWithText(groupAddress(contract)).assertExists()
+    }
 
     /**
      * A revoke at the nonce of an own pending send shows the revoke's warning, and Show to Lensly stays off until its box is ticked, as on a send's

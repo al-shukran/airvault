@@ -1,5 +1,6 @@
 package app.lumio.tokens
 
+import app.lensly.app.isolated
 import app.lensly.app.plainNameOf
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
@@ -35,6 +36,12 @@ object TokenCatalog {
     /** The tokens read on [chainId]: the defaults, then the owner's. A contract listed twice is read once, from its first entry. */
     fun onChain(defaults: List<Token>, custom: List<Token>, chainId: Long): List<Token> =
         (defaults + custom).filter { it.chainId == chainId }.distinctBy { it.contract }
+
+    /**
+     * The Token value a review gives a token that Lumio's lists do not hold (#1896): its [symbol] as plain text, set apart so it cannot reorder the mark,
+     * then the mark. The send review and the Token Approvals row and revoke review (#3724) use it.
+     */
+    fun customTokenValue(symbol: String): String = "${isolated(plainNameOf(symbol))} · custom token, not verified"
 
     /** True when the bundled list [defaults] holds [token]'s contract on its chain. The contract is compared without case. */
     fun isBundled(defaults: List<Token>, token: Token): Boolean =

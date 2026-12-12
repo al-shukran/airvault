@@ -139,7 +139,8 @@ internal fun RevokeReviewPage(
             is RevokeReview.NoFunds -> ApprovalsNote(copy.noFundsTitle, copy.noFundsBody(review.send), action = null, inset = 0.dp)
         }
         SpenderCard(copy, modifier = Modifier.padding(top = if (ready != null) 14.dp else 0.dp))
-        RevokeFact(RevokeCopy.TOKEN, copy.symbol, copy.tokenName, mono = true)
+        RevokeFact(RevokeCopy.TOKEN, copy.tokenValue, copy.tokenName, mono = true)
+        copy.contractValue?.let { RevokeFact(RevokeCopy.CONTRACT, it, null, mono = true) }
         RevokeFact(RevokeCopy.NETWORK, copy.networkValue, null)
         RevokeFact(RevokeCopy.FROM, copy.fromTitle, copy.fromDetail, detailAddress = copy.owner)
         allowance?.let {

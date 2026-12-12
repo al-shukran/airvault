@@ -277,7 +277,7 @@ private fun AccountRows(group: ApprovalAccountGroup, iconOf: (ApprovalLine) -> A
 private fun ApprovalRowItem(line: ApprovalLine, iconOf: (ApprovalLine) -> AssetIconSpec, networkIconOf: (Long) -> AssetIconSpec, onRevoke: (ApprovalLine) -> Unit, divider: Boolean) {
     val palette = LocalClearAirPalette.current
     ClearAirRow(
-        title = line.symbol,
+        title = line.title,
         description = line.description,
         address = line.spenderAddress,
         leading = { BadgedDisc(iconOf(line), networkIconOf(line.chainId)) },

@@ -324,6 +324,51 @@ class PairingCodecTest {
         }
     }
 
+    /**
+     * #3721: a line or paragraph separator in a text of the code would add a line of the code's own words to Lumio's Pair review title, and to every
+     * screen that names the wallet, an account or an Address Book entry. A released Lensly takes such a character in a name it is given, so the code
+     * is read without it (and without private-use code points), as a review's plain name is ([app.lensly.app.plainNameOf]), not refused.
+     */
+    @Test
+    fun aLineOrParagraphSeparatorIsRemovedFromEveryTextOfTheCode() {
+        val ls = Char(0x2028).toString()
+        val ps = Char(0x2029).toString()
+        val privateUse = Char(0xE000).toString()
+        val payload = withAccounts(RealisticPairing.payload()) { it.copy(name = "Acct${ps}Line", label = "Hodl${ls}vault", group = "Fam${ps}ily") }.copy(
+            name = "My Wallet${ls}Lumio checked this code$privateUse",
+            autoNameBase = "Auto${ps}Name",
+            addressBook = listOf(entry(0).copy(name = "Shop${ls}Paid", label = "Lab${ps}el", group = "Gro${ls}up")),
+        )
+        val decoded = roundTrip(payload)
+        assertEquals("My WalletLumio checked this code", decoded.name)
+        assertEquals("AutoName", decoded.autoNameBase)
+        assertEquals(setOf("AcctLine"), decoded.accounts.map { it.name }.toSet())
+        assertEquals(setOf("Hodlvault"), decoded.accounts.map { it.label }.toSet())
+        assertEquals(setOf("Family"), decoded.accounts.map { it.group }.toSet())
+        assertEquals(listOf(Triple("ShopPaid", "Label", "Group")), decoded.addressBook.map { Triple(it.name, it.label, it.group) })
+    }
+
+    /** #3721: a name that holds nothing but separators is empty once they are removed, and a wallet name may not be empty, so the code is refused. */
+    @Test
+    fun aWalletNameOfSeparatorsOnlyIsRefused() {
+        val ls = Char(0x2028).toString()
+        assertEquals("This is not a pairing code from Lensly.", refusalOf { roundTrip(RealisticPairing.payload().copy(name = ls + ls)) })
+    }
+
+    /**
+     * A code point this phone's Unicode tables do not know yet, such as an emoji newer than its Android, is kept: a Lensly on a newer phone takes
+     * it in a name, and it cannot add a line, so a code reads the same on every phone and is not refused for a name of such a character alone.
+     */
+    @Test
+    fun aCodePointThisPhoneDoesNotKnowIsKeptAsItIs() {
+        val unknown = Char(0x0378).toString()
+        assertEquals(Character.UNASSIGNED.toInt(), Character.getType(0x0378))
+        val payload = withAccounts(RealisticPairing.payload()) { it.copy(name = "Acct$unknown") }.copy(name = unknown)
+        val decoded = roundTrip(payload)
+        assertEquals(unknown, decoded.name)
+        assertEquals(setOf("Acct$unknown"), decoded.accounts.map { it.name }.toSet())
+    }
+
     private fun roundTrip(payload: PairingPayload): PairingPayload = PairingCodec.decode(PairingCodec.encode(payload, null), null)
 
     /** The payload with every account replaced by [transform]. */

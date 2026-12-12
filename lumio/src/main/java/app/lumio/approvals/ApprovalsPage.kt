@@ -5,6 +5,7 @@ import app.airvault.core.model.AddressGroups
 import app.lensly.app.withAddressLikeReason
 import app.lumio.groupedAmount
 import app.lumio.tokens.Token
+import app.lumio.tokens.TokenCatalog
 import java.math.BigInteger
 
 /** A network the approvals check covers: the number of token contracts read on it ([tokens]), and how many of them are tokens Lumio knows rather than added ones ([knownTokens]). */
@@ -27,7 +28,8 @@ data class ApprovalKey(val chainId: Long, val token: String, val owner: String, 
 fun ApprovalRow.key(): ApprovalKey = ApprovalKey(chainId, token.lowercase(), owner.lowercase(), spender.lowercase(), permit2)
 
 /**
- * One approval as a row draws it: the token's [symbol], "[network] · [spender]" as its [description], the spender's [spenderAddress], and its [value],
+ * One approval as a row draws it: the token's [symbol], or as its [title] the symbol marked as a custom token that is not verified when only the owner
+ * added it (#3724, as a send's review marks it), "[network] · [spender]" as its [description], the spender's [spenderAddress], and its [value],
  * "Unlimited" for an [unlimited] allowance and the amount with its symbol otherwise. A row whose revoke is followed has its [revoke] mark. When the
  * name Lumio holds for the spender is not shown because it looks like part of an address, the description says why on its first line (#3386).
  */
@@ -41,6 +43,7 @@ data class ApprovalLine(
     val value: String,
     val unlimited: Boolean,
     val revoke: RevokeMark? = null,
+    val title: String = symbol,
 ) {
     /** The revoke of this row is sent and not confirmed yet: "Revoking · Confirming" in place of its value. */
     val revoking: Boolean get() = revoke == RevokeMark.CONFIRMING
@@ -149,7 +152,8 @@ object ApprovalsPages {
      * The page for the check of [networks] over [accounts]. [checks] holds each network's state by chain ID; a network missing from it is waiting.
      * [tokenOf] names a token by chain ID and lower-case contract, [spenderName] names a spender by chain ID and lower-case address (null for an unknown one),
      * [revokes] holds the mark of each row whose revoke is followed, and [checkedAt] is the clock time the check ended. [addressLikeSpender] says whether
-     * the name Lumio holds for a spender (lower case) is not shown because it looks like part of an address, so its row says why (#3386).
+     * the name Lumio holds for a spender (lower case) is not shown because it looks like part of an address, so its row says why (#3386). [customToken]
+     * says whether a token (chain ID and lower-case contract) is one only the owner added, so its row is marked (#3724).
      */
     fun pageOf(
         networks: List<ApprovalNetwork>,
@@ -160,6 +164,7 @@ object ApprovalsPages {
         revokes: Map<ApprovalKey, RevokeMark> = emptyMap(),
         checkedAt: String? = null,
         addressLikeSpender: (String) -> Boolean = { false },
+        customToken: (Long, String) -> Boolean = { _, _ -> false },
     ): ApprovalsPage {
         if (networks.isEmpty()) return ApprovalsPage.Unchecked(UncheckedReason.NO_NETWORK)
         if (accounts.isEmpty()) return ApprovalsPage.Unchecked(UncheckedReason.NO_ADDRESS)
@@ -168,7 +173,7 @@ object ApprovalsPages {
         val names = networks.associate { it.chainId to it.name }
         // A network still read shows the rows an indexer proposed and an allowance read showed open (#2762 D1), under Found So Far only.
         val rows = states.values.flatMap { (it as? ApprovalCheck.Done)?.rows ?: (it as? ApprovalCheck.Checking)?.found.orEmpty() }
-        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revokes, addressLikeSpender) }
+        val lines = rows.map { lineOf(it, names.getValue(it.chainId), tokenOf, spenderName, revokes, addressLikeSpender, customToken) }
         val wallets = accounts.map { it.walletId }.distinct().size
         val running = networks.filter { states[it.chainId] == ApprovalCheck.Waiting || states[it.chainId] is ApprovalCheck.Checking }
         if (running.isNotEmpty()) return checking(networks, accounts, states, lines, order, wallets)
@@ -265,7 +270,7 @@ object ApprovalsPages {
         return (known + strays).mapNotNull { account -> byOwner[account.address.lowercase()]?.let { ApprovalAccountGroup(account, it.sortedWith(sorted)) } }
     }
 
-    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revokes: Map<ApprovalKey, RevokeMark>, addressLikeSpender: (String) -> Boolean): ApprovalLine {
+    private fun lineOf(row: ApprovalRow, network: String, tokenOf: (Long, String) -> Token?, spenderName: (Long, String) -> String?, revokes: Map<ApprovalKey, RevokeMark>, addressLikeSpender: (String) -> Boolean, customToken: (Long, String) -> Boolean): ApprovalLine {
         val key = row.key()
         val token = tokenOf(row.chainId, key.token)
         val symbol = token?.symbol ?: AddressGroups.compact(key.token)
@@ -283,6 +288,7 @@ object ApprovalsPages {
             value = allowanceText(row.allowance, symbol, token?.decimals ?: 0),
             unlimited = unlimited,
             revoke = revokes[key],
+            title = if (customToken(row.chainId, key.token)) TokenCatalog.customTokenValue(symbol) else symbol,
         )
     }
 
