@@ -6,12 +6,20 @@ import app.lumio.data.net.Networks
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.ProviderError
+import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
+import app.lumio.evm.RpcFailure
+import app.lumio.evm.rpcInUse
+import app.lumio.evm.testReads
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
@@ -75,5 +83,31 @@ class CustomRpcChainTest {
 
         assertEquals("The endpoint reports chain 1, not 10.", failure.message)
         assertEquals(3, server.requestCount, "chain 10 asks eth_chainId itself, so no balance is read for it from a chain 1 endpoint")
+    }
+
+    /**
+     * The shipped reads (EvmReads) give each chain its own CustomRpc, so one URL saved for two chains is checked for each chain there as well: the
+     * chain 10 read is refused and no balance is read for it.
+     */
+    @Test
+    fun theShippedReadsCheckAnEndpointSavedForTwoChainsOnEachChain() = runBlocking {
+        val methods = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val method = Regex("\"method\":\"([^\"]+)\"").find(request.body?.utf8().orEmpty())?.groupValues?.get(1).orEmpty()
+                methods += method
+                return answer(if (method == "eth_chainId") "0x1" else "0x2a")
+            }
+        }
+        val url = server.url("/").toString()
+        val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+        val optimism = EvmChain(10L, "OP Mainnet", "ETH", 18, testnet = false, explorerUrl = null)
+        val reads = testReads(EvmSettings(enabled = setOf(1L, 10L), rpc = mapOf(1L to rpcInUse(url), 10L to rpcInUse(url))))
+
+        assertEquals(BigInteger.valueOf(42), reads.balance(ethereum, address))
+        assertFailsWith<RpcFailure> { reads.balance(optimism, address) }
+
+        assertEquals(1, methods.count { it == "eth_getBalance" }, "no balance is read for chain 10 from a chain 1 endpoint")
+        assertTrue(methods.count { it == "eth_chainId" } >= 2, "each chain asks eth_chainId itself")
     }
 }

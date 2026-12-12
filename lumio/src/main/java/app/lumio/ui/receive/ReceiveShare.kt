@@ -20,10 +20,16 @@ private const val SHARE_MARGIN = 4
 private const val SHARE_DIR = "receive"
 
 /**
- * The start of a shared code's file name. Each share writes a file of its own, so the URI that an earlier share granted never names a later code,
- * and the files of earlier shares go, so the cache keeps one code (#3679).
+ * The start of a shared code's file name. Each share writes a file of its own, so the URI that an earlier share granted never names a later code
+ * (#3679).
  */
 private const val SHARE_PREFIX = "receive-qr-"
+
+/**
+ * How long a shared code stays in the cache: one day. A receiving app may read its share late (a mail draft sent later), so the next share leaves a
+ * younger file and its grant alone. An older file goes on the next share, with the read grant on its URI.
+ */
+private const val SHARE_KEEP_MS = 24L * 60 * 60 * 1000
 
 private const val PNG_QUALITY = 100
 
@@ -35,8 +41,10 @@ internal fun writeReceiveCode(context: Context, address: String): Uri {
     val pixels = QrMatrix.pixelsForCentredLogo(address, margin = SHARE_MARGIN, targetPx = SHARE_PIXELS)
     val bitmap = Bitmap.createBitmap(pixels.argb, pixels.size, pixels.size, Bitmap.Config.ARGB_8888)
     val dir = receiveShareDir(context).apply { mkdirs() }
-    // The codes of earlier shares go first, with the read grants on their URIs, so an app given an earlier share reads nothing more.
-    dir.listFiles().orEmpty().forEach { old ->
+    // The codes of shares older than SHARE_KEEP_MS go first, with the read grants on their URIs. A younger file stays, so an app that has not read
+    // its share yet, or a second tap's share running at the same time, still finds its own file.
+    val now = System.currentTimeMillis()
+    dir.listFiles().orEmpty().filter { now - it.lastModified() >= SHARE_KEEP_MS }.forEach { old ->
         context.revokeUriPermission(shareUri(context, old), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         old.delete()
     }
