@@ -155,7 +155,7 @@ internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate
         HiddenBackdrop { AppRoute(navController, gate, entry.walletId(), entry.walletApp()) }
     }
     vaultComposable(HiddenRoute.APP_UNREADABLE, arguments = walletIdArguments() + appArgument()) { entry ->
-        HiddenBackdrop { AppUnreadableRoute(navController, gate, entry.walletId(), entry.walletApp()) }
+        LenslyClearTheme { HiddenBackdrop { AppUnreadableRoute(navController, gate, entry.walletId(), entry.walletApp()) } }
     }
     vaultComposable(HiddenRoute.BULK, arguments = walletIdArguments() + appArgument()) { entry ->
         HiddenBackdrop { BulkRoute(navController, gate, entry.walletId(), entry.walletApp()) }
