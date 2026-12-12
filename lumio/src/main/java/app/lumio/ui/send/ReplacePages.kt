@@ -143,6 +143,7 @@ internal fun ReplaceReviewPage(
             }
         }
         CancelFact(label = EvmReplace.AMOUNT, value = view.amount, detail = view.amountDetail)
+        view.baseUnits?.let { CancelFact(label = EvmReplace.BASE_UNITS, value = it, detail = null) }
         CancelFact(label = EvmReplace.FEE, value = view.fee, detail = view.feeDetail)
         CancelFact(label = view.slotLabel, value = view.nonce, detail = view.nonceDetail)
         CancelFact(label = EvmReplace.NETWORK, value = view.network.orEmpty(), detail = null, last = true, mono = false)

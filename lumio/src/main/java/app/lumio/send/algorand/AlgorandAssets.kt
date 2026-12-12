@@ -96,6 +96,30 @@ object AlgorandAssets {
         return units
     }
 
+    /** The decimals that the verified list gives the asset [assetId] on [network], or null for an asset the list does not hold. */
+    fun verifiedDecimals(network: NetworkId, assetId: ULong): Int? =
+        VERIFIED_ASSETS.firstOrNull { it.assetId == assetId && it.testnet == network.testnet }?.decimals
+
+    /**
+     * Refuses a send of [asset] on [network] whose decimals Lumio cannot confirm (#3774): [read], the asset's params read again at review, must give the
+     * decimals the form used, and so must the verified list for an asset it holds, and [stored], the decimals a pending send of the same asset was
+     * planned with when this send takes its lease (#3780). A wrong scale would sign other base units than the form shows.
+     */
+    fun confirmDecimals(asset: AlgorandAsset, network: NetworkId, read: AsaInfo, stored: Int? = null) {
+        val assetId = asset.assetId ?: return
+        val verified = verifiedDecimals(network, assetId)
+        require(read.decimals == asset.decimals && (verified == null || verified == asset.decimals) && (stored == null || stored == asset.decimals)) {
+            "Lumio could not confirm the decimal places of ${asset.symbol}. Open Send again."
+        }
+    }
+
+    /**
+     * The base units of an asset transfer [plan] as the review shows them for an asset the verified list does not hold, or null for any other plan: an
+     * ALGO payment, an opt-in, or a verified asset. The words are Lensly's for an asset it does not know, so the two reviews can be compared (#3774).
+     */
+    fun baseUnitsText(plan: AlgorandSendPlan): String? =
+        if (plan is AsaSendPlan && !plan.isOptIn && verifiedDecimals(plan.network, plan.assetId) == null) "${plan.amount} base units" else null
+
     /** The amount in [units] of a coin with [decimals] places, as the form shows it: no trailing zeros. */
     fun text(units: BigInteger, decimals: Int): String = BigDecimal(units, decimals).stripTrailingZeros().toPlainString()
 

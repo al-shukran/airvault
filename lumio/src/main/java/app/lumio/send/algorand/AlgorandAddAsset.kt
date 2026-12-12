@@ -42,13 +42,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 
-/** An asset the Add asset screen lists on one network without a warning. */
-internal data class VerifiedAsset(val assetId: ULong, val symbol: String, val testnet: Boolean)
+/**
+ * An asset the Add asset screen lists on one network without a warning, with its [decimals], which a send of it uses whatever the network answers
+ * (#3774).
+ */
+internal data class VerifiedAsset(val assetId: ULong, val symbol: String, val decimals: Int, val testnet: Boolean)
 
 /** The verified assets: USDC on testnet and on mainnet. */
 internal val VERIFIED_ASSETS = listOf(
-    VerifiedAsset(assetId = 10458941UL, symbol = "USDC", testnet = true),
-    VerifiedAsset(assetId = 31566704UL, symbol = "USDC", testnet = false),
+    VerifiedAsset(assetId = 10458941UL, symbol = "USDC", decimals = 6, testnet = true),
+    VerifiedAsset(assetId = 31566704UL, symbol = "USDC", decimals = 6, testnet = false),
 )
 
 /** The detail of an asset ID that the verified list does not hold: the owner checks the ID before the opt-in. */

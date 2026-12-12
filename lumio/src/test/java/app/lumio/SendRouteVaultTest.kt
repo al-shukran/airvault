@@ -27,6 +27,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.evm.signer.EvmSigned
+import app.airvault.chains.evm.signer.signedFields
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
 import app.lensly.app.VaultGate
@@ -41,14 +43,21 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.evm.EvmFixtures
+import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.core.wallet.Mnemonic
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.Networks
+import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmOwnPending
+import app.lumio.evm.EvmSend
+import app.lumio.evm.PreparedSend
+import app.lumio.evm.SendPreparation
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
@@ -355,10 +364,72 @@ class SendRouteVaultTest {
         compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
     }
 
+    /**
+     * #3778: a send that Lensly signs for the route's request reaches the Signed branch, and the failed page that the node's refusal leads to names the
+     * sender with its full address in the address face (#3766). The request ID is the test's, so the reply answers the request the route made.
+     */
+    @Test
+    fun aSignedSendTheNodeRefusesNamesTheSenderOnItsFailedPage() {
+        DebugBtcFixture.take()
+        val requestId = ByteArray(16) { 7 }
+        val wallet = openVaultWithEthereumWallet(attached = true, seed = Mnemonic.toSeed(EvmFixtures.artMnemonic))
+        lateinit var nav: NavHostController
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    nav = rememberNavController()
+                    NavHost(nav, startDestination = START) {
+                        composable(START) { Text(START) }
+                        composable(SEND) { sendRouteOf(wallet, nav, newRequestId = { requestId.copyOf() }) }
+                    }
+                    LaunchedEffect(Unit) { nav.navigate(SEND) }
+                }
+            }
+        }
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown(SCAN_NEXT) }
+        val reply = partsOf(EthSignatureEncoder.encode(requestId, signatureOf(preparedSend(wallet)))).joinToString(" ")
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
+        compose.onNodeWithText(SCAN_NEXT).performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Send Now") }
+        // The node refuses the broadcast, so the send ends on its failed page, which says the amount is still in the account.
+        compose.onNodeWithText("Send Now").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("still in") }
+
+        val sender = groupAddress(wallet.accountId.caip10.substringAfterLast(':'))
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("still in", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val body = layouts.single().layoutInput.text
+        val start = body.text.indexOf(sender, ignoreCase = true)
+        assertTrue(start >= 0, "The failed page does not show the sender's address ${sender}: ${body.text}")
+        assertEquals(
+            ClearAirType.address.fontFamily,
+            body.spanStyles.lastOrNull { it.start <= start && it.end >= start + sender.length }?.item?.fontFamily,
+            "The sender's address on the failed page is not in the address face.",
+        )
+        DebugBtcFixture.take()
+    }
+
+    /** The send the route prepares for the amount typed in the test: the same network answers give the same transaction. */
+    private fun preparedSend(wallet: OpenWallet): PreparedSend = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>().applicationContext as LumioApp
+        val chain = EvmChain(SEPOLIA_ID, "Sepolia", "ETH", 18, true, "https://sepolia.etherscan.io")
+        val prepared = EvmSend.prepare(app.evmReadsFor(wallet.session), chain, wallet.accountId.caip10.substringAfterLast(':'), 0, RECIPIENT, BigInteger.TEN.pow(16))
+        (prepared as SendPreparation.Ready).send
+    }
+
+    private fun signatureOf(signed: PreparedSend): ByteArray =
+        TxSigner.signatureOf(signed.payload, EvmSigned(signed.tx.signedFields()), EvmFixtures.singleKeySigner(EvmFixtures.artKey))
+
     private class OpenWallet(val gate: VaultGate, val session: VaultSession, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
-    private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false): OpenWallet = runBlocking {
+    private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false, seed: ByteArray = PairFixtures.seed): OpenWallet = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
@@ -366,7 +437,7 @@ class SendRouteVaultTest {
         assertIs<UnlockResult.Unlocked>(unlocked)
         val session = unlocked.session
         gate.adopt(session, gate.unlockEpoch())
-        val account = PairFixtures.ethereumAccount(0, "Main")
+        val account = PairFixtures.ethereumAccount(0, "Main", seed = seed)
         PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))), nowMs = 100L)
         // A books record that does not parse: its version byte is one no Lumio writes.
         if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
@@ -384,7 +455,12 @@ class SendRouteVaultTest {
     }
 
     @Composable
-    private fun sendRouteOf(wallet: OpenWallet, navController: NavHostController, replyCheck: CoroutineContext = Dispatchers.IO) {
+    private fun sendRouteOf(
+        wallet: OpenWallet,
+        navController: NavHostController,
+        replyCheck: CoroutineContext = Dispatchers.IO,
+        newRequestId: () -> ByteArray = { ByteArray(16).also { java.security.SecureRandom().nextBytes(it) } },
+    ) {
         SendRoute(
             navController = navController,
             gate = wallet.gate,
@@ -396,6 +472,7 @@ class SendRouteVaultTest {
             scanFirst = false,
             onLock = {},
             replyCheck = replyCheck,
+            newRequestId = newRequestId,
         )
     }
 
@@ -429,6 +506,7 @@ class SendRouteVaultTest {
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_estimateGas" -> "\"0x5208\""
                 "eth_getCode" -> "\"0x\""
+                "eth_sendRawTransaction" -> return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"insufficient funds for gas * price + value"}}""").build()
                 else -> return MockResponse.Builder().code(400).build()
             }
             return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
