@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.InternalAccount
@@ -25,6 +27,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private val CLEAR_THEME: @Composable (@Composable () -> Unit) -> Unit = { LenslyClearTheme(content = it) }
+
+/** The stress frame of the approved designs: a 360 by 800 dp phone at 200% text. */
+private val STRESS_FRAME = DpSize(360.dp, 800.dp)
 
 private const val CAROL_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7"
 
@@ -100,6 +105,28 @@ class AddressBookScreenshotTest {
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
     fun addressBookScanNight() = compose.snapshot("address_book_scan_night", theme = CLEAR_THEME) { ScanSnapshot() }
+
+    // The same screens on a 360 dp phone at 200% text (#3520).
+    @Test
+    fun addressBookListAtLargeText() = compose.snapshot(
+        "address_book_list_stress", theme = CLEAR_THEME, frame = STRESS_FRAME, fontScale = 2f, density = 2f,
+    ) { ListSnapshot() }
+
+    @Test
+    fun addressBookFormAddAtLargeText() = compose.snapshot(
+        // The focused Label field scrolls into view, as in the app, once the clock has run.
+        "address_book_form_add_stress", settleMs = 600L, theme = CLEAR_THEME, frame = STRESS_FRAME, fontScale = 2f, density = 2f,
+    ) { FormAddSnapshot() }
+
+    @Test
+    fun addressBookFormEditAtLargeText() = compose.snapshot(
+        "address_book_form_edit_stress", theme = CLEAR_THEME, frame = STRESS_FRAME, fontScale = 2f, density = 2f,
+    ) { FormEditSnapshot() }
+
+    @Test
+    fun addressBookScanAtLargeText() = compose.snapshot(
+        "address_book_scan_stress", theme = CLEAR_THEME, frame = STRESS_FRAME, fontScale = 2f, density = 2f,
+    ) { ScanSnapshot() }
 
     @Composable
     private fun ScanSnapshot() {

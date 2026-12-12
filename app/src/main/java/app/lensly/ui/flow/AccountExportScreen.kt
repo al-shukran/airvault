@@ -59,6 +59,7 @@ import app.lensly.ui.qr.AnimatedQr
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
@@ -108,7 +109,7 @@ internal fun AccountExportScreen(
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             AddressIcon(size = 18.dp)
-            Text(text = PUBLIC_LABEL, style = ClearAirType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text = PUBLIC_LABEL, style = ClearAirType.body.fullLine(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (accounts.size > 1) {
                 Spacer(Modifier.weight(1f))
                 WalletEyebrow("Account ${step + 1} of ${accounts.size}")
@@ -257,7 +258,7 @@ private fun ExportChip(text: String, chosen: Boolean, onClick: () -> Unit) {
                 .padding(horizontal = CHIP_PADDING, vertical = ClearAirSpacing.xxs),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = text, style = ClearAirType.label, color = if (chosen) colors.onPrimary else colors.onSurface, maxLines = 1)
+            Text(text = text, style = ClearAirType.label.fullLine(), color = if (chosen) colors.onPrimary else colors.onSurface, maxLines = 1)
         }
     }
 }
@@ -277,7 +278,7 @@ private fun AccountFields(account: AccountExportView, modifier: Modifier = Modif
             FieldBlock(label = label) {
                 Text(
                     text = value,
-                    style = ClearAirType.rowValue.copy(fontWeight = FontWeight.Normal),
+                    style = ClearAirType.rowValue.fullLine().copy(fontWeight = FontWeight.Normal),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -320,7 +321,7 @@ private fun AccountAddressDetails(address: String, derivationPath: String?) {
             WalletEyebrow("Derivation Path")
             Text(
                 text = derivationPath,
-                style = ClearAirType.rowValue,
+                style = ClearAirType.rowValue.fullLine(),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = ClearAirSpacing.xxs),
             )

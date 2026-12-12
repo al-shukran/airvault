@@ -240,6 +240,37 @@ class HomeScreensScreenshotTest {
         home(wallets = sampleWallets().map { it.copy(seedBackedUp = false) }, profiles = sampleHomeProfiles)
     }
 
+    /** The confirmation after a pairing sits above the dock (PAIR-6, #3520). */
+    @Test
+    fun homeAfterPairing() = compose.snapshot("home_wallet_paired", settleMs = SETTLE_MS) {
+        home(wallets = sampleWallets().take(2), profiles = sampleHomeProfiles, notice = "Wallet Paired")
+    }
+
+    /** The backup panel on a 360 dp phone at 200% text (HOME-1, #3520). */
+    @Test
+    fun homeBackupNeededAtLargeText() = compose.snapshot(
+        "home_backup_needed_many_stress",
+        settleMs = SETTLE_MS,
+        frame = STRESS_FRAME,
+        fontScale = 2f,
+        density = 2f,
+    ) {
+        home(wallets = sampleWallets().map { it.copy(seedBackedUp = false) }, profiles = sampleHomeProfiles)
+    }
+
+    /** Home scrolled to its end on a 360 dp phone at 200% text (HOME-1, #3520). */
+    @Test
+    fun homeScrolledToReadinessAtLargeText() = compose.snapshot(
+        "home_readiness_stress",
+        settleMs = SETTLE_MS,
+        beforeCapture = { scrollHomeToEnd() },
+        frame = STRESS_FRAME,
+        fontScale = 2f,
+        density = 2f,
+    ) {
+        home(wallets = sampleWallets().take(2), profiles = sampleHomeProfiles, readiness = sampleReadiness.copy(lockout = FailureCapChoice.TEN_SECONDS))
+    }
+
     /**
      * Home scrolled to its end, so Readiness is in view above the dock. The lockout here is one second, so its tile has the amber dot.
      */
@@ -653,6 +684,7 @@ class HomeScreensScreenshotTest {
         recent: List<WalletReviewRecord> = sampleActivity(),
         debugNotice: String? = null,
         readiness: HomeReadiness = sampleReadiness,
+        notice: String? = null,
     ) {
         WalletHomeScreen(
             wallets = wallets,
@@ -678,6 +710,7 @@ class HomeScreensScreenshotTest {
             onLockout = {},
             onBackup = {},
             debugNotice = debugNotice,
+            notice = notice,
         )
     }
 

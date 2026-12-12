@@ -44,6 +44,7 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 
 /**
  * The Address Book: each saved address with its name, its chain and label, by name. A tap opens the entry to edit or delete it. Add Address opens the
@@ -81,7 +82,7 @@ fun AddressBookScreen(
             val left = entries.size - PairingCodec.MAX_ADDRESS_BOOK
             Text(
                 text = "Lumio pairs the first ${PairingCodec.MAX_ADDRESS_BOOK} entries, in the order they were added. The other $left are not sent.",
-                style = ClearAirType.small,
+                style = ClearAirType.small.fullLine(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = ClearAirSpacing.xs),
             )
@@ -105,7 +106,7 @@ internal fun SectionHeading(title: String) {
     ) {
         Text(
             text = title.uppercase(),
-            style = ClearAirType.eyebrow,
+            style = ClearAirType.eyebrow.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
         )
@@ -119,10 +120,10 @@ private fun EntryRow(entry: AddressBookEntry, onClick: () -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm)) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = entry.name, style = ClearAirType.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                    Text(text = entry.name, style = ClearAirType.rowTitle.fullLine(), color = MaterialTheme.colorScheme.onSurface)
                     // The chain the address is on, then the label. An EVM address is one account on every EVM network, so it names the family.
                     val subtitle = listOfNotNull(addressChainLabel(entry.address), entry.label).joinToString(" · ")
-                    if (subtitle.isNotEmpty()) Text(text = subtitle, style = ClearAirType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (subtitle.isNotEmpty()) Text(text = subtitle, style = ClearAirType.caption.fullLine(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 RowArrow()
             }
@@ -141,14 +142,14 @@ private fun EmptyBook() {
         Icon(imageVector = ClearAirGlyphs.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
         Text(
             text = "No Saved Addresses",
-            style = ClearAirType.titleL,
+            style = ClearAirType.titleL.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = ClearAirSpacing.md).semantics { heading() },
         )
         Text(
             text = "Add an address here, or from a Review Record in the history.",
-            style = ClearAirType.body,
+            style = ClearAirType.body.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = ClearAirSpacing.xs),

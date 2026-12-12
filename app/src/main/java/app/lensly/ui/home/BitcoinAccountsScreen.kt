@@ -1,5 +1,6 @@
 package app.lensly.ui.home
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -161,16 +162,15 @@ fun BitcoinAccountsScreen(
                             onClick = openAccount,
                             onLongClick = longPress,
                             avatar = { ProfileAvatar(identity = accountIdentity(position), size = 36.dp) },
-                            below = {
-                                ClearTag(text = scriptRowLabel(account.scriptType))
-                                AccountAddress(address = account.firstReceiveAddress, icon = false, onClick = openAccount)
-                            },
+                            below = { AccountAddress(address = account.firstReceiveAddress, icon = false, onClick = openAccount) },
                         ) {
                             Text(text = accountName(position), style = ClearText.rowTitle, color = palette.ink)
                             account.profile.label?.let { label -> ClearTag(text = label) }
                             // The network sits at the end of the first line, and on a line of its own when the line is too short for it.
                             Spacer(Modifier.weight(1f))
                             ClearTag(text = networkBadge(account.network))
+                            // The Script Type is the second line of the block the avatar centres on, as in the approved frame.
+                            Box(modifier = Modifier.fillMaxWidth()) { ClearTag(text = scriptRowLabel(account.scriptType)) }
                         }
                     }
                 }

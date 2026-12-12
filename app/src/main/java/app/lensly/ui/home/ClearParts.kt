@@ -287,10 +287,11 @@ internal fun SheetHeader(name: String, address: String? = null, lead: @Composabl
         if (address != null) {
             AddressText(
                 address = address,
-                modifier = Modifier.padding(start = 48.dp),
+                modifier = Modifier.padding(start = if (isLargeText()) 0.dp else 48.dp),
                 style = ClearText.address,
                 color = palette.ink,
                 icon = false,
+                stacked = isLargeText(),
             )
         }
     }
