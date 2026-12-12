@@ -82,12 +82,17 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
     var complete by remember { mutableStateOf(false) }
     // A refusal is the only text that says why the pairing did not open: it stays until a new part is read, and the stall hint never replaces it.
     var refused by remember { mutableStateOf(false) }
+    // True while the scan read a code that is not part of the code being read: the page says so, with Start Scan Again (#3695).
+    var notPart by remember { mutableStateOf(false) }
     var parts by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     fun onText(text: String) {
         if (finished) return
-        when (val step = scan.onText(text)) {
+        val step = scan.onText(text)
+        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+        if (step != ScanStep.Ignored) notPart = step == ScanStep.NotPart
+        when (step) {
             is ScanStep.Reading -> {
                 progress = step.fraction
                 status = readingStatus(step.received, step.expected)
@@ -127,8 +132,18 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
                 status = step.reason
                 refused = true
             }
-            ScanStep.Ignored -> Unit
+            ScanStep.NotPart, ScanStep.Ignored -> Unit
         }
+    }
+
+    /** Start Scan Again: a new scan on the same page, with the scan hint and the stall wait started over (#3695). */
+    fun scanAgain() {
+        scan = PairScan()
+        progress = null
+        status = SCAN_HINT
+        refused = false
+        notPart = false
+        parts++
     }
 
     // A debug build can read a fixture in place of the camera, so the flow can be shown without one. Release builds have no fixture.
@@ -138,10 +153,11 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
             onText(part)
         }
     }
-    // Each new part restarts the wait: when none comes for a while, the code is probably out of focus or in glare. A refusal stays (issue #2939).
+    // Each new part restarts the wait: when none comes for a while, the code is probably out of focus or in glare. A refusal stays (issue #2939),
+    // and so does the caption under a code that is not part of this one: moving closer is the wrong advice there (#3695).
     LaunchedEffect(parts) {
         delay(STALL_AFTER_MS)
-        if (!finished && !refused) status = SCAN_STALLED
+        if (!finished && !refused && !notPart) status = SCAN_STALLED
     }
     BackHandler { navController.popBackStack() }
     PairScanScreen(
@@ -155,6 +171,7 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
             refused = false
             status = SCAN_HINT
         },
+        onStartAgain = if (notPart) ({ scanAgain() }) else null,
         onText = ::onText,
     )
 }

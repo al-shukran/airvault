@@ -60,7 +60,8 @@ import app.lumio.ui.scan.rememberCameraAccess
  * cannot read, the status line says so in place of [status], unless [status] is a refusal ([refused]): a refusal is the only text that says why the
  * pairing did not open, so it outranks the scanner's notice and is spoken when it appears (issue #2939). The Camera Denied note takes the camera's
  * place and shows no refusal, so a refusal it would hide is handed to [onRefusalHidden], which clears it: the scan never holds a refusal it does not
- * show (issue #3012). [frameSource] is for tests, which pass their own frames.
+ * show (issue #3012). [onStartAgain] is set while the scan read a code that is not part of the code being read (issue #3695). [frameSource] is for
+ * tests, which pass their own frames.
  */
 @Composable
 fun PairScanScreen(
@@ -71,6 +72,7 @@ fun PairScanScreen(
     complete: Boolean = false,
     refused: Boolean = false,
     onRefusalHidden: () -> Unit = {},
+    onStartAgain: (() -> Unit)? = null,
     frameSource: FrameSource? = null,
 ) {
     val camera = rememberCameraAccess(frameSource)
@@ -83,6 +85,7 @@ fun PairScanScreen(
         progress = progress,
         status = if (unreadable && !refused) DECODE_FAILED_TEXT else status,
         alert = refused,
+        onStartAgain = onStartAgain,
         complete = complete,
         denied = denied,
         onOpenSettings = { context.openAppSettings() },

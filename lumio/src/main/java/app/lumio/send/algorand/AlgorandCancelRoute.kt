@@ -284,13 +284,24 @@ internal fun AlgorandCancelFlow(
     var notice by remember { mutableStateOf<String?>(null) }
     var scan by remember { mutableStateOf(SignatureScan()) }
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
+    // True while the scan read a code that is not part of the reply being read: the scan page says so, with Start Scan Again (#3695).
+    var scanNotPart by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
 
     fun startScan(showing: AlgorandCancelStep.Show) {
         scan = SignatureScan()
         scanReading = null
+        scanNotPart = false
         notice = null
         step = AlgorandCancelStep.Scanning(showing.cancel, showing.requestId, showing.parts)
+    }
+
+    /** Start Scan Again: a new scan of the same reply, on the same page and step (#3695). */
+    fun scanAgain() {
+        scan = SignatureScan()
+        scanReading = null
+        notice = null
+        scanNotPart = false
     }
 
     /** Checks Lensly's reply against the cancel and, when it is the cancel's signature, sends it at once. */
@@ -367,7 +378,10 @@ internal fun AlgorandCancelFlow(
 
     fun onSignatureText(scanning: AlgorandCancelStep.Scanning, text: String) {
         if (scanBusy) return
-        when (val result = scan.onText(text)) {
+        val result = scan.onText(text)
+        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+        if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
+        when (result) {
             is SignatureStep.Reading -> scanReading = ReplyReading(result.received, result.expected)
             is SignatureStep.Complete -> {
                 scanReading = scanReading?.let { ReplyReading(it.expected, it.expected) }
@@ -378,7 +392,7 @@ internal fun AlgorandCancelFlow(
                 scanReading = null
                 notice = SIGNATURE_FAILED
             }
-            SignatureStep.Ignored -> Unit
+            SignatureStep.NotPart, SignatureStep.Ignored -> Unit
         }
     }
 
@@ -457,6 +471,7 @@ internal fun AlgorandCancelFlow(
             step = CANCEL_STEP_SIGN,
             steps = CANCEL_STEPS,
             leaveLabel = GO_BACK,
+            onStartAgain = if (scanNotPart) ({ scanAgain() }) else null,
         )
         is AlgorandCancelStep.Sending -> {
             val state by now.machine.state.collectAsState()

@@ -288,6 +288,8 @@ internal fun SendRoute(
     var recipientScanStatus by remember { mutableStateOf(RECIPIENT_SCAN_HINT) }
     var scan by remember { mutableStateOf(SignatureScan()) }
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
+    // True while the scan read a code that is not part of the reply being read: the scan page says so, with Start Scan Again (#3695).
+    var scanNotPart by remember { mutableStateOf(false) }
     var scanNotice by remember { mutableStateOf<String?>(null) }
     var scanBusy by remember { mutableStateOf(false) }
     var changeRecipient by remember { mutableStateOf(false) }
@@ -423,9 +425,18 @@ internal fun SendRoute(
     fun startScan(send: PreparedSend, requestId: ByteArray, parts: List<String>, cancel: PreparedSend?) {
         scan = SignatureScan()
         scanReading = null
+        scanNotPart = false
         scanNotice = null
         notice = null
         step = SendStep.Scanning(send, requestId, parts, cancel)
+    }
+
+    /** Start Scan Again: a new scan of the same reply, on the same page and step (#3695). */
+    fun scanAgain() {
+        scan = SignatureScan()
+        scanReading = null
+        scanNotice = null
+        scanNotPart = false
     }
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until Last Chance is over or the owner sends it now. */
@@ -477,7 +488,10 @@ internal fun SendRoute(
 
     fun onSignatureText(scanning: SendStep.Scanning, text: String) {
         if (scanBusy) return
-        when (val result = scan.onText(text)) {
+        val result = scan.onText(text)
+        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+        if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
+        when (result) {
             is SignatureStep.Reading -> {
                 scanReading = ReplyReading(result.received, result.expected)
             }
@@ -487,7 +501,7 @@ internal fun SendRoute(
                 scanReading = null
                 scanNotice = SIGNATURE_FAILED
             }
-            SignatureStep.Ignored -> Unit
+            SignatureStep.NotPart, SignatureStep.Ignored -> Unit
         }
     }
 
@@ -805,6 +819,7 @@ internal fun SendRoute(
             leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
             backLabel = backLabel,
             onLock = onLock,
+            onStartAgain = if (scanNotPart) ({ scanAgain() }) else null,
         )
         is SendStep.Mismatch -> {
             val toNotes = notesFor(now.send.to, ready.accounts, ready.wallet.addressBook)

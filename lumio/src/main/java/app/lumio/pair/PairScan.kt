@@ -16,7 +16,13 @@ sealed interface ScanStep {
     /** The code is whole, and Lumio refuses it. The owner can scan again with a new [PairScan]. */
     data class Refused(val reason: String) : ScanStep
 
-    /** The text is not a frame of the code being read, so it changes nothing. */
+    /**
+     * An animated code is partly read, and the text is not one of its frames: another code, or a single-part one. The scan goes on with the code
+     * it is reading, and the owner can start a new [PairScan] (issue #3695).
+     */
+    data object NotPart : ScanStep
+
+    /** The text changes nothing: no animated code is partly read, or the code is already whole. */
     data object Ignored : ScanStep
 }
 
@@ -29,7 +35,8 @@ class PairScan {
     private var finished = false
 
     fun onText(text: String): ScanStep {
-        if (finished || !scanner.receive(text)) return ScanStep.Ignored
+        if (finished) return ScanStep.Ignored
+        if (!scanner.receive(text)) return if (scanner.expectedParts > 0) ScanStep.NotPart else ScanStep.Ignored
         if (scanner.failed) {
             finished = true
             return ScanStep.Refused(PairImport.CANNOT_BE_READ)

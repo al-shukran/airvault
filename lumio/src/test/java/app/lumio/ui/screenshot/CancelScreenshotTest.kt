@@ -156,7 +156,7 @@ class CancelScreenshotTest {
     )
 
     @Composable
-    private fun CancelScan() = SignatureScanScreen(
+    private fun CancelScan(notPart: Boolean = false) = SignatureScanScreen(
         reading = ReplyReading(6, 9),
         notice = null,
         onText = {},
@@ -168,6 +168,7 @@ class CancelScreenshotTest {
         step = CANCEL_STEP_SIGN,
         steps = CANCEL_STEPS,
         leaveLabel = GO_BACK,
+        onStartAgain = if (notPart) ({}) else null,
     )
 
     @Composable
@@ -237,6 +238,23 @@ class CancelScreenshotTest {
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun cancelScanLargeFontLight() = compose.lumioSnapshot("cancel_scan_font_1_3_light", frame = SMALL, fontScale = 1.3f) { CancelScan() }
+
+    /** A code that is not part of the reply being read (#3695): a card says so under the camera, above Start Scan Again. */
+    @Test
+    fun cancelScanNotPart() = compose.lumioSnapshot("cancel_scan_not_part") { CancelScan(notPart = true) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelScanNotPartLight() = compose.lumioSnapshot("cancel_scan_not_part_light") { CancelScan(notPart = true) }
+
+    @Test
+    fun cancelScanNotPartLargeFont() = compose.lumioSnapshot("cancel_scan_not_part_font_1_3", frame = SMALL, fontScale = 1.3f) { CancelScan(notPart = true) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun cancelScanNotPartLargeFontLight() = compose.lumioSnapshot("cancel_scan_not_part_font_1_3_light", frame = SMALL, fontScale = 1.3f) {
+        CancelScan(notPart = true)
+    }
 
     @Test
     fun csentEth() = compose.lumioSnapshot("csent_eth") { CancelSent() }

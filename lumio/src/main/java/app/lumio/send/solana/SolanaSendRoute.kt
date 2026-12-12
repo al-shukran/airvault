@@ -257,6 +257,8 @@ internal fun SolanaSendRoute(
     var recipientStatus by remember { mutableStateOf(RECIPIENT_HINT) }
     var scan by remember { mutableStateOf(SignatureScan()) }
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
+    // True while the scan read a code that is not part of the reply being read: the scan page says so, with Start Scan Again (#3695).
+    var scanNotPart by remember { mutableStateOf(false) }
     var scanNotice by remember { mutableStateOf<String?>(null) }
     var scanBusy by remember { mutableStateOf(false) }
     var sentSignature by remember { mutableStateOf<String?>(null) }
@@ -518,9 +520,18 @@ internal fun SolanaSendRoute(
     fun startScan(current: SolanaSendStep.Request) {
         scan = SignatureScan()
         scanReading = null
+        scanNotPart = false
         scanNotice = null
         notice = null
         step = SolanaSendStep.Scanning(current.plan, current.parts, current.setup, current.cancel)
+    }
+
+    /** Start Scan Again: a new scan of the same reply, on the same page and step (#3695). */
+    fun scanAgain() {
+        scan = SignatureScan()
+        scanReading = null
+        scanNotice = null
+        scanNotPart = false
     }
 
     /** Checks Lensly's signature and holds the signed transaction. Nothing is sent until the owner sends it on the next page. */
@@ -566,7 +577,10 @@ internal fun SolanaSendRoute(
 
     fun onSignatureText(current: SolanaSendStep.Scanning, text: String) {
         if (scanBusy) return
-        when (val result = scan.onText(text)) {
+        val result = scan.onText(text)
+        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+        if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
+        when (result) {
             is SignatureStep.Reading -> {
                 scanReading = ReplyReading(result.received, result.expected)
             }
@@ -576,7 +590,7 @@ internal fun SolanaSendRoute(
                 scanReading = null
                 scanNotice = SIGNATURE_FAILED
             }
-            SignatureStep.Ignored -> Unit
+            SignatureStep.NotPart, SignatureStep.Ignored -> Unit
         }
     }
 
@@ -1020,6 +1034,7 @@ internal fun SolanaSendRoute(
             backLabel = backLabel,
             onLock = onLock,
             leaveLabel = if (replaceSendId != null) GO_BACK else "Cancel Send",
+            onStartAgain = if (scanNotPart) ({ scanAgain() }) else null,
         )
         is SolanaSendStep.Declined -> SendDeclinedPage(
             amount = solanaAmountText(current.plan, selected.symbol),

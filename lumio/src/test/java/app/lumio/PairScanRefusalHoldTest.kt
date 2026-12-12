@@ -14,12 +14,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -197,6 +199,58 @@ class PairScanRefusalHoldTest {
         compose.onNodeWithText(SCAN_HINT).assertExists()
     }
 
+    /**
+     * A code that is not part of the animated code being read shows the not-part line and Start Scan Again under the camera, spoken when it appears.
+     * The stall hint does not replace the caption while they show. Start Scan Again clears them and starts over with the scan hint (#3695).
+     */
+    @Test
+    fun aCodeThatIsNotPartOfTheScanShowsStartScanAgain() {
+        val frames = pairingFrames()
+        val foreign = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+
+        showScan(testVaultGate(newVault()), listOf(frames[0], foreign))
+
+        waitFor(NOT_PART)
+        compose.onNodeWithText(NOT_PART).assert(isPolite)
+        compose.onNodeWithText(START_AGAIN).assertExists()
+        repeat((HOLD_MS / STEP_MS).toInt()) { compose.mainClock.advanceTimeBy(STEP_MS) }
+        compose.onNodeWithText(NOT_PART).assertExists()
+        assertEquals(0, compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().size, "the stall hint replaced the caption")
+
+        compose.onNodeWithText(START_AGAIN).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(NOT_PART).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(0, compose.onAllNodesWithText(START_AGAIN).fetchSemanticsNodes().size)
+        compose.onNodeWithText(SCAN_HINT).assertExists()
+    }
+
+    /** The next part of the code being read clears the not-part line and Start Scan Again (#3695). */
+    @Test
+    fun theNextPartClearsTheNotPartLine() {
+        val frames = pairingFrames()
+        val foreign = framesOf(UR(PairingCodec.UR_TYPE, ByteArray(200) { 7 }), maxFragment = 52).first()
+
+        showScan(testVaultGate(newVault()), listOf(frames[0], foreign, frames[1]))
+
+        waitFor(NOT_PART)
+        compose.waitUntil(timeoutMillis = WAIT_MS) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText(NOT_PART).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(0, compose.onAllNodesWithText(START_AGAIN).fetchSemanticsNodes().size)
+    }
+
+    /** The first frames of an animated pairing, more than two parts long, so two of them leave it partly read. */
+    private fun pairingFrames(): List<String> {
+        val payload = PairFixtures.payloadOf(listOf(ethereum(PairFixtures.seed)))
+        val ur = UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, brotli = null))
+        return framesOf(ur, maxFragment = 20).take(2).toList().also { frames ->
+            assertTrue(assertIs<ScanStep.Reading>(PairScan().onText(frames[0])).expected > 2, "the pairing is too short for the test")
+        }
+    }
+
     /** Waits for [refusal] to show, then runs the clock past the stall time in small steps and checks that the refusal is still the status. */
     private fun assertRefusalHolds(refusal: String) {
         waitFor(refusal)
@@ -276,6 +330,8 @@ class PairScanRefusalHoldTest {
         const val HOLD_MS = 7_000L
         const val STEP_MS = 100L
         const val REVIEW = "Review"
+        const val NOT_PART = "That code is not part of this request."
+        const val START_AGAIN = "Start Scan Again"
         val isPolite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
     }
 }
