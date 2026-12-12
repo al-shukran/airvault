@@ -8,9 +8,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.core.vault.Argon2Kdf
 import app.lensly.core.vault.KdfCalibration
 import app.lensly.core.vault.KdfParams
@@ -26,7 +28,6 @@ import app.lensly.ui.gate.UnlockScreen
 import java.util.Arrays
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -132,7 +133,8 @@ private fun noVaultCanEverExist(vault: Vault): Boolean =
  * photos. Before the first setup there is no vault, so every password is refused as a wrong one: the gate looks and acts as it does after
  * setup, and no photo is read, counted or shown. On a device that can never hold a vault (see [noVaultCanEverExist]) no password is asked
  * for, and the photos taken so far open at once; reading them erases nothing. Until the device has answered, the gate is shown and no photo
- * is read. A password typed then never replaces photos that opened meanwhile.
+ * is read. A password typed then never replaces photos that opened meanwhile. The check and the photos it opened are held by [GalleryWork], so a
+ * rotation keeps them and still routes an erase (#3608).
  */
 @Composable
 fun GalleryGate(
@@ -142,35 +144,33 @@ fun GalleryGate(
 ) {
     val context = LocalContext.current
     val layout = VaultLayout.of(context)
-    val scope = rememberCoroutineScope()
+    val work = viewModel { GalleryWork() }
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var store by remember { mutableStateOf<PhotoStore?>(null) }
     // Null until the device has answered.
     val noVault by produceState<Boolean?>(null, vault) {
         value = withContext(Dispatchers.IO) { noVaultCanEverExist(vault) }
     }
 
-    // Leaving the gallery zeroes its photo key, so no key outlives the screen that held it.
     DisposableEffect(Unit) {
-        onDispose {
-            buffer.clear()
-            store?.close()
-        }
+        onDispose { buffer.clear() }
+    }
+    // The erase is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    LaunchedEffect(work.erased) {
+        if (work.erased) onErased()
     }
 
     LaunchedEffect(noVault) {
         if (noVault == true) {
-            val loaded = withContext(NonCancellable + Dispatchers.IO) {
-                PhotoStore.of(layout, side = 0, privateKey = vault.readPendingPhotoKey())
+            // NonCancellable, so the photos read reach keep, which zeroes their key when the gallery was left meanwhile or photos are on
+            // screen already (a rotation reads them again).
+            withContext(NonCancellable) {
+                work.keep(withContext(Dispatchers.IO) { PhotoStore.of(layout, side = 0, privateKey = vault.readPendingPhotoKey()) })
             }
-            // The screen may have been left while the key was read. Then no screen holds it, so it is zeroed here.
-            if (isActive && store == null) store = loaded else loaded.close()
         }
     }
 
-    val opened = store
+    val opened = work.store
     when {
         opened != null -> GalleryScreen(store = opened, onBack = onBack)
         // The photos of a device with no vault are being read; no password screen is shown for them.
@@ -178,31 +178,73 @@ fun GalleryGate(
         else -> HiddenBackdrop {
             UnlockScreen(
                 length = length,
-                busy = busy,
+                busy = work.busy,
+                // work.busy is read at the press, not from the last composition, so a key in the frame the check starts is held too.
                 onKey = { c ->
-                    if (!busy && buffer.append(c)) length = buffer.length
+                    if (!work.busy && buffer.append(c)) length = buffer.length
                 },
                 onBackspace = {
-                    if (!busy) {
+                    if (!work.busy) {
                         buffer.backspace()
                         length = buffer.length
                     }
                 },
                 onSubmit = submit@{
-                    if (busy || buffer.isEmpty()) return@submit
+                    if (work.busy || buffer.isEmpty()) return@submit
                     val password = buffer.toCharArray()
                     buffer.clear()
                     length = 0
-                    busy = true
-                    scope.launch {
-                        val loaded = galleryStoreFor(vault, layout, password, onErased)
-                        // The screen may have been left while the password was checked, or photos opened meanwhile. Then no screen
-                        // holds this key, so it is zeroed here, and the photos on screen stay.
-                        if (isActive && store == null) store = loaded else loaded?.close()
-                        busy = false
-                    }
+                    work.open { onErased -> galleryStoreFor(vault, layout, password, onErased) }
                 },
             )
         }
+    }
+}
+
+/**
+ * The password check of [GalleryGate] and the photos it opened. It is a view model of the gallery's back stack entry, so a configuration
+ * change (rotation) recreates the gate with the check still running, and the recreated screen shows the photos or routes the erase (#3608).
+ * Leaving the gallery clears it, which zeroes the photo key, so no key outlives the screen that held it.
+ */
+internal class GalleryWork : ViewModel() {
+    /** The password is being checked. */
+    var busy by mutableStateOf(false)
+        private set
+
+    /** The photos on screen, or null while the gate asks for a password. */
+    var store by mutableStateOf<PhotoStore?>(null)
+        private set
+
+    /** The check was the last allowed wrong try and erased the vault. The screen routes it. */
+    var erased by mutableStateOf(false)
+        private set
+
+    /** The gallery was left. */
+    private var cleared = false
+
+    /**
+     * Shows [loaded], unless the gallery was left or photos are already on screen: then no screen holds [loaded], so its key is zeroed
+     * here.
+     */
+    fun keep(loaded: PhotoStore?) {
+        if (!cleared && store == null) store = loaded else loaded?.close()
+    }
+
+    /**
+     * Runs [check], which opens the photos of a password or gives null, and calls its argument when the check erased the vault. The check
+     * runs to its end even when the gallery is left meanwhile, so what it opened always reaches [keep].
+     */
+    fun open(check: suspend (onErased: () -> Unit) -> PhotoStore?) {
+        busy = true
+        viewModelScope.launch {
+            withContext(NonCancellable) { keep(check { erased = true }) }
+            busy = false
+        }
+    }
+
+    override fun onCleared() {
+        cleared = true
+        store?.close()
+        store = null
     }
 }

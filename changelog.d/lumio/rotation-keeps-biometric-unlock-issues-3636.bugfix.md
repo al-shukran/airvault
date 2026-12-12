@@ -1,0 +1,1 @@
+Turning the phone while biometric unlock opens the vault no longer leaves the unlock page on screen over an open vault: home opens afterwards. A second Done pressed in the same moment as a password unlock no longer opens the biometric prompt.

@@ -20,6 +20,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -230,13 +233,40 @@ private fun GateRoute(navController: NavHostController, gate: VaultGate, home: S
     }
 }
 
+/**
+ * The running unlock or vault creation of a gate screen, and its outcome. It is a view model of the screen's back stack entry, so a
+ * configuration change (rotation) recreates the screen with the work still running, and the recreated screen routes the outcome when it
+ * ends (#3608). The work runs on the view model scope, which is cancelled only when the screen is left.
+ */
+internal class GateWork : ViewModel() {
+    /** The work runs, or its outcome waits in [outcome] to be routed. The keyboard waits for it. */
+    var busy by mutableStateOf(false)
+        private set
+
+    /** The outcome of the work, until the screen has routed it. */
+    var outcome by mutableStateOf<GateOutcome?>(null)
+        private set
+
+    /** Runs [work], which zeroes any password it was given. */
+    fun run(work: suspend () -> GateOutcome) {
+        busy = true
+        viewModelScope.launch { outcome = work() }
+    }
+
+    /** The screen routed [outcome]. */
+    fun routed() {
+        outcome = null
+        busy = false
+    }
+}
+
 @Composable
 private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGate, home: String) {
-    val scope = rememberCoroutineScope()
+    // work.busy is read at the press, not from the last composition, so a second press in the frame the work starts is held too.
+    val work = viewModel { GateWork() }
     val buffer = remember { PasswordBuffer() }
     var first by remember { mutableStateOf<CharArray?>(null) }
     var state by remember { mutableStateOf(CreatePasswordState()) }
-    var busy by remember { mutableStateOf(false) }
 
     BackHandler { leaveHidden(navController, gate) }
     DisposableEffect(Unit) {
@@ -245,21 +275,33 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
             first?.fill('\u0000')
         }
     }
+    // The outcome is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    val outcome = work.outcome
+    LaunchedEffect(outcome) {
+        when (outcome) {
+            null -> return@LaunchedEffect
+            GateOutcome.Opened -> navController.openHidden(home)
+            // Nothing was created, so the owner types the password again.
+            GateOutcome.Cancelled -> state = CreatePasswordState(step = CreateStep.Enter)
+            else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+        }
+        work.routed()
+    }
 
     CreatePasswordScreen(
         state = state,
-        busy = busy,
+        busy = work.busy,
         onKey = { c ->
-            if (!busy && buffer.append(c)) state = state.copy(length = buffer.length, error = null)
+            if (!work.busy && buffer.append(c)) state = state.copy(length = buffer.length, error = null)
         },
         onBackspace = {
-            if (!busy) {
+            if (!work.busy) {
                 buffer.backspace()
                 state = state.copy(length = buffer.length, error = null)
             }
         },
         onSubmit = submit@{
-            if (busy) return@submit
+            if (work.busy) return@submit
             if (state.step == CreateStep.Enter) {
                 val entered = buffer.toCharArray()
                 buffer.clear()
@@ -284,17 +326,7 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
                     state = CreatePasswordState(step = CreateStep.Confirm, error = PolicyError.Mismatch)
                 } else {
                     first = null
-                    busy = true
-                    scope.launch {
-                        val outcome = createVault(gate, expected)
-                        busy = false
-                        when (outcome) {
-                            GateOutcome.Opened -> navController.openHidden(home)
-                            // Nothing was created, so the owner types the password again.
-                            GateOutcome.Cancelled -> state = CreatePasswordState(step = CreateStep.Enter)
-                            else -> navController.openHidden(GateRoutes.UNAVAILABLE)
-                        }
-                    }
+                    work.run { createVault(gate, expected) }
                 }
             }
         },
@@ -333,9 +365,11 @@ private fun UnlockRoute(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
+    // work.busy is read at the press, not from the last composition, so a second Done in the frame the unlock starts never opens the
+    // biometric prompt.
+    val work = viewModel { GateWork() }
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf(false) }
     var triesLeft by remember { mutableStateOf<Int?>(null) }
     var waitMs by remember { mutableStateOf<Long?>(null) }
@@ -351,6 +385,28 @@ private fun UnlockRoute(
         triesLeft = gate.triesBeforeErase()
         waitMs = gate.vault.waitRemainingMs()
     }
+    // The outcome is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed: the erase by
+    // the last allowed try leaves the hidden area from the recreated screen too.
+    val outcome = work.outcome
+    LaunchedEffect(outcome) {
+        when (outcome) {
+            null -> return@LaunchedEffect
+            GateOutcome.Opened -> navController.openHidden(home)
+            // A wrong password clears the field. Near the erase, the warning is read again, since this try may have counted. The wait
+            // is read again too, so a refused try shows the countdown the next try faces.
+            GateOutcome.Rejected -> {
+                refused = true
+                triesLeft = gate.triesBeforeErase()
+                waitMs = gate.vault.waitRemainingMs()
+            }
+            // A cancelled check counted no try, and the field was cleared on submit, so nothing is read again.
+            GateOutcome.Cancelled -> Unit
+            // The last allowed try erased the vault, so the owner leaves as after any wipe.
+            GateOutcome.Erased -> leaveHidden(navController, gate)
+            GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
+        }
+        work.routed()
+    }
     // The biometric prompt opens only when the owner presses Done with nothing typed. The page never opens it by itself, and looks the same
     // with biometric unlock on or off, so someone who forces the owner to unlock cannot see that it is on (or that a second vault exists).
     // A cancel leaves the password; a failure turns biometric unlock off.
@@ -362,9 +418,10 @@ private fun UnlockRoute(
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 val epoch = gate.unlockEpoch()
                 when (val outcome = biometric.unlock.unlock(gate.vault)) {
-                    is BiometricOutcome.Unlocked -> {
+                    // The session is adopted, and home opened, by the work of the screen, so a rotation from here on still opens home.
+                    is BiometricOutcome.Unlocked -> work.run {
                         val kept = withContext(Dispatchers.IO + NonCancellable) { gate.adopt(outcome.session, epoch) }
-                        if (kept) navController.openHidden(home)
+                        if (kept) GateOutcome.Opened else GateOutcome.Cancelled
                     }
                     BiometricOutcome.Declined -> {}
                     BiometricOutcome.TurnedOff -> biometricOff = true
@@ -378,23 +435,23 @@ private fun UnlockRoute(
     gateLook.Unlock(
         UnlockUi(
             length = length,
-            busy = busy,
+            busy = work.busy,
             refused = refused,
             triesLeft = triesLeft,
             biometricOff = biometricOff,
             waitMs = waitLeft,
             onClose = { leaveHidden(navController, gate) },
             onKey = { c ->
-                if (!busy && buffer.append(c)) length = buffer.length
+                if (!work.busy && buffer.append(c)) length = buffer.length
             },
             onBackspace = {
-                if (!busy) {
+                if (!work.busy) {
                     buffer.backspace()
                     length = buffer.length
                 }
             },
             onSubmit = submit@{
-                if (busy) return@submit
+                if (work.busy) return@submit
                 if (buffer.isEmpty()) {
                     askBiometric()
                     return@submit
@@ -404,28 +461,9 @@ private fun UnlockRoute(
                 length = 0
                 biometricOff = false
                 refused = false
-                busy = true
                 // The app's warm-up runs while the key is derived, so what Home shows is ready when it opens.
                 scope.launch(Dispatchers.IO) { runCatching { warmUp(context) } }
-                scope.launch {
-                    val outcome = unlockWith(gate, password)
-                    busy = false
-                    when (outcome) {
-                        GateOutcome.Opened -> navController.openHidden(home)
-                        // A wrong password clears the field. Near the erase, the warning is read again, since this try may have counted. The wait
-                        // is read again too, so a refused try shows the countdown the next try faces.
-                        GateOutcome.Rejected -> {
-                            refused = true
-                            triesLeft = gate.triesBeforeErase()
-                            waitMs = gate.vault.waitRemainingMs()
-                        }
-                        // A cancelled check counted no try, and the field was cleared on submit, so nothing is read again.
-                        GateOutcome.Cancelled -> Unit
-                        // The last allowed try erased the vault, so the owner leaves as after any wipe.
-                        GateOutcome.Erased -> leaveHidden(navController, gate)
-                        GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
-                    }
-                }
+                work.run { unlockWith(gate, password) }
             },
         ),
     )

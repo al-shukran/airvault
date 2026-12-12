@@ -1,0 +1,1 @@
+Turning the phone while the App Password unlocks the vault, creates it, or opens the gallery no longer drops the result: the screen still shows that the check runs, and afterwards it opens, shows the photos, or leaves after the erase that the last allowed wrong password caused.
