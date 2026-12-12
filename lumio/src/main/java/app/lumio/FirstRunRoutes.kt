@@ -2,12 +2,14 @@ package app.lumio
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
@@ -58,53 +60,49 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
         PrepareScreen(onNext = { navController.navigate(FirstRunStep.CreatePassword.route) })
     }
     firstRunScreen(FirstRunStep.CreatePassword) {
-        val scope = rememberCoroutineScope()
-        var password by remember { mutableStateOf(DebugDemoData.text("new")) }
-        var repeat by remember { mutableStateOf(DebugDemoData.text("repeat")) }
+        // The fields, the running create and its outcome live in the step's back stack entry, so a rotation keeps them (#3602).
+        val work = viewModel { PasswordWork<GateOutcome?, NewPasswordProblem>(password = DebugDemoData.text("new"), repeat = DebugDemoData.text("repeat")) }
         var shown by remember { mutableStateOf(false) }
-        var problem by remember { mutableStateOf<NewPasswordProblem?>(null) }
-        var busy by remember { mutableStateOf(false) }
         // Leaving while the vault is made would cancel the step half way, with a vault on disk and no session. busy is read at the press, not
         // from the last composition, so a Back in the frame the work starts is held too.
-        BackHandler { if (!busy) navController.popBackStack() }
+        BackHandler { if (!work.busy) navController.popBackStack() }
+        val ended = work.ended
+        LaunchedEffect(ended) {
+            if (ended == null) return@LaunchedEffect
+            when (ended.value) {
+                // A vault is already on disk, so the gate decides where the owner goes.
+                null -> navController.openHidden(GateRoutes.GATE)
+                GateOutcome.Opened -> navController.navigate(FirstRunStep.Duress.route) {
+                    popUpTo(FirstRunStep.Welcome.route) { inclusive = true }
+                }
+                // Nothing was created, so the owner types the password again.
+                GateOutcome.Cancelled -> work.clearFields()
+                GateOutcome.Erased -> leaveHidden(navController, gate)
+                else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+            }
+            work.taken()
+        }
         FirstRunPasswordScreen(
-            password = password,
-            repeat = repeat,
+            password = work.password,
+            repeat = work.repeat,
             shown = shown,
-            problem = problem,
-            busy = busy,
+            problem = work.problem,
+            busy = work.busy,
             onPassword = {
-                password = it
-                problem = null
+                work.password = it
+                work.problem = null
             },
             onRepeat = {
-                repeat = it
-                problem = null
+                work.repeat = it
+                work.problem = null
             },
             onToggleShown = { shown = !shown },
             onNext = submit@{
-                if (busy) return@submit
-                problem = newPasswordProblem(password, repeat)
-                if (problem != null) return@submit
-                busy = true
-                scope.launch {
-                    val outcome = createFirstVault(gate, password.toCharArray())
-                    busy = false
-                    when (outcome) {
-                        // A vault is already on disk, so the gate decides where the owner goes.
-                        null -> navController.openHidden(GateRoutes.GATE)
-                        GateOutcome.Opened -> navController.navigate(FirstRunStep.Duress.route) {
-                            popUpTo(FirstRunStep.Welcome.route) { inclusive = true }
-                        }
-                        // Nothing was created, so the owner types the password again.
-                        GateOutcome.Cancelled -> {
-                            password = ""
-                            repeat = ""
-                        }
-                        GateOutcome.Erased -> leaveHidden(navController, gate)
-                        else -> navController.openHidden(GateRoutes.UNAVAILABLE)
-                    }
-                }
+                if (work.busy) return@submit
+                work.problem = newPasswordProblem(work.password, work.repeat)
+                if (work.problem != null) return@submit
+                val password = work.password.toCharArray()
+                work.start { createFirstVault(gate, password) }
             },
         )
     }
@@ -138,45 +136,48 @@ internal fun openPairStep(navController: NavHostController, home: String) {
  */
 @Composable
 private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate) {
-    val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
-    var repeat by remember { mutableStateOf("") }
+    // The fields, the running set and its outcome live in the step's back stack entry, so a rotation keeps them (#3602).
+    val work = viewModel { PasswordWork<PasswordChange, NewPasswordProblem>() }
     var shown by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<NewPasswordProblem?>(null) }
-    var busy by remember { mutableStateOf(false) }
     // Leaving while the set runs would leave the owner not knowing whether the password took. busy is read at the press, not from the last
     // composition, so a Back in the frame the set starts is held too.
-    BackHandler { if (!busy) navController.popBackStack() }
+    BackHandler { if (!work.busy) navController.popBackStack() }
+    val ended = work.ended
+    LaunchedEffect(ended) {
+        when (val outcome = ended?.value ?: return@LaunchedEffect) {
+            // The step is done: popping it ends the view model, so the Duress Password typed here goes with it. Back on I9 leaves the
+            // hidden area, so the step is never returned to.
+            PasswordChange.Changed -> navController.navigate(FirstRunStep.DeviceProtection.route) {
+                popUpTo(FirstRunStep.DuressPassword.route) { inclusive = true }
+            }
+            is PasswordChange.NewPassword -> work.problem = outcome.problem
+            PasswordChange.Locked -> navController.openHidden(GateRoutes.GATE)
+            PasswordChange.Erased -> leaveHidden(navController, gate)
+            else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+        }
+        work.taken()
+    }
     FirstRunPasswordScreen(
-        password = password,
-        repeat = repeat,
+        password = work.password,
+        repeat = work.repeat,
         shown = shown,
-        problem = problem,
-        busy = busy,
+        problem = work.problem,
+        busy = work.busy,
         onPassword = {
-            password = it
-            problem = null
+            work.password = it
+            work.problem = null
         },
         onRepeat = {
-            repeat = it
-            problem = null
+            work.repeat = it
+            work.problem = null
         },
         onToggleShown = { shown = !shown },
         copy = FirstRunPasswordCopy.Duress,
         onNext = submit@{
-            if (busy) return@submit
-            busy = true
-            scope.launch {
-                val outcome = setLumioDuressPassword(gate, current = null, password = password, repeat = repeat)
-                busy = false
-                when (outcome) {
-                    PasswordChange.Changed -> navController.navigate(FirstRunStep.DeviceProtection.route)
-                    is PasswordChange.NewPassword -> problem = outcome.problem
-                    PasswordChange.Locked -> navController.openHidden(GateRoutes.GATE)
-                    PasswordChange.Erased -> leaveHidden(navController, gate)
-                    else -> navController.openHidden(GateRoutes.UNAVAILABLE)
-                }
-            }
+            if (work.busy) return@submit
+            val password = work.password
+            val repeat = work.repeat
+            work.start { setLumioDuressPassword(gate, current = null, password = password, repeat = repeat) }
         },
     )
 }
