@@ -176,6 +176,8 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # The environment holds NVD_API_KEY and allows only master (deployment branches), so a branch cannot read the key.
+    environment: nvd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,7 +232,7 @@ jobs:
       # plugin's Update task cannot be stored in it (dependency-check-gradle 13.0.0 serializes DefaultProject, which
       # Gradle rejects), so the task fails at configuration time. Analyze is unaffected.
       #
-      # NVD_API_KEY lifts the NVD API rate limit. Set it as a repository secret; without it the update still runs,
+      # NVD_API_KEY lifts the NVD API rate limit. It is a secret of the nvd environment; without it the update still runs,
       # just slower (one NVD call every 8 seconds), so a missing secret never fails the build.
       - name: OWASP NVD update
         id: owasp-update
