@@ -1,19 +1,26 @@
 package app.lensly.ui.camera
 
 import android.media.MediaDataSource
+import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MediaEnvelope
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.PhotoKeyFile
 import app.lensly.core.vault.VaultLayout
 import java.io.File
 
 /**
  * The real vault's photo store under [folder], with [privateKey] held. The store seals with the public half, which is written to the
- * layout's key file, and opens with the private half, as the gallery does once its gate has read the key.
+ * layout's key file with its tag under [keys], and opens with the private half, as the gallery does once its gate has read the key.
  */
-internal fun keyedStore(folder: File, privateKey: ByteArray = MediaEnvelope.newPrivateKey()): PhotoStore {
+internal fun keyedStore(
+    folder: File,
+    privateKey: ByteArray = MediaEnvelope.newPrivateKey(),
+    keys: KeystoreBackend = MemoryKeystore(),
+): PhotoStore {
     val layout = VaultLayout(folder, File(folder, "photos"))
     layout.photos.mkdirs()
-    layout.photoKeyFile(0).writeBytes(MediaEnvelope.publicKeyOf(privateKey))
-    return PhotoStore.of(layout, side = 0, privateKey = privateKey)
+    PhotoKeyFile.write(layout, side = 0, MediaEnvelope.publicKeyOf(privateKey), keys)
+    return PhotoStore.of(layout, side = 0, privateKey = privateKey, keys = keys)
 }
 
 /** True when [part] occurs in this array. */

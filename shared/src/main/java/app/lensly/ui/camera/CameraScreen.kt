@@ -71,6 +71,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.shredFile
 import app.lensly.ui.components.BannerTone
@@ -114,7 +115,8 @@ internal val ENTRY_SWIPE_DISTANCE: Dp = 40.dp
  * The camera face of the app: a plain photo and video viewfinder. [onHiddenEntry] fires when the viewfinder receives the
  * hidden entry gesture that [entryGesture] names; nothing on screen reveals it. [ensurePendingPhotoKey] runs on the sealing thread before
  * each shot is saved: it makes the pending photo key pair when there is none (see [app.lensly.core.vault.PendingPhotoKey.ensure]). The
- * vault gate supplies it, since the Keystore backend lives in :vault.
+ * vault gate supplies it, since the Keystore backend lives in :vault, and [photoKeys], which check the tag of each key file the cover seals
+ * to (see [app.lensly.core.vault.PhotoKeyFile]).
  */
 @Composable
 fun CameraScreen(
@@ -122,6 +124,7 @@ fun CameraScreen(
     onHiddenEntry: () -> Unit,
     entryGesture: EntryGesture,
     ensurePendingPhotoKey: () -> Unit,
+    photoKeys: KeystoreBackend,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -143,7 +146,7 @@ fun CameraScreen(
 
     if (granted) {
         // The cover has no open session, so every photo it takes is saved for both vaults.
-        val store = remember(context) { PhotoStore.forCover(VaultLayout.of(context)) }
+        val store = remember(context, photoKeys) { PhotoStore.forCover(VaultLayout.of(context), photoKeys) }
         CameraViewfinder(
             store = store,
             onOpenGallery = onOpenGallery,

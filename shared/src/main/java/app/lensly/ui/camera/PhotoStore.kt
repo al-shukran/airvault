@@ -1,7 +1,10 @@
 package app.lensly.ui.camera
 
 import android.media.MediaDataSource
+import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MediaEnvelope
+import app.lensly.core.vault.PhotoKeyFile
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.commitTemp
 import app.lensly.core.vault.shredFile
@@ -36,12 +39,13 @@ class SavedMedia(val file: File, val isVideo: Boolean, val capturedMs: Long)
 /**
  * One vault's app-private media folder. Every photo and video is a sealed file (see [MediaEnvelope]) under an opaque name, so the folder
  * holds no JPEG and no MP4, and no name shows what a file is or when it was taken. The cover seals new media to the vault's public key,
- * which needs no session. The gallery opens media with [privateKey], which the gate holds while it is open, and [close] zeroes it.
- * Nothing is written to shared storage.
+ * which needs no session, and only to one that [publicKey] gives: a key file whose tag verifies (see [PhotoKeyFile]). The gallery opens
+ * media with [privateKey], which the gate holds while it is open, and [close] zeroes it. Nothing is written to shared storage.
  */
 class PhotoStore(
     val directory: File,
-    private val publicKeyFile: File,
+    /** The public key to seal to, or null when there is none this store may seal to. It may throw [IOException] or [VaultException]. */
+    private val publicKey: () -> ByteArray?,
     private var privateKey: ByteArray? = null,
     /** A second store that gets its own sealed copy of everything this one saves, under the same name. Only the cover has one, see [forCover]. */
     private val copyTo: PhotoStore? = null,
@@ -160,9 +164,12 @@ class PhotoStore(
         }
     }
 
+    /** The key to seal to, or null when there is none: a missing key, a wrong tag and a Keystore or read error all fail the save. */
     private fun readPublicKey(): ByteArray? = try {
-        publicKeyFile.readBytes().takeIf { it.size == MediaEnvelope.KEY_BYTES }
+        publicKey()?.takeIf { it.size == MediaEnvelope.KEY_BYTES }
     } catch (e: IOException) {
+        null
+    } catch (e: VaultException) {
         null
     }
 
@@ -200,19 +207,26 @@ class PhotoStore(
         /**
          * The media folder of the vault on [side] (see [app.lensly.core.vault.VaultSession.side]). The two folders are kept apart, and each
          * holds files sealed to its own vault only. A wipe of the vault removes them (see [VaultLayout.photoDir]). Only the gallery is given
-         * the [privateKey]; the cover's store only saves.
+         * the [privateKey]; the cover's store only saves. A store saves only with [keys], which check the tag of the side's key file (see
+         * [PhotoKeyFile.read]); without them it seals nothing.
          */
-        fun of(layout: VaultLayout, side: Int, privateKey: ByteArray? = null): PhotoStore =
-            PhotoStore(layout.photoDir(side), layout.photoKeyFile(side), privateKey, twinDirectory = layout.photoDir(1 - side))
+        fun of(layout: VaultLayout, side: Int, privateKey: ByteArray? = null, keys: KeystoreBackend? = null): PhotoStore =
+            PhotoStore(
+                layout.photoDir(side),
+                { keys?.let { PhotoKeyFile.read(layout, side, it) } },
+                privateKey,
+                twinDirectory = layout.photoDir(1 - side),
+            )
 
         /**
          * The cover's store. The cover has no session, so it cannot tell which side the person's vault is on, and it saves every photo and
          * video twice: sealed to the key of side 0, and sealed to the key of side 1. Both folders exist with a key file from setup,
          * a random placeholder while no decoy exists, so the files and their sizes are the same with or without a Duress Password, and
-         * both galleries show what the cover shot. The two copies have the same name. Each vault opens only its own copy.
+         * both galleries show what the cover shot. The two copies have the same name. Each vault opens only its own copy. A key file whose
+         * tag does not verify under [keys] fails the save of both copies, so nothing is sealed to a key the app did not write.
          */
-        fun forCover(layout: VaultLayout): PhotoStore =
-            PhotoStore(layout.photoDir(0), layout.photoKeyFile(0), copyTo = of(layout, side = 1))
+        fun forCover(layout: VaultLayout, keys: KeystoreBackend): PhotoStore =
+            PhotoStore(layout.photoDir(0), { PhotoKeyFile.read(layout, 0, keys) }, copyTo = of(layout, side = 1, keys = keys))
     }
 }
 

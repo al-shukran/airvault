@@ -21,6 +21,7 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
     private val registryRevoked = mutableSetOf<String>()
     private val folderKeys = mutableMapOf<String, SecretKey>()
     private var pendingPhoto: SecretKey? = null
+    private var photoKeyFileTag: SecretKey? = null
 
     /** When true, deleting a folder key fails, as a Keystore error would. The key stays where it was. */
     var failFolderKeyDeletes = false
@@ -144,6 +145,10 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
         pendingPhoto = null
     }
 
+    override fun createPhotoKeyFileTagKey(): SecretKey = newHmacKey().also { photoKeyFileTag = it }
+
+    override fun photoKeyFileTagKey(): SecretKey? = photoKeyFileTag
+
     /** How many Delay State MAC keys exist. */
     fun failureMacKeyCount(): Int = failureMacs.size
 
@@ -164,6 +169,7 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
         headerKey = null
         failureMacs.clear()
         folderKeys.clear()
+        photoKeyFileTag = null
     }
 
     override fun securityLevel(key: SecretKey): Int = TRUSTED_ENVIRONMENT
