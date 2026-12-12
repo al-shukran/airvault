@@ -9,6 +9,7 @@ import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.groupedAmount
 import app.lumio.home.Masking
+import app.lumio.send.cancel.newestSendOf
 import app.lumio.send.solana.SolanaSendInput
 import app.lumio.ui.send.clockOf
 import java.math.BigInteger
@@ -40,7 +41,7 @@ object SolanaPendingSend {
      * Pending Send of the Solana send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName]. [recipientName] and
      * [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to. [gone] is true when no provider sees
      * any attempt and the nonce account still holds their nonce (#3422), and [sendAgain] when the newest attempt's signed bytes are held, so Send Again can
-     * send them. Throws IllegalArgumentException when the attempts are not one Solana send's, at one nonce value, whose first attempt holds what the
+     * send them. Throws IllegalArgumentException when the attempts are not one Solana send's, at one nonce value, whose newest send holds what the
      * screen shows.
      */
     fun viewOf(
@@ -54,7 +55,8 @@ object SolanaPendingSend {
         gone: Boolean = false,
         sendAgain: Boolean = false,
     ): PendingSendView {
-        val (amount, recipient) = sendOf(attempts, hidden)
+        val shown = newestSendOf(attempts)
+        val (amount, recipient) = sendOf(attempts, hidden, shown)
         val send = attempts.first()
         val cancels = attempts.filter { it.kind == AttemptKind.CANCEL }
         val several = attempts.size > 1
@@ -89,6 +91,7 @@ object SolanaPendingSend {
             note = note,
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
+            sendTxid = requireNotNull(shown).txid,
             gone = gone,
         )
     }
@@ -128,7 +131,9 @@ object SolanaPendingSend {
         hidden: Boolean = false,
         observedMs: Long = System.currentTimeMillis(),
     ): PendingSendView? {
-        val (amount, recipient) = sendOf(attempts, hidden)
+        // A send that landed is described as it was sent; any other outcome as the pending page described the send (#3773).
+        val shown = attempts.firstOrNull { it.kind == AttemptKind.SEND && it.txid == used.signature } ?: newestSendOf(attempts)
+        val (amount, recipient) = sendOf(attempts, hidden, shown)
         if (used.failed) return null
         val timeS = used.blockTimeS ?: return null
         val won = attempts.indexOfFirst { it.txid == used.signature }.takeIf { it >= 0 } ?: return null
@@ -181,6 +186,7 @@ object SolanaPendingSend {
             note = null,
             attempts = rows,
             cancelling = false,
+            sendTxid = requireNotNull(shown).txid,
             title = if (cancelled) "Cancelled Send" else "Confirmed Send",
             outcome = outcome,
             notes = notes,
@@ -220,13 +226,14 @@ object SolanaPendingSend {
 
     /**
      * The amount with its symbol, masked while the wallet hides its amounts ([hidden]), and the recipient of the send whose broadcasts are [attempts].
-     * Throws IllegalArgumentException when the attempts are not one Solana send's, at one nonce value, whose first attempt holds what the screen shows.
+     * Throws IllegalArgumentException when the attempts are not one Solana send's, at one nonce value, whose newest send holds what the screen shows.
      */
-    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean): Pair<String, String> {
+    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean, shown: SendAttempt?): Pair<String, String> {
         require(attempts.isNotEmpty()) { "This send has no attempt." }
-        val send = attempts.first()
-        require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
+        val first = attempts.first()
+        require(first.kind == AttemptKind.SEND && attempts.all { it.sendId == first.sendId }) { "These attempts are not one send's." }
         nonceOf(attempts)
+        val send = requireNotNull(shown) { "This send has no attempt." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
         val coins = groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)
         val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }

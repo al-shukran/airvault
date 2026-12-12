@@ -489,6 +489,46 @@ class PendingSendRouteVaultTest {
     }
 
     /**
+     * #3773: Replace Send changed the amount and sent it to an own account. The hero, the To card and the name over it describe the replacement, which
+     * is what is pending, not the first attempt.
+     */
+    @Test
+    fun afterAReplacementTheScreenDescribesAndNamesTheReplacement() {
+        val opened = openVaultWithPendingSend(accounts = 2)
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(replacementToOwn(), "0x" + "44".repeat(32), AttemptKind.REPLACE) }
+        showRoute(opened)
+
+        awaitText("Sending 0.1 ETH")
+        awaitText("Art 1")
+        awaitText("Your account")
+        assertEquals(0, compose.onAllNodesWithText("Sending 0.25 ETH").fetchSemanticsNodes().size)
+    }
+
+    /**
+     * #3773: the first attempt confirmed before the cancel, after a replacement to an own account. The page describes the send that confirmed, and the
+     * name over its recipient is that recipient's, never the replacement's.
+     */
+    @Test
+    fun aSendThatConfirmedAfterAReplacementIsDescribedAndNamedAsItWasSent() {
+        val opened = openVaultWithPendingSend(accounts = 2)
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(replacementToOwn(), "0x" + "44".repeat(32), AttemptKind.REPLACE) }
+        recordCancel(opened)
+        runBlocking { opened.vault.txs.put(listOf(row(sendTxid, TxStatus.CONFIRMED))) }
+        showRoute(opened)
+
+        awaitText("The Cancel Came Too Late")
+        awaitText("Sent 0.25 ETH")
+        assertEquals(0, compose.onAllNodesWithText("Art 1").fetchSemanticsNodes().size)
+    }
+
+    /** A replacement of the send at its nonce: 0.1 ETH to account 1, an own account, at a higher fee. */
+    private fun replacementToOwn() = PreparedSend(
+        chain = sepolia, index = 0, from = from, to = PairFixtures.address(signerSeed, 1), valueWei = BigInteger.TEN.pow(17), nonce = 41,
+        gasLimit = send.gasLimit, maxFeePerGas = BigInteger.valueOf(3_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(1_100_000_000L),
+        balanceWei = send.balanceWei, sendId = send.sendId,
+    )
+
+    /**
      * PR #3363 review (second run, lane A): the screen reads the attempts again each time it comes back into view. A cancel stored while it is out of
      * view shows once the activity is resumed again, with no second cancel offered.
      */

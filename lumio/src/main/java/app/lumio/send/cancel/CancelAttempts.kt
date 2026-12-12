@@ -9,3 +9,11 @@ import app.lumio.data.tx.SendAttempt
  * value, the Bitcoin coins), so the cancel stops each of them (Decision 2026-12-10, #3382, #3405).
  */
 internal fun othersStopped(attempts: List<SendAttempt>): Boolean = attempts.count { it.kind != AttemptKind.CANCEL } > 1
+
+/**
+ * The newest of [attempts] that carries the send's terms, a send or a replacement, or null when none does. Replace Send can change the amount, the
+ * recipient and the fee, so this attempt, not the first, is what a review or a summary of the pending send describes (#3773). A cancel or a revoke at
+ * the send's slot moves nothing of the send, so neither takes its place.
+ */
+internal fun newestSendOf(attempts: List<SendAttempt>): SendAttempt? =
+    attempts.filter { it.kind == AttemptKind.SEND || it.kind == AttemptKind.REPLACE }.maxByOrNull { it.index }

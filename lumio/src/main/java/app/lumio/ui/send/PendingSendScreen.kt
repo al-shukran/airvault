@@ -86,7 +86,7 @@ internal fun PendingSendPage(
     onReplace: (() -> Unit)? = null,
     onSendAgain: (() -> Unit)? = null,
 ) {
-    val sendTxid = view.outcomeTxid ?: view.attempts.first().txid
+    val sendTxid = view.outcomeTxid ?: view.sendTxid
     val copy = rememberCopyAction(value = sendTxid, label = "Transaction ID")
     val fiat = view.usd?.let { Masking.amount(LocalFiat.current.amount(it), hidden = !shown) }
     SendPage(

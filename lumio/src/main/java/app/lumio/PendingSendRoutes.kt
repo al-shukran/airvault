@@ -90,6 +90,15 @@ internal fun recipientOf(notes: AddressNotes?): Pair<String?, String?> {
     }
 }
 
+/**
+ * This view with its recipient named from [notesOf] the address it shows ([recipientOf]), so the name is always the shown address's, whichever attempt
+ * the page describes (#3773).
+ */
+internal fun PendingSendView.namedBy(notesOf: (String) -> AddressNotes?): PendingSendView {
+    val (name, line) = recipientOf(notesOf(recipient))
+    return copy(recipientName = name, recipientLine = line)
+}
+
 private const val NO_BROWSER = "No browser can open the explorer."
 
 /** What Pending Send reads: the screen, the page of an attempt that is no longer pending, or why it cannot be shown. */
@@ -152,10 +161,10 @@ internal fun PendingSendRoute(
                 val chain = (ready.chains + ready.otherSide).first { it.chainId == chainId }
                 val vault = checkNotNull((gate.sessionAttachment() as? LumioVault)?.takeIf { it.session === session })
                 val attempts = vault.attempts.attempts(sendId).filter { it.account.equals(ready.from, ignoreCase = true) }
-                val (name, line) = recipientOf(addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), EVM_FAMILY, ready.accounts, ready.wallet.addressBook))
+                val notesOf = { address: String -> addressNotesOf(address, EVM_FAMILY, ready.accounts, ready.wallet.addressBook) }
                 endedRow(vault, ready.from, chain, attempts)?.let { row ->
-                    return@runCatching outcomeOrNull(attempts, row, chain, fromNameOf(ready), name, line, hidden)
-                        ?.let { PendingLoad.Ready(it.copy(usd = usdOrNull(app, chain, row, it)), chain) }
+                    return@runCatching outcomeOrNull(attempts, row, chain, fromNameOf(ready), null, null, hidden)
+                        ?.let { PendingLoad.Ready(it.namedBy(notesOf).copy(usd = usdOrNull(app, chain, row, it)), chain) }
                         ?: PendingLoad.Ended(row)
                 }
                 val nonce = (attempts.firstOrNull()?.slot as? AttemptSlot.Evm)?.nonce
@@ -167,9 +176,9 @@ internal fun PendingSendRoute(
                 val blocksTake = blocksTakeOrNull(reads, chain)
                 val view = try {
                     EvmPendingSend.viewOf(
-                        attempts, chain, fromNameOf(ready), name, line, blocksTake, System.currentTimeMillis(), hidden = hidden, atNonce = atNonce.size,
+                        attempts, chain, fromNameOf(ready), null, null, blocksTake, System.currentTimeMillis(), hidden = hidden, atNonce = atNonce.size,
                         gone = gone, sendAgain = again != null,
-                    )
+                    ).namedBy(notesOf)
                 } catch (e: IllegalArgumentException) {
                     return@runCatching PendingLoad.Failed(PENDING_UNREADABLE)
                 }
@@ -215,7 +224,7 @@ internal fun PendingSendRoute(
             onCancel = { navController.navigate(LumioRoute.cancel(walletId, account, chainId, sendId)) },
             onSendAgain = now.again?.let { raw -> { sendAgain { sentAgain(reads, now.chain, raw) } } },
             onReplace = { navController.navigate(LumioRoute.replace(walletId, account, chainId, sendId)) },
-            onExplorer = if (EvmSend.explorerLink(now.chain, now.view.attempts.first().txid) != null) {
+            onExplorer = if (EvmSend.explorerLink(now.chain, now.view.sendTxid) != null) {
                 { hash -> EvmSend.explorerLink(now.chain, hash)?.let(::openExplorer) }
             } else {
                 null

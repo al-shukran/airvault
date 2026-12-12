@@ -50,7 +50,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.noProviderKnows
-import app.lumio.recipientOf
+import app.lumio.namedBy
 import app.lumio.rememberSendAgain
 import app.lumio.sentAgainOnEach
 import app.lumio.rememberDisplay
@@ -141,10 +141,10 @@ internal fun SolanaPendingSendRoute(
                 val wallet = wallets.first { it.id == walletId }
                 val attempts = open.attempts.attempts(sendId).filter { it.account == from.address && it.chain == TxStore.networkKey(network) }
                 val own = sendAccountNameOf(wallet, wallet.solanaNames, from.index).label
-                val notes = addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), SOLANA_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
-                val (name, line) = recipientOf(notes)
+                val notesOf = { address: String -> addressNotesOf(address, SOLANA_FAMILY, ownAccountsOf(wallets), wallet.addressBook) }
                 fun viewOf(gone: Boolean = false, sendAgain: Boolean = false) =
-                    SolanaPendingSend.viewOf(attempts, own, name, line, System.currentTimeMillis(), hidden = hidden, gone = gone, sendAgain = sendAgain)
+                    SolanaPendingSend.viewOf(attempts, own, null, null, System.currentTimeMillis(), hidden = hidden, gone = gone, sendAgain = sendAgain)
+                        .namedBy(notesOf)
                 val view = try {
                     viewOf()
                 } catch (e: IllegalArgumentException) {
@@ -166,7 +166,7 @@ internal fun SolanaPendingSendRoute(
                 val used = usedOrNull(scheduler, network, from, nonce)
                 val outcome = used?.let { tx ->
                     try {
-                        SolanaPendingSend.outcomeOf(attempts, tx, own, name, line, hidden = hidden)
+                        SolanaPendingSend.outcomeOf(attempts, tx, own, null, null, hidden = hidden)?.namedBy(notesOf)
                     } catch (e: IllegalArgumentException) {
                         null
                     }

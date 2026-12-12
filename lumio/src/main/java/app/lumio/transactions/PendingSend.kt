@@ -11,6 +11,7 @@ import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.groupedAmount
 import app.lumio.home.Masking
+import app.lumio.send.cancel.newestSendOf
 import app.lumio.ui.kit.hashLineText
 import app.lumio.ui.send.clockOf
 import java.math.BigDecimal
@@ -67,7 +68,7 @@ data class PendingAttemptRow(
  *
  * Once an attempt is in a block (#2764 T2), the page's [title] names the [outcome], its [notes] say what it means, [usd] is the send's value in dollars
  * when it confirmed (null when unknown or on a testnet), and [outcomeTxid] is the transaction ID of the attempt in the block, which the explorer opens
- * and Copy Transaction ID copies.
+ * and Copy Transaction ID copies. Before that they take [sendTxid], the attempt the [heading] and the [recipient] describe (#3773).
  */
 data class PendingSendView(
     val heading: String,
@@ -78,6 +79,7 @@ data class PendingSendView(
     val note: PendingNote?,
     val attempts: List<PendingAttemptRow>,
     val cancelling: Boolean,
+    val sendTxid: String,
     val title: String = EvmPendingSend.TITLE,
     val outcome: PendingOutcome? = null,
     val notes: List<PendingNote> = emptyList(),
@@ -122,7 +124,7 @@ object EvmPendingSend {
      * [atNonce] is the number of transactions of the account sent at the send's nonce, the send's attempts and any other send's ([app.lumio.evm.EvmCancel.atNonce]),
      * which the note of a send with a cancel out counts. [gone] is true when no provider sees any of them and the nonce is still unused (#3379), and
      * [sendAgain] when the newest attempt's signed bytes are held, so Send Again can send them.
-     * Throws IllegalArgumentException when the attempts are not one EVM send's, in one nonce, whose first attempt holds what the screen shows.
+     * Throws IllegalArgumentException when the attempts are not one EVM send's, in one nonce, whose newest send holds what the screen shows.
      */
     fun viewOf(
         attempts: List<SendAttempt>,
@@ -138,7 +140,8 @@ object EvmPendingSend {
         gone: Boolean = false,
         sendAgain: Boolean = false,
     ): PendingSendView {
-        val (nonce, amount, recipient) = sendOf(attempts, hidden)
+        val shown = newestSendOf(attempts)
+        val (nonce, amount, recipient) = sendOf(attempts, hidden, shown)
         val send = attempts.first()
         val cancels = attempts.filter { it.kind == AttemptKind.CANCEL }
         val several = attempts.size > 1
@@ -177,6 +180,7 @@ object EvmPendingSend {
             note = note,
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
+            sendTxid = requireNotNull(shown).txid,
             gone = gone,
         )
     }
@@ -198,7 +202,9 @@ object EvmPendingSend {
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
     ): PendingSendView? {
-        val (nonce, amount, recipient) = sendOf(attempts, hidden)
+        // A send that confirmed is described as it was sent (late-eth); any other outcome as the pending page described the send (#3773).
+        val shown = attempts.firstOrNull { it.kind == AttemptKind.SEND && it.txid.equals(row.hash, ignoreCase = true) } ?: newestSendOf(attempts)
+        val (nonce, amount, recipient) = sendOf(attempts, hidden, shown)
         if (row.status != TxStatus.CONFIRMED) return null
         val won = attempts.indexOfFirst { it.txid.equals(row.hash, ignoreCase = true) }.takeIf { it >= 0 } ?: return null
         val outcome = when {
@@ -250,6 +256,7 @@ object EvmPendingSend {
             note = null,
             attempts = rows,
             cancelling = false,
+            sendTxid = requireNotNull(shown).txid,
             title = if (cancelled) "Cancelled Send" else "Confirmed Send",
             outcome = outcome,
             notes = notes,
@@ -259,14 +266,15 @@ object EvmPendingSend {
 
     /**
      * The nonce, the amount with its symbol, masked while the wallet hides its amounts ([hidden]) as the transaction page masks it, and the recipient
-     * of the send whose broadcasts are [attempts]. Throws IllegalArgumentException when the attempts are not one EVM send's, in one nonce, whose first
-     * attempt holds what the screen shows.
+     * of [shown], the attempt the page describes, of the send whose broadcasts are [attempts]. Throws IllegalArgumentException when the attempts are not
+     * one EVM send's, in one nonce, starting with its send, or when [shown] is null or does not hold what the screen shows.
      */
-    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean): Triple<Long, String, String> {
+    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean, shown: SendAttempt?): Triple<Long, String, String> {
         require(attempts.isNotEmpty()) { "This send has no attempt." }
-        val send = attempts.first()
-        require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
+        val first = attempts.first()
+        require(first.kind == AttemptKind.SEND && attempts.all { it.sendId == first.sendId }) { "These attempts are not one send's." }
         val nonce = requireNotNull(attempts.map { (it.slot as? AttemptSlot.Evm)?.nonce }.toSet().singleOrNull()) { "The attempts do not share one nonce." }
+        val send = requireNotNull(shown) { "This send has no attempt." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
         val coins = groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)
         val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }

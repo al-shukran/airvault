@@ -48,7 +48,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.ownAccountsOf
 import app.lumio.noProviderKnows
-import app.lumio.recipientOf
+import app.lumio.namedBy
 import app.lumio.rememberDisplay
 import app.lumio.rememberSendAgain
 import app.lumio.sentAgainOnEach
@@ -152,8 +152,7 @@ internal fun AlgorandPendingSendRoute(
                 val address = AlgorandAccount.addressOf(wallet.algorand[index])
                 val attempts = open.attempts.attempts(sendId).filter { it.account == address && it.chain == TxStore.networkKey(network) }
                 val own = sendAccountNameOf(wallet, wallet.algorandNames, index).label
-                val notes = addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), ALGORAND_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
-                val (name, line) = recipientOf(notes)
+                val notesOf = { address: String -> addressNotesOf(address, ALGORAND_FAMILY, ownAccountsOf(wallets), wallet.addressBook) }
                 val slot = try {
                     AlgorandPendingSend.checkedSlot(attempts)
                 } catch (e: IllegalArgumentException) {
@@ -162,8 +161,8 @@ internal fun AlgorandPendingSendRoute(
 
                 /** The outcome of [row], the attempt the history holds confirmed, or its page where no frame draws it. */
                 suspend fun ended(row: LumioTx): AlgorandPendingLoad =
-                    outcomeOrNull(attempts, row, own, name, line, hidden)
-                        ?.let { AlgorandPendingLoad.Ready(it.copy(usd = usdOrNull(app, row, it)), network, slot.lastValid) }
+                    outcomeOrNull(attempts, row, own, null, null, hidden)
+                        ?.let { AlgorandPendingLoad.Ready(it.namedBy(notesOf).copy(usd = usdOrNull(app, row, it)), network, slot.lastValid) }
                         ?: AlgorandPendingLoad.Ended(row)
 
                 /** An attempt confirmed: the history is read again for its round and fee; until it holds them, the send is only no longer pending. */
@@ -193,8 +192,8 @@ internal fun AlgorandPendingSendRoute(
                 val base = AlgorandCancel.sendOf(attempts)
                 AlgorandPendingLoad.Ready(
                     view = AlgorandPendingSend.viewOf(
-                        attempts, own, name, line, System.currentTimeMillis(), round, hidden = hidden, gone = gone, sendAgain = again != null,
-                    ),
+                        attempts, own, null, null, System.currentTimeMillis(), round, hidden = hidden, gone = gone, sendAgain = again != null,
+                    ).namedBy(notesOf),
                     network = network,
                     lastValid = slot.lastValid,
                     leased = slot.lease != null,

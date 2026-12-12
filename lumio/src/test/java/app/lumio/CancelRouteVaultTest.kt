@@ -37,6 +37,7 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateOutcome
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -229,6 +230,35 @@ class CancelRouteVaultTest {
 
         awaitText(ALSO_STOPS)
         awaitText("Lumio sends 0 ETH to your own address with your send's nonce, 41, and a higher fee. Only one of the attempts can confirm.")
+    }
+
+    /**
+     * #3773: Replace Send changed the amount and the recipient, so the review describes the replacement, attempt 2, which is what is pending: its
+     * amount in the heading and in what happens if the send wins, and its number.
+     */
+    @Test
+    fun afterAReplacementTheReviewDescribesTheReplacement() {
+        val opened = openVaultWithPendingSend()
+        val replacement = PreparedSend(
+            chain = sepolia,
+            index = 0,
+            from = from,
+            to = OTHER_RECIPIENT,
+            valueWei = BigInteger.TEN.pow(17),
+            nonce = 41,
+            gasLimit = BigInteger.valueOf(21_000),
+            maxFeePerGas = BigInteger.valueOf(3_000_000_000L),
+            maxPriorityFeePerGas = BigInteger.valueOf(1_100_000_000L),
+            balanceWei = BigInteger.TEN.pow(18),
+            sendId = send.sendId,
+        )
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(replacement, "0x" + "44".repeat(32), AttemptKind.REPLACE) }
+        showRoute(opened)
+
+        awaitText("Cancel Your 0.1 ETH Send?")
+        awaitText("YOUR SEND · ATTEMPT 2 · PENDING")
+        awaitText("The cancel is refused and costs nothing. The 0.1 ETH reaches ${groupAddress(OTHER_RECIPIENT)}.")
+        assertEquals(0, compose.onAllNodesWithText("Cancel Your 0.25 ETH Send?").fetchSemanticsNodes().size)
     }
 
     /**
@@ -498,6 +528,7 @@ class CancelRouteVaultTest {
 
     private companion object {
         const val SEPOLIA_ID = 11_155_111L
+        const val OTHER_RECIPIENT = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val WAIT_MS = 10_000L
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
