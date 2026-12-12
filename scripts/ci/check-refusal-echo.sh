@@ -60,7 +60,8 @@ HANDED_ON = [
     # The sign-time prepare (#2192) repeats the reason appPrepare gave at prepare time, which is already mapped there: Algorand and Solana
     # through their Refusals.shown, Bitcoin and Ethereum by the entries above.
     ("VaultSignPorts.kt", "throw IllegalArgumentException(again.reason)"),
-    # The parser's refusal, which each chain's parser maps before it leaves the Parser Sandbox.
+    # The parser's refusal, which each chain's parser maps before it leaves the Parser Sandbox, and which crosses the boundary only as a
+    # member of the fixed list SANDBOX_REFUSALS (#3672).
     ("SignFlow.kt", "reply.reason"),
     # A refusal at signing: the signers map every reader text, and a Bitcoin rule names an input position.
     ("SignFlow.kt", "e.message ?: SIGN_REFUSED"),

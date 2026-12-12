@@ -4,6 +4,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.Clock
+import app.lumio.data.SessionKey
 import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.KvDao
 import app.lumio.data.db.KvRow
@@ -58,9 +59,18 @@ class CacheUse<T>(val policy: CachePolicy, val key: String, val codec: Codec<T>,
 
 /**
  * The two keys of the cache. [mac] names the entries, and [enc] seals their values. Both come from the open vault session, so a locked vault
- * leaves nothing to read.
+ * leaves nothing to read, and [wipe] zeroes both when it locks.
  */
-class CacheKeys(val mac: ByteArray, val enc: ByteArray) {
+class CacheKeys(mac: ByteArray, enc: ByteArray) {
+    val mac = SessionKey(mac)
+    val enc = SessionKey(enc)
+
+    /** Overwrites both keys with zeros. Every later use throws [app.lensly.core.vault.VaultSessionClosed]. */
+    fun wipe() {
+        mac.wipe()
+        enc.wipe()
+    }
+
     companion object {
         private const val MAC_PURPOSE = "lumio-cache-v1/mac"
         private const val ENC_PURPOSE = "lumio-cache-v1/enc"
@@ -136,7 +146,7 @@ class Cache(
         for (row in dao.all()) {
             if (row.policy != code) continue
             val value = try {
-                Aead.open(keys.enc, aad(row.k, row.policy), row.v)
+                keys.enc.use { Aead.open(it, aad(row.k, row.policy), row.v) }
             } catch (e: GeneralSecurityException) {
                 null
             } catch (e: IllegalArgumentException) {
@@ -173,7 +183,7 @@ class Cache(
         val row = dao.get(name) ?: return null
         if (row.policy != policy) return null
         val value = try {
-            Aead.open(keys.enc, aad(name, policy), row.v)
+            keys.enc.use { Aead.open(it, aad(name, policy), row.v) }
         } catch (e: GeneralSecurityException) {
             return null
         } catch (e: IllegalArgumentException) {
@@ -185,7 +195,7 @@ class Cache(
 
     private suspend fun putStored(policy: Int, key: String, value: ByteArray) {
         val name = entryName(policy, key)
-        dao.put(KvRow(k = name, v = Aead.seal(keys.enc, aad(name, policy), value), policy = policy, atMs = clock.nowMs()))
+        dao.put(KvRow(k = name, v = keys.enc.use { Aead.seal(it, aad(name, policy), value) }, policy = policy, atMs = clock.nowMs()))
     }
 
     /** Deletes the least recently used immutable entries until the stored bytes fit under the cap. */
@@ -208,7 +218,7 @@ class Cache(
     private suspend fun checkpointLog() = truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
 
     private fun opens(row: KvRow): Boolean = try {
-        Aead.open(keys.enc, aad(row.k, row.policy), row.v)
+        keys.enc.use { Aead.open(it, aad(row.k, row.policy), row.v) }
         true
     } catch (e: GeneralSecurityException) {
         false
@@ -218,7 +228,7 @@ class Cache(
 
     /** The HMAC of [policy] and [key], which is the name the row is stored under. */
     private fun entryName(policy: Int, key: String): ByteArray {
-        val mac = Mac.getInstance(HMAC).apply { init(SecretKeySpec(keys.mac, HMAC)) }
+        val mac = Mac.getInstance(HMAC).apply { keys.mac.use { init(SecretKeySpec(it, HMAC)) } }
         return mac.doFinal("$policy\u0000$key".toByteArray(Charsets.UTF_8))
     }
 

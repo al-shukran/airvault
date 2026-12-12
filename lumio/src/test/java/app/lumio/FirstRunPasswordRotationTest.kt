@@ -4,13 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -42,6 +40,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.lumio.ui.kit.typeInField
 
 private const val STRONG = "Vk8#Rw2!Lq6Zn4Tp9Xb"
 private const val DURESS = "Hq3!Zm8#Tc5Wv2Np7Ry"
@@ -100,9 +99,8 @@ class FirstRunPasswordRotationTest {
     @Test
     fun aRotationAfterAMismatchStillShowsIt() {
         show(start = FirstRunStep.PrepareLensly, open = FirstRunStep.CreatePassword)
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput(STRONG)
-        fields[1].performTextInput(DURESS)
+        compose.typeInField(0, STRONG)
+        compose.typeInField(1, DURESS)
         settle()
         compose.onNode(hasText(FirstRunPasswordCopy.Create.button) and hasClickAction()).performClick()
         settle()
@@ -121,9 +119,8 @@ class FirstRunPasswordRotationTest {
         }
         show(start = FirstRunStep.Duress, open = FirstRunStep.DuressPassword)
         val work = stepWork(FirstRunStep.DuressPassword)
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput(DURESS)
-        fields[1].performTextInput(DURESS)
+        compose.typeInField(0, DURESS)
+        compose.typeInField(1, DURESS)
         settle()
         assertEquals(listOf(DURESS, DURESS), listOf(work.password, work.repeat))
         compose.onNode(hasText(FirstRunPasswordCopy.Duress.button) and hasClickAction()).performClick()
@@ -141,9 +138,8 @@ class FirstRunPasswordRotationTest {
 
     /** Types [password] twice, presses [button] while the stretch is held, rotates, then releases the stretch. */
     private fun runWhileRotating(button: String, password: String = STRONG) {
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput(password)
-        fields[1].performTextInput(password)
+        compose.typeInField(0, password)
+        compose.typeInField(1, password)
         settle()
         val latch = CountDownLatch(1)
         hold = latch

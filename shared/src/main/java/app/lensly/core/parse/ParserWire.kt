@@ -29,7 +29,7 @@ object ParserWire {
     /** The largest reply the app accepts. It carries the data to sign, the calldata and an access list, each within its limit. */
     const val MAX_REPLY_BYTES = 256 * 1024
 
-    /** The tag that both kinds of reply share for a refusal. It carries the reason. */
+    /** The tag that both kinds of reply share for a refusal. It carries the index of its reason in [SANDBOX_REFUSALS]. */
     private const val REFUSED = 0
     private const val NOT_PART = 1
     private const val INCOMPLETE = 2
@@ -61,7 +61,7 @@ object ParserWire {
     /** The reply both calls share when the sandbox cannot answer: a refusal with its reason. */
     fun encodeRefusal(reason: String): ByteArray = WireWriter().apply {
         int(REFUSED)
-        text(reason)
+        refusal(reason)
     }.bytes()
 
     /**
@@ -94,10 +94,10 @@ object ParserWire {
                 val request = reply.request
                 if (request == null) {
                     int(REFUSED)
-                    text(reply.reason)
+                    refusal(reply.reason)
                 } else {
                     int(REFUSED_REQUEST)
-                    text(reply.reason)
+                    refusal(reply.reason)
                     appRequest(request)
                 }
             }
@@ -116,8 +116,8 @@ object ParserWire {
     /** Decodes and checks a scan reply. Throws [WireException] for anything the schema or a limit refuses. */
     fun decodeScanReply(payload: ByteArray): ScanReply = WireReader(payload).run {
         val reply = when (int()) {
-            REFUSED -> ScanReply.Refused(text())
-            REFUSED_REQUEST -> ScanReply.Refused(text(), appRequestOf())
+            REFUSED -> ScanReply.Refused(refusal())
+            REFUSED_REQUEST -> ScanReply.Refused(refusal(), appRequestOf())
             NOT_PART -> ScanReply.NotPart
             INCOMPLETE -> ScanReply.Incomplete(double().also { if (!(it in 0.0..1.0)) throw WireException("progress is outside 0 to 1") })
             APP_REQUEST -> ScanReply.App(appRequestOf())
@@ -146,7 +146,7 @@ object ParserWire {
         when (decoded) {
             is CallDecode.Refused -> {
                 int(REFUSED)
-                text(decoded.reason)
+                refusal(decoded.reason)
             }
             is CallDecode.Ok -> {
                 int(CALL_OK)
@@ -163,7 +163,7 @@ object ParserWire {
     fun decodeCallReply(payload: ByteArray): CallDecode = WireReader(payload).run {
         val budget = DecodeBudget("ABI", ParserLimits.MAX_ABI_VALUES)
         val reply = when (int()) {
-            REFUSED -> CallDecode.Refused(text())
+            REFUSED -> CallDecode.Refused(refusal())
             CALL_OK -> CallDecode.Ok(List(count(MAX_CALL_PARAMS)) { DecodedParam(whitelistParam(), valueOf(budget, depth = 0)) })
             else -> throw WireException("unknown call reply")
         }
@@ -189,6 +189,16 @@ object ParserWire {
         optional(header.requestId) { exact(it, REQUEST_ID_BYTES) }
         blob(request.body, MAX_APP_BODY_BYTES)
     }
+
+    /** Writes [reason] as its index in [SANDBOX_REFUSALS]. A reason that is not on the list is not sent, so the sandbox refuses the call instead. */
+    private fun WireWriter.refusal(reason: String) {
+        val index = SANDBOX_REFUSALS.indexOf(reason)
+        if (index < 0) throw WireException("the refusal reason is not on the fixed list")
+        int(index)
+    }
+
+    /** Reads a reason as its index in [SANDBOX_REFUSALS]. An index the list does not have is a wire error, so the app refuses the reply. */
+    private fun WireReader.refusal(): String = SANDBOX_REFUSALS.getOrNull(int()) ?: throw WireException("the refusal reason is not on the fixed list")
 
     /** Reads an app request. An id the types refuse is a wire error, so the app refuses the reply that carried it. */
     private fun WireReader.appRequestOf(): AppRequest {

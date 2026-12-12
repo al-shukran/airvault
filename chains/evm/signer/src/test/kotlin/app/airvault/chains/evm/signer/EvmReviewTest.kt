@@ -618,10 +618,29 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
 
-        // Multicall3 calls each target with zero value, so no step stakes 1 ETH, and the review says the amount is lost.
+        // Multicall3 calls each target with zero value, so no step stakes 1 ETH, and the review says the amount stays in Multicall3.
         val lines = review.sections.single { it.heading == "Calls" }.rows.filter { it.label.startsWith("Stake ") }.map { it.label }
         assertEquals(listOf("Stake 0 ETH with Lido for stETH", "Stake 0 ETH with Lido for stETH"), lines)
         assertEquals(Danger.DANGER, review.warnings.single { it.code == "evm.stranded-value" }.level)
+    }
+
+    /**
+     * Multicall3 adds the call values of `aggregate3Value` unchecked, so anyone can take an amount left in it (#3649). The DANGER and its tick
+     * say the amount can be taken by anyone, in the words of the failing-call caution, and never that it is lost or cannot be got back.
+     */
+    @Test
+    fun theStrandedValueDangerAndItsTickSayAnyoneCanTakeTheAmount() {
+        val review = reviewOf(txParsed(MULTICALL3, lidoBatch(MulticallShape.AGGREGATE3, null, null), value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+
+        val danger = review.warnings.single { it.code == "evm.stranded-value" }
+        assertEquals(
+            "This batch sends native currency, but its calls receive none of it. The amount stays in the Multicall3 contract and can be taken by anyone.",
+            danger.message,
+        )
+        assertEquals("I understand this amount stays in the contract and can be taken by anyone.", danger.acknowledge)
+        for (text in listOf(danger.message, danger.acknowledge.orEmpty())) {
+            listOf("lost", "cannot get it back").forEach { assertTrue(it !in text, text) }
+        }
     }
 
     @Test
@@ -663,8 +682,13 @@ class EvmReviewTest {
             builder(REGISTRY.withWhitelist(listOf(lidoEntry(), fakeBatchEntry(MulticallShape.AGGREGATE3)))),
         )
         assertEquals(
-            "This batch sends native currency, but its calls receive none of it. The amount stays in the contract at $short and you cannot get it back.",
+            "This batch sends native currency, but its calls receive none of it. The amount stays in the contract at $short and Lensly cannot say who " +
+                "can take it.",
             stranded.warnings.single { it.code == "evm.stranded-value" }.message,
+        )
+        assertEquals(
+            "I understand this amount stays in the contract and Lensly cannot say who can take it.",
+            stranded.warnings.single { it.code == "evm.stranded-value" }.acknowledge,
         )
 
         val failing = reviewOf(
@@ -672,10 +696,14 @@ class EvmReviewTest {
             builder(REGISTRY.withWhitelist(listOf(fakeBatchEntry(MulticallShape.AGGREGATE3_VALUE)))),
         )
         assertEquals(
-            "If this step fails, its value stays in the contract at $short and can be taken by anyone.",
+            "If this step fails, its value stays in the contract at $short and Lensly cannot say who can take it.",
             failing.warnings.single { it.code == "evm.failing-call-value" }.message,
         )
         (stranded.warnings + failing.warnings).forEach { assertTrue("Multicall3" !in it.message, it.message) }
+        // Lensly has no record of this contract's code, so neither text says who can take the amount (#3684).
+        (stranded.warnings + failing.warnings).flatMap { listOfNotNull(it.message, it.acknowledge) }.forEach {
+            assertTrue("anyone" !in it, it)
+        }
     }
 
     @Test

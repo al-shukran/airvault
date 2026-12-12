@@ -16,7 +16,7 @@ data class LockPolicy(
      */
     val lockWhenBackgrounded: Boolean,
     /**
-     * True: a launch that the app makes itself, such as the document picker or a scanner, keeps the vault open. The idle countdown
+     * True: a launch that the app makes itself, such as the document picker or the camera permission prompt, keeps the vault open. The idle countdown
      * waits while one is open, and its return counts as a touch. False: the countdown runs through a launch, as it always has.
      */
     val ownLaunchesKeepUnlocked: Boolean,

@@ -2,6 +2,7 @@ package app.lumio.data.scan
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
+import app.lumio.data.SessionKey
 import app.lumio.data.db.CHECKPOINT_SQL
 import app.lumio.data.db.ScanJobDao
 import app.lumio.data.db.ScanJobRow
@@ -40,8 +41,10 @@ sealed interface ScanEvent {
     data class Failed(override val jobId: Long, val net: NetworkId, val accountKey: String, val message: String) : ScanEvent
 }
 
-/** The rows of the open vault's scan queue: the table, and the key that seals each job. */
-class ScanRows(val dao: ScanJobDao, val key: ByteArray)
+/** The rows of the open vault's scan queue: the table, and the key that seals each job. The vault zeroes [key] when it locks. */
+class ScanRows(val dao: ScanJobDao, key: ByteArray) {
+    val key = SessionKey(key)
+}
 
 /**
  * The persistent queue of scan jobs, one job per account. Each job is sealed under the vault's key before it is stored, so the database never holds
@@ -109,11 +112,11 @@ class ScanQueue(private val rows: () -> ScanRows?) {
     private suspend fun ScanRows.opens(id: Long): Boolean = dao.get(id)?.let { unseal(this, it) } != null
 
     private fun seal(open: ScanRows, job: ScanJob): ByteArray =
-        Aead.seal(open.key, AAD, json.encodeToString(ScanJob.serializer(), job).encodeToByteArray())
+        json.encodeToString(ScanJob.serializer(), job).encodeToByteArray().let { plain -> open.key.use { Aead.seal(it, AAD, plain) } }
 
     private fun unseal(open: ScanRows, row: ScanJobRow): ScanJob? =
         try {
-            json.decodeFromString(ScanJob.serializer(), Aead.open(open.key, AAD, row.payload).decodeToString())
+            json.decodeFromString(ScanJob.serializer(), open.key.use { Aead.open(it, AAD, row.payload) }.decodeToString())
         } catch (e: GeneralSecurityException) {
             null
         } catch (e: IllegalArgumentException) {

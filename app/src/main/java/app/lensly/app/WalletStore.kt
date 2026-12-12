@@ -1131,9 +1131,10 @@ class WalletStore(
     /**
      * Runs [use] with the key access of wallet [id] (spec 3.2). Each call derives the key it asks for from the wallet's seed. The seed is derived
      * here and zeroed before this returns, on every path, and so are the words and the passphrase. A Single Key wallet has no seed: its one key is the account of [EvmSigner.singleKeyPath],
-     * so [use] gets a [SingleKeyAccess] of that key, and the key is zeroed before this returns.
+     * so [use] gets a [SingleKeyAccess] of that key, and the key is zeroed before this returns. A wallet with no secret record is unreadable:
+     * [UnreadableWallet], whose message is never shown, so a sign refused for it shows the fixed text and not the wallet id (#3673).
      */
-    fun <T> withKeys(id: String, use: (KeyAccess) -> T): T = when (val secret = requireNotNull(secret(id)) { "No wallet $id." }) {
+    fun <T> withKeys(id: String, use: (KeyAccess) -> T): T = when (val secret = secret(id) ?: throw UnreadableWallet("No wallet $id.")) {
         is WalletSecret.Mnemonic -> try {
             val seed = seedOf(secret)
             try {

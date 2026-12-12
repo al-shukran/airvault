@@ -7,6 +7,7 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.KeyScopeViolation
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.airvault.core.signer.canonicalBytes
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.WalletApp
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
@@ -313,6 +314,9 @@ class SignFlow(
         } catch (e: KeyScopeViolation) {
             // The key scope refused the path before any key was derived. The refusal is recorded (spec 2.2 rule 6).
             return appRefusal(started, ready.walletId, ready.request, OUT_OF_SCOPE, ready)
+        } catch (e: UnreadableWallet) {
+            // Its message names the internal wallet id, so it is never shown or recorded: the wallet is unreadable (#3673).
+            return appRefusal(started, ready.walletId, ready.request, WALLET_UNREADABLE, ready)
         } catch (e: IllegalArgumentException) {
             return appRefusal(started, ready.walletId, ready.request, e.message ?: SIGN_REFUSED, ready)
         }

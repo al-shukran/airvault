@@ -81,6 +81,8 @@ object BitcoinRequestParser : RequestParser {
     /** The refusal of a PSBT whose inputs claim more accounts than one request may name. */
     const val TOO_MANY_ACCOUNTS = "The PSBT claims more than $MAX_ACCOUNTS Bitcoin accounts."
 
+    override val refusals: Set<String> get() = BitcoinRefusals.LIST
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType !in BtcPsbt.REQUEST_UR_TYPES) {
             return ParseOutcome.Refused(WRONG_UR_TYPE)

@@ -14,11 +14,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lensly.ui.components.BottomSlot
+import app.lensly.ui.components.KeyboardHost
+import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -29,7 +32,8 @@ import app.lumio.R
 import app.lumio.ui.firstrun.NewPasswordProblem
 import app.lumio.ui.firstrun.policyMessage
 import app.lumio.ui.kit.ClearAirEyeToggle
-import app.lumio.ui.kit.ClearAirField
+import app.lumio.ui.gate.EraseWarning
+import app.lumio.ui.kit.ClearAirKeyboardField
 import app.lumio.ui.kit.ClearAirPrimaryButton
 
 /** The words of the three-field password page: Change Password is the App Password's change, and Duress Password sets the second password. [warning] is a string resource shown under [intro]. */
@@ -60,9 +64,11 @@ data class PasswordFormCopy(
 }
 
 /**
- * Change Password, the App Password's change in Settings → Security: the current password, then the new one and its repeat. The capsule stays off
- * until all three fields are filled, and a hint under the fields says so. A problem shows on the field it belongs to, in the gate's words, and a
- * wrong current password never says how close a lockout is. [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
+ * Change Password, the App Password's change in Settings → Security: the current password, then the new one and its repeat. The three are typed on
+ * Lumio's own keyboard, as at the gate, never on the system keyboard (#3658): a tap on a field shows the keyboard for it, and Done moves to the next
+ * field, or submits from the last. The capsule stays off until all three fields are filled, and a hint under the fields says so. A problem shows on the
+ * field it belongs to, in the gate's words. Once the next wrong current password can erase the vault, the tries left show under the current password
+ * in the gate's words (#3657): [triesLeft] reads them when the page shows and after each check. [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
  * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used, and [onErased] leaves as every erase
  * does. [onBack] leaves the page, and Back and the lock icon do nothing while the check or the change runs. A rotation keeps the fields and
  * the running work, and the outcome is still shown or routed (#3602). [copy] turns the page into the Duress Password's set, which asks for the
@@ -78,6 +84,7 @@ fun ChangePasswordSettingsPage(
     onErased: () -> Unit,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    triesLeft: suspend () -> Int?,
     copy: PasswordFormCopy = PasswordFormCopy.Change,
 ) {
     val palette = LocalClearAirPalette.current
@@ -86,6 +93,11 @@ fun ChangePasswordSettingsPage(
         PasswordWork<PasswordChange, PasswordChange>(DebugDemoData.text("current"), DebugDemoData.text("new"), DebugDemoData.text("repeat"))
     }
     var shown by remember { mutableStateOf(false) }
+    // The field the keyboard types into, or null while the keyboard is hidden.
+    var typing by rememberSaveable { mutableStateOf<PasswordField?>(null) }
+    var tries by remember { mutableStateOf<Int?>(null) }
+    // Read when the page shows and each time a check ends, so the warning counts the wrong try just made.
+    LaunchedEffect(work.busy) { if (!work.busy) tries = triesLeft() }
     // What the last submit found and left on the page. Editing a field clears it, so an old problem does not stay on screen.
     val problem = work.problem
     val filled = work.current.isNotEmpty() && work.password.isNotEmpty() && work.repeat.isNotEmpty()
@@ -114,6 +126,7 @@ fun ChangePasswordSettingsPage(
     }
 
     fun submit() {
+        typing = null
         if (work.busy || !filled) return
         work.problem = null
         val current = work.current
@@ -122,71 +135,103 @@ fun ChangePasswordSettingsPage(
         work.start { onSubmit(current, password, repeat) }
     }
 
+    fun edit(change: (String) -> String) {
+        when (typing) {
+            PasswordField.Current -> work.current = change(work.current)
+            PasswordField.New -> work.password = change(work.password)
+            PasswordField.Repeat -> work.repeat = change(work.repeat)
+            null -> return
+        }
+        work.problem = null
+    }
+
     val reveal: @Composable () -> Unit = {
         ClearAirEyeToggle(shown = shown, onToggle = { shown = !shown })
     }
 
-    SettingsFrame(title = copy.title, offline = offline, onBack = back, onLock = lock) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
-            copy.intro?.let {
-                Text(text = it, style = ClearAirType.body, color = palette.ink2)
-                Spacer(Modifier.height(ClearAirSpacing.sm))
+    KeyboardHost(focused = typing != null, onUnfocus = { typing = null }) {
+        SettingsFrame(
+            title = copy.title,
+            offline = offline,
+            onBack = back,
+            onLock = lock,
+            footer = {
+                Column {
+                    BottomSlot(visible = typing != null) {
+                        SecureKeyboard(
+                            onKey = { c -> edit { it + c } },
+                            onBackspace = { edit { it.dropLast(1) } },
+                            onDone = {
+                                when (typing) {
+                                    PasswordField.Current -> typing = PasswordField.New
+                                    PasswordField.New -> typing = PasswordField.Repeat
+                                    else -> submit()
+                                }
+                            },
+                            enabled = !work.busy,
+                        )
+                    }
+                }
+            },
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
+                copy.intro?.let {
+                    Text(text = it, style = ClearAirType.body, color = palette.ink2)
+                    Spacer(Modifier.height(ClearAirSpacing.sm))
+                }
+                copy.warning?.let {
+                    Text(text = stringResource(it), style = ClearAirType.body, color = palette.ink2)
+                }
+                if (copy.intro != null || copy.warning != null) Spacer(Modifier.height(ClearAirSpacing.lg))
+                ClearAirKeyboardField(
+                    label = "Current Password",
+                    value = work.current,
+                    focused = typing == PasswordField.Current,
+                    onFocus = { typing = PasswordField.Current },
+                    masked = !shown,
+                    error = if (problem == PasswordChange.WrongCurrent) WRONG_CURRENT_PASSWORD else null,
+                    trailing = reveal,
+                )
+                tries?.let {
+                    Spacer(Modifier.height(ClearAirSpacing.xs))
+                    EraseWarning(it)
+                }
+                Spacer(Modifier.height(ClearAirSpacing.lg))
+                ClearAirKeyboardField(
+                    label = copy.newLabel,
+                    value = work.password,
+                    focused = typing == PasswordField.New,
+                    onFocus = { typing = PasswordField.New },
+                    placeholder = "At least $MIN_PASSWORD_LENGTH characters",
+                    masked = !shown,
+                    error = policyMessage(refused),
+                    trailing = reveal,
+                )
+                Spacer(Modifier.height(ClearAirSpacing.lg))
+                ClearAirKeyboardField(
+                    label = copy.repeatLabel,
+                    value = work.repeat,
+                    focused = typing == PasswordField.Repeat,
+                    onFocus = { typing = PasswordField.Repeat },
+                    masked = !shown,
+                    error = if (refused == NewPasswordProblem.Mismatch) "The passwords don't match" else null,
+                    trailing = reveal,
+                )
+                Spacer(Modifier.height(ClearAirSpacing.lg))
+                if (!filled) {
+                    Text(text = "Fill in all three fields to continue", style = ClearAirType.body, color = palette.ink2)
+                    Spacer(Modifier.height(ClearAirSpacing.xs))
+                }
+                ClearAirPrimaryButton(
+                    text = copy.button,
+                    onClick = { submit() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = filled && !work.busy,
+                )
             }
-            copy.warning?.let {
-                Text(text = stringResource(it), style = ClearAirType.body, color = palette.ink2)
-            }
-            if (copy.intro != null || copy.warning != null) Spacer(Modifier.height(ClearAirSpacing.lg))
-            ClearAirField(
-                label = "Current Password",
-                value = work.current,
-                onValueChange = {
-                    work.current = it
-                    work.problem = null
-                },
-                keyboard = KeyboardType.Password,
-                masked = !shown,
-                error = if (problem == PasswordChange.WrongCurrent) WRONG_CURRENT_PASSWORD else null,
-                trailing = reveal,
-            )
-            Spacer(Modifier.height(ClearAirSpacing.lg))
-            ClearAirField(
-                label = copy.newLabel,
-                value = work.password,
-                onValueChange = {
-                    work.password = it
-                    work.problem = null
-                },
-                placeholder = "At least $MIN_PASSWORD_LENGTH characters",
-                keyboard = KeyboardType.Password,
-                masked = !shown,
-                error = policyMessage(refused),
-                trailing = reveal,
-            )
-            Spacer(Modifier.height(ClearAirSpacing.lg))
-            ClearAirField(
-                label = copy.repeatLabel,
-                value = work.repeat,
-                onValueChange = {
-                    work.repeat = it
-                    work.problem = null
-                },
-                keyboard = KeyboardType.Password,
-                masked = !shown,
-                onSubmit = { submit() },
-                error = if (refused == NewPasswordProblem.Mismatch) "The passwords don't match" else null,
-                trailing = reveal,
-            )
-            Spacer(Modifier.height(ClearAirSpacing.lg))
-            if (!filled) {
-                Text(text = "Fill in all three fields to continue", style = ClearAirType.body, color = palette.ink2)
-                Spacer(Modifier.height(ClearAirSpacing.xs))
-            }
-            ClearAirPrimaryButton(
-                text = copy.button,
-                onClick = { submit() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = filled && !work.busy,
-            )
         }
     }
 }
+
+/** The three fields of the page, for the keyboard to type into. */
+private enum class PasswordField { Current, New, Repeat }

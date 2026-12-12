@@ -24,8 +24,8 @@ enum class AutoLock(val label: String, val idleMinutes: Int, val lockWhenLeaving
 /** The lock choice of Settings → Security. It is [AutoLock.AFTER_THIRTY_MINUTES], the default of Lumio 1.0.0, until the owner picks another. */
 data class LockSettings(val autoLock: AutoLock = AutoLock.AFTER_THIRTY_MINUTES) {
     /**
-     * The cover's policy for this choice. The launches that Lumio makes itself, such as the document picker and the scanners, never
-     * lock: they keep the vault open, and their return counts as a touch.
+     * The cover's policy for this choice. The launches that Lumio makes itself, such as the document picker and the camera permission
+     * prompt, never lock: they keep the vault open, and their return counts as a touch. A scanner screen is not a launch: the chosen time runs on it.
      */
     val policy: LockPolicy
         get() = LockPolicy(

@@ -1,7 +1,10 @@
 package app.lumio
 
 import androidx.activity.ComponentActivity
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -19,6 +22,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
+import app.lensly.ui.camera.FrameSource
+import app.lensly.ui.camera.FrameSourceHandle
 import app.lensly.core.vault.Vault
 import app.lensly.ui.navigation.InactivityLock
 import app.lensly.ui.navigation.LenslyRoute
@@ -28,18 +33,20 @@ import app.lensly.ui.navigation.ReturnToCameraWhenBackgrounded
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
+import app.lumio.ui.scan.rememberCameraAccess
 import kotlin.test.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
  * The automatic locks of Lumio's cover, with the policy the owner can set. The test clock drives the idle countdown, and synthetic
  * touches restart it. Each case builds the same navigation host as the cover, with the policy under test. Lumio's launches of its own
- * (the export picker, the scanners) are the [PickerStop] calls that the app makes around them.
+ * (the export picker, the camera permission prompt) are the [PickerStop] calls that the app makes around them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = SCREENSHOT_QUALIFIERS)
@@ -63,7 +70,7 @@ class CoverLockTest {
     private val defaults: LockPolicy = LockPolicy(idleTimeoutMs = 30 * MINUTE, lockWhenBackgrounded = false, ownLaunchesKeepUnlocked = true)
     private val immediately: LockPolicy = LockSettings(AutoLock.IMMEDIATELY).policy
 
-    private fun showHiddenArea(policy: LockPolicy) {
+    private fun showHiddenArea(policy: LockPolicy, hidden: @Composable () -> Unit = {}) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             val context = LocalContext.current
@@ -76,7 +83,7 @@ class CoverLockTest {
             Box(modifier = Modifier.fillMaxSize().then(touchModifier).testTag(ROOT)) {
                 NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                     composable(LenslyRoute.CAMERA) {}
-                    composable(LenslyRoute.HIDDEN) {}
+                    composable(LenslyRoute.HIDDEN) { hidden() }
                 }
             }
         }
@@ -263,17 +270,36 @@ class CoverLockTest {
         assertEquals(1L, gate.unlockEpoch())
     }
 
+    /** #3656: a scanner screen is a Lumio screen, so the chosen Auto-Lock time runs on it. The test's frames need no camera and no prompt. */
     @Test
-    fun scannerHoldWaitsTheIdleLockLikeAPicker() {
-        showHiddenArea(defaults)
-        onUi { PickerStop.hold() }
-        compose.mainClock.advanceTimeBy(40 * MINUTE)
-        assertEquals(LenslyRoute.HIDDEN, route(), "a scanner on screen keeps the vault open")
-        onUi { PickerStop.release(compose.mainClock.currentTime) }
+    fun defaults_aScannerOnScreenLocksAfterTheChosenTime() {
+        showHiddenArea(defaults) { rememberCameraAccess(FrameSource { FrameSourceHandle {} }) }
         compose.mainClock.advanceTimeBy(29 * MINUTE)
         assertEquals(LenslyRoute.HIDDEN, route())
         compose.mainClock.advanceTimeBy(2 * MINUTE)
-        assertEquals(LenslyRoute.CAMERA, route())
+        assertEquals(LenslyRoute.CAMERA, route(), "a scanner left on screen locks after the chosen time")
+        assertEquals(1L, gate.unlockEpoch())
+    }
+
+    /** #3656: the camera permission prompt is an outside launch. It holds the idle lock until it is answered, and its answer ends the hold. */
+    @Test
+    fun defaults_theCameraPromptHoldsTheIdleLockUntilItIsAnswered() {
+        showHiddenArea(defaults) { rememberCameraAccess() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        val asked = shadowOf(compose.activity).lastRequestedPermission
+        assertEquals(listOf(Manifest.permission.CAMERA), asked?.requestedPermissions?.toList(), "the scanner asks for the camera")
+        compose.mainClock.advanceTimeBy(40 * MINUTE)
+        assertEquals(LenslyRoute.HIDDEN, route(), "the idle lock waits while the prompt is open")
+
+        onUi {
+            @Suppress("DEPRECATION")
+            compose.activity.onRequestPermissionsResult(asked!!.requestCode, arrayOf(Manifest.permission.CAMERA), intArrayOf(PackageManager.PERMISSION_DENIED))
+        }
+        assertEquals(0, PickerStop.openCount, "the answer ends the hold")
+        // The answer is stamped on the system clock, which this test's clock does not drive, so only the end of the wait is checked here.
+        compose.mainClock.advanceTimeBy(31 * MINUTE)
+        assertEquals(LenslyRoute.CAMERA, route(), "once answered, the scanner locks like any screen")
     }
 
     @Test

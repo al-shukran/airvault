@@ -529,7 +529,7 @@ class EvmReviewBuilder(
             // A `multicall` passes value to its calls only if its contract chooses to, so unless it is known to delegate the split is unknown.
             if (!shape.hasTarget && !delegates && value.signum() > 0) throw Refusal(UNATTRIBUTED_VALUE_REFUSAL)
             if (shape.hasTarget && !shape.hasValue && value.signum() > 0) {
-                warnings += Warning(Danger.DANGER, CODE_STRANDED_VALUE, strandedValueWarning(to), FieldPath("$parent.function"), ACK_STRANDED_VALUE)
+                warnings += Warning(Danger.DANGER, CODE_STRANDED_VALUE, strandedValueWarning(to), FieldPath("$parent.function"), strandedValueAck(to))
             }
             val reads = multicall.calls.mapIndexed { index, inner ->
                 // A Multicall3 call sends its own value, or none. A call of a multicall that delegates sees the value
@@ -1310,18 +1310,25 @@ internal const val ACK_UNKNOWN_CALL = "I understand Lensly cannot say what this 
 
 /** The warning on a batch at [batch] that gets native currency but sends none of it to its calls. */
 internal fun strandedValueWarning(batch: String): String =
-    "This batch sends native currency, but its calls receive none of it. The amount stays in the ${batchContract(batch)} and you cannot get it back."
+    "This batch sends native currency, but its calls receive none of it. The amount stays in the ${batchContract(batch)} and ${whoCanTake(batch)}."
 
 /** The CAUTION on a call of a batch at [batch] that may fail and carries native currency. */
 internal fun failingCallValueWarning(batch: String): String =
-    "If this step fails, its value stays in the ${batchContract(batch)} and can be taken by anyone."
+    "If this step fails, its value stays in the ${batchContract(batch)} and ${whoCanTake(batch)}."
+
+/**
+ * Who can take an amount left in [batch]. Multicall3 adds the call values of `aggregate3Value` unchecked, so anyone can take it (#3649). Lensly
+ * has no record of the code of any other batch contract, so for one it says it cannot tell.
+ */
+private fun whoCanTake(batch: String): String =
+    if (batch.equals(MULTICALL3_ADDRESS, ignoreCase = true)) "can be taken by anyone" else "Lensly cannot say who can take it"
 
 /** "Multicall3 contract" for the real one, and "contract at <short address>" for any other batch contract. */
 private fun batchContract(batch: String): String =
     if (batch.equals(MULTICALL3_ADDRESS, ignoreCase = true)) "Multicall3 contract" else "contract at ${batchName(batch)}"
 
-/** The check the owner ticks for a batch that strands the amount it sends, by name. */
-internal const val ACK_STRANDED_VALUE = "I understand this amount stays in the contract and is lost to me."
+/** The check the owner ticks for a batch at [batch] that strands the amount it sends, by name. */
+internal fun strandedValueAck(batch: String): String = "I understand this amount stays in the contract and ${whoCanTake(batch)}."
 
 /** The check the owner ticks for a request that the denylist warns about, by name. */
 internal const val ACK_DENYLIST = "I understand this request matches a known-dangerous request."

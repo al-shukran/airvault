@@ -42,7 +42,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * What Lumio keeps for one open vault: the cache, the scan job rows, the last known balances and the provider settings. Every key in it comes
- * from [session], so when the vault locks, [app.lensly.app.VaultGate] drops this object and nothing it holds can be read.
+ * from [session], so when the vault locks, [app.lensly.app.VaultGate] drops this object and nothing it holds can be read. [wipe] zeroes the keys
+ * derived from [session] (#3660), as closing the session zeroes the Vault Key.
  */
 class LumioVault(
     val session: VaultSession,
@@ -51,17 +52,23 @@ class LumioVault(
     arrivalNotice: ArrivalNotice = NoArrivalNotice,
     foreground: () -> Boolean = { true },
 ) : SessionAttachment {
+    /** The keys of [cache], derived from [session]. [wipe] zeroes them. */
+    private val cacheKeys = CacheKeys.from(session)
+
+    /** The keys of [txs], [attempts] and the comment export, derived from [session]. [wipe] zeroes them. */
+    internal val txKeys = TxKeys.from(session)
+
     /** The cache of chain data. Its entries are sealed under keys derived from [session]. */
-    val cache: Cache = Cache(database.kv(), CacheKeys.from(session), clock)
+    val cache: Cache = Cache(database.kv(), cacheKeys, clock)
 
     /** The rows of the scan queue, sealed under a key derived from [session]. */
     val scanRows: ScanRows = ScanRows(database.scanJobs(), session.deriveKey(SCAN_JOB_PURPOSE))
 
     /** The transaction history of this vault: its rows, their search index and the comments, under keys derived from [session]. */
-    val txs: TxStore = TxStore(database.txs(), TxKeys.from(session))
+    val txs: TxStore = TxStore(database.txs(), txKeys)
 
     /** The broadcast attempts of each send, sealed under keys derived from [session]. */
-    val attempts: TxAttemptStore = TxAttemptStore(database.attempts(), TxKeys.from(session))
+    val attempts: TxAttemptStore = TxAttemptStore(database.attempts(), txKeys)
 
     /** The address readings that this session's scans, transaction feed and sends have taken. Memory only, and it goes with the vault. */
     val addressStats = AddressStatsCache()
@@ -150,8 +157,8 @@ class LumioVault(
     internal var keptCoinActivity: Pair<CoinActivityKey, ActivityPage>? = null
 
     /**
-     * The scope of the work that reads or writes through this vault: scan passes, the first sync, the coin activity preload and the arrival watches. Such work copies keys
-     * from [session], and closing the session zeroes only the Vault Key, so [wipe] cancels this scope: a locked vault holds nothing that is still running.
+     * The scope of the work that reads or writes through this vault: scan passes, the first sync, the coin activity preload and the arrival watches. Such work uses keys
+     * derived from [session], and closing the session zeroes only the Vault Key, so [wipe] cancels this scope and zeroes those keys: a locked vault holds nothing that is still running.
      *
      * A lock does not wait for this work. Work that was blocked outside a suspension point when the scope was cancelled can reach [session] after it closed, and
      * then fails with [VaultSessionClosed]: once the scope is cancelled, that failure ends the work quietly, as a cancellation. Every other failure, and a
@@ -179,17 +186,26 @@ class LumioVault(
     /** The pending EVM rows that a history refresh found dropped once ([app.lumio.data.tx.TxHistory]); a second refresh that finds one so removes it. */
     internal val evmDropNoticed: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
-    /** Cancels [scans] and drops what this vault keeps. [app.lensly.app.VaultHolder] calls it while [session] is still open, then closes the session. */
+    /**
+     * Cancels [scans], drops what this vault keeps and zeroes the keys derived from [session], even when a drop fails. A use of a key after this
+     * throws [VaultSessionClosed]. [app.lensly.app.VaultHolder] calls it while [session] is still open, then closes the session.
+     */
     override fun wipe() {
-        scans.cancel()
-        arrivals.clear()
-        revokes.clear()
-        keptCoinActivity = null
-        wallets?.close()
-        wallets = null
-        portfolio?.close()
-        portfolio = null
-        PairedWallets.forget(session)
+        try {
+            scans.cancel()
+            arrivals.clear()
+            revokes.clear()
+            keptCoinActivity = null
+            wallets?.close()
+            wallets = null
+            portfolio?.close()
+            portfolio = null
+            PairedWallets.forget(session)
+        } finally {
+            cacheKeys.wipe()
+            txKeys.wipe()
+            scanRows.key.wipe()
+        }
     }
 
     /** The facts the Settings list shows, read when the vault opens and again when the list is shown. */
