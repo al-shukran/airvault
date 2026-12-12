@@ -447,26 +447,22 @@ class VaultPromotionTest {
         assertFalse(Files.readAllBytes(oldBlocks).contentEquals(old), "the old sealed key stays in its blocks")
     }
 
-    /** #3669: the record files that the promotion retires are overwritten in place before they are deleted. */
+    /** #3669: the record files that removing the Duress Password retires are overwritten in place before they are deleted. */
     @Test
-    fun theCleanupOverwritesTheRetiredRecordFilesInPlaceBeforeItDeletesThem() {
+    fun removingTheDuressPasswordOverwritesTheRetiredRecordFilesInPlace() {
         create(P1)
         val real = unlocked(P1)
-        real.putVaultRecord("settings", byteArrayOf(1, 2, 3))
         setDuress(real, P2).key.fill(0)
-        real.close()
-        vault.skipCleanupForTesting = true
-        unlocked(P2).close()
         val links = tmp.newFolder("links")
         val before = layout.vaultRecords.listFiles().orEmpty().filter { it.isFile }.associate { file ->
             file.name to (File(links, file.name).toPath().also { Files.createLink(it, file.toPath()) } to file.readBytes())
         }
 
-        vault.skipCleanupForTesting = false
-        unlocked(P2).also { awaitCleanup() }.close()
+        runBlocking { vault.removeDuress(real) }
+        real.close()
 
         val retired = before.filterKeys { !File(layout.vaultRecords, it).exists() }
-        assertTrue(retired.isNotEmpty(), "the cleanup retired no record file")
+        assertTrue(retired.isNotEmpty(), "no record file was retired")
         retired.forEach { (name, old) -> assertFalse(Files.readAllBytes(old.first).contentEquals(old.second), "$name stays in its blocks") }
     }
 
