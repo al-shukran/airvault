@@ -5,7 +5,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
@@ -23,6 +25,7 @@ import app.lumio.nameWithEnds
 import app.lumio.ui.kit.spokenMintName
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +137,12 @@ class SendReviewFontsTest {
         assertEquals(groups, layout.layoutInput.text.text)
         assertFalse(layout.hasVisualOverflow, "The From row's address is cut: ${layout.lineCount} lines in ${layout.size}.")
         assertEquals(groups.length, layout.getLineEnd(layout.lineCount - 1), "The From row's address does not end on its last line.")
+        // Scrolled to, the whole address is inside the page's scrolling area, above the actions.
+        node.performScrollTo()
+        compose.waitForIdle()
+        val shown = node.fetchSemanticsNode().boundsInRoot
+        val page = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue(shown.top >= page.top && shown.bottom <= page.bottom, "The From row's address ${shown} is cut by the page ${page}.")
     }
 
     @Composable
