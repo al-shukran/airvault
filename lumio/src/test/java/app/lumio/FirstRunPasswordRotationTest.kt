@@ -29,6 +29,7 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.ui.firstrun.FirstRunPasswordCopy
 import app.lumio.ui.firstrun.FirstRunStep
 import app.lumio.ui.kit.lumioComposable
+import app.lumio.ui.kit.text
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -122,12 +123,12 @@ class FirstRunPasswordRotationTest {
         compose.typeInField(0, DURESS)
         compose.typeInField(1, DURESS)
         settle()
-        assertEquals(listOf(DURESS, DURESS), listOf(work.password, work.repeat))
+        assertEquals(listOf(DURESS, DURESS), listOf(work.password, work.repeat).map { it.text() })
         compose.onNode(hasText(FirstRunPasswordCopy.Duress.button) and hasClickAction()).performClick()
 
         awaitUntil { route() == FirstRunStep.DeviceProtection.route && work.password.isEmpty() && work.repeat.isEmpty() }
         assertEquals(FirstRunStep.DeviceProtection.route, route())
-        assertEquals(listOf("", ""), listOf(work.password, work.repeat), "the set Duress Password is not kept once the step is done")
+        assertEquals(listOf("", ""), listOf(work.password, work.repeat).map { it.text() }, "the set Duress Password is not kept once the step is done")
     }
 
     /** The [PasswordWork] of [step]'s back stack entry, the one the step made. */

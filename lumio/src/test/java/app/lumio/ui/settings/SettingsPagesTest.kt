@@ -170,7 +170,7 @@ class SettingsPagesTest {
                 ChangePasswordSettingsPage(
                     offline = null,
                     onSubmit = { current, password, repeat ->
-                        tried = Triple(current, password, repeat)
+                        tried = Triple(current.concatToString(), password.concatToString(), repeat.concatToString())
                         PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio)
                     },
                     onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
@@ -497,7 +497,7 @@ class SettingsPagesTest {
                 ChangePasswordSettingsPage(
                     offline = null,
                     onSubmit = { current, _, _ ->
-                        tried = current
+                        tried = current.concatToString()
                         PasswordChange.WrongCurrent
                     },
                     onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },

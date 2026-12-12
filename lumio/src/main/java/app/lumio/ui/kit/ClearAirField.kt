@@ -199,12 +199,13 @@ const val KEYBOARD_FIELD_TAG = "keyboard-field"
  * A password field typed on Lumio's own keyboard, as at the gate, so the password never reaches the system keyboard (#3658). It has the outline,
  * label, error and [trailing] action of [ClearAirField], but it holds no text input, so no input method is started for it. A tap calls [onFocus],
  * and the page sends the keys of its [app.lensly.ui.components.SecureKeyboard] to the field that is [focused]. [masked] shows [value] as dots, and a
- * screen reader hears only its length, as at the gate.
+ * screen reader hears only its length, as at the gate. Only a field the owner chose to show draws its characters, through a String made for the
+ * frame, since Compose draws text only from Strings; a masked field reads only the length.
  */
 @Composable
 fun ClearAirKeyboardField(
     label: String,
-    value: String,
+    value: TypedPassword,
     focused: Boolean,
     onFocus: () -> Unit,
     modifier: Modifier = Modifier,
@@ -230,7 +231,7 @@ fun ClearAirKeyboardField(
             text = when {
                 empty -> placeholder
                 masked -> MASK_DOT.toString().repeat(value.length)
-                else -> value
+                else -> value.read { it.concatToString() }
             },
             modifier = Modifier
                 .weight(1f)

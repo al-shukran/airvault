@@ -28,12 +28,12 @@ import kotlinx.coroutines.withContext
  * and gives [PasswordChange.Erased]. The checklist tick is
  * written after the set returned Enabled, never before (see [tickDuress]); a tick that cannot be written then answers Unavailable or Locked, and the
  * row reads Not Set. NonCancellable from the session on, so a set that has started runs to its outcome. Setting it again replaces the Duress
- * Password and its decoy.
+ * Password and its decoy. The vault zeroes [current] and [password] once it has read them; the caller zeroes its arrays when this returns.
  */
-suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: String, repeat: String): PasswordChange {
+suspend fun setLumioDuressPassword(gate: VaultGate, current: CharArray?, password: CharArray, repeat: CharArray): PasswordChange {
     newPasswordProblem(password, repeat)?.let { return PasswordChange.NewPassword(it) }
     if (current != null) {
-        when (checkAppPassword(gate, current.toCharArray())) {
+        when (checkAppPassword(gate, current)) {
             PasswordCheck.Accepted -> Unit
             PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
             PasswordCheck.Unavailable -> return PasswordChange.Unavailable
@@ -43,7 +43,7 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: 
     return withContext(NonCancellable) {
         val session = gate.openSession() ?: return@withContext PasswordChange.Locked
         try {
-            when (val result = gate.setDuress(session, password.toCharArray(), ::populateDecoy, ::fillDecoyRecords)) {
+            when (val result = gate.setDuress(session, password, ::populateDecoy, ::fillDecoyRecords)) {
                 DuressResult.Enabled -> tickDuress(session)
                 is DuressResult.PolicyRejected -> PasswordChange.NewPassword(
                     if (result.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,

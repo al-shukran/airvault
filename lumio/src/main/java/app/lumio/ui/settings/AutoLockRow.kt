@@ -30,6 +30,7 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.TypedPassword
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -104,18 +105,19 @@ internal fun AutoLockPasswordDialog(
     onErased: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
+    // A zeroable buffer, never a String (#3720).
+    val password = remember { TypedPassword() }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var tries by remember { mutableStateOf<Int?>(null) }
-    DisposableEffect(Unit) { onDispose { password = "" } }
+    DisposableEffect(Unit) { onDispose { password.clear() } }
     // Read when the dialog opens and each time a check ends, so the warning counts the wrong try just made.
     LaunchedEffect(busy) { if (!busy) tries = triesLeft() }
 
     fun submit() {
         if (busy || password.isEmpty()) return
         val entered = password.toCharArray()
-        password = ""
+        password.clear()
         error = null
         busy = true
         scope.launch {
@@ -144,11 +146,11 @@ internal fun AutoLockPasswordDialog(
         // The dialog is a window of its own, so its keyboard sits in the card, under the actions, and shows while the dialog is open.
         SecureKeyboard(
             onKey = { c ->
-                password += c
+                password.type(c)
                 error = null
             },
             onBackspace = {
-                password = password.dropLast(1)
+                password.backspace()
                 error = null
             },
             onDone = { submit() },

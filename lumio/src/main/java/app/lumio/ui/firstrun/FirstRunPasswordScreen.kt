@@ -42,46 +42,30 @@ import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirLineBox
 import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.kit.ClearAirPrimaryButton
+import app.lumio.ui.kit.TypedPassword
 
 /** The first problem with a new App Password or Duress Password. [SameAsLumio] is only a Duress Password that opens the real vault. Null means the password is acceptable and the repeat matches it. */
 enum class NewPasswordProblem { TooShort, TooWeak, Mismatch, SameAsLumio }
 
-/** The first problem with [password] and its [repeat], or null when both are acceptable. The policy is checked first, as the gate does. */
-fun newPasswordProblem(password: String, repeat: String): NewPasswordProblem? =
-    when (val policy = policyOf(password)) {
+/**
+ * The first problem with [password] and its [repeat], or null when both are acceptable. The policy is checked first, as the gate does. Both arrays
+ * are left as they were.
+ */
+fun newPasswordProblem(password: CharArray, repeat: CharArray): NewPasswordProblem? =
+    when (val policy = PasswordPolicy.check(password)) {
         is PolicyResult.Refused ->
             if (policy.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak
-        PolicyResult.Accepted -> if (sameText(password, repeat)) null else NewPasswordProblem.Mismatch
+        PolicyResult.Accepted -> if (PasswordForm.sameText(password, repeat)) null else NewPasswordProblem.Mismatch
     }
 
 /** How many of the four strength steps [password] fills: none when empty, all four once the policy accepts it, and one before that. */
-fun strengthSegments(password: String): Int = when {
+fun strengthSegments(password: CharArray): Int = when {
     password.isEmpty() -> 0
-    policyOf(password) == PolicyResult.Accepted -> STRENGTH_STEPS
+    PasswordPolicy.check(password) == PolicyResult.Accepted -> STRENGTH_STEPS
     else -> 1
 }
 
 private const val STRENGTH_STEPS = 4
-
-private fun sameText(first: String, second: String): Boolean {
-    val a = first.toCharArray()
-    val b = second.toCharArray()
-    return try {
-        PasswordForm.sameText(a, b)
-    } finally {
-        a.fill('\u0000')
-        b.fill('\u0000')
-    }
-}
-
-private fun policyOf(password: String): PolicyResult {
-    val chars = password.toCharArray()
-    return try {
-        PasswordPolicy.check(chars)
-    } finally {
-        chars.fill('\u0000')
-    }
-}
 
 /** The words and step of a first-run password page: I7 makes the App Password, and the duress page makes the Duress Password in the same layout. */
 internal data class FirstRunPasswordCopy(
@@ -125,18 +109,18 @@ internal data class FirstRunPasswordCopy(
 /**
  * Steps I7 and I8's password: a password and its repeat, typed on Lumio's own keyboard as at the gate, never on the system keyboard (#3658). A tap
  * on a field shows the keyboard over the footer for it, and Done moves to the repeat, or runs [onNext] from the repeat. The strength line and the
- * hint sit under the first field, and a mismatch shows under the second. [onPassword] and [onRepeat] apply a key's change to the value they hold. Next stays tappable, and [onNext] decides what the problem is. [copy] says
+ * hint sit under the first field, and a mismatch shows under the second. A key edits [password] or [repeat], zeroable buffers the caller holds (#3720),
+ * and then calls [onEdit]. Next stays tappable, and [onNext] decides what the problem is. [copy] says
  * whether it is the App Password or the Duress Password.
  */
 @Composable
 internal fun FirstRunPasswordScreen(
-    password: String,
-    repeat: String,
+    password: TypedPassword,
+    repeat: TypedPassword,
     shown: Boolean,
     problem: NewPasswordProblem?,
     busy: Boolean,
-    onPassword: ((String) -> String) -> Unit,
-    onRepeat: ((String) -> String) -> Unit,
+    onEdit: () -> Unit,
     onToggleShown: () -> Unit,
     onNext: () -> Unit,
     copy: FirstRunPasswordCopy = FirstRunPasswordCopy.Create,
@@ -144,12 +128,15 @@ internal fun FirstRunPasswordScreen(
     val palette = LocalClearAirPalette.current
     // The field the keyboard types into: true for the repeat, false for the password, null while the keyboard is hidden.
     var typingRepeat by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    // A key's change is applied to the value the caller holds, not to the one of the last composition, so two keys in one frame both count.
-    val type: ((String) -> String) -> Unit = { change ->
+    // A key edits the buffer the caller holds, so two keys in one frame both count.
+    val edit: (TypedPassword.() -> Unit) -> Unit = { change ->
         when (typingRepeat) {
-            false -> onPassword(change)
-            true -> onRepeat(change)
-            null -> Unit
+            false -> password
+            true -> repeat
+            null -> null
+        }?.let {
+            it.change()
+            onEdit()
         }
     }
     KeyboardHost(focused = typingRepeat != null, onUnfocus = { typingRepeat = null }) {
@@ -161,8 +148,8 @@ internal fun FirstRunPasswordScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     BottomSlot(visible = typingRepeat != null) {
                         SecureKeyboard(
-                            onKey = { c -> type { it + c } },
-                            onBackspace = { type { it.dropLast(1) } },
+                            onKey = { c -> edit { type(c) } },
+                            onBackspace = { edit { backspace() } },
                             onDone = {
                                 if (typingRepeat == false) {
                                     typingRepeat = true
@@ -208,7 +195,7 @@ internal fun FirstRunPasswordScreen(
                 trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
             )
             Spacer(Modifier.height(8.4.dp))
-            StrengthLine(segments = strengthSegments(password))
+            StrengthLine(segments = password.read(::strengthSegments))
             Spacer(Modifier.height(9.8.dp))
             ClearAirKeyboardField(
                 label = copy.repeatLabel,
