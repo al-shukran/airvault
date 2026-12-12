@@ -52,6 +52,8 @@ import javax.crypto.spec.PSource
  *   the folder's key file (see [WalletFolder]). Deleting the key makes that folder's key file unreadable, even with the Vault Key.
  * - `k5`: AES-256-GCM. It wraps the private photo key of photos taken before the first setup
  *   (see [PendingPhotoKey]). The vault takes that key over when it is created, and the key is deleted with it.
+ * - `k12`: HMAC-SHA256, TEE-backed and not StrongBox, with no user auth. It tags the photo key files, so the cover, which has no
+ *   session, seals only to a key file the app wrote (see [PhotoKeyFile]). A wipe deletes it with the photo folder.
  * - `k11`: RSA-2048 key pair. It seals the Vault Key for Lumio's biometric unlock (see [BiometricUnlock]). Sealing uses the public
  *   half in software, so it needs no prompt. Unsealing uses the private half, and each use needs a strong biometric. A new
  *   enrollment invalidates the key.
@@ -85,6 +87,7 @@ object VaultKeystore {
     private const val PENDING_PHOTO_ALIAS = "k5"
     private const val PROBE_ALIAS = "k4"
     private const val BIOMETRIC_KEY_ALIAS = "k11"
+    private const val PHOTO_KEY_FILE_TAG_ALIAS = "k12"
 
     /** The biometric unlock key of Lumio 1.1.0. Read only: see [releasedBiometricCipher]. */
     private const val RELEASED_BIOMETRIC_KEY_ALIAS = "k6"
@@ -136,6 +139,15 @@ object VaultKeystore {
 
     /** Deletes the key that wraps the private photo key of photos taken before the first setup, if the Keystore holds one. */
     fun deletePendingPhotoKey() = delete(PENDING_PHOTO_ALIAS)
+
+    /**
+     * Creates the key that tags the photo key files, replacing any key there. It is TEE-backed and not StrongBox, because the cover checks
+     * two tags for each shot, and StrongBox is slow.
+     */
+    fun createPhotoKeyFileTagKey(): SecretKey = createHmacKey(PHOTO_KEY_FILE_TAG_ALIAS, "photo key file tag key", tryStrongBox = false)
+
+    /** The key that tags the photo key files, or null once it has been deleted. */
+    fun photoKeyFileTagKey(): SecretKey? = get(PHOTO_KEY_FILE_TAG_ALIAS)
 
     /** The existing hardware wrapping key. Throws [VaultKeyInvalidatedException] if it has been removed, which no vault survives. */
     fun hardwareKey(): SecretKey =
@@ -378,12 +390,13 @@ object VaultKeystore {
     }
 
     /**
-     * True for every alias the vault uses: the hardware key, the slot key, the probe, the pending photo key, the biometric key in both forms, and
-     * every other folder or MAC key.
+     * True for every alias the vault uses: the hardware key, the slot key, the probe, the pending photo key, the photo key file tag key, the
+     * biometric key in both forms, and every other folder or MAC key.
      */
     internal fun isVaultAlias(alias: String): Boolean =
         alias == HARDWARE_KEY_ALIAS || alias == SLOT_KEY_ALIAS || alias == HEADER_KEY_ALIAS || alias == PROBE_ALIAS ||
             alias == PENDING_PHOTO_ALIAS || alias == BIOMETRIC_KEY_ALIAS || alias == RELEASED_BIOMETRIC_KEY_ALIAS ||
+            alias == PHOTO_KEY_FILE_TAG_ALIAS ||
             alias.startsWith(FAILURE_MAC_PREFIX) ||
             alias.startsWith(FOLDER_KEY_PREFIX)
 
@@ -445,13 +458,13 @@ object VaultKeystore {
     }
 
     /**
-     * Creates an HMAC key under [alias], replacing any key there. It is StrongBox when the device has one, and the TEE otherwise. A key
-     * that is not hardware-backed is refused in a release build, and [what] names it in that error.
+     * Creates an HMAC key under [alias], replacing any key there. It is StrongBox when the device has one and [tryStrongBox], and the TEE
+     * otherwise. A key that is not hardware-backed is refused in a release build, and [what] names it in that error.
      */
-    private fun createHmacKey(alias: String, what: String): SecretKey {
+    private fun createHmacKey(alias: String, what: String, tryStrongBox: Boolean = true): SecretKey {
         delete(alias)
         val key = try {
-            generateHmac(alias, strongBox = true)
+            generateHmac(alias, strongBox = tryStrongBox)
         } catch (e: StrongBoxUnavailableException) {
             generateHmac(alias, strongBox = false)
         } catch (e: ProviderException) {

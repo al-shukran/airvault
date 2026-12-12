@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -493,5 +494,66 @@ class ApprovalScanTest {
             scan(chain),
         )
         assertEquals(9_937L..20_000L, chain.permit2Windows.last())
+    }
+
+    @Test
+    fun aHeadAtTheLargestBlockNumberEndsTheCheckAsIncompleteBeforeAnyEventReadWhenEveryWindowIsRefused() {
+        val chain = FakeChain(head = Long.MAX_VALUE)
+        chain.failWindow = { true }
+
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(3_000) { ApprovalScan(chain, cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+        assertTrue(chain.windows.isEmpty())
+        assertTrue(chain.indexerReads.isEmpty())
+    }
+
+    @Test
+    fun aHeadAtTheLargestBlockNumberEndsTheCheckAsIncompleteBeforeAnyEventReadWhenEveryWindowIsAnswered() {
+        val chain = FakeChain(head = Long.MAX_VALUE)
+
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(3_000) { ApprovalScan(chain, cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+        assertTrue(chain.windows.isEmpty())
+        assertTrue(chain.indexerReads.isEmpty())
+    }
+
+    /** A head of 2^40 whose endpoint refuses every event window longer than one block and answers each one-block window with no event (#3735). */
+    private class OneBlockEndpoint(val clock: FakeClock = FakeClock(), private val stepMs: Long = 0L) : ApprovalReads {
+        var reads = 0
+        override suspend fun head(chain: EvmChain): Long = 1L shl 40
+
+        override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> = oneBlock(fromBlock, toBlock)
+
+        override suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> = oneBlock(fromBlock, toBlock)
+
+        private suspend fun oneBlock(fromBlock: Long, toBlock: Long): List<ApprovalLog> {
+            // A real read suspends, so the timeout of the test can end a scan that reads on.
+            yield()
+            reads++
+            clock.now += stepMs
+            if (fromBlock != toBlock) throw ProviderError.Transient()
+            return emptyList()
+        }
+
+        override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog> = emptyList()
+
+        // No row is read: the events name no candidate and the indexer proposes none.
+        override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger = TODO()
+
+        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance = TODO()
+
+        override suspend fun blockTime(chain: EvmChain, height: Long): Long = TODO()
+    }
+
+    @Test
+    fun aHugeHeadAnsweredOneBlockAtATimeEndsTheCheckAsIncompleteAtTheWindowCap() {
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(10_000) { ApprovalScan(OneBlockEndpoint(), cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+    }
+
+    @Test
+    fun aScanPastTenMinutesEndsTheCheckAsIncompleteBeforeTheWindowCap() {
+        // Each read takes a second of the scan's clock, so ten minutes end the scan after about 600 reads (#3735).
+        val endpoint = OneBlockEndpoint(stepMs = 1_000L)
+
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(10_000) { ApprovalScan(endpoint, cache, endpoint.clock).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+        assertTrue(endpoint.reads < 2_000)
     }
 }

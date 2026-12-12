@@ -6,10 +6,10 @@ import java.security.ProviderException
 import javax.crypto.SecretKey
 
 /**
- * The Keystore operations that the vault's storage in :shared needs: the wallet folder keys and the pending photo key. The vault itself
- * holds a `VaultKeys`, declared in :vault with the calls that delete or replace the vault's own keys, and hands its storage this part
- * only. No :shared or :app code can name those calls or the app's backend that makes them (FS-655 property 3). Unit tests use an
- * in-memory backend, because the Android Keystore is not available on the JVM.
+ * The Keystore operations that the vault's storage in :shared needs: the wallet folder keys, the pending photo key and the key that tags
+ * the photo key files. The vault itself holds a `VaultKeys`, declared in :vault with the calls that delete or replace the vault's own
+ * keys, and hands its storage this part only. No :shared or :app code can name those calls or the app's backend that makes them (FS-655
+ * property 3). Unit tests use an in-memory backend, because the Android Keystore is not available on the JVM.
  */
 interface KeystoreBackend {
     /** Creates the key of wallet folder [keyId], replacing any key under that id, and returns it. */
@@ -32,6 +32,15 @@ interface KeystoreBackend {
 
     /** Deletes the key that wraps the private photo key of photos taken before the first setup, if there is one. */
     fun deletePendingPhotoKey()
+
+    /**
+     * Creates the HMAC-SHA256 key that tags the photo key files (see [PhotoKeyFile]), replacing any key there, and returns it. Its use
+     * needs no unlock, so the cover can check a key file before it seals to it.
+     */
+    fun createPhotoKeyFileTagKey(): SecretKey
+
+    /** The key that tags the photo key files, or null when there is none. */
+    fun photoKeyFileTagKey(): SecretKey?
 }
 
 /**

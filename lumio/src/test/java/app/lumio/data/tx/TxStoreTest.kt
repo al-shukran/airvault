@@ -339,6 +339,38 @@ class TxStoreTest {
     }
 
     @Test
+    fun anOversizedRowStoredByAnEarlierReleaseKeepsItsCommentAndTermsAndOnlyItsInputIsCut() = runBlocking {
+        // An earlier release stored the whole input: this row is too large for a cursor window, so no read of the history worked (#3726).
+        val huge = tx(1, 1_000L, oneEth).copy(inputData = "0x" + "41".repeat(2_000_000))
+        val normal = tx(2, 2_000L, oneEth)
+        store.put(listOf(huge, normal))
+        store.setComment(huge.id, "paid the deposit", 9_000L)
+
+        store.purgeUnreadable()
+
+        // A settled row that a refresh may never list again (Prefer RPC, past the refresh window) stays, with its comment and its terms.
+        assertEquals(listOf(normal.id, huge.id), store.page(TxQuery(), 0, 10).map { it.id })
+        assertEquals(huge.copy(inputData = huge.inputData!!.take(8_002)), store.tx(me, huge.id))
+        assertTrue(store.isSettled(me, huge.id))
+        assertEquals("paid the deposit", store.comment(huge.id)?.text)
+        assertEquals(listOf(huge.id), store.page(TxQuery(text = "deposit"), 0, 10).map { it.id })
+        assertEquals(listOf(huge.id), store.page(TxQuery(text = hashOf(1)), 0, 10).map { it.id })
+    }
+
+    @Test
+    fun aReadableRowOverThePayloadLimitAndAPendingOversizedRowKeepTheirStateAfterThePurge() = runBlocking {
+        // A contract deployment an earlier release stored whole: about 80 KB, which a cursor window still reads.
+        val deploy = tx(1, 1_000L, oneEth).copy(inputData = "0x" + "60".repeat(40_000))
+        val pending = tx(7, 7_000L, oneEth, status = TxStatus.PENDING, confirmations = 0L).copy(inputData = "0x" + "41".repeat(2_000_000))
+        store.put(listOf(deploy, pending))
+
+        store.purgeUnreadable()
+
+        assertEquals(deploy.copy(inputData = deploy.inputData!!.take(8_002)), store.tx(me, deploy.id))
+        assertEquals(listOf(pending.copy(inputData = pending.inputData!!.take(8_002))), store.pendingOf(me, ETH))
+    }
+
+    @Test
     fun purgeUnreadableDeletesTheRowsCommentsAndTermsOfAnotherKeyAndKeepsItsOwn() = runBlocking {
         // Rows and a comment that an older vault key sealed, as a replaced vault leaves them in the shared database.
         val older = TxStore(database.txs(), keys(seed = 2))

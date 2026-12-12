@@ -81,8 +81,9 @@ object EvmPaymentCode {
         } catch (e: NumberFormatException) {
             throw IllegalArgumentException(TOO_LARGE, e)
         }
-        // The digits are counted before the value is expanded: an exponent of millions would otherwise take seconds to expand.
-        if (value.precision() - value.scale() > MAX_WEI_DIGITS) throw IllegalArgumentException(TOO_LARGE)
+        // The digits are counted before the value is expanded: an exponent of millions would otherwise take seconds to expand. The count is a Long, as an
+        // exponent near 2^31 overflows an Int (#3728).
+        if (value.precision().toLong() - value.scale() > MAX_WEI_DIGITS) throw IllegalArgumentException(TOO_LARGE)
         val wei = try {
             value.toBigIntegerExact()
         } catch (e: ArithmeticException) {

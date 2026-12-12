@@ -121,6 +121,10 @@ class AndroidKeystoreBackend(
 
     override fun deletePendingPhotoKey() = VaultKeystore.deletePendingPhotoKey()
 
+    override fun createPhotoKeyFileTagKey(): SecretKey = VaultKeystore.createPhotoKeyFileTagKey()
+
+    override fun photoKeyFileTagKey(): SecretKey? = VaultKeystore.photoKeyFileTagKey()
+
     override fun deleteAll() = VaultKeystore.deleteAll()
 
     override fun deleteAllButPendingPhotoKey() = VaultKeystore.deleteAll(keepPendingPhotoKey = true)

@@ -587,7 +587,7 @@ class VaultPromotionTest {
         val strays = listOf("stray-a", "stray-b").map { File(layout.photoDir(1).apply { mkdirs() }, it).apply { writeBytes(ByteArray(10)) } }
         val ends = CopyOnWriteArrayList<Boolean>()
 
-        failingShreds { startPhotoCopies(layout, side = 1, keyFile = ByteArray(32), realPhotoKey = null, generation = -1L) { ends += it } }
+        failingShreds { startPhotoCopies(layout, side = 1, keys = MemoryKeystore(), keyFile = ByteArray(32), realPhotoKey = null, generation = -1L) { ends += it } }
         PhotoStore.whileNoSaveRuns {}
 
         assertTrue(strays.none { it.exists() }, "a stray survived")
