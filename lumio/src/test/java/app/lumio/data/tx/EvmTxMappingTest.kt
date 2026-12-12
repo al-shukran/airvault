@@ -200,6 +200,21 @@ class EvmTxMappingTest {
     }
 
     @Test
+    fun aHugeInputIsKeptOnlyToTheCapAndGivesNoMemo() {
+        val huge = "0x" + "41".repeat(2_000_000)
+
+        val tx = map(normal(from = other, to = me, input = huge)).single()
+
+        assertEquals(huge.take(8_002), tx.inputData)
+        assertNull(tx.memo)
+    }
+
+    @Test
+    fun aHugeInputIsRefusedBeforeItIsDecoded() {
+        assertNull(memoOf("0x" + "zz".repeat(5_000)))
+    }
+
+    @Test
     fun theAccountsCaseDoesNotChangeTheDirection() {
         val upper = "0x" + "AB".repeat(20)
 

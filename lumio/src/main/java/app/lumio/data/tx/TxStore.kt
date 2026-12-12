@@ -10,6 +10,7 @@ import app.lumio.data.db.TxTermRow
 import app.lumio.data.db.truncateLog
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.EvmReceipt
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.GeneralSecurityException
 import kotlinx.serialization.Serializable
@@ -152,14 +153,15 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /**
      * Deletes every row and comment that does not open under [keys], then the terms that name nothing. The rows of a vault that a Duress Password unlock
-     * replaced are sealed under a key that no session holds, and their keyed hashes would stay in the database. Run once when the vault opens, as the cache and the scan queue are (see `Cache.purgeUnreadable`). A row that opens but does not
+     * replaced are sealed under a key that no session holds, and their keyed hashes would stay in the database. Run once when the vault opens, as the cache and the scan queue are (see `Cache.purgeUnreadable`). Rows that an earlier
+     * release stored with a whole input are cut first (see [capOversized]), so every row can be read. A row that opens but does not
      * decode is kept: only a row that no session can open is the old vault's. The log is then truncated when a row or term was removed, so it holds no copy of
      * the pages that held them. A truncated log is emptied, not erased: the file system may keep its freed blocks
      * until they are reused, as it does for every shredded file.
      */
     suspend fun purgeUnreadable() {
         var kept = 0
-        var removed = 0
+        var removed = capOversized()
         while (true) {
             val page = dao.rowsPage(PURGE_PAGE, kept)
             if (page.isEmpty()) break
@@ -172,6 +174,35 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         }
         removed += dao.deleteOrphanTerms(COMMENT_KEY)
         if (removed > 0) checkpointLog()
+    }
+
+    /**
+     * Writes every row larger than [MAX_PAYLOAD_BYTES] again with its input cut to [MAX_INPUT_CHARS], as this version stores it. An earlier release kept
+     * the whole input (#3726), and a row too large for a cursor window cannot be read, so no read of the history worked. The payload is read in parts that
+     * a cursor window holds. The row keeps its settled and spam flags, its pending state, its terms and its comment: only the tail of the input, which the
+     * chain still holds, is dropped, so a row that no refresh lists again (Prefer RPC, past the refresh window) is not lost. A row that does not open or
+     * does not decode is removed, since no read shows it. Returns how many rows and terms the writes removed.
+     */
+    private suspend fun capOversized(): Int {
+        var removed = 0
+        for (big in dao.oversized(MAX_PAYLOAD_BYTES)) {
+            val payload = ByteArrayOutputStream(big.size.toInt())
+            var start = 1L
+            while (start <= big.size) {
+                payload.write(dao.payloadPart(big.txId, big.accountKey, start, PAYLOAD_PART) ?: break)
+                start += PAYLOAD_PART
+            }
+            val tx = openPayload(big.txId, big.accountKey, payload.toByteArray())
+            if (tx == null) {
+                removed += dao.removeRow(big.txId, big.accountKey)
+                continue
+            }
+            val cut = tx.copy(inputData = tx.inputData?.take(MAX_INPUT_CHARS))
+            if (cut == tx) continue
+            val terms = termsOf(cut).map { TxTermRow(big.txId, big.accountKey, keys.name(TERM_LABEL, it)) }
+            removed += dao.writeRow(rowOf(cut, big.txId, big.accountKey), terms)
+        }
+        return removed
     }
 
     /** The counterparties of the account's transactions that are not spam: the addresses the account has dealt with. */
@@ -273,9 +304,12 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     }
 
     /** The row of [row] in the clear, or null when the payload does not open under the key or does not decode. */
-    private fun open(row: TxRow): LumioTx? {
+    private fun open(row: TxRow): LumioTx? = openPayload(row.txId, row.accountKey, row.payload)
+
+    /** The [payload] of the row of [txId] and [accountKey] in the clear, or null when it does not open under the key or does not decode. */
+    private fun openPayload(txId: ByteArray, accountKey: ByteArray, payload: ByteArray): LumioTx? {
         val plain = try {
-            keys.encKey.use { Aead.open(it, rowAad(row.txId, row.accountKey), row.payload) }
+            keys.encKey.use { Aead.open(it, rowAad(txId, accountKey), payload) }
         } catch (e: GeneralSecurityException) {
             return null
         } catch (e: IllegalArgumentException) {
@@ -360,6 +394,15 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         private const val ASSET_LABEL = "asset"
         private const val TERM_LABEL = "term"
         private const val PURGE_PAGE = 200
+
+        /**
+         * The largest payload a row can hold when this version writes it: the input is cut at its cap and the other fields are short, so a row is about
+         * 12 KB at most. A larger row was written with a whole input by an earlier release (#3726), and [capOversized] cuts it before any row is read.
+         */
+        private const val MAX_PAYLOAD_BYTES = 64L * 1024
+
+        /** The bytes of a payload that one read of [capOversized] takes: well inside a cursor window of about 2 MB. */
+        private const val PAYLOAD_PART = 512 * 1024
         /** The key that a comment's terms are filed under. No keyed hash is all zeros, so it never names a row. */
         private val COMMENT_KEY = ByteArray(32)
         private val ROW_AAD = "lumio-tx-row-v1".toByteArray(Charsets.UTF_8)
