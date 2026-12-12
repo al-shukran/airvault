@@ -111,13 +111,15 @@ for path in scripts/ci/sign-release.sh scripts/ci/check-workflow-guards.sh; do
         || fail ".github/CODEOWNERS has no owner line for /$path: a change to it would not ask for a code-owner review (#3651)"
 done
 
-# (h) #3651: the signing script must also hash to the SIGN_SCRIPT_SHA256 pinned on the base branch (origin/${GITHUB_BASE_REF:-master}),
-# not only to the constant in the checked-out guard, so a pull request that edits the script and its pin in one commit fails.
-base_pin=""
+# (h) #3651: the signing script must hash to a pin the base branch accepts (origin/${GITHUB_BASE_REF:-master}): its SIGN_SCRIPT_SHA256
+# line or a hash on its SIGN_SCRIPT_ACCEPTED line. A deliberate script change lands in two pull requests: the first adds the new hash to
+# SIGN_SCRIPT_ACCEPTED with the script unchanged, the second changes the script. One pull request that changes the script and its pin
+# together fails, because its hash is not accepted on the base yet.
+base_pins=""
 if base_guard=$(git show "origin/${GITHUB_BASE_REF:-master}:scripts/ci/check-workflow-guards.sh" 2>/dev/null); then
-    base_pin=$(printf '%s\n' "$base_guard" | sed -n 's/^SIGN_SCRIPT_SHA256 = "\([0-9a-f]*\)"$/\1/p')
+    base_pins=$(printf '%s\n' "$base_guard" | sed -n -e 's/^SIGN_SCRIPT_SHA256 = "\([0-9a-f]*\)"$/\1/p' -e 's/^SIGN_SCRIPT_ACCEPTED = "\([0-9a-f ]*\)"$/\1/p' | tr '\n' ' ')
 fi
-[ -n "$base_pin" ] || fail "cannot read SIGN_SCRIPT_SHA256 from origin/${GITHUB_BASE_REF:-master}: fetch the base branch, the signing-script pin is checked against it (#3651)"
+[ -n "$base_pins" ] || fail "cannot read SIGN_SCRIPT_SHA256 from origin/${GITHUB_BASE_REF:-master}: fetch the base branch, the signing-script pin is checked against it (#3651)"
 
 # (b) Secrets, in every workflow file, and the refusal order in release.yml (the python below; #624, #1408, #1451, #1465, #1470, #1481).
 # Every secret a workflow may read is listed here, one "file expression" per line. Anything else that mentions the secrets context
@@ -169,7 +171,7 @@ release.yml secrets.LUMIO_KEYSTORE_PASS
 #  - Every step after the refusal has only the keys name, id, run, env, uses and with, so no if (in any letter case), continue-on-error
 #    or timeout-minutes can make a step run, or keep running, after the refusal failed. The one exception is the keystore cleanup
 #    step: name "Delete the decoded keystore", only name, if and run, with if exactly "always()", which reads no secret.
-SECRET_ALLOW=$secret_allow BASE_SIGN_SHA256=$base_pin python3 -I - "$workflows" "$sign_script" <<'PY' || failed=1
+SECRET_ALLOW=$secret_allow BASE_SIGN_PINS=$base_pins python3 -I - "$workflows" "$sign_script" <<'PY' || failed=1
 import hashlib
 import json
 import os
@@ -213,6 +215,9 @@ SIGN_RUN = "bash scripts/ci/sign-release.sh"
 # The SHA-256 of scripts/ci/sign-release.sh (#1581). The script runs with the keystore and its password, so its bytes are as much part
 # of the trust boundary as the workflow. After a deliberate edit of the script, replace this with `shasum -a 256 scripts/ci/sign-release.sh`.
 SIGN_SCRIPT_SHA256 = "42b3599188ad65a4fed0f0f4e7eebca67b968547bdc343ceab963dd40a7bd302"
+# Hashes the base branch accepts on top of SIGN_SCRIPT_SHA256 (#3651). The bash base-branch check reads this line. A deliberate change adds its
+# new hash here in one pull request, with the script unchanged, and changes the script in a second one.
+SIGN_SCRIPT_ACCEPTED = ""
 SIGN_ENV = {"APP", "EXPECTED_SHA256", "KEYSTORE_B64", "KEYSTORE_PASS"}
 # A sign job runs on the GitHub-hosted runner image and needs build, rebuild and verify_rebuild, as release.yml does today; a
 # self-hosted runner would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.
@@ -722,8 +727,8 @@ except OSError as e:
 else:
     if sign_hash != SIGN_SCRIPT_SHA256:
         errors.append("%s has SHA-256 %s, not the SIGN_SCRIPT_SHA256 pinned in check-workflow-guards.sh. It runs with the signing keystore: review the change, then replace the constant with this hash" % (sys.argv[2], sign_hash))
-    if sign_hash != os.environ.get("BASE_SIGN_SHA256", ""):
-        errors.append("%s has SHA-256 %s, not the SIGN_SCRIPT_SHA256 pinned on the base branch. A change to the signing script cannot pass on its own pull request (#3651)" % (sys.argv[2], sign_hash))
+    if sign_hash not in os.environ.get("BASE_SIGN_PINS", "").split():
+        errors.append("%s has SHA-256 %s, which the base branch does not accept (SIGN_SCRIPT_SHA256 or SIGN_SCRIPT_ACCEPTED there). A script change cannot land in the pull request that makes it: first add its hash to SIGN_SCRIPT_ACCEPTED in one pull request, then change the script in a second (#3651)" % (sys.argv[2], sign_hash))
 for message in errors:
     print("error: " + message, file=sys.stderr)
 sys.exit(1 if errors else 0)
