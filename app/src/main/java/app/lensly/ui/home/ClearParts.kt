@@ -291,6 +291,7 @@ internal fun SheetHeader(name: String, address: String? = null, lead: @Composabl
                 style = ClearText.address,
                 color = palette.ink,
                 icon = false,
+                stacked = isLargeText(),
             )
         }
     }
