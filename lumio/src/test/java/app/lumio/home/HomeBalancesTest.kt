@@ -87,6 +87,17 @@ class HomeBalancesTest {
         assertFalse(HomeBalances.bitcoin(listOf(whole)).single().incomplete)
     }
 
+    @Test
+    fun aBitcoinNetworkWithAnUnscannedAccountIsIncomplete() {
+        val taproot = BtcAccountRef("wallet-a", PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.TAPROOT))
+        val native = BtcAccountRef("wallet-a", PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT))
+
+        // An account with no scan yet adds nothing to the network's total, so that total may be less than the coins held (#3782).
+        val asset = HomeBalances.bitcoin(listOf(BtcRow(taproot, snapshot(taproot.key, confirmed = 150_000L, pending = 0L)), BtcRow(native, null))).single()
+        assertEquals(0, BigDecimal("0.0015").compareTo(asset.balance))
+        assertTrue(asset.incomplete)
+    }
+
     private fun snapshot(key: String, confirmed: Long, pending: Long) = BtcSnapshot(
         key = key,
         identity = "",

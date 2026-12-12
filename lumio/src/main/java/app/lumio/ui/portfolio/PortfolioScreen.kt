@@ -507,7 +507,7 @@ private fun RowValue(row: PortfolioRow, shown: Boolean, zone: ZoneId, nowMs: Lon
 private fun amountOf(row: PortfolioRow, shown: Boolean): String = Masking.amount(row.usd?.let { LocalFiat.current.amount(it) } ?: "—", hidden = !shown)
 
 /**
- * The lines under a row's amount: its change over 24 hours, "Incomplete" when a Bitcoin scan it adds up failed part way, as the wallet's account row says,
+ * The lines under a row's amount: its change over 24 hours, "Incomplete" when its Bitcoin total may be less than the coins held, as the wallet's account row says,
  * and, for a last-known price, the time of that price.
  */
 private fun notesOf(row: PortfolioRow, zone: ZoneId, nowMs: Long): List<String> = listOfNotNull(
@@ -658,9 +658,10 @@ private val LEGEND_SWATCH_GAP = 5.dp
 private val LEGEND_GAP = 12.dp
 private val LEGEND = ClearAirType.rowValue.copy(fontSize = 11.5.sp, lineHeight = 15.sp, letterSpacing = 0.sp).inLineBox()
 
-/** A row's change: JetBrains Mono Regular 12 sp, a little tight, in the secondary colour. */
 /** The word the wallet's account row shows under a Bitcoin balance whose scan failed part way. */
 private const val INCOMPLETE = "Incomplete"
+
+/** A row's change: JetBrains Mono Regular 12 sp, a little tight, in the secondary colour. */
 
 private val ROW_CHANGE = ClearAirType.time.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.02).em).inLineBox()
 

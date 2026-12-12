@@ -41,16 +41,16 @@ object HomeBalances {
     /**
      * The Bitcoin coin of each network that has a scan in [rows]. Its balance is the confirmed balance of the scanned accounts, the figure the Bitcoin
      * pages show first. The pending amounts stay on those pages. A network whose accounts add up past the coin supply has no asset, as before a
-     * first scan: such a total is no amount, though each account, listed on its own, keeps its balance. A network with an account whose last scan failed
-     * part way is [NativeAsset.incomplete], as that account's row is.
+     * first scan: such a total is no amount, though each account, listed on its own, keeps its balance. A network with an account that has no scan yet,
+     * or whose last scan failed part way, is [NativeAsset.incomplete], since its total may be less than the coins held.
      */
     fun bitcoin(rows: List<BtcRow>): List<NativeAsset> = rows
-        .filter { it.snapshot != null }
         .groupBy { it.ref.account.network }
         .entries
+        .filter { (_, accounts) -> accounts.any { it.snapshot != null } }
         .sortedBy { it.key.ordinal }
-        .mapNotNull { (network, scanned) ->
-            val sats = sumSats(scanned.map { row -> row.snapshot?.confirmedSats ?: 0L }) ?: return@mapNotNull null
+        .mapNotNull { (network, accounts) ->
+            val sats = sumSats(accounts.mapNotNull { row -> row.snapshot?.confirmedSats }) ?: return@mapNotNull null
             val id = network.networkId()
             NativeAsset(
                 id = NativeAsset.idOf(id),
@@ -58,7 +58,7 @@ object HomeBalances {
                 name = if (network == BtcNetwork.TESTNET4) "Bitcoin Testnet4" else "Bitcoin",
                 network = id,
                 balance = BigDecimal.valueOf(sats).movePointLeft(BTC_DECIMALS),
-                incomplete = scanned.any { it.snapshot?.complete == false },
+                incomplete = accounts.any { it.snapshot == null || !it.snapshot.complete },
             )
         }
 

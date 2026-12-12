@@ -44,7 +44,7 @@ data class PortfolioHolding(
     val contract: String? = null,
     /** The time of the last price kept that [usd] is made from, or null when the price is fresh or there is none. */
     val staleAsOfMs: Long? = null,
-    /** True when [amount] includes a Bitcoin scan that failed part way. */
+    /** True when [amount] may be less than the coins held: see [NativeAsset.incomplete]. */
     val incomplete: Boolean = false,
 ) {
     val family: ChainFamily get() = ChainFamily.of(network)
@@ -121,7 +121,7 @@ data class PortfolioRow(
     val staleAsOfMs: Long? = null,
     /** How many holdings the row adds up: on one network, each is an account that holds the coin. */
     val holdings: Int = 1,
-    /** True when one of the holdings it adds up includes a Bitcoin scan that failed part way. */
+    /** True when one of the holdings it adds up is [PortfolioHolding.incomplete]. */
     val incomplete: Boolean = false,
 ) {
     val merged: Boolean get() = networks.size > 1
@@ -186,9 +186,10 @@ object PortfolioView {
 
     /**
      * Whether the side has nothing to show: no holding has a value, and none holds any coins. Funds with no price are not nothing: a testnet coin never
-     * has a price, and a mainnet coin has none until a source answers.
+     * has a price, and a mainnet coin has none until a source answers. An incomplete holding is not nothing either: its scan may not have reached the coins.
      */
-    fun isEmpty(holdings: List<PortfolioHolding>): Boolean = total(holdings).usd == null && holdings.none { it.amount.signum() > 0 }
+    fun isEmpty(holdings: List<PortfolioHolding>): Boolean =
+        total(holdings).usd == null && holdings.none { it.amount.signum() > 0 || it.incomplete }
 
     /**
      * The shares of the three coins with the most value, then "Other" for the rest when there is any. Each coin's value is all its holdings, on every

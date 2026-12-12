@@ -185,6 +185,14 @@ class PortfolioViewTest {
     }
 
     @Test
+    fun anIncompleteBitcoinHoldingOfNoCoinsIsNotEmpty() {
+        val partial = holdingOf(NativeAsset(id = "b1", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ZERO, incomplete = true))
+
+        // A scan that failed before it read any coins is not a side with no balances (#3782).
+        assertEquals(false, PortfolioView.isEmpty(listOf(partial)))
+    }
+
+    @Test
     fun aRowThatAddsUpAnIncompleteBitcoinHoldingIsIncomplete() {
         val whole = holdingOf(NativeAsset(id = "b1", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ONE))
         val partial = holdingOf(NativeAsset(id = "b2", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ONE, incomplete = true))

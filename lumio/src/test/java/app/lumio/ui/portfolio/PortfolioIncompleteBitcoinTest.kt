@@ -9,6 +9,8 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcRow
 import app.lumio.btc.BtcSnapshot
+import app.lumio.data.price.Price
+import app.lumio.home.HomeAssets
 import app.lumio.home.HomeBalances
 import app.lumio.pair.PairFixtures
 import app.lumio.portfolio.PortfolioFilter
@@ -46,8 +48,11 @@ class PortfolioIncompleteBitcoinTest {
         complete = complete,
     )
 
-    private fun show(rows: List<BtcRow>) {
-        val holdings = HomeBalances.bitcoin(rows).map { holdingOf(it) }
+    /** The holdings as the Portfolio builds them: priced by [HomeAssets.priced], then made holdings. [priced] false leaves the coin with no price. */
+    private fun show(rows: List<BtcRow>, priced: Boolean = true) {
+        val assets = HomeBalances.bitcoin(rows)
+        val prices = if (priced) assets.associate { it.assetId to Price(usd = 100_000.0, change24hPct = 1.0, asOfMs = 1L, stale = false) } else emptyMap()
+        val holdings = HomeAssets.priced(assets, prices).map { holdingOf(it) }
         compose.setContent {
             ClearAirTheme {
                 PortfolioScreen(
@@ -74,6 +79,21 @@ class PortfolioIncompleteBitcoinTest {
         show(listOf(BtcRow(taproot, snapshot(taproot, 150_000L, complete = true)), BtcRow(native, snapshot(native, 50_000L, complete = false))))
 
         compose.onNodeWithText("Incomplete").assertIsDisplayed()
+    }
+
+    @Test
+    fun aBitcoinTotalWithAnUnscannedAccountSaysIncomplete() {
+        show(listOf(BtcRow(taproot, snapshot(taproot, 150_000L, complete = true)), BtcRow(native, null)))
+
+        compose.onNodeWithText("Incomplete").assertIsDisplayed()
+    }
+
+    @Test
+    fun aPartialScanThatReadNoCoinsIsNotAnEmptySide() {
+        show(listOf(BtcRow(native, snapshot(native, 0L, complete = false))), priced = false)
+
+        compose.onNodeWithText("Incomplete").assertIsDisplayed()
+        compose.onNodeWithText("Nothing on Mainnet Yet").assertDoesNotExist()
     }
 
     @Test
