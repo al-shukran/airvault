@@ -53,7 +53,7 @@ fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observ
         network = net,
         account = account,
         hash = txid,
-        timestampMs = blockTimeSec?.takeIf { height != null }?.let { it * MILLIS } ?: observedAtMs,
+        timestampMs = blockTimeSec?.takeIf { height != null }?.let { millisOf(it, observedAtMs) } ?: observedAtMs,
         asset = BTC_ASSET,
         amount = BigInteger.valueOf(amount),
         direction = direction,
@@ -66,8 +66,6 @@ fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observ
         memo = null,
     )
 }
-
-private const val MILLIS = 1_000L
 
 /** The sum of [value] over this list. [Math.addExact] throws on overflow instead of wrapping, so a sum is never silently wrong. */
 private inline fun <T> List<T>.sumExact(value: (T) -> Long): Long = fold(0L) { total, item -> Math.addExact(total, value(item)) }
