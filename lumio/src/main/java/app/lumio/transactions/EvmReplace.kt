@@ -53,6 +53,8 @@ data class ReplaceView(
     val noteAddress: String?,
     val attempts: List<PendingAttemptRow>,
     val slotLabel: String = EvmReplace.SAME_NONCE,
+    /** The base units the review shows under the amount, for an Algorand asset Lumio's verified list does not hold (#3780); null for no row. */
+    val baseUnits: String? = null,
 )
 
 /** The words and the rules of Replace Send of an EVM send (#2764 T3; frames redit-eth, rreview-eth). */
@@ -67,6 +69,7 @@ object EvmReplace {
     const val FEE = "Fee"
     const val SAME_NONCE = "Same Nonce"
     const val NETWORK = "Network"
+    const val BASE_UNITS = "Base Units"
     const val FIXED = "Fixed: this is what makes it a replacement"
     const val NEXT = "Lensly shows this same address, amount and fee next."
 
