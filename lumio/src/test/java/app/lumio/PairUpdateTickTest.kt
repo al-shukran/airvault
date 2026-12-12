@@ -28,16 +28,20 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.WalletRecordNames
 import app.lensly.ui.navigation.GateOutcome
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.db.LumioDatabase
 import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairNeedsTick
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.pair.REPAIR_CHECK
 import app.lumio.ui.pair.REPAIR_HINT
 import app.lumio.ui.pair.REPAIR_TICK
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -104,6 +108,61 @@ class PairUpdateTickTest {
         assertEquals(listOf(LANDLORD.address), PairedWallets.list(session()).single().addressBook.map { it.address })
     }
 
+    /** A Changed entry alone (Landlord's address under another name) waits for the box: it can redirect a payee's name to another entry (#3654). */
+    @Test
+    fun anUpdateThatOnlyChangesAnAddressBookEntryWaitsForTheBox() {
+        pairedWallet(PAIRED.copy(addressBook = listOf(LANDLORD)))
+        openReview(PAIRED.copy(addressBook = listOf(LANDLORD.copy(name = "Exchange deposit"))))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Update").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText(REPAIR_CHECK).assertExists()
+        compose.onNodeWithText("Update").assertIsNotEnabled()
+        compose.onNodeWithText(REPAIR_TICK).performScrollTo().performClick()
+        compose.onNodeWithText("Update").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { currentRoute() == LumioRoute.FIRST_SYNC }
+        assertEquals(listOf("Exchange deposit"), PairedWallets.list(session()).single().addressBook.map { it.name })
+    }
+
+    /**
+     * A paired wallet of the fingerprint whose records do not read in full is replaced by the save, so the review is an update: every account of the
+     * code is listed as added, and nothing is saved until the box is ticked (#3654).
+     */
+    @Test
+    fun anUpdateOfAWalletThatDoesNotReadInFullWaitsForTheBox() {
+        pairedWallet(PAIRED)
+        damageFirstAccountRecord()
+        openReview(PAIRED_PLUS_ONE)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Update").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText(AddressGroups.group(PairFixtures.address(PairFixtures.seed, 0))).assertExists()
+        compose.onNodeWithText(AddressGroups.group(PairFixtures.address(PairFixtures.seed, 1))).assertExists()
+        compose.onNodeWithText(REPAIR_CHECK).assertExists()
+        compose.onNodeWithText("Update").assertIsNotEnabled()
+
+        compose.onNodeWithText(REPAIR_TICK).performScrollTo().performClick()
+        compose.onNodeWithText("Update").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { currentRoute() == LumioRoute.FIRST_SYNC }
+        assertEquals(2, evmAccounts(), "the ticked update replaces the wallet that did not read")
+    }
+
+    /**
+     * The save itself refuses an update the owner did not compare, on the read it writes over, so no route can skip the box: an added account, a New
+     * entry, and any account for a wallet that does not read in full. A save that adds nothing, and a first pairing, need no tick (#3654).
+     */
+    @Test
+    fun aSaveThatIsNotComparedRefusesAnUpdateThatAddsAndWritesNothing() {
+        pairedWallet(PAIRED)
+        assertFailsWith<PairNeedsTick> { PairedWallets.save(session(), PAIRED_PLUS_ONE, nowMs = 200L, compared = false) }
+        assertFailsWith<PairNeedsTick> { PairedWallets.save(session(), PAIRED.copy(addressBook = listOf(LANDLORD)), nowMs = 200L, compared = false) }
+        assertEquals(1, evmAccounts())
+        assertTrue(PairedWallets.list(session()).single().addressBook.isEmpty())
+        assertEquals(false, PairedWallets.save(session(), PAIRED, nowMs = 200L, compared = false).created)
+
+        damageFirstAccountRecord()
+        assertFailsWith<PairNeedsTick> { PairedWallets.save(session(), PAIRED, nowMs = 300L, compared = false) }
+        assertTrue(PairedWallets.list(session()).isEmpty(), "the refused save leaves the wallet as it was")
+    }
+
     @Test
     fun aPairingThatChangesNothingNeedsNoTick() {
         pairedWallet(PAIRED)
@@ -137,6 +196,16 @@ class PairUpdateTickTest {
     private fun pairedWallet(pairing: PairingPayload) {
         assertEquals(GateOutcome.Opened, runBlocking { createFirstVault(gate, PASSWORD.toCharArray()) })
         PairedWallets.save(session(), pairing, nowMs = 100L)
+    }
+
+    /** Makes the first account record of the only wallet fail to decode while it still authenticates, so the wallet does not read in full. */
+    private fun damageFirstAccountRecord() {
+        val session = session()
+        val id = session.listWallets().single()
+        val record = checkNotNull(session.getRecord(id, WalletRecordNames.account(0)))
+        record[0] = (record[0] - 1).toByte()
+        session.putRecords(id, mapOf(WalletRecordNames.account(0) to record), emptyList())
+        assertTrue(PairedWallets.list(session).isEmpty())
     }
 
     private fun openReview(pairing: PairingPayload) {

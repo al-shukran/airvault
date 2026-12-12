@@ -31,6 +31,7 @@ import app.lumio.pair.PairAccountDiff
 import app.lumio.pair.PairScan
 import app.lumio.pair.PairedWallet
 import app.lumio.pair.PairedWallets
+import app.lumio.pair.PairNeedsTick
 import app.lumio.pair.PairingRefusal
 import app.lumio.pair.ScanStep
 import app.lumio.pair.SyncRow
@@ -187,8 +188,8 @@ internal fun PairReviewRoute(
     // System back waits for a save that runs, so the save's outcome (First sync) still follows it (#3574, #3590).
     BackHandler(enabled = saving) {}
     val scope = rememberCoroutineScope()
-    // What the pairing changes in the paired wallet of its fingerprint. Null while it is read. A wallet that cannot be read counts as not paired, and
-    // its book as empty (issue #1900).
+    // What the pairing changes in the paired wallet of its fingerprint. Null while it is read. A read that fails counts as no paired wallet, and its
+    // book as empty (issue #1900); the save checks the wallet again.
     var changes by remember { mutableStateOf<PairChanges?>(null) }
     // The owner's tick on an update that adds accounts or Address Book entries (#3654).
     var ticked by remember { mutableStateOf(false) }
@@ -217,25 +218,22 @@ internal fun PairReviewRoute(
             if (saving) return@PairReviewScreen
             saving = true
             scope.launch {
-                // The changes are read again before an unticked save: the review may not have read them yet, or the wallet changed since it did.
-                // An update that needs the tick shows them and waits for it, and changes that cannot be read save nothing (#3654).
-                if (!ticked) {
-                    val now = withContext(Dispatchers.IO) { runCatching { pairChangesOf(session, pairing) }.getOrNull() }
-                    if (now == null || now.needsTick) {
-                        if (now == null) error = SAVE_FAILED else changes = now
-                        saving = false
-                        return@launch
-                    }
-                }
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { PairedWallets.save(session, pairing, System.currentTimeMillis()) }.onSuccess {
+                    runCatching { PairedWallets.save(session, pairing, System.currentTimeMillis(), compared = ticked) }.onSuccess {
                         runCatching { FinishSetupStore.tick(session, FinishItem.PAIR) }
                     }
                 }
-                saving = false
                 val saved = result.getOrNull()
+                val failure = result.exceptionOrNull()
+                if (failure is PairNeedsTick) {
+                    // The save found an update to compare that the review did not show: it had not read the wallet yet, or the wallet changed since.
+                    // The review reads the changes again and waits for the box; changes that cannot be read show the save failure (#3654).
+                    val now = withContext(Dispatchers.IO) { runCatching { pairChangesOf(session, pairing) }.getOrNull() }
+                    if (now?.needsTick == true) changes = now else error = SAVE_FAILED
+                }
+                saving = false
                 if (saved == null) {
-                    error = (result.exceptionOrNull() as? PairingRefusal)?.message ?: SAVE_FAILED
+                    if (failure !is PairNeedsTick) error = (failure as? PairingRefusal)?.message ?: SAVE_FAILED
                 } else {
                     draft.clear()
                     onChanged()
@@ -260,16 +258,17 @@ internal fun PairReviewRoute(
 
 /**
  * What a pairing changes in the paired wallet of its fingerprint: [stored] is the wallet's name and what the pairing changes in its accounts, null
- * when no readable wallet has the fingerprint, and [book] what it changes in the wallet's Address Book. [needsTick] is true for an update that adds
- * accounts or Address Book entries ([updateNeedsTick], #3654).
+ * when no wallet has the fingerprint (a wallet that does not read in full holds nothing to compare, so each account is added), and [book] what it
+ * changes in the wallet's Address Book. [needsTick] is true for an update that adds accounts or Address Book entries ([updateNeedsTick], #3654).
  */
 private class PairChanges(val stored: Pair<String, AccountDiff>?, val book: BookDiff) {
     val needsTick: Boolean get() = stored != null && updateNeedsTick(stored.second.added, book)
 }
 
-/** What [pairing] changes in the readable paired wallet of its fingerprint in [session], read in one pass. */
+/** What [pairing] changes in the paired wallet of its fingerprint in [session], readable or not ([PairedWallets.unreadableWith]). */
 private fun pairChangesOf(session: VaultSession, pairing: PairingPayload): PairChanges {
     val wallet = PairedWallets.list(session).firstOrNull { it.fingerprint == pairing.fingerprint }
+        ?: PairedWallets.unreadableWith(session, pairing.fingerprint)
     return PairChanges(wallet?.let { it.name to PairAccountDiff.diff(it, pairing) }, PairBookDiff.diff(wallet?.addressBook.orEmpty(), pairing.addressBook))
 }
 
