@@ -654,7 +654,8 @@ internal fun AddressNotes.shownLookalike(): AddressBookEntry? = lookalike?.takeI
 
 /**
  * The warning of an address that is not saved but looks like [saved]: the same first and last 4 characters. It names the saved entry and
- * shows its full address, so the two can be compared. The address above it is never given the entry's name.
+ * shows its full address, so the two can be compared. The address above it is never given the entry's name. Its line is a polite live
+ * region, since the warning can join the review after the first frame, once the Address Book is read (#3621).
  */
 @Composable
 private fun LookalikeWarning(saved: AddressBookEntry) {
@@ -664,7 +665,7 @@ private fun LookalikeWarning(saved: AddressBookEntry) {
     }
     val color = LocalLumenPalette.current.warning
     Spacer(Modifier.height(LenslySpacing.xs))
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Warning, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(LenslySpacing.xs))
         Text(

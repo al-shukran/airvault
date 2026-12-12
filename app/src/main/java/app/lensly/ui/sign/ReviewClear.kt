@@ -351,7 +351,10 @@ internal fun ClearAckCheckbox(label: String, checked: Boolean, onCheckedChange: 
     )
 }
 
-/** The warning of an unsaved address that looks like [saved]: a caution wash, the sentence, and the saved address to compare with. */
+/**
+ * The warning of an unsaved address that looks like [saved]: a caution wash, the sentence, and the saved address to compare with. A polite
+ * live region, since the warning can join the review after the first frame, once the Address Book is read (#3621).
+ */
 @Composable
 internal fun ClearLookalike(saved: AddressBookEntry) {
     val palette = lenslyClearPalette()
@@ -361,7 +364,8 @@ internal fun ClearLookalike(saved: AddressBookEntry) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(palette.wash(palette.spark))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         NoteTitle(icon = KitIcons.Warning, accent = palette.sparkText, title = lookalikeWarningText(saved), titleColor = palette.sparkText)
         Row(modifier = Modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget), verticalAlignment = Alignment.CenterVertically) {
