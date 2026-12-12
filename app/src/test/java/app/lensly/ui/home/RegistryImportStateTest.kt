@@ -14,7 +14,10 @@ import org.junit.Test
 class RegistryImportStateTest {
     @Test
     fun anAlteredPackageFailsTheSignatureCheck() {
-        assertTrue(refusalReason(RegistryUpdateException.BadSignature()).startsWith("Signature check failed"))
+        assertEquals(
+            "Signature check failed. The file was altered, or it was not signed with the release key.",
+            refusalReason(RegistryUpdateException.BadSignature()),
+        )
     }
 
     @Test

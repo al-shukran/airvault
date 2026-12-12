@@ -61,7 +61,7 @@ fun importedState(pkg: RegistryPackage, chains: List<NetworkEntry> = emptyList()
 
 /** The reason to show for a refused package. Anything that is not a [RegistryUpdateException] is a read or storage error. */
 fun refusalReason(error: Throwable): String = when (error) {
-    is RegistryUpdateException.BadSignature -> "Signature check failed. The file was altered after it was signed."
+    is RegistryUpdateException.BadSignature -> "Signature check failed. The file was altered, or it was not signed with the release key."
     is RegistryUpdateException.UnknownKey ->
         "Signed with a key this application does not trust (key ${error.keyId}). Only packages signed with the release key are accepted."
     is RegistryUpdateException.RevokedKey ->
