@@ -14,6 +14,12 @@ import java.nio.charset.CharacterCodingException
 private const val MAX_MEMO_CHARS = 1_000
 
 /**
+ * The longest input that a row keeps: `0x` and the hex of the 4 bytes of each memo character at most. An input past it gives no memo, so it is cut here
+ * before it is stored. A longer input would make the row larger than a cursor window, which then cannot be read back (#3726).
+ */
+private const val MAX_INPUT_CHARS = 2 + 2 * 4 * MAX_MEMO_CHARS
+
+/**
  * The rows of one EVM account's history as [LumioTx]. [account] is the address that the request named, [net] its network, and [native] the network's
  * native coin, as the registry names it. The direction follows the account: a row that the account sent is OUT, one that it received is IN, and one that
  * it sent to itself is SELF. The fee is the gas of a transaction the account sent. It is set on the normal transaction only, so a token transfer of that
@@ -54,7 +60,7 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 },
                 confirmations = confirmations,
                 blockNumber = blockNumber,
-                inputData = row.input.takeIf { it != EMPTY_INPUT },
+                inputData = row.input.takeIf { it != EMPTY_INPUT }?.take(MAX_INPUT_CHARS),
                 memo = memoOf(row.input),
             )
             is ExplorerTx.Token -> LumioTx(
@@ -138,10 +144,10 @@ private fun counterpartyOf(direction: TxDirection, from: String, to: String?): S
 
 /**
  * The input data as a memo: UTF-8 text with no control characters, other than a line break or a tab. Input that is a contract call, that is not text,
- * or that is longer than [MAX_MEMO_CHARS] gives no memo. `0x` gives none.
+ * or that is longer than [MAX_MEMO_CHARS] gives no memo. `0x` gives none. An input longer than [MAX_INPUT_CHARS] is refused before it is decoded.
  */
 internal fun memoOf(input: String): String? {
-    if (input.length <= EMPTY_INPUT.length) return null
+    if (input.length <= EMPTY_INPUT.length || input.length > MAX_INPUT_CHARS) return null
     val bytes = input.substring(2).chunked(2).map { it.toInt(radix = 16).toByte() }.toByteArray()
     val text = try {
         Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()

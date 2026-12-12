@@ -159,7 +159,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
      */
     suspend fun purgeUnreadable() {
         var kept = 0
-        var removed = 0
+        var removed = dao.removeOversized(MAX_PAYLOAD_BYTES)
         while (true) {
             val page = dao.rowsPage(PURGE_PAGE, kept)
             if (page.isEmpty()) break
@@ -360,6 +360,13 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         private const val ASSET_LABEL = "asset"
         private const val TERM_LABEL = "term"
         private const val PURGE_PAGE = 200
+
+        /**
+         * The largest payload a row can hold when this version writes it: the input is cut at its cap and the other fields are short, so a row is about
+         * 12 KB at most. A larger row was written with a whole input by an earlier release (#3726). Such a row is removed before any row is read, since
+         * a row too large for a cursor window cannot be read at all.
+         */
+        private const val MAX_PAYLOAD_BYTES = 64L * 1024
         /** The key that a comment's terms are filed under. No keyed hash is all zeros, so it never names a row. */
         private val COMMENT_KEY = ByteArray(32)
         private val ROW_AAD = "lumio-tx-row-v1".toByteArray(Charsets.UTF_8)

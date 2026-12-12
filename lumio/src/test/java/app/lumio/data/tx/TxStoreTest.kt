@@ -339,6 +339,17 @@ class TxStoreTest {
     }
 
     @Test
+    fun anOversizedRowStoredByAnEarlierReleaseIsRemovedAndTheHistoryReads() = runBlocking {
+        val huge = tx(1, 1_000L, oneEth).copy(inputData = "0x" + "41".repeat(2_000_000))
+        val normal = tx(2, 2_000L, oneEth)
+        store.put(listOf(huge, normal))
+
+        store.purgeUnreadable()
+
+        assertEquals(listOf(normal.id), store.page(TxQuery(), 0, 10).map { it.id })
+    }
+
+    @Test
     fun purgeUnreadableDeletesTheRowsCommentsAndTermsOfAnotherKeyAndKeepsItsOwn() = runBlocking {
         // Rows and a comment that an older vault key sealed, as a replaced vault leaves them in the shared database.
         val older = TxStore(database.txs(), keys(seed = 2))

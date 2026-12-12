@@ -1,0 +1,1 @@
+Lumio keeps at most 8,002 characters of an EVM transaction's input in its history and gives no memo to a longer one, so an oversized answer from an explorer no longer makes the history unreadable. A history row that an earlier Lumio stored with a whole input is removed when the vault opens, and the next refresh stores it again.
