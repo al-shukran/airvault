@@ -17,6 +17,7 @@ class EvmTxMappingTest {
     private val hash = "0x" + "1a".repeat(32)
     private val usdc = "0x" + "ee".repeat(20)
     private val block = 18_000_000L
+    private val observedMs = 1_700_000_000_000L
 
     private fun normal(
         from: String,
@@ -55,13 +56,13 @@ class EvmTxMappingTest {
         ordinal = ordinal,
     )
 
-    private fun map(vararg rows: ExplorerTx, account: String = me): List<LumioTx> = rows.toList().toLumioTxs(account, ETH, native) { Inclusion(it.confirmations, it is ExplorerTx.Normal && it.failed) }
+    private fun map(vararg rows: ExplorerTx, account: String = me): List<LumioTx> = rows.toList().toLumioTxs(account, ETH, native, observedMs) { Inclusion(it.confirmations, it is ExplorerTx.Normal && it.failed) }
 
     /** #3062: the explorer alone does not confirm a row. One whose block was not checked is pending, with no block and no confirmations. */
     @Test
     fun aRowWhoseBlockWasNotCheckedIsPendingWithNoBlockAndNoConfirmations() {
         val rows = listOf(normal(from = me, to = other), normal(from = me, to = other, failed = true), token(from = other, to = me))
-        for (tx in rows.toLumioTxs(me, ETH, native) { null }) {
+        for (tx in rows.toLumioTxs(me, ETH, native, observedMs) { null }) {
             assertEquals(TxStatus.PENDING, tx.status)
             assertEquals(0L, tx.confirmations)
             assertNull(tx.blockNumber)
@@ -72,7 +73,7 @@ class EvmTxMappingTest {
     @Test
     fun aShownRowTakesTheEndpointsDepthAsItsConfirmations() {
         val rows = listOf(normal(from = other, to = me), token(from = other, to = me))
-        assertEquals(listOf(12L, 12L), rows.toLumioTxs(me, ETH, native) { Inclusion(12L, failed = false) }.map { it.confirmations })
+        assertEquals(listOf(12L, 12L), rows.toLumioTxs(me, ETH, native, observedMs) { Inclusion(12L, failed = false) }.map { it.confirmations })
     }
 
     @Test
