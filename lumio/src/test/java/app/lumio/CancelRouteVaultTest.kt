@@ -271,8 +271,9 @@ class CancelRouteVaultTest {
         awaitText("Cancel This Send")
         val first = cancelOf(opened)
         scanReply(replySigning(first))
-        compose.waitUntil(timeoutMillis = WAIT_MS) { posts.get() == 1 }
-        runCatching { compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { opened.vault.attempts.attempts(send.sendId) }.size == 2 } }
+        // The scan reply is decoded off the main thread and delivered on the main looper: the looper must run for the broadcast to start.
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.waitForIdle(); posts.get() == 1 }
+        runCatching { compose.waitUntil(timeoutMillis = 5_000L) { compose.waitForIdle(); runBlocking { opened.vault.attempts.attempts(send.sendId) }.size == 2 } }
 
         val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
