@@ -28,6 +28,7 @@ class ScanPumpTest {
         repeat(3) { nextPosted().run() }
         assertEquals(listOf("A", "B", "C"), delivered)
         assertEquals(3, decodedOn.size)
+        assertEquals(1, decodedOn.toSet().size, "the decodes ran on more than one thread")
         assertFalse(decodedOn.any { it === Thread.currentThread() }, "a text was decoded on the main thread")
         pump.close()
     }

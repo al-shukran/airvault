@@ -140,7 +140,7 @@ class UrScannerTest {
         val frames = framesOf(UR("bytes", ByteArray(640) { it.toByte() }), maxFragment = 10)
             .filter { 0 !in URDecoder().apply { receivePart(it) }.lastPartIndexes }
             .iterator()
-        val scanner = UrScanner()
+        val scanner = UrScanner(steppingClock(500_000L))
         var taken = 0
         while (taken < 10_000 && scanner.receive(frames.next())) {
             taken++
@@ -158,7 +158,7 @@ class UrScannerTest {
     fun repeatedFramesOfALoopingAnimationDoNotUseUpTheBound() {
         // A loop of the declared frames with frame 1 missing repeats the same parts, which count once.
         val loop = framesOf(UR("bytes", ByteArray(640) { it.toByte() }), maxFragment = 10).let(::firstDeclaredFrames).drop(1)
-        val scanner = UrScanner()
+        val scanner = UrScanner(steppingClock(500_000L))
         repeat(50) { loop.forEach { assertTrue(scanner.receive(it)) } }
         assertFalse(scanner.failed)
         assertNull(scanner.result())
@@ -225,7 +225,8 @@ class UrScannerTest {
         val ur = UR("bytes", ByteArray(ParserLimits.MAX_UR_PARTS * 69 - 16) { (it * 31).toByte() })
         val frames = framesOf(ur, maxFragment = 69).iterator()
         val first = frames.next()
-        val scanner = UrScanner()
+        // Each decoder call costs 0.5 ms on this clock, so the largest animation stays far inside the budget on any runner.
+        val scanner = UrScanner(steppingClock(500_000L))
         assertTrue(scanner.receive(first))
         assertEquals(ParserLimits.MAX_UR_PARTS, scanner.expectedParts)
         var sent = 1
@@ -235,6 +236,26 @@ class UrScannerTest {
         }
         assertFalse(scanner.failed)
         assertContentEquals(ur.cborBytes, scanner.result()?.cborBytes)
+    }
+
+    @Test
+    fun theBudgetIsExactlyTenSecondsOfDecoderTime() {
+        // The clock is read before and after each decoder call. The second frame takes exactly 10 s, which is not past the budget;
+        // the third takes one nanosecond more, which is.
+        val reads = listOf(0L, 0L, 0L, 10_000_000_000L, 10_000_000_000L, 10_000_000_001L).iterator()
+        val scanner = UrScanner { reads.next() }
+        val frames = firstDeclaredFrames(framesOf(UR("bytes", ByteArray(640) { it.toByte() }), maxFragment = 10))
+        assertTrue(scanner.receive(frames[0]))
+        assertTrue(scanner.receive(frames[1]))
+        assertFalse(scanner.failed, "10 s of decoder time is within the budget")
+        assertTrue(scanner.receive(frames[2]), "the frame that passes the budget by 1 ns is reported")
+        assertTrue(scanner.failed)
+    }
+
+    /** A clock that moves [stepNs] on each read, so each decoder call costs exactly [stepNs], whatever the speed of the runner. */
+    private fun steppingClock(stepNs: Long): () -> Long {
+        var now = 0L
+        return { now += stepNs; now }
     }
 
     @Test
