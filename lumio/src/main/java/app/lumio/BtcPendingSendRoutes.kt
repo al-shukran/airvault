@@ -130,11 +130,10 @@ internal fun BtcPendingSendRoute(
                 val from = selected.receiveAddress(0)
                 val attempts = open.attempts.attempts(sendId).filter { it.account == from }
                 val own = sendAccountNameOf(wallet, wallet.bitcoinNames, index, wallet.bitcoinPlaceAt(index)).label
-                val notes = addressNotesOf(attempts.firstOrNull()?.recipient.orEmpty(), BITCOIN_FAMILY, ownAccountsOf(wallets), wallet.addressBook)
-                val (name, line) = recipientOf(notes)
+                val notesOf = { address: String -> addressNotesOf(address, BITCOIN_FAMILY, ownAccountsOf(wallets), wallet.addressBook) }
                 btcEndedRow(open, net, attempts)?.let { row ->
                     val outcome = try {
-                        BtcPendingSend.outcomeOf(attempts, row, own, name, line, hidden = hidden)
+                        BtcPendingSend.outcomeOf(attempts, row, own, null, null, hidden = hidden)?.namedBy(notesOf)
                     } catch (e: IllegalArgumentException) {
                         null
                     }
@@ -154,7 +153,8 @@ internal fun BtcPendingSendRoute(
                     null
                 }
                 val view = try {
-                    BtcPendingSend.viewOf(attempts, own, name, line, blocksRate, System.currentTimeMillis(), hidden = hidden, gone = gone, sendAgain = again != null)
+                    BtcPendingSend.viewOf(attempts, own, null, null, blocksRate, System.currentTimeMillis(), hidden = hidden, gone = gone, sendAgain = again != null)
+                        .namedBy(notesOf)
                 } catch (e: IllegalArgumentException) {
                     return@runCatching BtcPendingLoad.Failed(PENDING_UNREADABLE)
                 }

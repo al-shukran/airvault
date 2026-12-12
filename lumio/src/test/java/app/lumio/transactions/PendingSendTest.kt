@@ -96,6 +96,26 @@ class PendingSendTest {
         assertEquals(listOf("Your send", "Replace"), view.attempts.map { it.kind })
     }
 
+    /**
+     * #3773: Replace Send can change the amount and the recipient, so the hero describes the newest attempt that carries the send's terms, not the first;
+     * a cancel or a revoke after it does not take its place.
+     */
+    @Test
+    fun afterAReplacementTheHeroDescribesTheReplacement() {
+        val replaced = send().copy(
+            index = 1, kind = AttemptKind.REPLACE, txid = "0xab", amount = BigInteger.TEN.pow(17), recipient = PendingSendFrames.ME, sentAtMs = CANCEL_MS,
+        )
+        val view = view(listOf(send(), replaced))
+        assertEquals("Sending 0.1 ETH", view.heading)
+        assertEquals(PendingSendFrames.ME, view.recipient)
+        assertEquals(
+            "3 attempts are signed and use nonce 41, so only one can confirm. If a cancel confirms first, your 0.1 ETH stays in PulsarNova.",
+            view(listOf(send(), replaced, cancel().copy(index = 2, txid = "0xcd"))).note?.text,
+        )
+        val revoke = replaced.copy(index = 2, kind = AttemptKind.REVOKE, txid = "0xef", amount = BigInteger.ZERO, recipient = PendingSendFrames.FRIEND)
+        assertEquals(PendingSendFrames.ME, view(listOf(send(), replaced, revoke)).recipient)
+    }
+
     @Test
     fun moreThanTwoAttemptsWithACancelAreCounted() {
         val second = cancel().copy(index = 2, txid = "0xcd")

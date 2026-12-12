@@ -12,6 +12,7 @@ import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxStatus
 import app.lumio.groupedAmount
 import app.lumio.home.Masking
+import app.lumio.send.cancel.newestSendOf
 import app.lumio.ui.send.clockOf
 import java.math.BigDecimal
 import java.math.MathContext
@@ -33,7 +34,7 @@ object BtcPendingSend {
      * [recipientLine] name the send's recipient, null when nothing does. [blocksRate] is what blocks take now, in sat/vB, null when it could not be read:
      * the fee note shows only when it is above the rate of every attempt. [nowMs] is the clock the age is counted to. [gone] is true when no provider
      * sees any attempt and their coins are still unspent (#3422), and [sendAgain] when the newest attempt's signed bytes are held, so Send Again can
-     * send them. Throws IllegalArgumentException when the attempts are not one Bitcoin send's whose first attempt holds what the screen shows.
+     * send them. Throws IllegalArgumentException when the attempts are not one Bitcoin send's whose newest send holds what the screen shows.
      */
     fun viewOf(
         attempts: List<SendAttempt>,
@@ -47,7 +48,8 @@ object BtcPendingSend {
         gone: Boolean = false,
         sendAgain: Boolean = false,
     ): PendingSendView {
-        val (amount, recipient) = sendOf(attempts, hidden)
+        val shown = newestSendOf(attempts)
+        val (amount, recipient) = sendOf(attempts, hidden, shown)
         val send = attempts.first()
         val cancels = attempts.filter { it.kind == AttemptKind.CANCEL }
         val several = attempts.size > 1
@@ -85,6 +87,7 @@ object BtcPendingSend {
             note = note,
             attempts = rows,
             cancelling = cancels.isNotEmpty(),
+            sendTxid = requireNotNull(shown).txid,
             gone = gone,
         )
     }
@@ -123,7 +126,9 @@ object BtcPendingSend {
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
     ): PendingSendView? {
-        val (amount, recipient) = sendOf(attempts, hidden)
+        // A send that confirmed is described as it was sent (late-btc); any other outcome as the pending page described the send (#3773).
+        val shown = attempts.firstOrNull { it.kind == AttemptKind.SEND && it.txid.equals(row.hash, ignoreCase = true) } ?: newestSendOf(attempts)
+        val (amount, recipient) = sendOf(attempts, hidden, shown)
         if (row.status != TxStatus.CONFIRMED) return null
         val won = attempts.indexOfFirst { it.txid.equals(row.hash, ignoreCase = true) }.takeIf { it >= 0 } ?: return null
         val winner = attempts[won]
@@ -176,6 +181,7 @@ object BtcPendingSend {
             note = null,
             attempts = rows,
             cancelling = false,
+            sendTxid = requireNotNull(shown).txid,
             title = if (cancelled) "Cancelled Send" else "Confirmed Send",
             outcome = outcome,
             notes = notes,
@@ -261,13 +267,14 @@ object BtcPendingSend {
 
     /**
      * The amount with its symbol, masked while the wallet hides its amounts ([hidden]), and the recipient of the send whose broadcasts are [attempts].
-     * Throws IllegalArgumentException when the attempts are not one Bitcoin send's whose first attempt holds what the screen shows.
+     * Throws IllegalArgumentException when the attempts are not one Bitcoin send's whose newest send holds what the screen shows.
      */
-    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean): Pair<String, String> {
+    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean, shown: SendAttempt?): Pair<String, String> {
         require(attempts.isNotEmpty()) { "This send has no attempt." }
-        val send = attempts.first()
-        require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
+        val first = attempts.first()
+        require(first.kind == AttemptKind.SEND && attempts.all { it.sendId == first.sendId }) { "These attempts are not one send's." }
         require(attempts.all { it.slot is AttemptSlot.Bitcoin }) { "These attempts are not a Bitcoin send's." }
+        val send = requireNotNull(shown) { "This send has no attempt." }
         val amount = requireNotNull(send.amount) { "The send does not hold its amount." }
         val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }
         return masked(amount.longValueExact(), hidden) to recipient

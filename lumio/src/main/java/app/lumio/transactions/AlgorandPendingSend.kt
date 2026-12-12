@@ -10,6 +10,7 @@ import app.lumio.groupedAmount
 import app.lumio.home.Masking
 import app.lumio.send.algorand.AlgorandSend
 import app.lumio.send.algorand.ROUND_SECONDS
+import app.lumio.send.cancel.newestSendOf
 import app.lumio.ui.send.clockOf
 import java.math.BigInteger
 import java.time.ZoneId
@@ -43,7 +44,7 @@ object AlgorandPendingSend {
      * [lastRound]. [recipientName] and [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to.
      * [gone] is true when no provider sees any attempt while the last valid round has not passed (#3422), and [sendAgain] when the newest attempt's
      * signed bytes are held, so Send Again can send them. Throws IllegalArgumentException when the attempts are not one Algorand send's, in one lease
-     * and pair of valid rounds, whose first attempt holds what the screen shows.
+     * and pair of valid rounds, whose newest send holds what the screen shows.
      */
     fun viewOf(
         attempts: List<SendAttempt>,
@@ -57,7 +58,8 @@ object AlgorandPendingSend {
         gone: Boolean = false,
         sendAgain: Boolean = false,
     ): PendingSendView {
-        val (amount, recipient, slot) = sendOf(attempts, hidden)
+        val shown = newestSendOf(attempts)
+        val (amount, recipient, slot) = sendOf(attempts, hidden, shown)
         val send = attempts.first()
         val cancels = attempts.filter { it.kind == AttemptKind.CANCEL }
         val several = attempts.size > 1
@@ -84,6 +86,7 @@ object AlgorandPendingSend {
             note = note,
             attempts = rowsOf(attempts, zone, gone),
             cancelling = cancels.isNotEmpty(),
+            sendTxid = requireNotNull(shown).txid,
             gone = gone,
         )
     }
@@ -125,7 +128,9 @@ object AlgorandPendingSend {
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
     ): PendingSendView? {
-        val (amount, recipient, _) = sendOf(attempts, hidden)
+        // A send that confirmed is described as it was sent; any other outcome as the pending page described the send (#3773).
+        val shown = attempts.firstOrNull { it.kind == AttemptKind.SEND && it.txid == row.hash } ?: newestSendOf(attempts)
+        val (amount, recipient, _) = sendOf(attempts, hidden, shown)
         if (row.status != TxStatus.CONFIRMED) return null
         val round = row.blockNumber ?: return null
         val won = attempts.indexOfFirst { it.txid == row.hash }.takeIf { it >= 0 } ?: return null
@@ -182,6 +187,7 @@ object AlgorandPendingSend {
             note = null,
             attempts = rows,
             cancelling = false,
+            sendTxid = requireNotNull(shown).txid,
             title = if (cancelled) "Cancelled Send" else "Confirmed Send",
             outcome = outcome,
             notes = notes,
@@ -193,7 +199,7 @@ object AlgorandPendingSend {
      * The lease and valid rounds of the send whose broadcasts are [attempts], once they are checked as [viewOf] checks them. Throws
      * IllegalArgumentException as [viewOf] does.
      */
-    fun checkedSlot(attempts: List<SendAttempt>): AttemptSlot.Algorand = sendOf(attempts, hidden = false).third
+    fun checkedSlot(attempts: List<SendAttempt>): AttemptSlot.Algorand = sendOf(attempts, hidden = false, newestSendOf(attempts)).third
 
     /** The lease and valid rounds every one of [attempts] holds. Throws IllegalArgumentException when they do not share one. */
     fun slotOf(attempts: List<SendAttempt>): AttemptSlot.Algorand =
@@ -248,14 +254,15 @@ object AlgorandPendingSend {
 
     /**
      * The amount with its symbol, masked while the wallet hides its amounts ([hidden]), the recipient and the slot of the send whose broadcasts are
-     * [attempts]. Throws IllegalArgumentException when the attempts are not one Algorand send's, in one slot, whose first attempt holds what the screen
+     * [attempts]. Throws IllegalArgumentException when the attempts are not one Algorand send's, in one slot, whose newest send holds what the screen
      * shows.
      */
-    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean): Triple<String, String, AttemptSlot.Algorand> {
+    private fun sendOf(attempts: List<SendAttempt>, hidden: Boolean, shown: SendAttempt?): Triple<String, String, AttemptSlot.Algorand> {
         require(attempts.isNotEmpty()) { "This send has no attempt." }
-        val send = attempts.first()
-        require(send.kind == AttemptKind.SEND && attempts.all { it.sendId == send.sendId }) { "These attempts are not one send's." }
+        val first = attempts.first()
+        require(first.kind == AttemptKind.SEND && attempts.all { it.sendId == first.sendId }) { "These attempts are not one send's." }
         val slot = slotOf(attempts)
+        val send = requireNotNull(shown) { "This send has no attempt." }
         val asset = requireNotNull(send.asset) { "The send does not hold its asset." }
         val coins = groupedAmount(requireNotNull(send.amount) { "The send does not hold its amount." }, asset.decimals)
         val recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." }

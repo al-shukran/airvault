@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.data.tx.AttemptKind
 import app.lumio.transactions.PendingSendFrames
 import app.lumio.transactions.PendingSendView
 import kotlin.test.assertEquals
@@ -123,6 +124,16 @@ class PendingSendPageTest {
         compose.onNodeWithText(view.attempts[1].shortTxid).performScrollTo().performClick()
         compose.onNodeWithText("View on Explorer").performClick()
         assertEquals(listOf(view.attempts[1].txid, view.attempts[0].txid), opened)
+    }
+
+    /** #3773: after Replace Send, View on Explorer opens the replacement, the newest attempt that is not a cancel, not the first attempt. */
+    @Test
+    fun afterAReplacementViewOnExplorerOpensTheReplacement() {
+        val replaced = PendingSendFrames.send()
+            .copy(index = 1, kind = AttemptKind.REPLACE, txid = "0x" + "ab".repeat(32), sentAtMs = PendingSendFrames.CANCEL_MS)
+        show(PendingSendFrames.view(listOf(PendingSendFrames.send(), replaced, PendingSendFrames.cancel().copy(index = 2))))
+        compose.onNodeWithText("View on Explorer").performClick()
+        assertEquals(listOf(replaced.txid), opened)
     }
 
     @Test
