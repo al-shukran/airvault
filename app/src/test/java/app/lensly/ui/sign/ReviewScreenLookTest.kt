@@ -12,8 +12,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
+import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
+import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.SummaryPart
 import app.lensly.ui.screenshot.SCREENSHOT_NIGHT_QUALIFIERS
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
@@ -39,12 +42,12 @@ class ReviewScreenLookTest {
 
     private val chain = ChainId("eip155:1")
 
-    private fun review(summary: List<SummaryPart>) = Review(
+    private fun review(summary: List<SummaryPart>, facts: List<ReviewRow> = emptyList()) = Review(
         title = "Batch",
         chain = chain,
         network = NetworkLabel("Ethereum", testnet = false, detail = null),
         summary = summary,
-        facts = emptyList(),
+        facts = facts,
         sections = emptyList(),
         warnings = emptyList(),
         coverage = Coverage(decoded = emptySet(), excluded = emptyMap()),
@@ -100,7 +103,23 @@ class ReviewScreenLookTest {
         val addressBottom = compose.onNodeWithContentDescription("Copy Address", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
         val bannerTop = compose.onNodeWithText("No warnings", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
         val gapDp = (bannerTop - addressBottom) / density
-        assertTrue(gapDp in 30f..40f, "the banner line starts $gapDp dp under the address row; the frame leaves 35 dp (16 dp, then the line's own padding and centring), and an empty summary line made it 85 dp")
+        // Within 1 dp of the frame, so a 12 dp or a 20 dp spacer in place of the frame's 16 dp fails too (#3618).
+        assertTrue(abs(gapDp - 35f) <= 1f, "the banner line starts $gapDp dp under the address row; the frame leaves 35 dp (16 dp, then the line's own padding and centring), and an empty summary line made it 85 dp")
+    }
+
+    /** A review with facts and no summary sentence, such as a token approval, draws its facts with no empty sentence line above them (#3618). */
+    @Test
+    @Config(qualifiers = SCREENSHOT_QUALIFIERS)
+    fun aReviewWithFactsAndNoSentenceHasNoEmptyLineBeforeItsFacts() {
+        var density = 1f
+        show(review(emptyList(), listOf(ReviewRow("Amount", DisplayValue.Text("1 USDC", mono = true), FieldPath("probe.amount"))))) { content ->
+            density = LocalDensity.current.density
+            content()
+        }
+        val addressBottom = compose.onNodeWithContentDescription("Copy Address", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+        val factTop = compose.onNodeWithText("Amount", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val gapDp = (factTop - addressBottom) / density
+        assertTrue(abs(gapDp - 34f) <= 1f, "the first fact starts $gapDp dp under the address row; 12 dp, then the row's own padding make 34 dp, and an empty sentence line above it adds about 50 dp")
     }
 
     private companion object {
