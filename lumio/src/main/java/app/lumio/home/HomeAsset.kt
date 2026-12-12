@@ -34,6 +34,8 @@ data class NativeAsset(
     override val balance: BigDecimal,
     override val usd: Double? = null,
     override val change24h: Double? = null,
+    /** True when [balance] includes a Bitcoin scan that failed part way, so it may be less than the coins held. */
+    val incomplete: Boolean = false,
 ) : HomeAsset {
     override val testnet: Boolean get() = network.testnet
     override val assetId: AssetId get() = AssetId.Native(network)

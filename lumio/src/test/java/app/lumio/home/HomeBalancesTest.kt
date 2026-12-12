@@ -75,6 +75,18 @@ class HomeBalancesTest {
         assertTrue(HomeBalances.bitcoin(listOf(BtcRow(BtcAccountRef("wallet-a", testnet), null))).isEmpty())
     }
 
+    @Test
+    fun aBitcoinNetworkWithAPartialScanIsIncomplete() {
+        val taproot = BtcAccountRef("wallet-a", PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.TAPROOT))
+        val native = BtcAccountRef("wallet-a", PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT))
+        val whole = BtcRow(taproot, snapshot(taproot.key, confirmed = 150_000L, pending = 0L))
+        val partial = BtcRow(native, snapshot(native.key, confirmed = 50_000L, pending = 0L).copy(complete = false))
+
+        // A scan that failed part way keeps what it read, so the network's total may be less than the coins held (#3782).
+        assertTrue(HomeBalances.bitcoin(listOf(whole, partial)).single().incomplete)
+        assertFalse(HomeBalances.bitcoin(listOf(whole)).single().incomplete)
+    }
+
     private fun snapshot(key: String, confirmed: Long, pending: Long) = BtcSnapshot(
         key = key,
         identity = "",

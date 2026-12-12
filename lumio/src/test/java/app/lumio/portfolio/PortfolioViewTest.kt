@@ -183,4 +183,15 @@ class PortfolioViewTest {
         assertEquals(false, PortfolioView.isEmpty(listOf(native(ethereum, "ETH", "15", null))))
         assertEquals(false, PortfolioView.isEmpty(listOf(native(ethereum, "ETH", "0", 0.0))))
     }
+
+    @Test
+    fun aRowThatAddsUpAnIncompleteBitcoinHoldingIsIncomplete() {
+        val whole = holdingOf(NativeAsset(id = "b1", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ONE))
+        val partial = holdingOf(NativeAsset(id = "b2", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ONE, incomplete = true))
+
+        // A partial scan's total is not the whole balance, grouped or not (#3782).
+        assertEquals(listOf(true), PortfolioView.rows(listOf(whole, partial), PortfolioFilter()).map { it.incomplete })
+        assertEquals(listOf(false, true), PortfolioView.rows(listOf(whole, partial), PortfolioFilter(grouped = false)).map { it.incomplete }.sorted())
+        assertEquals(listOf(false), PortfolioView.rows(listOf(whole), PortfolioFilter()).map { it.incomplete })
+    }
 }

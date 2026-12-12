@@ -44,6 +44,8 @@ data class PortfolioHolding(
     val contract: String? = null,
     /** The time of the last price kept that [usd] is made from, or null when the price is fresh or there is none. */
     val staleAsOfMs: Long? = null,
+    /** True when [amount] includes a Bitcoin scan that failed part way. */
+    val incomplete: Boolean = false,
 ) {
     val family: ChainFamily get() = ChainFamily.of(network)
 }
@@ -66,6 +68,7 @@ fun holdingOf(asset: HomeAsset, title: String? = null, staleAsOfMs: Long? = null
         mergeKey = "native:${asset.network.testnet}:${asset.symbol}",
         bridged = false,
         staleAsOfMs = staleAsOfMs,
+        incomplete = asset.incomplete,
     )
     is TokenAsset -> {
         val bridged = isBridged(asset.symbol, title ?: asset.symbol)
@@ -118,6 +121,8 @@ data class PortfolioRow(
     val staleAsOfMs: Long? = null,
     /** How many holdings the row adds up: on one network, each is an account that holds the coin. */
     val holdings: Int = 1,
+    /** True when one of the holdings it adds up includes a Bitcoin scan that failed part way. */
+    val incomplete: Boolean = false,
 ) {
     val merged: Boolean get() = networks.size > 1
 }
@@ -214,6 +219,7 @@ object PortfolioView {
             contract = first.contract,
             staleAsOfMs = priced.mapNotNull { it.staleAsOfMs }.minOrNull(),
             holdings = items.size,
+            incomplete = items.any { it.incomplete },
         )
     }
 
