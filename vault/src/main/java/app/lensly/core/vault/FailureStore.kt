@@ -19,7 +19,7 @@ import javax.crypto.SecretKey
  * A save creates the key for its new sequence number, writes both copies atomically (temp, fsync, rename), and only then deletes
  * every other Delay State key. So a copy verifies only while its own key exists, and a pair older than the newest key the Keystore
  * lists is tampered. A deletion that the Keystore refuses does not fail the save, because the new pair is already on disk. The next
- * load or save deletes the keys that are left.
+ * save, or the next load that can list the keys, deletes the keys that are left.
  *
  * The cap, the boot count, the time the wait had already run, the reading and boot count at creation, and the three flags are in
  * the MAC-protected payload. Each check made while a wait runs saves the time served so far (see [checkDelay]), so a reboot
@@ -38,7 +38,9 @@ import javax.crypto.SecretKey
  *   accepted, and whatever the TEE provides. The public SDK offers no rollback-resistance flag for app keys. A Delay State key that is
  *   not hardware-backed is refused in a release build instead (see [VaultKeystore.createFailureMacKey]).
  * - A Keystore that cannot list its keys adds nothing to the newest-key check. A pair restored while the deletion of its newer key
- *   also failed then verifies once, until the next load that can list the keys.
+ *   also failed then verifies, so a load without the list, and without a pair this process wrote, deletes no key and saves nothing,
+ *   and every save is refused until a load can list the keys (see [UNLISTED]). The newer key stays, and that load locks the pair as
+ *   tampered. A try made in between is refused, because its count cannot be saved.
  * - A crash between making a key and writing the copies leaves a key newer than the pair on disk. The next load reads the pair as
  *   unverified, and the next unlock attempt erases the vault (FailureDelay item 15). This is an accepted cost.
  * - The directory is not fsynced after a rename. A power cut right after a save can leave the previous pair with its key already
@@ -83,7 +85,14 @@ internal class FailureStore(
         val b = readCopy(backup, clock)
         // The newest Delay State key the Keystore holds, or the pair this process wrote last. A pair older than either was replaced by a
         // later save, even when a failed deletion left its key behind.
-        val newest = maxOf(written?.state?.seq ?: 0L, keystoreOrNull { keys.failureMacKeySeqs() }?.maxOrNull() ?: 0L)
+        val listed = keystoreOrNull { keys.failureMacKeySeqs() }
+        val newest = maxOf(written?.state?.seq ?: 0L, listed?.maxOrNull() ?: 0L)
+        // Without either, a copy that verifies may be an older pair restored over a newer one whose key is still there. Nothing is
+        // deleted or saved on its strength until a load can list the keys, so the newer key is kept and that load locks the pair.
+        val unlisted = listed == null && written == null && (p != null || b != null)
+        if (mayWrite) {
+            if (unlisted) UNLISTED.add(seenKey) else UNLISTED.remove(seenKey)
+        }
         val highestSeq = maxOf(p?.seq ?: 0L, b?.seq ?: 0L, newest)
         PENDING[seenKey]?.let { pending ->
             // A state this process could not save stays in force, with the times it was first made, until a save goes through.
@@ -104,7 +113,7 @@ internal class FailureStore(
             // settles both copies and deletes the keys they no longer use.
             if (p.seq != b.seq) return if (mayWrite) settle(p, clock) else p
             // Keys left behind by an interrupted save, or by a deletion the Keystore refused, are deleted here.
-            if (mayWrite) deleteOtherKeys(p.seq)
+            if (mayWrite && !unlisted) deleteOtherKeys(p.seq)
             return p
         }
         // The lock this process wrote last is kept while the copies still hold exactly those bytes. Without this, a Keystore that cannot
@@ -292,7 +301,9 @@ internal class FailureStore(
             // A reboot that a verified copy shows stays latched, so the lock does not reopen the learning week.
             rebootSeen = verified.any { FailureDelay.rebootLatch(it, clock) },
         )
-        return trySave(locked, clock) ?: locked.also { PENDING[seenKey] = it }
+        // A lock made from copies that no load could check against the key list is not held for a later save: the next load makes the
+        // lock again from what it can see.
+        return trySave(locked, clock) ?: locked.also { if (seenKey !in UNLISTED) PENDING[seenKey] = it }
     }
 
     /** [save], or null when the Keystore or the storage refused it. */
@@ -327,6 +338,9 @@ internal class FailureStore(
      */
     private fun save(state: FailureState, clock: Clock): FailureState {
         saveAttempts++
+        // A state read from copies that could not be checked against the key list is not saved: under the next number it would replace a
+        // newer key and stand in for that newer state.
+        if (seenKey in UNLISTED) throw VaultException(STATE_UNAVAILABLE)
         dir.mkdirs()
         // Keys left by a deletion that failed are deleted again before this save makes its key, so nothing depends on remembering the
         // failure. The key kept is the one of the pair this process wrote last, which is the pair on disk. The number before this one is
@@ -552,10 +566,17 @@ internal class FailureStore(
          */
         private val PENDING = ConcurrentHashMap<String, FailureState>()
 
+        /**
+         * Vault directories whose last load read copies without the Keystore's key list and without a pair this process wrote. Nothing
+         * is saved for them until a load can list the keys.
+         */
+        private val UNLISTED: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
         /** Forgets the in-process state for [dir]. Call this when the vault is wiped. A test calls it to model a restart. */
         fun forget(dir: File) {
             WRITTEN.remove(dir.absolutePath)
             PENDING.remove(dir.absolutePath)
+            UNLISTED.remove(dir.absolutePath)
         }
     }
 }

@@ -1,0 +1,1 @@
+The wrong-try count, Failure Delay and erase count can no longer be rolled back to an older saved copy during a moment when the secure key store cannot list its keys: nothing is saved until the keys can be listed again, a try made in between is refused, and the restored copy then locks as tampered.
