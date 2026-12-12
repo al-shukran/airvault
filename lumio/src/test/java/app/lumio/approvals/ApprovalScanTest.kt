@@ -543,9 +543,12 @@ class ApprovalScanTest {
         override suspend fun blockTime(chain: EvmChain, height: Long): Long = TODO()
     }
 
+    // The scan tries up to MAX_WINDOWS windows, about 5 s on a developer machine.
+    // The guard only stops a hang, so it sits far above that: a 10 s guard failed
+    // on a loaded CI runner (run 48980731283).
     @Test
     fun aHugeHeadAnsweredOneBlockAtATimeEndsTheCheckAsIncompleteAtTheWindowCap() {
-        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(10_000) { ApprovalScan(OneBlockEndpoint(), cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(60_000) { ApprovalScan(OneBlockEndpoint(), cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
     }
 
     @Test
