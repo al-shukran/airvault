@@ -146,15 +146,17 @@ fun SendLastChancePage(
 
 /**
  * Lensly Didn't Sign (F10): the owner cancelled before Lensly's reply was scanned, so nothing was sent and the [amount] is still in [fromName]. Its one
- * action goes back to the account. It is the same page for every chain.
+ * action goes back to the account. It is the same page for every chain. [fromAddress] is given on EVM only: the account's full address then follows its name
+ * in the address face (#3766).
  */
 @Composable
-fun SendDeclinedPage(amount: String, fromName: String, backLabel: String, onBack: () -> Unit, onLock: () -> Unit) {
+fun SendDeclinedPage(amount: String, fromName: String, backLabel: String, onBack: () -> Unit, onLock: () -> Unit, fromAddress: String? = null) {
     SendOutcomePage(
         heading = "Lensly Didn't Sign, and That's Fine",
         failed = false,
         glyph = ClearAirGlyph.PHONE,
-        body = "Nothing was sent. Your $amount is still in ${isolated(fromName)}.",
+        body = "Nothing was sent. Your $amount is still in ${namedWithAddress(fromName, fromAddress)}.",
+        bodyAddress = fromAddress,
         notes = listOf(
             "What Happened" to "You cancelled before Lensly's reply was scanned, so no signature reached Lumio.",
             "What You Can Do" to "Start a new send whenever you're ready. Lensly shows every detail again before it signs.",
@@ -317,6 +319,10 @@ internal fun sentenceWithAddress(text: String, address: String): AnnotatedString
 }
 
 internal fun monoStyle(size: TextUnit) = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
+
+/** The sending account's name, with its full address in groups after it when [address] is given, as the Review's From row names it (#3766). */
+internal fun namedWithAddress(fromName: String, address: String?): String =
+    address?.let { "${isolated(fromName)} (${groupAddress(it)})" } ?: isolated(fromName)
 
 private val NAMED_RECIPIENT = Regex("""^(\u2068?.+?\u2069?) \([^()]+\)$""")
 
