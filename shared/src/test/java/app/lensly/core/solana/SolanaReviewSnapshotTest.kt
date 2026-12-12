@@ -169,7 +169,7 @@ class SolanaReviewSnapshotTest {
         assertTrue(reviewed.size > 30, "reviewed cases: ${reviewed.size}")
         for ((name, request) in reviewed) {
             val parsed = assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor(request), ParserLimits()), name)
-            assertIs<SolanaDecoded.Ok>(SolanaSigner.decode(parsed.request), name)
+            assertIs<SolanaDecoded.Ok>(SolanaSigner().decode(parsed.request), name)
         }
     }
 

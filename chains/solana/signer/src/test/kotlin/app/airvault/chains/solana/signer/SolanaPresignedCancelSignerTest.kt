@@ -36,7 +36,7 @@ class SolanaPresignedCancelSignerTest {
         val keys = FakeKeys()
         val request = request(SEND, CANCEL)
 
-        val response = SolanaSigner.sign(SolanaSigner.decode(request), approvalOf(request), keys)
+        val response = SolanaSigner().sign(SolanaSigner().decode(request), approvalOf(request), keys)
 
         assertEquals(listOf(SEND.toList(), CANCEL.toList()), keys.signed.map { it.toList() })
         val fields = assertIs<Cbor.Dict>(Cbor.decode(response.cbor)).entries.associate { (key, value) -> (key as Cbor.Uint).value to value }
@@ -49,7 +49,7 @@ class SolanaPresignedCancelSignerTest {
         val keys = FakeKeys()
         val other = request(SEND, cancel(ByteArray(32) { 0x44 }))
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(other), approvalOf(request(SEND, CANCEL)), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner().sign(SolanaSigner().decode(other), approvalOf(request(SEND, CANCEL)), keys) }
 
         assertEquals(READER_FALLBACK, refused.message)
         assertTrue(keys.signed.isEmpty())
@@ -60,7 +60,7 @@ class SolanaPresignedCancelSignerTest {
         val keys = FakeKeys()
         val request = request(SEND, CANCEL)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(request), approvalOf(request(SEND, null)), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner().sign(SolanaSigner().decode(request), approvalOf(request(SEND, null)), keys) }
 
         assertEquals(READER_FALLBACK, refused.message)
         assertTrue(keys.signed.isEmpty())
@@ -68,7 +68,7 @@ class SolanaPresignedCancelSignerTest {
 
     @Test
     fun aCancelThatDoesNotReadIsRefusedBeforeAnyKeyIsOpened() {
-        assertEquals(READER_FALLBACK, assertIs<SolanaDecoded.Rejected>(SolanaSigner.decode(request(SEND, byteArrayOf(1, 2, 3)))).reason)
+        assertEquals(READER_FALLBACK, assertIs<SolanaDecoded.Rejected>(SolanaSigner().decode(request(SEND, byteArrayOf(1, 2, 3)))).reason)
     }
 
     /** The approval of [request] as the app gives it: the send's review, with the cancel it carries shown beside it when it is the send's cancel. */

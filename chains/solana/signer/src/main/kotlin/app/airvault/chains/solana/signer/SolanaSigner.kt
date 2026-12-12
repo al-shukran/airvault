@@ -13,14 +13,18 @@ import app.airvault.core.signer.RequestParser
 import app.airvault.core.signer.SignResponse
 import app.airvault.core.signer.SignerApp
 import app.lensly.core.parse.READER_FALLBACK
+import app.lensly.core.registry.UnknownCallPolicy
 
 /** The reason for a request that names no requestId, which the response must echo. */
 internal const val NO_REQUEST_ID = "The request has no requestId to echo."
 
 /**
  * The Lensly side of the Solana chain app: its manifest, its request parser, its address codec, and the signing of an approved request.
+ * [unknownCalls] is the Unknown Contract Calls setting in force, which the signer's own check applies (#3546). The app builds a signer with
+ * the saved setting for each signature; a signer built without one refuses a program Lensly does not read, so an omitted setting never
+ * signs what Refuse would refuse.
  */
-object SolanaSigner : SignerApp<SolanaDecoded> {
+class SolanaSigner(private val unknownCalls: UnknownCallPolicy = UnknownCallPolicy.REFUSE) : SignerApp<SolanaDecoded> {
     override val manifest: ChainManifest = solanaManifest
 
     override val parser: RequestParser = SolanaRequestParser
@@ -75,7 +79,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
         val index = SolanaRequestCheck.accountIndexOf(path.steps) ?: throw IllegalArgumentException(SolanaRequestCheck.PATH_REFUSED)
         SolanaRequestCheck.requestOnlyRefusal(sol, ok.signData, ok.instructions)?.let { throw IllegalArgumentException(it) }
         val key = keys.publicKey(Curve.ED25519_SLIP10, path).bytes
-        val checked = SolanaRequestCheck.checkSigner(sol, ok.signData, ok.instructions, index, key)
+        val checked = SolanaRequestCheck.checkSigner(sol, ok.signData, ok.instructions, index, key, unknownCalls = unknownCalls)
         val review = when (checked) {
             is SolanaRequestCheck.Result.Ok -> checked.review
             is SolanaRequestCheck.Result.Refused -> throw IllegalArgumentException(checked.reason)
@@ -87,7 +91,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
             SolSignType.MESSAGE -> OffchainSigned(checkNotNull(review.offchainMessage).signedFields()).bytes
         }
         require(signed.contentEquals(sol.signData)) { READER_FALLBACK }
-        val cancel = cancelOf(ok, review, approval, index, key)
+        val cancel = cancelOf(ok, review, approval, index, key, unknownCalls)
         val signature = keys.signEd25519(Curve.ED25519_SLIP10, path, signed)
         val cancelSignature = cancel?.let { keys.signEd25519(Curve.ED25519_SLIP10, path, it) }
         return SignResponse(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature, cancelSignature))
@@ -98,12 +102,19 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
  * The message of the cancel that [decoded] carries (#2806), checked before any signature is made, or null when it carries none. [SolanaSigner.decode]
  * read it before any key was opened, so no byte is read here (#1910). It must pass the check under the account [index] whose key is [key], be the
  * cancel of the transaction that [send] reviews ([SolanaCancelShape.of]), be shown by [approval]'s review, and be signed as its review's fields
- * spell it out, or the whole request is refused with the reader's fallback sentence.
+ * spell it out, or the whole request is refused with the reader's fallback sentence. The check applies [unknownCalls], as the send's does.
  */
-private fun cancelOf(decoded: SolanaDecoded.Ok, send: SolanaRequestReview, approval: Approval, index: Int, key: ByteArray): ByteArray? {
+private fun cancelOf(
+    decoded: SolanaDecoded.Ok,
+    send: SolanaRequestReview,
+    approval: Approval,
+    index: Int,
+    key: ByteArray,
+    unknownCalls: UnknownCallPolicy,
+): ByteArray? {
     if (decoded.sol.cancelSignData == null) return null
     val read = decoded.cancel ?: throw IllegalArgumentException(READER_FALLBACK)
-    val checked = SolanaRequestCheck.checkSigner(read.request, read.signData, read.instructions, index, key)
+    val checked = SolanaRequestCheck.checkSigner(read.request, read.signData, read.instructions, index, key, unknownCalls = unknownCalls)
     val cancel = (checked as? SolanaRequestCheck.Result.Ok)?.review?.let { SolanaCancelShape.of(send, it) } ?: throw IllegalArgumentException(READER_FALLBACK)
     require(SolanaCancelShape.isShownIn(approval.review)) { READER_FALLBACK }
     val signed = SolanaSigned(cancel.signedFields()).bytes

@@ -89,7 +89,7 @@ class SignDecodedRequestTest {
 
     @Test
     fun anUndecodableSolanaBodyRefusesWithoutOpeningTheKeys() {
-        assertRefusedBeforeAnyKeyOpens(SolanaSigner, request.copy(header = request.header.copy(app = SolanaSigner.manifest.id)))
+        assertRefusedBeforeAnyKeyOpens(SolanaSigner(), request.copy(header = request.header.copy(app = SolanaSigner().manifest.id)))
     }
 
     @Test
@@ -128,7 +128,7 @@ class SignDecodedRequestTest {
         for ((name, request) in cases) {
             val events = mutableListOf<String>()
             val refused = assertFailsWith<IllegalArgumentException>(name) {
-                signDecodedRequest(SolanaSigner, request, approval) { sign ->
+                signDecodedRequest(SolanaSigner(), request, approval) { sign ->
                     events += "open"
                     sign(WalletKeyAccess(ByteArray(64)))
                 }
@@ -160,7 +160,7 @@ class SignDecodedRequestTest {
             ),
         )
         val kind = if (signType == 1L) RequestKind.TRANSACTION else RequestKind.MESSAGE
-        val header = RequestHeader(SolanaSigner.manifest.id, SolanaSigner.manifest.networks.first().chainId, kind, listOf(SignerRef(0x12121212, path)), ByteArray(16) { 0x11 })
+        val header = RequestHeader(SolanaSigner().manifest.id, SolanaSigner().manifest.networks.first().chainId, kind, listOf(SignerRef(0x12121212, path)), ByteArray(16) { 0x11 })
         return AppRequest(header, body)
     }
 
