@@ -50,6 +50,12 @@ class FlowScreenshotTest {
         ConfirmPasswordScreen(length = 6, busy = false, onKey = {}, onBackspace = {}, onSubmit = {})
     }
 
+    /** The password check at 200% text on a 360 dp phone, as the closing pass of #3520 checks it against the approved frame. */
+    @Test
+    fun confirmPasswordLarge() = compose.snapshotFramed("confirm_password_large", DpSize(360.dp, 800.dp), 2f, {}) {
+        ConfirmPasswordScreen(length = 6, busy = false, onKey = {}, onBackspace = {}, onSubmit = {})
+    }
+
     @Test
     fun confirmPasswordChecking() = compose.snapshot("confirm_password_checking") {
         ConfirmPasswordScreen(length = 6, busy = true, onKey = {}, onBackspace = {}, onSubmit = {})

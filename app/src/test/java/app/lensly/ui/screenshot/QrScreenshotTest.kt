@@ -1,5 +1,6 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,19 @@ class QrScreenshotTest {
 
     @Test
     fun scanWaiting() = compose.snapshot("scan_waiting") {
+        ScanFrame(
+            title = "Sign Request",
+            progress = null,
+            statusText = "Scan the sign request from your online wallet.",
+            onCancel = {},
+            signing = true,
+            viewport = { modifier -> CameraPlaceholder(modifier) },
+        )
+    }
+
+    /** The scan frame at 200% text on a 360 dp phone, as the closing pass of #3520 checks it against the approved frame. */
+    @Test
+    fun scanWaitingLarge() = compose.snapshotFramed("scan_waiting_large", DpSize(360.dp, 800.dp), 2f, {}) {
         ScanFrame(
             title = "Sign Request",
             progress = null,
@@ -96,6 +110,16 @@ class QrScreenshotTest {
                     ScanPermissionPrompt(refused = true, onAllow = {}, onOpenSettings = {})
                 }
             },
+        )
+    }
+
+    @Test
+    fun showAnimatedCodeLarge() = compose.snapshotFramed("show_qr_animated_large", DpSize(360.dp, 800.dp), 2f, {}) {
+        ShowQrScreen(
+            title = "Signature",
+            subtitle = "Scan this with your online wallet",
+            parts = sampleUrParts(12),
+            onDone = {},
         )
     }
 
