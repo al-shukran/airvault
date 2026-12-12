@@ -266,12 +266,48 @@ class TxHistoryTest {
         val history = history(scheduler(this, explorer))
         assertEquals(1, history.refresh(ETH, me))
 
-        explorer.outcomes.add(listOf<ExplorerTx>(token(hash2, lookalike, me, BigInteger.ZERO)))
+        explorer.outcomes.add(listOf<ExplorerTx>(later(token(hash2, lookalike, me, BigInteger.ZERO))))
         assertEquals(1, history.refresh(ETH, me))
 
         assertEquals(listOf(hash1), store.page(TxQuery(accounts = setOf(me)), 0, 10).map { it.hash })
         assertEquals(2, store.count(TxQuery(accounts = setOf(me), includeSpam = true)))
     }
+
+    /** #3655: the first read of a history lists the address and its lookalike together, with nothing stored yet. The lookalike is flagged all the same. */
+    @Test
+    fun aLookalikeThatTheFirstReadListsWithTheAddressItCopiesIsFlagged() = runBlocking {
+        val explorer = explorer()
+        explorer.outcomes.add(listOf(normal(hash1, friend, me), later(token(hash2, lookalike, me, BigInteger.valueOf(1_500_000L)))))
+        assertEquals(2, history(scheduler(this, explorer)).refresh(ETH, me))
+
+        assertEquals(listOf(hash1), store.page(TxQuery(accounts = setOf(me)), 0, 10).map { it.hash })
+    }
+
+    /**
+     * #3655: a settled row stored without a flag, before the address it copies was stored (an earlier page, an earlier read or an earlier version of the
+     * heuristic), is flagged by the next read, which lists neither row.
+     */
+    @Test
+    fun aSettledLookalikeStoredWithoutAFlagIsFlaggedByTheNextRead() = runBlocking {
+        val settled = { hash: String, from: String, at: Long ->
+            pendingSend(hash).copy(
+                direction = TxDirection.IN, counterparty = from, status = TxStatus.CONFIRMED, confirmations = 1_000L, timestampMs = at, blockNumber = at,
+            )
+        }
+        store.put(listOf(settled(hash1, friend, 1L), settled(hash2, lookalike, 2L)))
+        assertTrue(store.isSettled(me, txIdOf(ETH, hash2)))
+        assertEquals(2, store.page(TxQuery(accounts = setOf(me)), 0, 10).size)
+
+        val explorer = explorer()
+        explorer.outcomes.add(emptyList<ExplorerTx>())
+        history(scheduler(this, explorer)).refresh(ETH, me)
+
+        assertEquals(listOf(hash1), store.page(TxQuery(accounts = setOf(me)), 0, 10).map { it.hash })
+        assertTrue(store.tx(me, txIdOf(ETH, hash2))!!.spam)
+    }
+
+    /** [row] a minute and a block after the rows of [normal] and [token]. */
+    private fun later(row: ExplorerTx.Token) = row.copy(timestampSec = row.timestampSec + 60L, blockNumber = row.blockNumber + 1L)
 
     /**
      * Lumio 1.1.0 stored one page of an account's history, so its store holds the first page only. The update drops those rows, and the refill that

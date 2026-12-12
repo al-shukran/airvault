@@ -48,6 +48,9 @@ import app.lumio.transactions.ActivityLine
 import app.lumio.transactions.ActivityText
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.kit.AddressRow
+import app.lumio.ui.kit.CLEAR_AIR_TAG_INSET
+import app.lumio.ui.kit.CLEAR_AIR_TAG_STYLE
+import app.lumio.ui.kit.ClearAirTag
 import app.lumio.ui.kit.CssCentre
 import app.lumio.ui.kit.FONT_ROUNDING
 import app.lumio.ui.kit.LocalFiat
@@ -135,13 +138,13 @@ fun ActivityRowItem(
             if (stacked) {
                 // The amount moves under the detail, start-aligned, when the list's values stack (D3 C, #2802).
                 Spacer(Modifier.height(STACKED_GAP))
-                RowValue(line = line, shown = shown, frame = frame, align = TextAlign.Start)
+                RowValue(line = line, shown = shown, frame = frame, align = TextAlign.Start, unverified = item.unverified)
             }
         }
         if (!stacked) {
             Spacer(Modifier.width(ClearAirSpacing.sm))
             Column(modifier = if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier, horizontalAlignment = Alignment.End) {
-                RowValue(line = line, shown = shown, frame = frame, align = TextAlign.End)
+                RowValue(line = line, shown = shown, frame = frame, align = TextAlign.End, unverified = item.unverified)
             }
         }
     }
@@ -165,9 +168,12 @@ internal fun activityLineOf(item: TxFeedItem, party: String?, addressLike: Boole
     return if (addressLike) line.copy(detail = withAddressLikeReason(line.detail, true)) else line
 }
 
-/** A row's amount and, under it, its value in dollars or "Fee only". Money in is vault blue, a Not Sent amount ink2, and the rest ink. */
+/**
+ * A row's amount and, under it, its value in dollars or "Fee only", then the UNVERIFIED tag of an [unverified] token (#3659). Money in is vault blue, a
+ * Not Sent amount ink2, and the rest ink.
+ */
 @Composable
-private fun RowValue(line: ActivityLine, shown: Boolean, frame: Boolean, align: TextAlign) {
+private fun RowValue(line: ActivityLine, shown: Boolean, frame: Boolean, align: TextAlign, unverified: Boolean) {
     val palette = LocalClearAirPalette.current
     Text(
         text = Masking.amount(line.amount, hidden = !shown),
@@ -182,7 +188,15 @@ private fun RowValue(line: ActivityLine, shown: Boolean, frame: Boolean, align: 
     secondLineOf(line, shown, LocalFiat.current)?.let { text ->
         Text(text = text, style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = align)
     }
+    if (unverified) {
+        Spacer(Modifier.height(UNVERIFIED_GAP))
+        ClearAirTag(text = UNVERIFIED)
+    }
 }
+
+/** The word of the tag under the amount of a token that the registry does not list and the owner did not add, and the gap above it. */
+internal const val UNVERIFIED = "UNVERIFIED"
+private val UNVERIFIED_GAP = 2.dp
 
 /** The line under a row's amount: "Fee only", or its value in dollars when a price is known, or none. */
 private fun secondLineOf(line: ActivityLine, shown: Boolean, fiat: Fiat): String? = when {
@@ -213,6 +227,7 @@ fun activityStacks(
     val titleStyle = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
     val detailStyle = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body
     val secondStyle = if (frame) USD_STYLE else ClearAirType.body
+    val tagInsetPx = with(density) { CLEAR_AIR_TAG_INSET.roundToPx() }
     return remember(items, names, addressLike, zone, shown, frame, nowMs, dayHeaders, widthPx, fiat) {
         items.any { item ->
             val key = item.tx.counterparty?.let(::addressKeyOf)
@@ -220,6 +235,7 @@ fun activityStacks(
             val valuePx = maxOf(
                 measurer.measure(Masking.amount(line.amount, hidden = !shown), if (frame) ClearAirType.rowValue.inLineBox() else ClearAirType.rowValue, softWrap = false).size.width,
                 secondLineOf(line, shown, fiat)?.let { measurer.measure(it, secondStyle, softWrap = false).size.width } ?: 0,
+                if (item.unverified) measurer.measure(UNVERIFIED, CLEAR_AIR_TAG_STYLE, softWrap = false).size.width + tagInsetPx else 0,
             )
             val besidePx = widthPx - insetPx - valuePx
             val widestWord = line.detail.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { measurer.measure(it, detailStyle, softWrap = false).size.width } ?: 0

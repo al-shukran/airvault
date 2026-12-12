@@ -21,13 +21,13 @@ import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.EvmSend
 import app.lumio.send.algorand.AlgorandSend
-import app.lumio.tokens.CustomTokenStore
 import java.math.BigDecimal
 
 /**
  * Everything the detail screen shows about one transaction: the transaction itself, its value in dollars, its comment, its chain, its fee as text, its
  * explorer link when one is on file, the reasons that the spam heuristic gives for hiding it, as words, and, while an EVM or Bitcoin transaction is pending,
- * the stored attempt that broadcast it.
+ * the stored attempt that broadcast it. [unverified] is true for an EVM token that the registry does not list and the owner did not add
+ * ([TxSpam.isUnverified]): the page says UNVERIFIED and shows the token's full contract address.
  */
 data class TxDetail(
     val tx: LumioTx,
@@ -38,6 +38,7 @@ data class TxDetail(
     val explorerUrl: String?,
     val flags: List<String>,
     val attempt: PendingAttempt? = null,
+    val unverified: Boolean = false,
 )
 
 /**
@@ -54,11 +55,7 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
     val chain = chains[tx.network]
     val asset = assetIdOf(tx)
     val price = app.prices.assetPrices(listOf(asset))[asset]
-    val owned = CustomTokenStore.read(vault.session)
-    val spam = TxSpam(
-        isKnownToken = { network, contract -> app.isKnownToken(network, contract) },
-        isCustomToken = { network, contract -> CustomTokenStore.holds(owned, network, contract) },
-    )
+    val spam = app.txSpam(vault.session)
     val reasons = spam.reasons(tx, vault.txs.counterparties(account))
     val attempt = if (tx.status == TxStatus.PENDING) vault.attempts.attemptOf(tx.hash)?.let { pageAttemptOf(tx, chain, it) } else null
     return TxDetail(
@@ -70,6 +67,7 @@ internal suspend fun txDetailOf(app: LumioApp, vault: LumioVault, account: Strin
         explorerUrl = explorerUrl(tx, chain),
         flags = reasons.map { flagLabel(it) }.sorted(),
         attempt = attempt,
+        unverified = spam.isUnverified(tx),
     )
 }
 

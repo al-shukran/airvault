@@ -25,7 +25,7 @@ data class TxNote(val txId: String, val text: String, val updatedAt: Long)
  * The row's payload is the whole [LumioTx], sealed. Its name, and every account, asset and word the index names, is a keyed hash, so the database holds
  * no transaction id, address, memo, comment text, network, transaction time, amount or status in the clear. Two values stay plain: a row's
  * [settled] flag, which says the transaction is final, and a comment's update time. [put] never replaces a settled
- * row, that is, one that is final on its network, so a later read cannot change it. A pending row is replaced by its newer form. [dropPending] removes the
+ * row, that is, one that is final on its network, so a later read cannot change it; [putJudged] writes one again only to change its spam flag. A pending row is replaced by its newer form. [dropPending] removes the
  * pending rows that the network no longer lists, and no settled row, including a pending row whose payload opens but does not decode.
  *
  * [page] and [count] apply a [TxQuery]. The SQL selects by account, asset, spam and the search words, which are keyed hashes. The opened payloads are then
@@ -44,6 +44,30 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
             if (dao.row(txId, accountKey)?.settled == true) continue
             val terms = termsOf(tx).map { TxTermRow(txId, accountKey, keys.name(TERM_LABEL, it)) }
             removed += dao.writeRow(rowOf(tx, txId, accountKey), terms)
+        }
+        if (removed > 0) checkpointLog()
+    }
+
+    /**
+     * Writes [txs], the rows that a read of [account]'s history gave, as [put] does, each with its spam flag. The flags are [spamIdsOf]'s verdict on
+     * every row of the account, the stored ones and [txs], and a stored row whose flag the verdict changes is written again, settled or not: the flag is
+     * Lumio's own judgement, not the network's, so a row that settled before the address it copies was stored is flagged once it is (#3655).
+     */
+    suspend fun putJudged(account: String, txs: List<LumioTx>, spamIdsOf: (List<LumioTx>) -> Set<String>) {
+        val accountKey = keys.accountKey(account)
+        val stored = dao.rowsOf(accountKey).mapNotNull { row -> open(row)?.let { row to it } }
+        val settled = stored.filter { it.first.settled }.mapTo(HashSet()) { it.second.id }
+        val fresh = txs.filter { it.id !in settled }
+        val freshIds = fresh.mapTo(HashSet()) { it.id }
+        val spam = spamIdsOf(stored.map { it.second }.filter { it.id !in freshIds } + fresh)
+        put(fresh.map { it.copy(spam = it.id in spam) })
+        var removed = 0
+        for ((row, tx) in stored) {
+            val flag = tx.id in spam
+            if (tx.id in freshIds || (flag == tx.spam && flag == row.spam)) continue
+            val flagged = tx.copy(spam = flag)
+            val terms = termsOf(flagged).map { TxTermRow(row.txId, accountKey, keys.name(TERM_LABEL, it)) }
+            removed += dao.rewriteRow(rowOf(flagged, row.txId, accountKey), terms, row.payload)
         }
         if (removed > 0) checkpointLog()
     }

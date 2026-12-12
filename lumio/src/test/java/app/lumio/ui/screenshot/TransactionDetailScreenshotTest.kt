@@ -1,5 +1,6 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
@@ -94,7 +95,14 @@ class TransactionDetailScreenshotTest {
     }
 
     @Test
-    fun transactionDetailFlaggedAsSpam() = compose.lumioSnapshot("transaction_detail_flagged") {
+    fun transactionDetailFlaggedAsSpam() = compose.lumioSnapshot("transaction_detail_flagged") { FlaggedDetail(unverified = false) }
+
+    /** #3659: the same token, which the registry does not list and the owner did not add: UNVERIFIED in the status and its whole contract address. */
+    @Test
+    fun transactionDetailUnverified() = compose.lumioSnapshot("transaction_detail_unverified") { FlaggedDetail(unverified = true) }
+
+    @Composable
+    private fun FlaggedDetail(unverified: Boolean) {
         val dust = tx(7, ethereum, TxAsset("0x" + "ab".repeat(20), "FREE", "Free claim token", 18), BigInteger.ONE, TxDirection.IN, spammer, nov)
         TransactionDetailScreen(
             detail = TxDetail(
@@ -105,6 +113,7 @@ class TransactionDetailScreenshotTest {
                 feeText = null,
                 explorerUrl = null,
                 flags = listOf("Moves no value", "Its name or symbol points to a link or a call to action"),
+                unverified = unverified,
             ),
             accountNames = emptyMap(),
             book = emptyList(),

@@ -112,6 +112,10 @@ class ConsolidatedViewsScreenshotTest {
     @Test
     fun activityList() = compose.pageFrame("activity_list", "Activity") { ActivitySample() }
 
+    /** #3659: the frame's USDC row as a token that the registry does not list and the owner did not add, with UNVERIFIED under its value. */
+    @Test
+    fun activityListUnverified() = compose.pageFrame("activity_list_unverified", "Activity") { ActivitySample(unverifiedUsdc = true) }
+
     @Test
     fun addressKnown() = compose.lumioSnapshot("address_known", frame = DpSize(360.dp, 740.dp)) { AddressSheetSample(known = true) }
 
@@ -412,11 +416,11 @@ private fun sampleTx(
     memo = null,
 )
 
-/** The activity list, with three spam rows hidden and the rows grouped under their day. */
+/** The activity list, with three spam rows hidden and the rows grouped under their day; [unverifiedUsdc] marks the USDC row UNVERIFIED. */
 @Composable
-internal fun ActivitySample() {
+internal fun ActivitySample(unverifiedUsdc: Boolean = false) {
     ActivityList(
-        items = frameActivity(),
+        items = frameActivity().map { if (unverifiedUsdc && it.tx.asset == FRAME_USDC) it.copy(unverified = true) else it },
         filter = ActivityFilter(),
         onFilter = {},
         families = listOf(ChainFamily.EVM, ChainFamily.BTC),

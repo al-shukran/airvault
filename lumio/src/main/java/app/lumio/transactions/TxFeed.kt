@@ -15,9 +15,17 @@ import java.math.BigDecimal
 
 /**
  * One row of the feed: the transaction, its value in dollars when a price is known, its comment, the chain it is on, and how many broadcast
- * attempts its send has ([attempts]; one for a send that was broadcast once).
+ * attempts its send has ([attempts]; one for a send that was broadcast once). [unverified] is true for an EVM token that the registry does not list and
+ * the owner did not add ([app.lumio.data.tx.TxSpam.isUnverified]): its row says UNVERIFIED under the amount (#3659).
  */
-data class TxFeedItem(val tx: LumioTx, val usd: Double? = null, val comment: String? = null, val chain: String = "", val attempts: Int = 1)
+data class TxFeedItem(
+    val tx: LumioTx,
+    val usd: Double? = null,
+    val comment: String? = null,
+    val chain: String = "",
+    val attempts: Int = 1,
+    val unverified: Boolean = false,
+)
 
 /** A page of the feed, with the number of transactions that the filter matches in all. */
 data class TxPage(val items: List<TxFeedItem>, val count: Int) {
@@ -74,8 +82,16 @@ internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Se
     val priced = rows.filter { it.network.isAlgo && !it.network.testnet }.map { assetIdOf(it) }.distinct()
     // The last prices kept: the rows never wait on a price source, as the board's own reads have kept the prices of the account's assets.
     val prices = if (priced.isEmpty()) emptyMap() else app.prices.lastPrices(priced)
+    val spam = app.txSpam(vault.session)
     val items = rows.map { tx ->
-        TxFeedItem(tx = tx, usd = accountRowUsd(tx, prices), comment = notes[tx.id], chain = chainLabel(tx.network, chains), attempts = attemptCounts[tx.hash] ?: 1)
+        TxFeedItem(
+            tx = tx,
+            usd = accountRowUsd(tx, prices),
+            comment = notes[tx.id],
+            chain = chainLabel(tx.network, chains),
+            attempts = attemptCounts[tx.hash] ?: 1,
+            unverified = spam.isUnverified(tx),
+        )
     }
     return TxPage(items = items, count = matches.size)
 }

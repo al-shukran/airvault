@@ -59,15 +59,33 @@ class TxSpamTest {
     }
 
     @Test
-    fun aListedTokenIsNeverSpam() {
+    fun aListedTokenIsNotFlaggedForItsValueOrItsName() {
         assertTrue(spam.reasons(token(amount = BigInteger.ZERO, contract = listedToken), emptySet()).isEmpty())
+        assertTrue(spam.reasons(token(amount = BigInteger.ONE, decimals = 18, contract = listedToken, name = "Visit claim.io"), setOf(friend)).isEmpty())
+    }
+
+    /** #3655: address poisoning often sends a listed token such as USDC, so the lookalike test runs for a listed token too. */
+    @Test
+    fun aLookalikeSenderOfAListedTokenIsFlagged() {
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(token(from = lookalike, amount = BigInteger.ZERO, contract = listedToken), setOf(friend)))
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(token(from = lookalike, contract = listedToken), setOf(friend)))
+        assertTrue(spam.reasons(token(from = friend, contract = listedToken), setOf(friend)).isEmpty())
+        assertTrue(spam.reasons(token(from = lookalike, contract = listedToken, direction = TxDirection.OUT), setOf(friend)).isEmpty())
     }
 
     @Test
-    fun aNativeCoinIsNeverSpam() {
+    fun aNativeCoinIsNotFlaggedForItsValue() {
         val native = token(amount = BigInteger.ZERO).copy(asset = TxAsset(null, "ETH", "Ether", 18))
 
         assertTrue(spam.reasons(native, setOf(friend)).isEmpty())
+    }
+
+    /** #3655, the same pattern without a token: a coin received from a lookalike of a past counterparty is flagged. */
+    @Test
+    fun aLookalikeSenderOfANativeCoinIsFlagged() {
+        val native = token(from = lookalike, amount = BigInteger.ZERO).copy(asset = TxAsset(null, "ETH", "Ether", 18))
+
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(native, setOf(friend)))
     }
 
     @Test
@@ -77,11 +95,11 @@ class TxSpamTest {
     }
 
     @Test
-    fun aTokenTheOwnerAddedIsNeverSpam() {
+    fun aTokenTheOwnerAddedIsNotFlaggedForItsValueButItsLookalikeSenderIs() {
         val owned = TxSpam(isKnownToken = { _, _ -> false }, isCustomToken = { _, contract -> contract == usdc })
 
         assertTrue(owned.reasons(token(amount = BigInteger.ZERO), emptySet()).isEmpty())
-        assertTrue(owned.reasons(token(from = lookalike), setOf(friend)).isEmpty())
+        assertEquals(setOf(SpamReason.LOOKALIKE), owned.reasons(token(from = lookalike), setOf(friend)))
     }
 
     @Test
@@ -118,6 +136,26 @@ class TxSpamTest {
         assertEquals(setOf(SpamReason.NAME), spam.reasons(token(name = "Visit uniswap.org to claim", symbol = "FREE"), emptySet()))
         assertEquals(setOf(SpamReason.NAME), spam.reasons(token(name = "Gift", symbol = "claim-now.io"), emptySet()))
         assertTrue(spam.reasons(token(name = "USD Coin", symbol = "USDC"), emptySet()).isEmpty())
+    }
+
+    /** A sender that looks like the account itself is flagged, whatever the case of either address: an explorer writes lower case, a wallet checksum case. */
+    @Test
+    fun aSenderThatLooksLikeTheAccountItselfIsFlagged() {
+        val mine = token(from = "0xabab" + "c".repeat(32) + "abab", contract = listedToken).copy(account = "0xABAB" + "ab".repeat(16) + "ABAB")
+
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(mine, emptySet()))
+        assertTrue(spam.reasons(token(from = friend.uppercase().replace("0X", "0x"), contract = listedToken), setOf(friend)).isEmpty())
+    }
+
+    /** #3655: the rows of one read are judged oldest first, so a lookalike that the same read lists after the address it copies is flagged. */
+    @Test
+    fun aLookalikeIsFlaggedWhenTheAddressItCopiesIsAnEarlierRowOfTheSameRead() {
+        val real = token(from = friend, contract = listedToken).copy(id = "real", timestampMs = 1_000L, blockNumber = 10L)
+        val poison = token(from = lookalike, contract = listedToken).copy(id = "poison", timestampMs = 2_000L, blockNumber = 11L)
+
+        assertEquals(setOf("poison"), spam.spamIds(listOf(poison, real)))
+        // In the same block neither row can be shown to come first, so both are flagged.
+        assertEquals(setOf("poison", "real"), spam.spamIds(listOf(poison.copy(timestampMs = 1_000L, blockNumber = 10L), real)))
     }
 
     @Test

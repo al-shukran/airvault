@@ -72,6 +72,7 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPrimaryButton
+import app.lumio.ui.kit.ClearAirTag
 import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.LocalFiat
@@ -106,6 +107,12 @@ private val LINE_SPARK = 5.dp
 /** The corner and outline of a check card. */
 private val CARD_CORNER = 18.dp
 private val CARD_BORDER = 1.5.dp
+
+/** The start of an unverified token's contract address: the gutter, the row's disc and the gap after it, so it lines up with the name above it. */
+private val UNVERIFIED_CONTRACT_INSET = ClearAirSpacing.gutter + ADDRESS_DISC + ClearAirSpacing.sm
+
+/** The gap between the status line and the UNVERIFIED tag under it. */
+private val UNVERIFIED_TAG_GAP = 6.dp
 
 /** The height of an address row, which is one line of name and one of detail. */
 private val ADDRESS_ROW_MIN_HEIGHT = 54.dp
@@ -186,6 +193,14 @@ fun TransactionDetailScreen(
                     ),
                     onClick = { onAddress(contract) },
                 )
+                // A token that no list knows shows its whole contract: a lookalike contract matches the first and last digits (#3659).
+                if (detail.unverified) {
+                    ClearAirAddressGrid(
+                        address = contract,
+                        style = ClearAirType.address,
+                        modifier = Modifier.padding(start = UNVERIFIED_CONTRACT_INSET, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xs),
+                    )
+                }
             }
             Spacer(Modifier.height(ClearAirSpacing.lg))
             Details(detail = detail)
@@ -327,6 +342,10 @@ private fun StatusHero(detail: TxDetail, title: String, zone: ZoneId, shown: Boo
                     Spacer(Modifier.width(ClearAirSpacing.xs))
                 }
                 Text(text = summary, style = ClearAirType.body, color = palette.ink2)
+            }
+            if (detail.unverified) {
+                Spacer(Modifier.height(UNVERIFIED_TAG_GAP))
+                ClearAirTag(text = UNVERIFIED)
             }
         }
     }

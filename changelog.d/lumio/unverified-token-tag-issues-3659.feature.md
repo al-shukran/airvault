@@ -1,0 +1,1 @@
+An activity row of a token that no list knows and the owner did not add says UNVERIFIED under its amount, and its transaction page shows the tag and the token's full contract address. The status tag grows with large text instead of cutting its word.

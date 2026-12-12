@@ -1,9 +1,11 @@
 package app.lumio.data.tx
 
+import app.lensly.app.plainNameOf
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.EvmLog
 import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.explorer.ExplorerTx
+import app.lumio.tokens.CustomTokenLookup
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -61,7 +63,7 @@ fun List<ExplorerTx>.toLumioTxs(account: String, net: NetworkId, native: TxAsset
                 account = account,
                 hash = row.hash,
                 timestampMs = millisOf(row.timestampSec, observedAtMs),
-                asset = TxAsset(contract = row.contract, symbol = row.symbol, name = row.name, decimals = row.decimals),
+                asset = tokenAssetOf(row),
                 amount = row.amount,
                 direction = direction,
                 fee = null,
@@ -117,6 +119,15 @@ internal fun txIdOf(net: NetworkId, hash: String, transfer: ExplorerTx.Token? = 
     } else {
         "$base:${transfer.contract}:${transfer.from}:${transfer.to.orEmpty()}:${transfer.amount}:${transfer.ordinal}"
     }
+}
+
+/**
+ * The token that [row] moved, its symbol and name as plain text ([plainNameOf]): the token's contract chose them, so a direction mark or an invisible
+ * character could reorder the row's text around them. A name with nothing visible left is the symbol.
+ */
+internal fun tokenAssetOf(row: ExplorerTx.Token): TxAsset {
+    val symbol = plainNameOf(row.symbol)
+    return TxAsset(contract = row.contract, symbol = symbol, name = plainNameOf(row.name, CustomTokenLookup.MAX_NAME).ifEmpty { symbol }, decimals = row.decimals)
 }
 
 private fun counterpartyOf(direction: TxDirection, from: String, to: String?): String? = when (direction) {
