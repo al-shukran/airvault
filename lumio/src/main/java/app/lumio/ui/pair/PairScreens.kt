@@ -110,6 +110,7 @@ fun PairReviewScreen(
     added: List<DiffAccount> = emptyList(),
     removed: List<DiffAccount> = emptyList(),
     book: BookDiff? = null,
+    busy: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val ethereum = PairImport.accountsOf(pairing, Networks.EIP155).size
@@ -166,7 +167,7 @@ fun PairReviewScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ClearAirPrimaryButton(text = if (alreadyPaired) "Update" else "Save Wallet", onClick = onSave, labelStyle = ClearAirType.button)
+            ClearAirPrimaryButton(text = if (alreadyPaired) "Update" else "Save Wallet", onClick = onSave, enabled = !busy, labelStyle = ClearAirType.button)
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirTextAction(text = "Cancel", onClick = onCancel)
         }
