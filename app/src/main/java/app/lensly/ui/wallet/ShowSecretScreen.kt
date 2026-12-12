@@ -129,14 +129,15 @@ private fun WarningStep(
         },
     ) {
         StepHeader(step = 2, count = STEP_COUNT)
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.gutter))
         ScreenHeadline(text = "Warning")
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.md))
         InlineBanner(
             title = "Keep It Private",
             message = "Anyone who sees these can take your funds. Make sure no one is watching. " +
                 "Never photograph or share them.",
             tone = BannerTone.Warning,
+            large = true,
         )
     }
 }

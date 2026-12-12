@@ -1,0 +1,1 @@
+The settings screens now match the approved design at large text: the step line sits above its bars, the password field stays above the keyboard, long button labels wrap at spaces, and a Show Secret key and a token address lay out in full.
