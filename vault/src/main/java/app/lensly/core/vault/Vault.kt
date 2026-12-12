@@ -868,7 +868,8 @@ class Vault constructor(
             if (BiometricUnlock.isReleasedForm(sealedKey.length())) keys.createBiometricKey()
             val sealed = keys.biometricSeal(plain)
             if (sealed != null) {
-                writeAtomically(sealedKey, sealed)
+                // The old vault's sealed key still opens under the enrolled biometric key, so it is overwritten in place, not only renamed over.
+                replaceOverwritingOld(sealedKey, sealed)
                 try {
                     keys.deleteReleasedBiometricKey()
                 } catch (e: Exception) {
@@ -2214,7 +2215,8 @@ class Vault constructor(
         VaultRecordNames.underFolderLock {
             files.forEach { file ->
                 writeAtomically(File(layout.vaultRecords, VaultRecordNames.randomFileName(random)), randomRecordFile(sizeOf(file)))
-                file.delete()
+                // Overwritten in place before the delete, so the old record does not stay in freed storage (#3669).
+                shredFile(file)
             }
             VaultRecordNames.rewriteAll(layout.vaultRecords)
         }

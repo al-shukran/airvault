@@ -101,7 +101,7 @@ A durable nonce replaces the blockhash with a stored nonce value that has no suc
 
 ## Algorand
 
-An Algorand transaction can carry a lease: a 32-byte value. Once the transaction is confirmed, the pair of sender and lease is held until the transaction's last valid round. While a transaction holds the lease, no other transaction with the same lease can be confirmed (https://dev.algorand.co/concepts/transactions/reference/, field Lease). A transaction with no lease takes no slot, so nothing can be placed against it.
+An Algorand transaction can carry a lease: a 32-byte value. Once the transaction is confirmed, the pair of sender and lease is held until the transaction's last valid round. While a transaction holds the lease, no other transaction from the same sender with the same lease can be confirmed (https://dev.algorand.co/concepts/transactions/reference/, field Lease). A transaction with no lease takes no slot, so nothing can be placed against it.
 
 The docs give the case of a resend with a higher fee and the same lease. They say that only one of those transactions gets confirmed during the validity period. They do not say which one. Kept runs on testnet and on LocalNet (Lease race runs, below) show that the first transaction is kept and the second refused on arrival, even at a higher fee. The screens state no winner: they say only that one can confirm (#2797).
 
