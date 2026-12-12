@@ -15,6 +15,7 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.flow.ShredStep
 import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
 
 /** The words of one destructive screen: its title, the App Password prompt, the warning, and the label of the action. */
@@ -104,13 +105,14 @@ private fun ConfirmStep(
         },
     ) {
         StepHeader(step = 2, count = SHRED_STEP_COUNT)
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.gutter))
         ScreenHeadline(text = "Warning")
-        Spacer(Modifier.height(LenslySpacing.lg))
+        Spacer(Modifier.height(ClearAirSpacing.md))
         InlineBanner(
             title = copy.warningTitle,
             message = copy.warning,
             tone = BannerTone.Error,
+            large = true,
         )
     }
 }

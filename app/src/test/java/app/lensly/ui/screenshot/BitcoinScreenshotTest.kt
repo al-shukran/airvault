@@ -1,5 +1,7 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
@@ -62,6 +64,12 @@ class BitcoinScreenshotTest {
 
     @Test
     fun bitcoinReviewWithWarnings() = compose.snapshot("bitcoin_review_warnings") {
+        BitcoinReviewAt(review = warnedReview())
+    }
+
+    /** The same review at 200% text on a 360 dp phone, as the closing pass of #3520 checks it against the approved frame. */
+    @Test
+    fun bitcoinReviewWithWarningsLarge() = compose.snapshotFramed("bitcoin_review_warnings_large", DpSize(360.dp, 800.dp), 2f, {}) {
         BitcoinReviewAt(review = warnedReview())
     }
 

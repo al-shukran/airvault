@@ -58,7 +58,8 @@ internal const val ADDRESS_COPIED = "Address copied"
  * logo. [onClick], when set, runs on a tap of the text, for an address that sits in a row which is itself tapped. The clip is marked
  * sensitive and cleared after a minute, as every copy in Lensly is. [iconSize] draws the logo as a look asks. With [tightText] the text takes presses
  * only where it is drawn, so a press next to it reaches the row it is in. With [stacked] the address takes the whole width and the logo and the
- * copy button sit on a line under it, which is how the 2026-12-11 Lensly look lays an account's address out at large text.
+ * copy button sit on a line under it, which is how the 2026-12-11 Lensly look lays an account's address out at large text; [leading], when set,
+ * is drawn in place of the logo on that line.
  */
 @Composable
 fun AddressText(
@@ -73,6 +74,7 @@ fun AddressText(
     iconSize: Dp = 16.dp,
     stacked: Boolean = false,
     tightText: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -120,7 +122,7 @@ fun AddressText(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (icon) AddressIcon(size = iconSize, modifier = Modifier.testTag(ADDRESS_ICON_TAG)) else Spacer(Modifier)
+                if (leading != null) leading() else if (icon) AddressIcon(size = iconSize, modifier = Modifier.testTag(ADDRESS_ICON_TAG)) else Spacer(Modifier)
                 copy()
             }
         }

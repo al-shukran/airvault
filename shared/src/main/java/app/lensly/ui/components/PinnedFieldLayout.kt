@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
@@ -23,6 +24,8 @@ fun PinnedFieldLayout(
     field: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // At large text the approved frames pin the field block right above the keyboard instead of centring it.
+    val pinned = LocalDensity.current.fontScale >= PINNED_FROM_FONT_SCALE
     Layout(
         content = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), content = top)
@@ -38,10 +41,12 @@ fun PinnedFieldLayout(
         val free = (height - topPlaceable.height - fieldPlaceable.height).coerceAtLeast(0)
         layout(constraints.maxWidth, height) {
             topPlaceable.placeRelative(0, 0)
-            fieldPlaceable.placeRelative(0, topPlaceable.height + free / 2)
+            fieldPlaceable.placeRelative(0, topPlaceable.height + if (pinned) free else free / 2)
         }
     }
 }
+
+private const val PINNED_FROM_FONT_SCALE = 1.5f
 
 /** The least height of the top block of [PinnedFieldLayout]: one touch target, so it can be scrolled. */
 private val MIN_TOP_HEIGHT = 48.dp

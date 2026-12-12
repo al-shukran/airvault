@@ -67,6 +67,7 @@ import app.lensly.ui.components.LetterMonogram
 import app.lensly.ui.components.RowArrow
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.home.isLargeText
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
@@ -607,11 +608,15 @@ internal fun ReviewAddress(
             )
             if (!clear) Spacer(Modifier.height(LenslySpacing.xxs))
         }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            logo()
-            Spacer(Modifier.width(LenslySpacing.xs))
-            AddressText(address = address, icon = false, modifier = Modifier.weight(1f), onClick = onClick)
-            if (onClick != null) RowArrow()
+        if (clear && onClick == null && isLargeText()) {
+            ClearAddressLine(address = address, logo = logo)
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                logo()
+                Spacer(Modifier.width(LenslySpacing.xs))
+                AddressText(address = address, icon = false, modifier = Modifier.weight(1f), onClick = onClick)
+                if (onClick != null) RowArrow()
+            }
         }
         AddressNoteLines(notes = notes, beforeSigning = beforeSigning)
     }

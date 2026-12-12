@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.TokenEntry
@@ -131,6 +132,9 @@ private fun ChainChip(network: NetworkEntry, chosen: Boolean) {
     }
 }
 
+/** The font scale from which a token row stacks its address and copy button. */
+private const val LARGE_TEXT_SCALE = 1.5f
+
 /** The icon of a chain in the filter row. */
 private val CHIP_ICON_SIZE = 20.dp
 
@@ -205,6 +209,8 @@ private fun TokenRow(token: TokenEntry, network: NetworkEntry?) {
                 icon = false,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = ClearAirSpacing.xxs),
+                // At large text the address takes the whole width and the copy button sits under it, as the approved frame draws it.
+                stacked = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE,
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

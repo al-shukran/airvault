@@ -52,6 +52,7 @@ import app.lensly.ui.components.KitIcons
 import app.lensly.ui.components.LenslyCheckbox
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.home.isLargeText
 import app.lensly.ui.theme.ClearAirPalette
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -146,14 +147,27 @@ internal fun ClearReviewHeader(
             color = palette.ink2,
             modifier = Modifier.padding(top = 6.dp),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
-        ) {
-            addressLogo()
-            AddressText(address = address, icon = false, modifier = Modifier.weight(1f))
-        }
+        ClearAddressLine(address = address, logo = addressLogo)
+    }
+}
+
+/**
+ * The address of a review with its [logo], in a row at least 48 dp high. At large text the address takes the full width and the logo and
+ * the copy button sit on a line under it, as the approved frames draw it.
+ */
+@Composable
+internal fun ClearAddressLine(address: String, logo: (@Composable () -> Unit)?, modifier: Modifier = Modifier) {
+    if (isLargeText()) {
+        AddressText(address = address, icon = false, stacked = true, leading = logo, modifier = modifier.fillMaxWidth())
+        return
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
+    ) {
+        logo?.invoke()
+        AddressText(address = address, icon = false, modifier = Modifier.weight(1f))
     }
 }
 
@@ -368,8 +382,6 @@ internal fun ClearLookalike(saved: AddressBookEntry) {
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         NoteTitle(icon = KitIcons.Warning, accent = palette.sparkText, title = lookalikeWarningText(saved), titleColor = palette.sparkText)
-        Row(modifier = Modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget), verticalAlignment = Alignment.CenterVertically) {
-            AddressText(address = saved.address, icon = false, modifier = Modifier.weight(1f))
-        }
+        ClearAddressLine(address = saved.address, logo = null)
     }
 }

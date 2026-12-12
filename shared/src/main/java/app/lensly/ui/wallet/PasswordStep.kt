@@ -20,6 +20,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -45,7 +48,7 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
  * Gesture and the settings changes. [title], [prompt] and [stepCount] say which action it belongs to. [warning] is the line shown near
  * the erase (see eraseWarning in the gate), and it is hidden while a check runs.
  *
- * Under LenslyClearTheme the step line sits under its bar, "Password" is the question of the screen in the title role (the smaller title
+ * Under LenslyClearTheme the step line sits above its bars, "Password" is the question of the screen in the title role (the smaller title
  * from 150% text), and the prompt is the small secondary text, as the approved 2026-12-11 frames draw them.
  */
 @Composable
@@ -83,6 +86,9 @@ fun PasswordStep(
             },
         ) {
             val clear = LocalLenslyClearPalette.current
+            // At large text the approved frames pin the field block above the keyboard and let the words above it scroll.
+            val large = clear != null && LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+            Column(modifier = if (large) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier) {
             StepHeader(step = step, count = stepCount)
             if (clear != null) {
                 Spacer(Modifier.height(ClearAirSpacing.gutter))
@@ -103,15 +109,16 @@ fun PasswordStep(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            }
 
-            Spacer(Modifier.weight(1f))
+            if (!large) Spacer(Modifier.weight(1f))
 
             PasswordField(length = length, onClick = { focused = true })
             Spacer(Modifier.height(LenslySpacing.sm))
             // Reserved height, so the keyboard does not move while the progress row comes and goes. A wrong password shows
             // nothing, as at the gate, except the warning near the erase.
             Box(
-                modifier = Modifier.fillMaxWidth().heightIn(min = PROGRESS_SLOT_HEIGHT),
+                modifier = Modifier.fillMaxWidth().heightIn(min = if (large) 0.dp else PROGRESS_SLOT_HEIGHT),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
@@ -129,7 +136,7 @@ fun PasswordStep(
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            if (!large) Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -138,10 +145,10 @@ fun PasswordStep(
 @Composable
 fun StepHeader(step: Int, count: Int) {
     if (LocalLenslyClearPalette.current != null) {
-        // The 2026-12-11 frames draw the segments first and the step line under them.
-        StepSegments(count = count, filled = step)
-        Spacer(Modifier.height(ClearAirSpacing.xs))
+        // The 2026-12-11 frames draw the step line first, 8 dp above the bars, which are 4 dp apart.
         WalletEyebrow("Step $step of $count")
+        Spacer(Modifier.height(ClearAirSpacing.xs))
+        StepSegments(count = count, filled = step, gap = CLEAR_SEGMENT_GAP)
         return
     }
     WalletEyebrow("Step $step of $count")
@@ -151,7 +158,7 @@ fun StepHeader(step: Int, count: Int) {
 
 /**
  * Progress through a flow with a known number of steps or pages: [count] short bars, the first [filled] of them lit.
- * TalkBack reads it as "[filled] of [count]". Under LenslyClearTheme the bars are 3 dp high and 6 dp apart, in ink and the hairline colour.
+ * TalkBack reads it as "[filled] of [count]". Under LenslyClearTheme the bars are 3 dp high and 4 dp apart, in ink and the hairline colour.
  * [gap] replaces the space between bars (Show Secret's 24 word marks are 2 dp apart).
  */
 @Composable
@@ -184,7 +191,7 @@ fun StepSegments(count: Int, filled: Int, modifier: Modifier = Modifier, gap: Dp
 private val PROGRESS_SLOT_HEIGHT = 24.dp
 private val SEGMENT_HEIGHT = 3.dp
 private val SEGMENT_GAP = 4.dp
-private val CLEAR_SEGMENT_GAP = 6.dp
+private val CLEAR_SEGMENT_GAP = 4.dp
 
 /** The font scale from which the question of a screen takes the smaller title, as the approved large-text frames do. */
 private const val LARGE_TEXT_SCALE = 1.5f
