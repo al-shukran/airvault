@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.lensly.app.familyLabel
 import app.lensly.ui.components.lumioPress
@@ -36,6 +37,7 @@ import app.lumio.ui.home.AssetDisc
 import app.lumio.ui.kit.AddressLine
 import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.ClearAirAmount
+import app.lumio.ui.kit.ClearAirIncomplete
 import app.lumio.ui.kit.ClearAirCapsuleSmall
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
@@ -122,6 +124,7 @@ internal fun AccountScreen(
                     refreshing = refreshing,
                     updatedAtMs = updatedAtMs,
                     clock = clock,
+                    incomplete = account.incomplete,
                 )
             }
             item(key = "actions") {
@@ -209,9 +212,12 @@ private fun AccountAddress(address: String) {
     }
 }
 
-/** The total of the account: "Total" over its coins, the dollars under them, and the freshness line. A balance no read has reached is a bar. */
+/**
+ * The total of the account: "Total" over its coins, the dollars under them, [INCOMPLETE] when [incomplete], and the freshness line. A balance no read
+ * has reached is a bar.
+ */
 @Composable
-private fun AccountTotal(heroText: String?, usd: Double?, showBalance: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock) {
+private fun AccountTotal(heroText: String?, usd: Double?, showBalance: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock, incomplete: Boolean) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs)) {
         ClearAirEyebrow(text = "Total")
         if (heroText == null) {
@@ -222,6 +228,7 @@ private fun AccountTotal(heroText: String?, usd: Double?, showBalance: Boolean, 
         usd?.let { value ->
             ClearAirAmount(text = LocalFiat.current.amount(value), hidden = !showBalance, style = ClearAirType.rowValue, color = LocalClearAirPalette.current.ink2)
         }
+        if (incomplete && heroText != null) ClearAirIncomplete()
         FreshnessLine(refreshing = refreshing, updatedAtMs = updatedAtMs, clock = clock, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
     }
 }
@@ -349,7 +356,7 @@ internal val FAILURE_NOTE_HEIGHT = 48.dp
 /** The note of an activity read of [namespace]'s chain that failed, such as "Algorand activity could not be read." */
 internal fun activityFailureText(namespace: String): String = "${familyLabel(namespace)} activity could not be read."
 
-/** The amount and value of an asset at the right of its row. A hidden balance shows only the mask. */
+/** The amount and value of an asset at the right of its row, and [INCOMPLETE] under them when it is incomplete. A hidden balance shows only the mask. */
 @Composable
 private fun AssetValue(asset: AssetRowModel, shown: Boolean) {
     Column(horizontalAlignment = Alignment.End) {
@@ -357,6 +364,7 @@ private fun AssetValue(asset: AssetRowModel, shown: Boolean) {
         asset.usd?.let { usd ->
             ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !shown, style = ClearAirType.label, color = LocalClearAirPalette.current.ink2)
         }
+        if (asset.incomplete) ClearAirIncomplete(textAlign = TextAlign.End)
     }
 }
 

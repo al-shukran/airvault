@@ -23,6 +23,7 @@ import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.asset.TickChart
 import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.kit.ClearAirAmount
+import app.lumio.ui.kit.ClearAirIncomplete
 import app.lumio.ui.kit.ClearAirCapsuleSmall
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
@@ -79,6 +80,7 @@ internal fun AssetScreen(
             asset.usd?.let { usd ->
                 ClearAirAmount(text = fiat.amount(usd), hidden = !showBalance, style = ClearAirType.rowValue, color = palette.ink2)
             }
+            if (asset.incomplete) ClearAirIncomplete()
         }
         chart?.let { series -> TickChart(series = series, modifier = Modifier.padding(top = ClearAirSpacing.md)) }
         if (notice == null) {

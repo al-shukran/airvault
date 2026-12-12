@@ -358,6 +358,28 @@ class WalletScreensScreenshotTest {
         )
     }
 
+    /** The first wallet's total includes a Bitcoin scan that failed part way: its row and the header total each say "Incomplete" (#3791). */
+    @Test
+    fun walletsIncomplete() = compose.lumioSnapshot("wallets_incomplete") { WalletsIncomplete() }
+
+    @Test
+    fun walletsIncompleteSmallPhoneLargeFont() = compose.lumioSnapshot("wallets_incomplete_font_2", frame = SMALL_PHONE, fontScale = 2f) { WalletsIncomplete() }
+
+    @Composable
+    private fun WalletsIncomplete() = WalletsScreen(
+        rows = walletRows.mapIndexed { index, row -> if (index == 0) row.copy(incomplete = true) else row },
+        totalUsd = 2214.56,
+        showTotal = true,
+        refreshing = false,
+        updatedAtMs = UPDATED_3_MIN_AGO,
+        notice = null,
+        onWallet = {},
+        onPair = {},
+        onRefresh = {},
+        clock = fixedClock,
+        incomplete = true,
+    )
+
     /** A small phone at font scale 2.0: the wallet names wrap to a second line, and nothing clips or ends in an ellipsis. */
     @Test
     fun walletsSmallPhoneLargeFont() = compose.lumioSnapshot("wallets_small_font_2", frame = SMALL_PHONE, fontScale = 2f) {

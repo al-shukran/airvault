@@ -4,11 +4,16 @@ import app.airvault.core.model.AccountId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.tokens.TokenHolding
+import app.lumio.ui.kit.INCOMPLETE
 import app.lumio.wallets.WalletAccount
+import app.lumio.wallets.bitcoinIncomplete
 import app.lumio.watchlist.WatchedAsset
 import java.math.BigDecimal
 
-/** One account's share of a coin: its name, its wallet's name and index, its address (shown on its own line), and the amount it holds. */
+/**
+ * One account's share of a coin: its name, its wallet's name and index, its address (shown on its own line), and the amount it holds. [incomplete] when
+ * that amount is a Bitcoin balance that may be less than the coins held.
+ */
 internal data class AccountHolding(
     val walletId: String,
     val accountId: AccountId,
@@ -17,10 +22,20 @@ internal data class AccountHolding(
     val detail: String,
     val address: String,
     val amount: BigDecimal,
+    val incomplete: Boolean = false,
 )
 
-/** The accounts of one chain that hold a coin, with their total and the network that names the chain's logo. The accounts are the largest first. */
-internal data class ChainHolding(val chain: String, val network: NetworkId, val total: BigDecimal, val accounts: List<AccountHolding>)
+/**
+ * The accounts of one chain that hold a coin, with their total and the network that names the chain's logo. The accounts are the largest first.
+ * [incomplete] when the total may be less than the coins held.
+ */
+internal data class ChainHolding(
+    val chain: String,
+    val network: NetworkId,
+    val total: BigDecimal,
+    val accounts: List<AccountHolding>,
+    val incomplete: Boolean = false,
+)
 
 /** What one account holds of a coin, and the network and chain that amount is on. */
 internal data class WalletHolding(val account: WalletAccount, val network: NetworkId, val chain: String, val amount: BigDecimal)
@@ -53,6 +68,15 @@ internal fun holdingsOf(
 internal fun canHold(account: WalletAccount, asset: WatchedAsset): Boolean =
     if (asset.contract == null) account.coin?.network == asset.network else account.namespace == asset.network.chain.namespace
 
+/**
+ * True when what [accounts] hold of [asset] may be less than the coins held: [bitcoinIncomplete] over the accounts that can hold it, so an account with
+ * no scan yet, or a partial scan that read nothing, marks the total of the others (#3791).
+ */
+internal fun holdingsIncomplete(accounts: List<WalletAccount>, asset: WatchedAsset): Boolean = bitcoinIncomplete(accounts.filter { canHold(it, asset) })
+
+/** The note under [account]'s [amount] in the Send and Receive pickers: [INCOMPLETE] when that amount is drawn and may be less than the coins held. */
+internal fun pickerNote(account: WalletAccount, amount: BigDecimal?): String? = INCOMPLETE.takeIf { amount != null && account.incomplete }
+
 /** The name of [account] as the Asset page writes it: the owner's name, else its label, else its network. */
 internal fun accountName(account: WalletAccount): String = account.name ?: account.label ?: account.networkName
 
@@ -61,9 +85,9 @@ internal fun accountDetail(walletName: String, account: WalletAccount): String =
 
 /**
  * A coin's holdings as [holdingsOf] reads them, one group per chain. Chains are in name order, as the design lists them, and each chain's accounts are
- * the largest first.
+ * the largest first. [incomplete] marks each chain's total as one that may be less than the coins held, and each account keeps its own mark.
  */
-internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String): List<ChainHolding> = holdings
+internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String, incomplete: Boolean = false): List<ChainHolding> = holdings
     .groupBy { it.chain }
     .map { (chain, rows) ->
         val accounts = rows.map { holding ->
@@ -75,6 +99,7 @@ internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String): L
                 detail = accountDetail(walletName, holding.account),
                 address = holding.account.address,
                 amount = holding.amount,
+                incomplete = holding.account.incomplete,
             )
         }
         ChainHolding(
@@ -82,6 +107,7 @@ internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String): L
             network = rows.first().network,
             total = rows.map { it.amount }.reduce(BigDecimal::add),
             accounts = accounts.sortedByDescending { it.amount },
+            incomplete = incomplete,
         )
     }
     .sortedBy { it.chain }

@@ -127,8 +127,11 @@ data class PortfolioRow(
     val merged: Boolean get() = networks.size > 1
 }
 
-/** The value of every holding: its dollars, and its change over 24 hours in dollars and in percent. Null where no holding has the figure. */
-data class PortfolioTotal(val usd: Double?, val changeUsd: Double?, val changePct: Double?)
+/**
+ * The value of every holding: its dollars, and its change over 24 hours in dollars and in percent. Null where no holding has the figure. [incomplete] when
+ * one of the holdings is [PortfolioHolding.incomplete], so the figures may be less than the coins held.
+ */
+data class PortfolioTotal(val usd: Double?, val changeUsd: Double?, val changePct: Double?, val incomplete: Boolean = false)
 
 /** One slice of the allocation line: a coin's [share] of the priced value, from 0 to 1. */
 data class AllocationSlice(val label: String, val share: Double)
@@ -177,11 +180,12 @@ object PortfolioView {
     fun total(holdings: List<PortfolioHolding>): PortfolioTotal {
         val usd = holdings.mapNotNull { it.usd }.takeIf { it.isNotEmpty() }?.sum()
         val changed = holdings.filter { it.usd != null && it.change24h != null && 1 + it.change24h / 100 > 0 }
-        if (changed.isEmpty()) return PortfolioTotal(usd, null, null)
+        val incomplete = holdings.any { it.incomplete }
+        if (changed.isEmpty()) return PortfolioTotal(usd, null, null, incomplete)
         val now = changed.sumOf { it.usd!! }
         val before = changed.sumOf { it.usd!! / (1 + it.change24h!! / 100) }
         val change = now - before
-        return PortfolioTotal(usd, change, if (before > 0) change / before * 100 else null)
+        return PortfolioTotal(usd, change, if (before > 0) change / before * 100 else null, incomplete)
     }
 
     /**

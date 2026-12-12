@@ -37,6 +37,9 @@ import app.lumio.data.Clock
 import app.lumio.data.WallClock
 import app.lumio.network.NetworkMode
 import app.lumio.ui.kit.ClearAirAmount
+import app.lumio.ui.kit.ClearAirIncomplete
+import app.lumio.ui.kit.INCOMPLETE
+import app.lumio.ui.kit.IncompleteStyle
 import app.lumio.ui.kit.ClearAirChangeLine
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirMonogram
@@ -62,6 +65,7 @@ import app.lumio.wallets.BalanceSlot
 import app.lumio.wallets.WalletAccount
 import app.lumio.wallets.WalletReads
 import app.lumio.wallets.balanceSlotOf
+import app.lumio.wallets.bitcoinIncomplete
 import app.lumio.wallets.failureShown
 import app.lumio.wallets.isCheckingPrice
 import app.lumio.wallets.unreachableNote
@@ -124,6 +128,7 @@ fun WalletScreen(
                     refreshing = refreshing,
                     updatedAtMs = updatedAtMs,
                     clock = clock,
+                    incomplete = bitcoinIncomplete(accounts),
                 )
             }
             notice?.let { message ->
@@ -166,7 +171,7 @@ fun WalletScreen(
 
 /**
  * The hero of a wallet: "Total" over its total, its change over 24 hours, the line that says what it holds, and the freshness line. A wallet with no
- * price says so in place of its total.
+ * price says so in place of its total. [incomplete] puts [INCOMPLETE] under a total that may be less than the coins held.
  */
 @Composable
 private fun WalletHero(
@@ -180,6 +185,7 @@ private fun WalletHero(
     refreshing: Boolean,
     updatedAtMs: Long?,
     clock: Clock,
+    incomplete: Boolean,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm)) {
         if (detail != null) {
@@ -200,6 +206,7 @@ private fun WalletHero(
             ClearAirAmount(text = LocalFiat.current.amount(totalUsd), hidden = !showTotal, style = ClearAirType.total)
         }
         ClearAirChangeLine(changePct = changePct, changeUsd = changeUsd, shown = showTotal, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
+        if (incomplete && totalUsd != null) ClearAirIncomplete(Modifier.padding(top = ClearAirSpacing.xxs))
         FreshnessLine(
             refreshing = refreshing,
             updatedAtMs = updatedAtMs,
@@ -234,6 +241,7 @@ private fun ChainIsland(
     val measurer = rememberTextMeasurer()
     val amountOf: (Double) -> String = LocalFiat.current::amount
     val foldUsd = groupUsd(fold.folded, usdOf)
+    val foldIncomplete = fold.folded.any { it.incomplete }
     val rows = if (expanded) group else fold.shown
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = ClearAirSpacing.sm)) {
         ClearAirEyebrowTotal(
@@ -243,6 +251,7 @@ private fun ChainIsland(
             totalStyle = ClearAirType.rowValue,
             modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
             verticalAlignment = Alignment.CenterVertically,
+            incomplete = bitcoinIncomplete(group),
         )
         // A chain that did not answer says so once, under the eyebrow, with a Retry. It says so only while a value is missing, last known or incomplete
         // because of it. The rest of the island stays live. The Retry waits while a refresh runs, since that refresh reads the chain already.
@@ -259,7 +268,9 @@ private fun ChainIsland(
             val valuePxs = rows.map { account ->
                 measurer.valueWidthPx(accountValueLines(account, topTokens[account], usdOf(account), showTotal, showBalances, balanceSlotOf(account, reads), amountOf))
             }
-            val foldPx = foldUsd?.let { measurer.valueWidthPx(listOf((if (showTotal) amountOf(it) else HIDDEN_AMOUNT) to ClearAirType.rowValue)) }
+            val foldPx = foldUsd?.let {
+                measurer.valueWidthPx(listOfNotNull((if (showTotal) amountOf(it) else HIDDEN_AMOUNT) to ClearAirType.rowValue, (INCOMPLETE to IncompleteStyle).takeIf { foldIncomplete }))
+            }
             val valueRows = rows.mapIndexed { index, account ->
                 ValueRow(title = accountTitle(account), index = accountIndex(account), description = accountSummary(account, tokenCounts[account] ?: 0), descriptionRun = accountAddressRun(account), valuePx = valuePxs[index], chevron = false)
             }
@@ -287,6 +298,7 @@ private fun ChainIsland(
                         summary = foldSummary(fold),
                         usd = foldUsd,
                         showTotal = showTotal,
+                        incomplete = foldIncomplete,
                         divider = rows.isNotEmpty(),
                         valueLayout = ValueLayout(widthPx, foldPx, stacked),
                         onClick = { expanded = !expanded },
@@ -401,15 +413,27 @@ private fun accountValueLines(account: WalletAccount, topToken: String?, usd: Do
     return listOf(dollars to ClearAirType.rowValue, coins to ROW_COINS)
 }
 
-/** The row that holds an island's folded accounts: "+7" as its monogram, "7 More Accounts", what they hold, and their total. Opening it shows them. */
+/**
+ * The row that holds an island's folded accounts: "+7" as its monogram, "7 More Accounts", what they hold, and their total, with [INCOMPLETE] under it
+ * when one of them is [WalletAccount.incomplete]. Opening it shows them.
+ */
 @Composable
-private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolean, divider: Boolean, valueLayout: ValueLayout?, onClick: () -> Unit) {
+private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolean, incomplete: Boolean, divider: Boolean, valueLayout: ValueLayout?, onClick: () -> Unit) {
     ClearAirRow(
         title = moreAccountsTitle(count),
         description = summary,
         valueLayout = valueLayout,
         leading = { ClearAirMonogram(text = "+$count") },
-        trailing = if (usd == null) null else ({ ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = ClearAirType.rowValue) }),
+        trailing = if (usd == null) {
+            null
+        } else {
+            {
+                Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
+                    ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = ClearAirType.rowValue)
+                    if (incomplete) ClearAirIncomplete()
+                }
+            }
+        },
         onClick = onClick,
         divider = divider,
         chevron = false,
