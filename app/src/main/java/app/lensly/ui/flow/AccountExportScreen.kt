@@ -21,12 +21,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.app.export.AccountExportView
 import app.lensly.ui.components.AddressIcon
 import app.lensly.ui.components.AddressText
@@ -61,7 +62,6 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
-import kotlinx.coroutines.launch
 
 private const val PUBLIC_LABEL = "Public — safe to share"
 private const val EXPORT_PASSWORD_PROMPT = "Enter your Application Password to show the export."
@@ -141,7 +141,8 @@ internal fun AccountExportScreen(
 /**
  * The export of [count] accounts, behind the App Password, as the pairing code is. Nothing of it is loaded or composed until
  * [checkPassword] accepts the password: [load] runs then. The export locks again when the owner leaves it or the app leaves the
- * foreground. An unavailable vault leaves through [onUnavailable], and a check that erased the vault through [onErased].
+ * foreground. An unavailable vault leaves through [onUnavailable], and a check that erased the vault through [onErased]. The check is held by
+ * [PasswordCheckWork], so a rotation still routes its outcome (#3608).
  */
 @Composable
 internal fun AccountExportGate(
@@ -161,17 +162,15 @@ internal fun AccountExportGate(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val password = remember { PasswordBuffer() }
     var passwordLength by remember { mutableIntStateOf(0) }
-    var checking by remember { mutableStateOf(false) }
-    // Counts the stops. A check that began before a stop must not unlock, even when the app is started again before it ends.
-    var stops by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
+    val work = viewModel { PasswordCheckWork() }
+    val checking = work.checking
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 password.clear()
                 passwordLength = 0
                 unlocked = false
-                stops++
+                work.stopped()
             }
         }
         lifecycle.addObserver(observer)
@@ -180,29 +179,26 @@ internal fun AccountExportGate(
             password.clear()
         }
     }
+    // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    val result = work.result
+    LaunchedEffect(result) {
+        when (result) {
+            null -> return@LaunchedEffect
+            // A check that ends after the app left the foreground does not unlock the export, as the lock on leaving has already run.
+            PasswordCheck.Accepted ->
+                if (work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
+            PasswordCheck.Rejected -> Unit
+            PasswordCheck.Erased -> onErased()
+            PasswordCheck.Unavailable -> onUnavailable()
+        }
+        work.routed()
+    }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
-        checking = true
-        val stopsAtSubmit = stops
-        scope.launch {
-            val check = try {
-                checkPassword(entered)
-            } finally {
-                entered.fill('\u0000')
-            }
-            checking = false
-            when (check) {
-                // A check that ends after the app left the foreground does not unlock the export, as the lock on leaving has already run.
-                PasswordCheck.Accepted ->
-                    if (stops == stopsAtSubmit && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
-                PasswordCheck.Rejected -> Unit
-                PasswordCheck.Erased -> onErased()
-                PasswordCheck.Unavailable -> onUnavailable()
-            }
-        }
+        work.check(checkPassword, entered)
     }
     if (unlocked) {
         accounts?.let { AccountExportScreen(accounts = it, onDone = onDone, onBack = onBack, modifier = modifier) }

@@ -79,8 +79,21 @@ class ShowSecretUnreadableTest {
 
         compose.onNodeWithText("Show").performClick()
 
-        compose.waitUntil(WAIT_MS) { nav.currentDestination?.route == HiddenRoute.UNREADABLE_WALLET }
+        awaitRoute(HiddenRoute.UNREADABLE_WALLET)
         gate.lock()
+    }
+
+    /**
+     * Idles the UI until the route is [route]. The screen's work runs in its view model, on the main looper, which only a wait for idle runs
+     * here; a wait that only reads the route would not.
+     */
+    private fun awaitRoute(route: String) {
+        val deadline = System.currentTimeMillis() + WAIT_MS
+        while (nav.currentDestination?.route != route && System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            Thread.sleep(5)
+        }
+        assertEquals(route, nav.currentDestination?.route)
     }
 
     private companion object {
