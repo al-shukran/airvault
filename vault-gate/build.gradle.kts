@@ -59,6 +59,8 @@ dependencies {
     api(project(":shared"))
     // The vault itself. `implementation`, never `api`: a module that depends on this one does not get :vault on its compile classpath.
     implementation(project(":vault"))
+    // The view models that keep a screen's running vault work across a rotation (#3596).
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     // testVaultGate builds a gate around a vault that a test makes.
     testFixturesImplementation(project(":vault"))
