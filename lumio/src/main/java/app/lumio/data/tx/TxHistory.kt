@@ -23,6 +23,18 @@ import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import kotlinx.coroutines.CancellationException
 
+/** The most EVM pages one refresh reads from the first page: 10,000 rows, more than a normal wallet holds. */
+internal const val MAX_EVM_HISTORY_PAGES = 100
+
+/** The most Algorand pages one refresh reads from the first page: 10,000 rows at [ALGORAND_TX_PAGE] a page. */
+internal const val MAX_ALGORAND_HISTORY_PAGES = 200
+
+/**
+ * The longest one history refresh may run, measured from its start: no new page is read once it has run this long. Rows stored before then are kept.
+ * The refresh's last request may still run to its scheduler deadline.
+ */
+internal const val HISTORY_DEADLINE_MS = 10 * 60 * 1_000L
+
 /**
  * Reads one account's history from the providers and stores it. An EVM history is one page of the explorers' normal transactions and token transfers.
  * A Bitcoin history is the Esplora address list. An Algorand history is every page of the indexer's list (see [refreshAlgorand]). Each row becomes a [LumioTx], is flagged by [TxSpam] against the counterparties the store already
@@ -63,7 +75,8 @@ class TxHistory(
 
     /**
      * Reads the history of [address] on [net], and stores it. Returns the number of transactions read. An EVM history is read page by page, from the
-     * first page, until a page holds fewer than [MAX_TX_PAGE] transactions; each page is stored as it arrives, so a failed page keeps the pages before it.
+     * first page, until a page holds fewer than [MAX_TX_PAGE] transactions, or until [MAX_EVM_HISTORY_PAGES] pages or [HISTORY_DEADLINE_MS] is reached;
+     * each page is stored as it arrives, so a failed page keeps the pages before it, and a refresh that stops at a limit keeps every page it read.
      * A Bitcoin history has one page.
      *
      * An explorer row is stored as confirmed (or failed) only when the network's RPC endpoint shows its transaction in the block the row names (#3071):
@@ -83,11 +96,13 @@ class TxHistory(
         val native = nativeAsset(net) ?: throw ProviderError.Unsupported()
         var stored = 0
         var page = 1
+        val started = clock.nowMs()
         val inclusions = Inclusions(net, priority)
         while (true) {
+            if (page > MAX_EVM_HISTORY_PAGES || clock.nowMs() - started >= HISTORY_DEADLINE_MS) return stored
             val rows = scheduler.run(AddressTxHistory(net, address, page, MAX_TX_PAGE), priority)
             val shown = rows.associateWith { inclusions.of(address, it) }
-            stored += write(address, rows.toLumioTxs(address, net, native) { shown[it] })
+            stored += write(address, rows.toLumioTxs(address, net, native, clock.nowMs()) { shown[it] })
             if (rows.size < MAX_TX_PAGE) return stored
             page++
         }
@@ -172,21 +187,34 @@ class TxHistory(
      * list ends as failed (Not Sent), with no fee, once the indexer had read past the last round the send was valid in ([algorandLastValid]), since no
      * later round can include it: the first page's round is used, read before any later page. Until then it stays pending. A pending row whose send no
      * attempt names is removed, since nothing can end it.
+     *
+     * A read that stops at [MAX_ALGORAND_HISTORY_PAGES] or at [HISTORY_DEADLINE_MS] keeps the rows it read, and judges no pending row: a row it does not
+     * list may be on a page it did not read.
      */
     private suspend fun refreshAlgorand(net: NetworkId, address: String, priority: Priority): Int {
+        val started = clock.nowMs()
         val first = scheduler.run(AlgorandAccountTxs(net, address), priority)
         val txs = ArrayList(first.txs)
         var page = first
+        var pages = 1
+        var truncated = false
         val seen = HashSet<String>()
         while (page.txs.size >= ALGORAND_TX_PAGE) {
             val next = page.nextToken ?: break
             if (!seen.add(next)) break
+            if (pages == MAX_ALGORAND_HISTORY_PAGES || clock.nowMs() - started >= HISTORY_DEADLINE_MS) {
+                truncated = true
+                break
+            }
             page = scheduler.run(AlgorandAccountTxs(net, address, next), priority)
+            pages++
             txs += page.txs
         }
         val assets = algorandAssetIds(txs, address).associateWith { id -> algorandAssetOf(id, scheduler.run(AsaAssetInfo(net, id), priority)) }
-        val fetched = txs.flatMap { it.toLumioTxs(address, net, first.currentRound, assets) }
+        val observedAt = clock.nowMs()
+        val fetched = txs.flatMap { it.toLumioTxs(address, net, first.currentRound, observedAt, assets) }
         val stored = write(address, fetched)
+        if (truncated) return stored
         val listed = fetched.mapTo(HashSet()) { it.id }
         for (tx in store.pendingOf(address, net)) {
             if (tx.id in listed) continue

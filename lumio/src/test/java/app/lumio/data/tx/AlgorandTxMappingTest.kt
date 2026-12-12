@@ -34,7 +34,7 @@ class AlgorandTxMappingTest {
         payment = payment, assetTransfer = transfer, rekeyTo = rekeyTo, note = "hello".toByteArray(), inner = inner,
     )
 
-    private fun rows(t: AlgorandIndexerTx) = t.toLumioTxs(me, ALGORAND_MAINNET, currentRound = 104L, assets = assets)
+    private fun rows(t: AlgorandIndexerTx) = t.toLumioTxs(me, ALGORAND_MAINNET, currentRound = 104L, observedAtMs = 0L, assets = assets)
 
     @Test
     fun aPaymentTheAccountSentIsOutWithItsFeeAndConfirmedAtTheIndexersDepth() {
@@ -129,7 +129,7 @@ class AlgorandTxMappingTest {
     @Test
     fun anAssetWhoseDecimalsWereNotReadFailsRatherThanGuessAScale() {
         assertFailsWith<IllegalStateException> {
-            tx(type = "axfer", sender = friend, transfer = AlgorandMove(me, BigInteger.ONE, assetId = 7UL)).toLumioTxs(me, ALGORAND_MAINNET, 104L, emptyMap())
+            tx(type = "axfer", sender = friend, transfer = AlgorandMove(me, BigInteger.ONE, assetId = 7UL)).toLumioTxs(me, ALGORAND_MAINNET, 104L, 0L, emptyMap())
         }
         assertEquals(setOf(7UL), algorandAssetIds(listOf(tx(type = "axfer", sender = friend, transfer = AlgorandMove(me, BigInteger.ONE, assetId = 7UL))), me))
     }

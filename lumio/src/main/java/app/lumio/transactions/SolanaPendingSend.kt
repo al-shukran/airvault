@@ -4,6 +4,7 @@ import app.lensly.ui.components.groupAddress
 import app.lumio.data.provider.SolanaTx
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
+import app.lumio.data.tx.millisOf
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.SendAttempt
 import app.lumio.groupedAmount
@@ -125,6 +126,7 @@ object SolanaPendingSend {
         recipientLine: String?,
         zone: ZoneId = ZoneId.systemDefault(),
         hidden: Boolean = false,
+        observedMs: Long = System.currentTimeMillis(),
     ): PendingSendView? {
         val (amount, recipient) = sendOf(attempts, hidden)
         if (used.failed) return null
@@ -135,7 +137,7 @@ object SolanaPendingSend {
             attempts[won].kind == AttemptKind.SEND && attempts.any { it.kind == AttemptKind.CANCEL } -> PendingOutcome.LATE
             else -> return null
         }
-        val at = clockOf(timeS * 1_000L, zone)
+        val at = clockOf(millisOf(timeS, observedMs), zone)
         val cancelled = outcome == PendingOutcome.CANCELLED
         val rows = attempts.mapIndexed { place, attempt ->
             PendingAttemptRow(

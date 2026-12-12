@@ -141,11 +141,16 @@ def is_bot(user: dict) -> bool:
     return user.get("type") == "Bot" or login.endswith("[bot]")
 
 
-def has_signed(login: str, contributors: list[dict], allowlist: set[str]) -> bool:
-    """True when this login needs no further action."""
+def has_signed(user_id: int, login: str, contributors: list[dict], allowlist: set[str]) -> bool:
+    """True when this account needs no further action.
+
+    A signature counts only for the account ID it was recorded with, never for the login alone: a released login can be
+    taken by another account (#3675). A record without an ID (written before IDs were recorded) counts as unsigned. The
+    allowlist holds bot logins, which no person account can take, so it stays a login match.
+    """
     if login.lower() in allowlist:
         return True
-    return any(entry["login"].lower() == login.lower() for entry in contributors)
+    return any(entry.get("id") == user_id for entry in contributors)
 
 
 def set_status(api: API, sha: str, state: str, description: str, url: str) -> None:
@@ -186,7 +191,7 @@ def upsert_comment(api: API, number: int, body: str) -> None:
         fail(f"cannot post the sign-request comment on #{number}: HTTP {status}")
 
 
-def signature_record(api: API, login: str, sha: str) -> dict:
+def signature_record(api: API, login: str, user_id: int, sha: str) -> dict:
     """One record, taking the name and email from the head commit's author."""
     status, body = api.rest("GET", f"/repos/{api.repo}/commits/{sha}")
     name = email = ""
@@ -196,6 +201,7 @@ def signature_record(api: API, login: str, sha: str) -> dict:
         email = str(author.get("email", ""))
     record = {
         "login": login,
+        "id": user_id,
         "name": name,
         "email": email,
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -226,7 +232,7 @@ def append_signature(api: API, record: dict) -> bool:
             contributors = parse_signatures(text)
         except (ValueError, UnicodeDecodeError) as exc:
             fail(f"{SIGNATURES_PATH} on {SIGNATURES_BRANCH} is malformed: {exc}")
-        if has_signed(record["login"], contributors, set()):
+        if has_signed(record["id"], record["login"], contributors, set()):
             return False
         contributors.append(record)
         document = {"contributors": contributors}
@@ -284,15 +290,17 @@ def status_command() -> int:
     event, api = repo_and_api()
     pull = event.get("pull_request") or {}
     number = pull.get("number")
-    login = str((pull.get("user") or {}).get("login", ""))
+    user = pull.get("user") or {}
+    login = str(user.get("login", ""))
+    user_id = user.get("id")
     sha = str((pull.get("head") or {}).get("sha", ""))
     url = str(pull.get("html_url", ""))
-    if not number or not login or not sha:
-        fail("the pull_request payload is missing number, author or head sha")
+    if not number or not login or not sha or not isinstance(user_id, int):
+        fail("the pull_request payload is missing number, author, author id or head sha")
     contributors = read_signatures(api)
     default_branch = str((event.get("repository") or {}).get("default_branch", "master"))
     allow = read_allowlist(api, default_branch)
-    if has_signed(login, contributors, allow):
+    if has_signed(user_id, login, contributors, allow):
         set_status(api, sha, "success", "The Contributor License Agreement is signed.", url)
         return 0
     upsert_comment(api, int(number), COMMENT_BODY)
@@ -319,13 +327,16 @@ def sign_command() -> int:
         return 0
     number = int(issue["number"])
     login = str(author.get("login", ""))
+    author_id = author.get("id")
+    if not isinstance(author_id, int):
+        fail("the comment payload has no user id")
     status, pull = api.rest("GET", f"/repos/{api.repo}/pulls/{number}")
     if status != 200 or not isinstance(pull, dict):
         fail(f"cannot read pull request #{number}: HTTP {status}")
-    owner = str((pull.get("user") or {}).get("login", ""))
+    owner_id = (pull.get("user") or {}).get("id")
     sha = str((pull.get("head") or {}).get("sha", ""))
     url = str(pull.get("html_url", ""))
-    if login.lower() != owner.lower():
+    if author_id != owner_id:
         print("ignoring a comment that is not from the pull request author")
         return 0
     if str(comment.get("body", "")).strip().lower() != SENTENCE.lower():
@@ -333,8 +344,8 @@ def sign_command() -> int:
     contributors = read_signatures(api)
     default_branch = str((event.get("repository") or {}).get("default_branch", "master"))
     allow = read_allowlist(api, default_branch)
-    if not has_signed(login, contributors, allow):
-        record = signature_record(api, login, sha)
+    if not has_signed(author_id, login, contributors, allow):
+        record = signature_record(api, login, author_id, sha)
         if append_signature(api, record):
             print(f"recorded the signature of {login}")
         else:
@@ -385,7 +396,8 @@ def self_test() -> int:
     def check(name: str, condition: bool) -> None:
         cases.append((name, condition))
 
-    good = '{"contributors": [{"login": "alice", "name": "A", "email": "a@x", "date": "d", "commit": "c"}]}'
+    good = '{"contributors": [{"login": "alice", "id": 1, "name": "A", "email": "a@x", "date": "d", "commit": "c"}]}'
+    legacy = '{"contributors": [{"login": "alice", "name": "A", "email": "a@x", "date": "d", "commit": "c"}]}'
     try:
         check("a well-formed file parses", len(parse_signatures(good)) == 1)
     except ValueError:
@@ -401,10 +413,17 @@ def self_test() -> int:
         except ValueError:
             check(name, True)
 
-    check("a signed login passes", has_signed("alice", parse_signatures(good), set()))
-    check("an unsigned login is pending", not has_signed("bob", parse_signatures(good), set()))
-    check("the allowlist passes a login", has_signed("dependabot[bot]", [], {"dependabot[bot]"}))
-    check("a login comparison ignores case", has_signed("ALICE", parse_signatures(good), set()))
+    check("a signed account passes", has_signed(1, "alice", parse_signatures(good), set()))
+    check("an unsigned account is pending", not has_signed(2, "bob", parse_signatures(good), set()))
+    check("the allowlist passes a login", has_signed(3, "dependabot[bot]", [], {"dependabot[bot]"}))
+    check(
+        "a login held by another account id is unsigned",
+        not has_signed(2, "alice", parse_signatures(good), set()),
+    )
+    check(
+        "a record without an account id is unsigned",
+        not has_signed(1, "alice", parse_signatures(legacy), set()),
+    )
     check("a bot comment is ignored", is_bot({"login": "x[bot]", "type": "Bot"}))
     check("a person is not a bot", not is_bot({"login": "alice", "type": "User"}))
     check(
@@ -413,11 +432,16 @@ def self_test() -> int:
     )
 
     api = FakeAPI(good)
-    record = {"login": "bob", "name": "B", "email": "b@x", "date": "d", "commit": "c"}
+    record = {"login": "bob", "id": 3, "name": "B", "email": "b@x", "date": "d", "commit": "c"}
     check("a new signature is appended", append_signature(api, record))
     check("a second signature is not appended", not append_signature(api, record))
     entries = parse_signatures(api.signatures)
     check("the file holds one entry per person", [e["login"] for e in entries] == ["alice", "bob"])
+
+    api = FakeAPI(good)
+    taken = {"login": "alice", "id": 2, "name": "C", "email": "c@x", "date": "d", "commit": "c"}
+    check("a login released to another account is appended", append_signature(api, taken))
+    check("the released login keeps both entries", [e["id"] for e in parse_signatures(api.signatures)] == [1, 2])
 
     api = FakeAPI("{not json")
     try:

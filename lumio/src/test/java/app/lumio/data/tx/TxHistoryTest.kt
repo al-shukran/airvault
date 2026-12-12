@@ -193,7 +193,41 @@ class TxHistoryTest {
         assertEquals(TxStatus.PENDING, statusOf(hash1))
     }
 
-    private fun explorer() = FakeProvider("explorer", traits = setOf(Trait.KEYLESS), networks = setOf(ETH), ops = setOf(Ops.EVM_TX_HISTORY))
+    /** #3678: a row whose time cannot be held in milliseconds is stored at the time Lumio read it, not at a time wrapped into the past. */
+    @Test
+    fun anEvmRowWhoseTimeCannotBeInMillisecondsIsStoredAtTheObservedTime() = runBlocking {
+        clock.now = 1_700_000_000_000L
+        val explorer = explorer()
+        explorer.outcomes.add(listOf<ExplorerTx>(normal(hash1, friend, me).copy(timestampSec = Long.MAX_VALUE)))
+        assertEquals(1, history(scheduler(this, explorer)).refresh(ETH, me))
+        assertEquals(1_700_000_000_000L, store.page(TxQuery(accounts = setOf(me)), 0, 10).single().timestampMs)
+    }
+
+    /** #3677: a refresh reads at most 100 pages, and keeps the rows of the pages it read. A provider that always answers a full page is cut there. */
+    @Test
+    fun anEvmRefreshStopsAtThePageLimitAndKeepsTheRowsOfItsPages() = runBlocking {
+        val explorer = explorer()
+        val page = normals(0 until MAX_TX_PAGE)
+        repeat(150) { explorer.outcomes.add(page) }
+        assertEquals(100 * MAX_TX_PAGE, history(scheduler(this, explorer)).refresh(ETH, me))
+        assertEquals(100, explorer.calls)
+        assertEquals(MAX_TX_PAGE, store.count(TxQuery(accounts = setOf(me), includeSpam = true)))
+    }
+
+    /**
+     * #3677: a refresh that runs past its deadline reads no further page. Each provider call moves the clock 60 s, so the ten-minute deadline is
+     * reached after ten pages.
+     */
+    @Test
+    fun anEvmRefreshStopsAtTheDeadlineAndKeepsTheRowsOfItsPages() = runBlocking {
+        val explorer = explorer(now = { clock.now += 60_000L; clock.now })
+        val page = normals(0 until MAX_TX_PAGE)
+        repeat(20) { explorer.outcomes.add(page) }
+        assertEquals(10 * MAX_TX_PAGE, history(scheduler(this, explorer)).refresh(ETH, me))
+        assertEquals(10, explorer.calls)
+    }
+
+    private fun explorer(now: () -> Long = { 0L }) = FakeProvider("explorer", traits = setOf(Trait.KEYLESS), networks = setOf(ETH), ops = setOf(Ops.EVM_TX_HISTORY), now = now)
 
     private fun normal(hash: String, from: String, to: String) = ExplorerTx.Normal(
         hash = hash,
