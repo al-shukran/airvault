@@ -34,13 +34,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The settings, password and entry gesture routes draw the approved Lensly look (#3517): each one, opened in the real hidden graph, draws its page
- * in the Lensly Clear ink colour of the dark theme. A route that leaves out LenslyClearTheme draws the Lumen night page instead, and its screen keeps the earlier look.
+ * Every Lensly route draws the approved Lensly look (#3517, #3606): each route of the hidden graph, opened for real, draws its page in the Lensly
+ * Clear ink colour of the dark theme. A route that leaves out LenslyClearTheme draws the Lumen night page (#0A0C10) and its screen keeps the earlier look.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h640dp-port-night-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SettingsRoutesThemeTest {
+class HiddenRoutesThemeTest {
 
     @get:Rule
     val compose = createComposeRule()
@@ -64,24 +64,16 @@ class SettingsRoutesThemeTest {
         gate.lock()
     }
 
-    @Test fun settings() = assertClearPage(HiddenRoute.SETTINGS)
-
-    @Test fun changePassword() = assertClearPage(HiddenRoute.CHANGE_PASSWORD)
-
-    @Test fun duressPassword() = assertClearPage(HiddenRoute.DURESS)
-
-    @Test fun removeDuress() = assertClearPage(HiddenRoute.DURESS_REMOVE)
-
-    @Test fun failureCap() = assertClearPage(HiddenRoute.FAILURE_CAP)
-
-    @Test fun hideDelay() = assertClearPage(HiddenRoute.HIDE_DELAY)
-
-    @Test fun entryGesture() = assertClearPage(HiddenRoute.ENTRY_GESTURE)
-
-    @Test fun entryGestureChange() = assertClearPage(HiddenRoute.entryGestureChange(EntryGesture.entries.last { it != EntryGesture.DEFAULT }))
-
-    /** Opens [route] over the camera and reads the page colour at the left edge, half way down, where every one of these pages shows its page. */
-    private fun assertClearPage(route: String) {
+    /**
+     * Every route of [HiddenRoute], found by reflection so that a route added later is checked too. A route that needs an argument gets a sample one.
+     * Each is opened in turn and the failures are listed together, so one run names every route that misses the theme.
+     */
+    @Test fun everyHiddenRouteDrawsTheClearPage() {
+        val routes = HiddenRoute::class.java.declaredFields
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java && it.name !in NOT_PAGES }
+            .map { it.isAccessible = true; it.get(null) as String }
+            .sorted()
+        assertTrue(routes.size > 40, "only ${routes.size} routes found")
         lateinit var nav: NavHostController
         compose.setContent {
             nav = rememberNavController()
@@ -91,13 +83,27 @@ class SettingsRoutesThemeTest {
                 hiddenGraph(controller, gate)
             }
         }
-        compose.runOnUiThread { nav.navigate(route) }
-        compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route?.let { route.startsWith(it.substringBefore('{')) } == true }
-        compose.waitForIdle()
-        val pixels = compose.onRoot().captureToImage().toPixelMap()
-        val page = pixels[1, pixels.height / 2]
-        assertTrue(close(page, CLEAR_INK), "$route draws its page in #${Integer.toHexString(page.toArgb())}, not the Lensly Clear ink colour")
+        val failures = routes.mapNotNull { pattern ->
+            val route = sample(pattern)
+            compose.runOnUiThread { nav.navigate(route) }
+            compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == pattern }
+            compose.waitForIdle()
+            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            val page = pixels[1, pixels.height / 2]
+            if (close(page, CLEAR_INK)) null else "$pattern draws its page in #${Integer.toHexString(page.toArgb())}"
+        }
+        assertTrue(failures.isEmpty(), "These routes do not draw the Lensly Clear ink colour (#151317):\n" + failures.joinToString("\n"))
     }
+
+    /** [pattern] with a sample value for each argument. */
+    private fun sample(pattern: String): String = pattern
+        .replace("{walletId}", "00000000-0000-4000-8000-000000000001")
+        .replace("{app}", "ethereum")
+        .replace("{index}", "0")
+        .replace("{indices}", "0")
+        .replace("{entryId}", "e1")
+        .replace("{address}", "")
+        .replace("{gestureId}", EntryGesture.entries.last { it != EntryGesture.DEFAULT }.storedId.toString())
 
     private fun close(a: Color, b: Color): Boolean =
         abs(a.red - b.red) < TOLERANCE && abs(a.green - b.green) < TOLERANCE && abs(a.blue - b.blue) < TOLERANCE
@@ -106,5 +112,8 @@ class SettingsRoutesThemeTest {
         /** The page colour of the dark Lensly Clear theme (ClearAirInkPalette.background); Lumen night draws #0A0C10. */
         val CLEAR_INK = Color(0xFF151317)
         const val TOLERANCE = 2f / 255f
+
+        /** Constants of HiddenRoute that are not pages: the argument names, the notice key and the gate routes the hidden area draws itself. */
+        val NOT_PAGES = setOf("GATE", "CREATE_PASSWORD", "UNLOCK", "UNAVAILABLE", "NOTICE", "WALLET_ID_ARG", "ACCOUNT_INDEX_ARG", "ACCOUNT_INDICES_ARG", "APP_ARG", "ADDRESS_ARG", "ENTRY_ID_ARG", "GESTURE_ID_ARG", "INSTANCE")
     }
 }

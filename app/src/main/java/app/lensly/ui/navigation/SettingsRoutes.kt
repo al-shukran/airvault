@@ -55,16 +55,16 @@ import kotlinx.coroutines.withContext
 
 /** The Settings screen and the App Password change, in the hidden graph. */
 internal fun NavGraphBuilder.settingsRoutes(navController: NavHostController, gate: VaultGate) {
-    vaultComposable(HiddenRoute.SETTINGS, motion = NavMotion.FADE) { HiddenBackdrop { LenslyClearTheme { SettingsRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.CHANGE_PASSWORD) { HiddenBackdrop { LenslyClearTheme { ChangePasswordRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.DURESS) { HiddenBackdrop { LenslyClearTheme { ChangePasswordRoute(navController, gate, duress = true) } } }
+    vaultComposable(HiddenRoute.SETTINGS, motion = NavMotion.FADE) { LenslyClearTheme { HiddenBackdrop { SettingsRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.CHANGE_PASSWORD) { LenslyClearTheme { HiddenBackdrop { ChangePasswordRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.DURESS) { LenslyClearTheme { HiddenBackdrop { ChangePasswordRoute(navController, gate, duress = true) } } }
     vaultComposable(HiddenRoute.DURESS_REMOVE) { HiddenBackdrop { RemoveDuressRoute(navController, gate) } }
-    vaultComposable(HiddenRoute.FAILURE_CAP) { HiddenBackdrop { LenslyClearTheme { FailureCapRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.HIDE_DELAY) { HiddenBackdrop { LenslyClearTheme { HideDelayRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.BITCOIN_POLICY) { HiddenBackdrop { LenslyClearTheme { BitcoinPolicyRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.BITCOIN_FEE_WARNINGS) { HiddenBackdrop { LenslyClearTheme { BitcoinFeeWarningRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.PROXY_POLICY) { HiddenBackdrop { LenslyClearTheme { ProxyPolicyRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.LICENCES) { HiddenBackdrop { LenslyClearTheme { LicencesRoute(navController) } } }
+    vaultComposable(HiddenRoute.FAILURE_CAP) { LenslyClearTheme { HiddenBackdrop { FailureCapRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.HIDE_DELAY) { LenslyClearTheme { HiddenBackdrop { HideDelayRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.BITCOIN_POLICY) { LenslyClearTheme { HiddenBackdrop { BitcoinPolicyRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.BITCOIN_FEE_WARNINGS) { LenslyClearTheme { HiddenBackdrop { BitcoinFeeWarningRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.PROXY_POLICY) { LenslyClearTheme { HiddenBackdrop { ProxyPolicyRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.LICENCES) { LenslyClearTheme { HiddenBackdrop { LicencesRoute(navController) } } }
     vaultComposable(HiddenRoute.WIPE) { HiddenBackdrop { WipeRoute(navController, gate) } }
     entryGestureRoutes(navController, gate)
     catalogRoutes(navController, gate)

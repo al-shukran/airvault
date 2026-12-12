@@ -17,6 +17,7 @@ import app.lensly.app.UnreadableWallet
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.app.batchBaseMaxLength
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.wallet.WalletNameScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,8 +33,8 @@ internal fun NavGraphBuilder.renameRoutes(navController: NavHostController, gate
         HiddenRoute.RENAME_ACCOUNTS,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDICES_ARG) { type = NavType.StringType },
     ) { entry ->
-        HiddenBackdrop {
-            RenameAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices())
+        LenslyClearTheme {
+            HiddenBackdrop { RenameAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices()) }
         }
     }
 }

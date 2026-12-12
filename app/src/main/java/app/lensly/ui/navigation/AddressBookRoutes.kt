@@ -46,21 +46,21 @@ import kotlinx.coroutines.withContext
 
 /** The Address Book in the hidden graph: the list, and the form that adds an entry or edits one. Reached from Settings and from a record. */
 internal fun NavGraphBuilder.addressBookRoutes(navController: NavHostController, gate: VaultGate) {
-    vaultComposable(HiddenRoute.ADDRESS_BOOK) { HiddenBackdrop { LenslyClearTheme { AddressBookRoute(navController, gate) } } }
-    vaultComposable(HiddenRoute.ADDRESS_BOOK_SCAN) { HiddenBackdrop { LenslyClearTheme { AddressBookScanRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.ADDRESS_BOOK) { LenslyClearTheme { HiddenBackdrop { AddressBookRoute(navController, gate) } } }
+    vaultComposable(HiddenRoute.ADDRESS_BOOK_SCAN) { LenslyClearTheme { HiddenBackdrop { AddressBookScanRoute(navController, gate) } } }
     vaultComposable(
         HiddenRoute.ADDRESS_BOOK_ADD,
         arguments = listOf(navArgument(HiddenRoute.ADDRESS_ARG) { type = NavType.StringType; defaultValue = "" }),
     ) { entry ->
         val prefilled = entry.arguments?.getString(HiddenRoute.ADDRESS_ARG).orEmpty()
-        HiddenBackdrop { LenslyClearTheme { AddressBookFormRoute(navController, gate, entryId = null, prefilled = prefilled) } }
+        LenslyClearTheme { HiddenBackdrop { AddressBookFormRoute(navController, gate, entryId = null, prefilled = prefilled) } }
     }
     vaultComposable(
         HiddenRoute.ADDRESS_BOOK_EDIT,
         arguments = listOf(navArgument(HiddenRoute.ENTRY_ID_ARG) { type = NavType.StringType }),
     ) { entry ->
         val id = entry.arguments?.getString(HiddenRoute.ENTRY_ID_ARG)
-        HiddenBackdrop { LenslyClearTheme { AddressBookFormRoute(navController, gate, entryId = id, prefilled = "") } }
+        LenslyClearTheme { HiddenBackdrop { AddressBookFormRoute(navController, gate, entryId = id, prefilled = "") } }
     }
 }
 

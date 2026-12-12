@@ -26,6 +26,7 @@ import app.lensly.app.generatedIdentity
 import app.lensly.ui.profile.AccountProfileScreen
 import app.lensly.ui.profile.StyleAccountsScreen
 import app.lensly.ui.profile.WalletProfileScreen
+import app.lensly.ui.theme.LenslyClearTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,19 +37,19 @@ import kotlinx.coroutines.withContext
  */
 internal fun NavGraphBuilder.profileRoutes(navController: NavHostController, gate: VaultGate) {
     vaultComposable(HiddenRoute.EDIT_WALLET, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { EditWalletRoute(navController, gate, entry.walletId()) }
+        LenslyClearTheme { HiddenBackdrop { EditWalletRoute(navController, gate, entry.walletId()) } }
     }
     vaultComposable(
         HiddenRoute.EDIT_ACCOUNT,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDEX_ARG) { type = NavType.IntType },
     ) { entry ->
-        HiddenBackdrop { EditAccountRoute(navController, gate, entry.walletId(), entry.accountIndex()) }
+        LenslyClearTheme { HiddenBackdrop { EditAccountRoute(navController, gate, entry.walletId(), entry.accountIndex()) } }
     }
     vaultComposable(
         HiddenRoute.EDIT_BITCOIN_ACCOUNT,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDEX_ARG) { type = NavType.IntType },
     ) { entry ->
-        HiddenBackdrop { EditBitcoinAccountRoute(navController, gate, entry.walletId(), entry.accountIndex()) }
+        LenslyClearTheme { HiddenBackdrop { EditBitcoinAccountRoute(navController, gate, entry.walletId(), entry.accountIndex()) } }
     }
     vaultComposable(
         HiddenRoute.STYLE_ACCOUNTS,
