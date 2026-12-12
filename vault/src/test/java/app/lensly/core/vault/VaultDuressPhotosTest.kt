@@ -34,13 +34,14 @@ class VaultDuressPhotosTest {
     val tmp = TemporaryFolder()
 
     private val clock = FakeClock()
+    private val keys = MemoryKeystore()
     private lateinit var layout: VaultLayout
     private lateinit var vault: Vault
 
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
-        vault = Vault(layout, MemoryKeystore(), clock, KDF)
+        vault = Vault(layout, keys, clock, KDF)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
 
@@ -1091,7 +1092,7 @@ class VaultDuressPhotosTest {
         val known = layout.photoDir(0).list().orEmpty().toSet()
         // The cover saves on the sealer, one file after the other, so the unlock's repair of the photo folders, which shreds a photo whose
         // twin is not there yet, cannot run between the two files of a save.
-        assertTrue(PhotoStore.whileNoSaveRuns { PhotoStore.forCover(layout).savePhoto(PHOTO.copyOf(), nowMs = nowMs) })
+        assertTrue(PhotoStore.whileNoSaveRuns { PhotoStore.forCover(layout, keys).savePhoto(PHOTO.copyOf(), nowMs = nowMs) })
         return layout.photoDir(0).listFiles().orEmpty().single { it.name !in known }
     }
 
@@ -1102,7 +1103,7 @@ class VaultDuressPhotosTest {
 
     private fun assertPublicKeyShaped(file: File) {
         val bytes = file.readBytes()
-        assertEquals(MediaEnvelope.KEY_BYTES, bytes.size)
+        assertEquals(PhotoKeyFile.BYTES, bytes.size)
         assertEquals(0, bytes[31].toInt() and 0x80, "${file.name} holds a byte string that no public key is")
     }
 

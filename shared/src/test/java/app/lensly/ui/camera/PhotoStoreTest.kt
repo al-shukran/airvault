@@ -1,6 +1,7 @@
 package app.lensly.ui.camera
 
 import app.lensly.core.vault.MediaEnvelope
+import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import java.io.File
 import java.nio.file.Files
@@ -121,9 +122,10 @@ class PhotoStoreTest {
 
     @Test
     fun theCoversStoreSavesButOpensNothing() {
-        keyedStore(folder.root)
+        val keys = MemoryKeystore()
+        keyedStore(folder.root, keys = keys)
         // The cover's store holds no private key, so it can save a photo and cannot open one.
-        val cover = PhotoStore.of(layout(), side = 0)
+        val cover = PhotoStore.of(layout(), side = 0, keys = keys)
 
         assertTrue(cover.savePhoto(jpeg(10), nowMs = 1_000L))
 

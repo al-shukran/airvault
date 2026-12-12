@@ -1,0 +1,1 @@
+The camera seals a photo or video only to a photo key file that carries the app's Keystore tag. A key file written by anything but the app, such as through file access on a rooted phone, fails the save of both copies, and the next shot or unlock replaces it, so no copy is sealed to a key from outside the app.

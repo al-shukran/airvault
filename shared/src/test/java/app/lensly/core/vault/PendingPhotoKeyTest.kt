@@ -84,7 +84,7 @@ class PendingPhotoKeyTest {
     fun aShotBeforeSetupIsSavedToBothVaultsBecauseTheDecoyHasAPlaceholderKey() {
         PendingPhotoKey.ensure(layout, keys)
 
-        assertTrue(PhotoStore.forCover(layout).savePhoto(Random(6).nextBytes(300), nowMs = 1_000L))
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(Random(6).nextBytes(300), nowMs = 1_000L))
 
         assertEquals(1, layout.photoDir(0).listFiles().orEmpty().size)
         assertEquals(1, layout.photoDir(1).listFiles().orEmpty().size)
@@ -344,7 +344,7 @@ class PendingPhotoKeyTest {
     /** What a shot does before the first setup: make the pair if there is none, then seal the photo to it. */
     private fun shoot(photo: ByteArray) {
         PendingPhotoKey.ensure(layout, keys)
-        assertTrue(PhotoStore.forCover(layout).savePhoto(photo.copyOf(), nowMs = 1_000L))
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(photo.copyOf(), nowMs = 1_000L))
     }
 
     /** Opens the photo folder with [privateKey] and checks that [photo] is the only photo in it. */

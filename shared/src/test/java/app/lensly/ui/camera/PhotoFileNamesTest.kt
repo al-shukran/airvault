@@ -2,6 +2,7 @@ package app.lensly.ui.camera
 
 import app.lensly.core.vault.MediaEnvelope
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.PhotoKeyFile
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WALLET_PAD_FILE_NAME
@@ -29,16 +30,17 @@ class PhotoFileNamesTest {
     fun noNameOnDiskSaysWhatAFileHoldsWhoseItIsOrWhenItWasTaken() {
         val root = folder.root
         val layout = VaultLayout(File(root, VaultLayout.DIR_NAME), File(root, "photos"))
-        val session = VaultSession(layout, MemoryKeystore(), ByteArray(32) { 9 })
+        val keys = MemoryKeystore()
+        val session = VaultSession(layout, keys, ByteArray(32) { 9 })
         val wallet = session.createWallet()
         WalletFolder.NAMES.forEach { session.putRecord(wallet, it, byteArrayOf(1)) }
         session.putVaultRecord("settings", byteArrayOf(2))
         session.close()
         layout.makePhotoFolders()
         val privateKey = MediaEnvelope.newPrivateKey()
-        layout.photoKeyFile(0).writeBytes(MediaEnvelope.publicKeyOf(privateKey))
-        layout.photoKeyFile(1).writeBytes(MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()))
-        val store = PhotoStore.of(layout, side = 0, privateKey = privateKey)
+        PhotoKeyFile.write(layout, side = 0, MediaEnvelope.publicKeyOf(privateKey), keys)
+        PhotoKeyFile.write(layout, side = 1, MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()), keys)
+        val store = PhotoStore.of(layout, side = 0, privateKey = privateKey, keys = keys)
         assertTrue(store.savePhoto(Random(1).nextBytes(300), nowMs = 1_234_567_890_123L))
         val recording = folder.newFile("recording.mp4").apply { writeBytes(Random(2).nextBytes(300)) }
         assertTrue(store.saveVideo(recording, nowMs = 1_234_567_891_000L))

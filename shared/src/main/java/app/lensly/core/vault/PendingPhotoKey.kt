@@ -24,11 +24,13 @@ object PendingPhotoKey {
      * Makes the pair when no vault exists and no usable pair does. It is best effort: when no pair can be made, no public key is left to
      * seal to, so the save that follows fails, as it did before. It also makes sure the Decoy Vault's key file exists, with a placeholder,
      * because the cover saves every shot to both vaults and a save whose second copy cannot be made fails as a whole. A Keystore error
-     * that may pass leaves the pair as it is, and the shot seals to its public half.
+     * that may pass leaves the pair as it is, and the shot seals to its public half. Both key files are written with their tag (see
+     * [PhotoKeyFile]). A pair whose `0.bin` has lost its tag, as after the tag key was deleted, gets it again: the pair's own private half
+     * shows that the key is the pair's.
      */
     fun ensure(layout: VaultLayout, keys: KeystoreBackend) {
         synchronized(lock) {
-            ensureDecoyPlaceholder(layout)
+            ensureDecoyPlaceholder(layout, keys)
             if (!layout.isBeforeSetup()) return
             val existing = try {
                 read(layout, keys)
@@ -36,7 +38,18 @@ object PendingPhotoKey {
                 return
             }
             if (existing != null) {
-                existing.fill(0)
+                try {
+                    val publicKey = MediaEnvelope.publicKeyOf(existing)
+                    if (PhotoKeyFile.read(layout, side = 0, keys)?.contentEquals(publicKey) != true) {
+                        PhotoKeyFile.write(layout, side = 0, publicKey, keys)
+                    }
+                } catch (e: VaultException) {
+                    // The tag cannot be checked or written now, so the save that follows fails.
+                } catch (e: IOException) {
+                    // Same as above.
+                } finally {
+                    existing.fill(0)
+                }
                 return
             }
             try {
@@ -45,7 +58,7 @@ object PendingPhotoKey {
                     val sealed = keystoreCall { Aead.sealWithKeystore(keys.createPendingPhotoKey(), AAD, privateKey) }
                     layout.makePhotoFolders()
                     writeAtomically(layout.pendingKeyFile, sealed)
-                    writeAtomically(layout.photoKeyFile(side = 0), MediaEnvelope.publicKeyOf(privateKey))
+                    PhotoKeyFile.write(layout, side = 0, MediaEnvelope.publicKeyOf(privateKey), keys)
                 } finally {
                     privateKey.fill(0)
                 }
@@ -57,13 +70,20 @@ object PendingPhotoKey {
         }
     }
 
-    private fun ensureDecoyPlaceholder(layout: VaultLayout) {
-        if (layout.photoKeyFile(side = 1).isFile) return
+    /**
+     * Writes a placeholder to the Decoy Vault's key file when there is none or its tag does not verify. A file whose tag does not verify was
+     * not written by the app, so nothing opens what is sealed to it but whoever put it there. A Keystore or read error that may pass leaves
+     * the file, and the save that follows fails.
+     */
+    private fun ensureDecoyPlaceholder(layout: VaultLayout, keys: KeystoreBackend) {
         try {
+            if (PhotoKeyFile.read(layout, side = 1, keys) != null) return
             layout.makePhotoFolders()
-            writeAtomically(layout.photoKeyFile(side = 1), placeholderPhotoKey())
+            PhotoKeyFile.write(layout, side = 1, placeholderPhotoKey(), keys)
         } catch (e: IOException) {
             // The save that follows fails, as with no pair.
+        } catch (e: VaultException) {
+            // Same as above.
         }
     }
 
@@ -116,8 +136,10 @@ object PendingPhotoKey {
     }
 
     /**
-     * The private half when the pending pair opens and matches `0.bin`, or null when there is no pair, its Keystore key is gone, or it does
-     * not open or match. Throws [VaultException] for a Keystore error or a read error that may pass.
+     * The private half when the pending pair opens and matches the public key in `0.bin`, or null when there is no pair, its Keystore key
+     * is gone, or it does not open or match. The tag of `0.bin` is not needed here: the private half, under its Keystore key, shows which
+     * public key is the pair's, and [ensure] writes the tag again. Throws [VaultException] for a Keystore error or a read error that may
+     * pass.
      */
     private fun openPair(layout: VaultLayout, keys: KeystoreBackend): ByteArray? {
         if (!layout.pendingKeyFile.isFile) return null
@@ -127,7 +149,7 @@ object PendingPhotoKey {
         try {
             val publicKey = layout.photoKeyFile(side = 0)
             val matches = privateKey.size == MediaEnvelope.KEY_BYTES && publicKey.isFile &&
-                MediaEnvelope.publicKeyOf(privateKey).contentEquals(readOrThrow(publicKey))
+                MediaEnvelope.publicKeyOf(privateKey).contentEquals(PhotoKeyFile.untaggedPublicKey(readOrThrow(publicKey)))
             if (matches) return privateKey
         } catch (e: IllegalArgumentException) {
             // Not a private key of the photo key's form, so it opens nothing.

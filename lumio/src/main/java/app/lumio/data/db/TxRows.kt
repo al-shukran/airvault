@@ -45,6 +45,9 @@ class TxComment(
     val updatedAt: Long,
 )
 
+/** A row of [TxRow] named by its keys, with the size of its payload in bytes, as [TxDao.oversized] lists it. */
+class OversizedRow(val txId: ByteArray, val accountKey: ByteArray, val size: Long)
+
 /**
  * The transaction store's table, its term index and its comments. Every write that touches several of them runs in one transaction, so the index never
  * lags behind the rows that it names.
@@ -78,6 +81,14 @@ abstract class TxDao {
             "OR (accountKey = :commentKey AND NOT EXISTS (SELECT 1 FROM tx_comment WHERE tx_comment.txId = tx_term.txId))",
     )
     abstract suspend fun deleteOrphanTerms(commentKey: ByteArray): Int
+
+    /** The rows whose payload is larger than [maxBytes], named with their payload's size. It reads no payload, so it works on a row too large to read. */
+    @Query("SELECT txId, accountKey, length(payload) AS size FROM tx WHERE length(payload) > :maxBytes")
+    abstract suspend fun oversized(maxBytes: Long): List<OversizedRow>
+
+    /** [length] bytes of the payload of one row from byte [start], counted from 1, so a payload too large for one cursor window is read in parts. */
+    @Query("SELECT substr(payload, :start, :length) FROM tx WHERE txId = :txId AND accountKey = :accountKey")
+    abstract suspend fun payloadPart(txId: ByteArray, accountKey: ByteArray, start: Long, length: Int): ByteArray?
 
     @Query("SELECT EXISTS(SELECT 1 FROM tx WHERE txId = :txId)")
     abstract suspend fun hasRow(txId: ByteArray): Boolean

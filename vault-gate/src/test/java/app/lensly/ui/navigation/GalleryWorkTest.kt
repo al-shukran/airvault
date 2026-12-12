@@ -78,7 +78,7 @@ class GalleryWorkTest {
         assertTrue(key.all { it == 0.toByte() }, "the key of the photos not shown was left in memory")
     }
 
-    private fun store(key: ByteArray) = PhotoStore(File(tmp.root, "photos"), File(tmp.root, "photos.key"), key)
+    private fun store(key: ByteArray) = PhotoStore(File(tmp.root, "photos"), { null }, key)
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 

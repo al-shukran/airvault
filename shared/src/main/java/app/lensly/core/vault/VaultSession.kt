@@ -885,18 +885,18 @@ class VaultSession constructor(
     }
 
     /**
-     * Makes this vault's photo key pair if it has none, and writes the public half to [VaultLayout.photoKeyFile] when that file differs.
-     * The private half is a vault record, so only this vault's password opens it. The other side's file is made too, with a placeholder
-     * until a Decoy Vault of that side has its own key. Called on unlock, and when a vault is created.
+     * Makes this vault's photo key pair if it has none, and writes the public half with its tag to [VaultLayout.photoKeyFile] (see
+     * [PhotoKeyFile]) unless that file holds it with a tag that verifies. The private half is a vault record, so only this vault's password
+     * opens it. The other side's file gets a placeholder when it is missing or its tag does not verify, until a Decoy Vault of that side
+     * has its own key: a file whose tag does not verify was not written by the app, and the cover must not seal to it. Called on unlock, and
+     * when a vault is created.
      * Used by :vault.
      */
     fun ensurePhotoKey(): Unit = synchronized(this) {
         layout.makePhotoFolders()
         val publicKey = ensurePhotoKeyRecord()
-        val file = layout.photoKeyFile(side)
-        if (!file.isFile || !file.readBytes().contentEquals(publicKey)) writeAtomically(file, publicKey)
-        val otherFile = layout.photoKeyFile(1 - side)
-        if (!otherFile.isFile) writeAtomically(otherFile, placeholderPhotoKey())
+        if (!PhotoKeyFile.read(layout, side, keys).contentEquals(publicKey)) PhotoKeyFile.write(layout, side, publicKey, keys)
+        if (PhotoKeyFile.read(layout, 1 - side, keys) == null) PhotoKeyFile.write(layout, 1 - side, placeholderPhotoKey(), keys)
     }
 
     /** Makes this vault's photo key pair if it has none, and returns the public half. Writes no key file, so a caller can choose when. Used by :vault. */
