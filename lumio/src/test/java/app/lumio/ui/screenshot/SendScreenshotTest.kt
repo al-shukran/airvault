@@ -17,7 +17,10 @@ import app.airvault.chains.evm.calldataHash
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.groupAddress
+import app.lensly.app.InternalAccount
 import app.lumio.data.config.TransactionSettings
+import app.lumio.fromRowOf
+import app.lumio.mismatchBody
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.PreparedSend
@@ -69,6 +72,8 @@ class SendScreenshotTest {
     private val usdc = Token(1L, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6)
     /** The recipient of the approved review frame, whose groups are 1020 3040 5060 7080 9011 2131 4151 6171 8191 122D. */
     private val frameTo = "0x102030405060708090112131415161718191122D"
+    /** The named sender of the review and mismatch frames, account 5 of Air 1 (#3762). */
+    private val pulsarNova = InternalAccount(displayName = "PulsarNova", autoName = "Air 1 5", label = null, walletName = "Air 1", index = 5)
     private val longName = "Savings for the house in the countryside and the boat"
     private val signPart = "ur:eth-sign-request/golden"
     private val accounts = listOf(SendChoice(title = "NothingLess", detail = "Your account", address = "0x" + "b2".repeat(20)))
@@ -254,7 +259,7 @@ class SendScreenshotTest {
                 SummaryRow("Total at Most", "0.2534 MON"),
                 SummaryRow("Nonce", "7"),
                 SummaryRow("Network", "Monad Testnet · ID 10143"),
-                SummaryRow("From", "PulsarNova #5 · Air 1"),
+                fromRowOf(from, pulsarNova, "PulsarNova", 5, "Air 1"),
             ),
             warnings = emptyList(),
             notice = null,
@@ -531,7 +536,8 @@ class SendScreenshotTest {
     fun ethereumSendSignatureMismatch() = compose.lumioSnapshot("ethereum_send_signature_mismatch", frame = SEND_FRAME) {
         OnTestnet { SendOutcomePage(
             heading = "This Signature Is for a Different Send",
-            body = "Nothing was sent, and your 0.25 MON is still in PulsarNova.",
+            body = mismatchBody("0.25 MON", "PulsarNova", from),
+            bodyAddress = from,
             notes = listOf(
                 "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
                 "What You Can Do" to "On Lensly, check that it shows 0.25 MON to FelixStone, then scan its reply again.",

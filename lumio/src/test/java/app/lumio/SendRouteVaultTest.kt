@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,7 +41,9 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.Networks
@@ -211,6 +215,19 @@ class SendRouteVaultTest {
         DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
         compose.waitUntil(timeoutMillis = WAIT_MS) { shown("This Signature Is for a Different Send") }
+        // #3762: the body names the sending account with its full address, in the address face.
+        val sender = groupAddress(wallet.accountId.caip10.substringAfterLast(':'))
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Nothing was sent", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val body = layouts.single().layoutInput.text
+        val start = body.text.indexOf(sender, ignoreCase = true)
+        assertTrue(start >= 0, "The mismatch body does not show the sender's address ${sender}: ${body.text}")
+        assertEquals(
+            ClearAirType.address.fontFamily,
+            body.spanStyles.lastOrNull { it.start <= start && it.end >= start + sender.length }?.item?.fontFamily,
+            "The sender's address in the mismatch body is not in the address face.",
+        )
 
         compose.onNodeWithText("Cancel Send").performClick()
         compose.waitUntil(timeoutMillis = WAIT_MS) { nav.currentDestination?.route == START }
