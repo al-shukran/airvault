@@ -61,7 +61,7 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
     }
     firstRunScreen(FirstRunStep.CreatePassword) {
         // The fields, the running create and its outcome live in the step's back stack entry, so a rotation keeps them (#3602).
-        val work = viewModel { PasswordWork<GateOutcome?, NewPasswordProblem>(password = DebugDemoData.text("new"), repeat = DebugDemoData.text("repeat")) }
+        val work = viewModel { PasswordWork<GateOutcome?, NewPasswordProblem>(password = DebugDemoData.text("new").toCharArray(), repeat = DebugDemoData.text("repeat").toCharArray()) }
         var shown by remember { mutableStateOf(false) }
         // Leaving while the vault is made would cancel the step half way, with a vault on disk and no session. busy is read at the press, not
         // from the last composition, so a Back in the frame the work starts is held too.
@@ -88,19 +88,13 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
             shown = shown,
             problem = work.problem,
             busy = work.busy,
-            onPassword = { change ->
-                work.password = change(work.password)
-                work.problem = null
-            },
-            onRepeat = { change ->
-                work.repeat = change(work.repeat)
-                work.problem = null
-            },
+            onEdit = { work.problem = null },
             onToggleShown = { shown = !shown },
             onNext = submit@{
                 if (work.busy) return@submit
-                work.problem = newPasswordProblem(work.password, work.repeat)
+                work.problem = work.password.read { password -> work.repeat.read { repeat -> newPasswordProblem(password, repeat) } }
                 if (work.problem != null) return@submit
+                // createVault zeroes the copy on every path.
                 val password = work.password.toCharArray()
                 work.start { createFirstVault(gate, password) }
             },
@@ -163,21 +157,14 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
         shown = shown,
         problem = work.problem,
         busy = work.busy,
-        onPassword = { change ->
-            work.password = change(work.password)
-            work.problem = null
-        },
-        onRepeat = { change ->
-            work.repeat = change(work.repeat)
-            work.problem = null
-        },
+        onEdit = { work.problem = null },
         onToggleShown = { shown = !shown },
         copy = FirstRunPasswordCopy.Duress,
         onNext = submit@{
             if (work.busy) return@submit
-            val password = work.password
-            val repeat = work.repeat
-            work.start { setLumioDuressPassword(gate, current = null, password = password, repeat = repeat) }
+            val password = work.password.toCharArray()
+            val repeat = work.repeat.toCharArray()
+            work.start { zeroingAfter(password, repeat) { setLumioDuressPassword(gate, current = null, password = password, repeat = repeat) } }
         },
     )
 }

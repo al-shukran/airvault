@@ -458,3 +458,11 @@ class DuressPasswordTest {
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
+
+/** [setLumioDuressPassword] with the test's passwords as text. */
+private suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: String, repeat: String): PasswordChange =
+    setLumioDuressPassword(gate, current?.toCharArray(), password.toCharArray(), repeat.toCharArray())
+
+/** [changeLumioPassword] with the test's passwords as text. */
+private suspend fun changeLumioPassword(gate: VaultGate, current: String, password: String, repeat: String): PasswordChange =
+    changeLumioPassword(gate, current.toCharArray(), password.toCharArray(), repeat.toCharArray())

@@ -2,10 +2,6 @@ package app.lumio.ui.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
@@ -30,6 +26,8 @@ import app.lumio.data.config.AutoLock
 import app.lumio.ui.firstrun.FirstRunPasswordCopy
 import app.lumio.ui.firstrun.FirstRunPasswordScreen
 import app.lumio.ui.kit.KEYBOARD_FIELD_TAG
+import app.lumio.ui.kit.TypedPassword
+import app.lumio.ui.kit.text
 import app.lumio.ui.kit.typeInField
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -84,19 +82,16 @@ class PasswordKeyboardTest {
     @Test
     fun theFirstRunPasswordTypesOnTheInAppKeyboard() {
         var next = 0
-        lateinit var typed: () -> Pair<String, String>
+        val password = TypedPassword()
+        val repeat = TypedPassword()
         show {
-            var password by remember { mutableStateOf("") }
-            var repeat by remember { mutableStateOf("") }
-            typed = { password to repeat }
             FirstRunPasswordScreen(
                 password = password,
                 repeat = repeat,
                 shown = false,
                 problem = null,
                 busy = false,
-                onPassword = { password = it(password) },
-                onRepeat = { repeat = it(repeat) },
+                onEdit = {},
                 onToggleShown = {},
                 onNext = { next++ },
                 copy = FirstRunPasswordCopy.Create,
@@ -108,7 +103,7 @@ class PasswordKeyboardTest {
         compose.typeInField(0, NEW_PASSWORD)
         compose.typeInField(1, NEW_PASSWORD)
 
-        assertEquals(NEW_PASSWORD to NEW_PASSWORD, typed())
+        assertEquals(NEW_PASSWORD to NEW_PASSWORD, password.text() to repeat.text())
         assertNoSystemInput()
         compose.onNode(hasText(FirstRunPasswordCopy.Create.button) and hasClickAction()).performClick()
         assertEquals(1, next)
@@ -116,11 +111,13 @@ class PasswordKeyboardTest {
 
     private fun assertThreeFieldPage(copy: PasswordFormCopy) {
         var submitted: Triple<String, String, String>? = null
+        val handed = mutableListOf<CharArray>()
         show {
             ChangePasswordSettingsPage(
                 offline = null,
                 onSubmit = { current, password, repeat ->
-                    submitted = Triple(current, password, repeat)
+                    submitted = Triple(current.concatToString(), password.concatToString(), repeat.concatToString())
+                    handed += listOf(current, password, repeat)
                     PasswordChange.WrongCurrent
                 },
                 onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
@@ -137,6 +134,9 @@ class PasswordKeyboardTest {
         compose.waitForIdle()
 
         assertEquals(Triple(PASSWORD, NEW_PASSWORD, NEW_PASSWORD), submitted)
+        // The copies the submit was handed are zeroed once it returns (#3720).
+        assertEquals(3, handed.size)
+        handed.forEach { copy -> assertEquals(true, copy.all { it == Char(0) }, "a copy of a password handed to the submit was not zeroed") }
         assertNoSystemInput()
     }
 

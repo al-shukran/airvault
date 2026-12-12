@@ -35,6 +35,10 @@ class NewPasswordTest {
         assertEquals(4, strengthSegments(STRONG))
     }
 
+    private fun newPasswordProblem(password: String, repeat: String) = newPasswordProblem(password.toCharArray(), repeat.toCharArray())
+
+    private fun strengthSegments(password: String) = strengthSegments(password.toCharArray())
+
     private companion object {
         /** A password the policy accepts, the same test vector the vault tests use for their Duress Password. */
         const val STRONG = "Gh5%Rt8!Yu2#Pk6@Ws3Fn"

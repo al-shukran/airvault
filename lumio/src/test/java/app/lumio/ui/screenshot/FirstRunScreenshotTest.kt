@@ -15,6 +15,7 @@ import app.lumio.ui.firstrun.NoticeScreen
 import app.lumio.ui.firstrun.PrepareScreen
 import app.lumio.ui.firstrun.ProvidedAsIsScreen
 import app.lumio.ui.firstrun.WelcomeScreen
+import app.lumio.ui.kit.TypedPassword
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,13 +119,12 @@ class FirstRunScreenshotTest {
         copy: FirstRunPasswordCopy = FirstRunPasswordCopy.Create,
     ) {
         FirstRunPasswordScreen(
-            password = password,
-            repeat = repeat,
+            password = TypedPassword(password.toCharArray()),
+            repeat = TypedPassword(repeat.toCharArray()),
             shown = false,
             problem = problem,
             busy = false,
-            onPassword = {},
-            onRepeat = {},
+            onEdit = {},
             onToggleShown = {},
             onNext = {},
             copy = copy,

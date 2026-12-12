@@ -1,0 +1,1 @@
+Lumio's password pages (Change Password, Duress Password, the first run's Create Password and Duress Password steps, and the Auto-Lock password) keep a typed password in a buffer that is zeroed once it is submitted, cleared or left, not in text that stays in memory.

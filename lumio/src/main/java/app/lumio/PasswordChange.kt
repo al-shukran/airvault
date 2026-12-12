@@ -33,17 +33,18 @@ sealed interface PasswordChange {
 /**
  * Change Password, in the order the page reads: the new password and its repeat first, then the current password through the shared unlock
  * path, so a running Failure Delay applies, and only then the change, which re-wraps the vault key under the new password. A step that fails
- * stops the change, so a wrong current password leaves the old one working, and a refused new one counts no wrong try.
+ * stops the change, so a wrong current password leaves the old one working, and a refused new one counts no wrong try. The vault zeroes
+ * [current] and [password] once it has read them; the caller zeroes its arrays when this returns.
  */
-suspend fun changeLumioPassword(gate: VaultGate, current: String, password: String, repeat: String): PasswordChange {
+suspend fun changeLumioPassword(gate: VaultGate, current: CharArray, password: CharArray, repeat: CharArray): PasswordChange {
     newPasswordProblem(password, repeat)?.let { return PasswordChange.NewPassword(it) }
-    when (checkAppPassword(gate, current.toCharArray())) {
+    when (checkAppPassword(gate, current)) {
         PasswordCheck.Accepted -> Unit
         PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
         PasswordCheck.Unavailable -> return PasswordChange.Unavailable
         PasswordCheck.Erased -> return PasswordChange.Erased
     }
-    return when (val outcome = changeAppPassword(gate, password.toCharArray())) {
+    return when (val outcome = changeAppPassword(gate, password)) {
         ChangeOutcome.Changed -> PasswordChange.Changed
         is ChangeOutcome.Refused ->
             PasswordChange.NewPassword(

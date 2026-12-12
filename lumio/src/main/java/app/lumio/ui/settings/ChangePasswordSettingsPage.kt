@@ -29,12 +29,14 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.PasswordChange
 import app.lumio.PasswordWork
 import app.lumio.R
+import app.lumio.zeroingAfter
 import app.lumio.ui.firstrun.NewPasswordProblem
 import app.lumio.ui.firstrun.policyMessage
 import app.lumio.ui.kit.ClearAirEyeToggle
 import app.lumio.ui.gate.EraseWarning
 import app.lumio.ui.kit.ClearAirKeyboardField
 import app.lumio.ui.kit.ClearAirPrimaryButton
+import app.lumio.ui.kit.TypedPassword
 
 /** The words of the three-field password page: Change Password is the App Password's change, and Duress Password sets the second password. [warning] is a string resource shown under [intro]. */
 data class PasswordFormCopy(
@@ -72,12 +74,13 @@ data class PasswordFormCopy(
  * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used, and [onErased] leaves as every erase
  * does. [onBack] leaves the page, and Back and the lock icon do nothing while the check or the change runs. A rotation keeps the fields and
  * the running work, and the outcome is still shown or routed (#3602). [copy] turns the page into the Duress Password's set, which asks for the
- * current password in the same way.
+ * current password in the same way. The fields hold the passwords in zeroable buffers, never in Strings (#3720): [onSubmit] gets copies of the
+ * three, which the page zeroes once it returns.
  */
 @Composable
 fun ChangePasswordSettingsPage(
     offline: String?,
-    onSubmit: suspend (current: String, password: String, repeat: String) -> PasswordChange,
+    onSubmit: suspend (current: CharArray, password: CharArray, repeat: CharArray) -> PasswordChange,
     onChanged: () -> Unit,
     onLocked: () -> Unit,
     onUnavailable: () -> Unit,
@@ -90,7 +93,11 @@ fun ChangePasswordSettingsPage(
     val palette = LocalClearAirPalette.current
     // The fields, the running check or change and its outcome live in the page's back stack entry, so a rotation keeps them (#3602).
     val work = viewModel {
-        PasswordWork<PasswordChange, PasswordChange>(DebugDemoData.text("current"), DebugDemoData.text("new"), DebugDemoData.text("repeat"))
+        PasswordWork<PasswordChange, PasswordChange>(
+            DebugDemoData.text("current").toCharArray(),
+            DebugDemoData.text("new").toCharArray(),
+            DebugDemoData.text("repeat").toCharArray(),
+        )
     }
     var shown by remember { mutableStateOf(false) }
     // The field the keyboard types into, or null while the keyboard is hidden.
@@ -129,19 +136,20 @@ fun ChangePasswordSettingsPage(
         typing = null
         if (work.busy || !filled) return
         work.problem = null
-        val current = work.current
-        val password = work.password
-        val repeat = work.repeat
-        work.start { onSubmit(current, password, repeat) }
+        val current = work.current.toCharArray()
+        val password = work.password.toCharArray()
+        val repeat = work.repeat.toCharArray()
+        work.start { zeroingAfter(current, password, repeat) { onSubmit(current, password, repeat) } }
     }
 
-    fun edit(change: (String) -> String) {
-        when (typing) {
-            PasswordField.Current -> work.current = change(work.current)
-            PasswordField.New -> work.password = change(work.password)
-            PasswordField.Repeat -> work.repeat = change(work.repeat)
+    fun edit(change: TypedPassword.() -> Unit) {
+        val field = when (typing) {
+            PasswordField.Current -> work.current
+            PasswordField.New -> work.password
+            PasswordField.Repeat -> work.repeat
             null -> return
         }
+        field.change()
         work.problem = null
     }
 
@@ -159,8 +167,8 @@ fun ChangePasswordSettingsPage(
                 Column {
                     BottomSlot(visible = typing != null) {
                         SecureKeyboard(
-                            onKey = { c -> edit { it + c } },
-                            onBackspace = { edit { it.dropLast(1) } },
+                            onKey = { c -> edit { type(c) } },
+                            onBackspace = { edit { backspace() } },
                             onDone = {
                                 when (typing) {
                                     PasswordField.Current -> typing = PasswordField.New

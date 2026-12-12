@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.lumio.ui.kit.TypedPassword
 import kotlinx.coroutines.launch
 
 /**
@@ -12,12 +13,13 @@ import kotlinx.coroutines.launch
  * Password and Duress Password steps. It is a view model of the page's back stack entry, so a configuration change (rotation) recreates the page
  * with its fields, the work still running, and the outcome shown or routed when it ends (#3602). The work runs on the view model scope, which is
  * cancelled only when the page is left. A session end leaves the page for the gate, which removes the entry, so its outcome is never shown.
- * [P] is the kind of problem the page shows on its fields.
+ * [P] is the kind of problem the page shows on its fields. Each field holds its password in a zeroable buffer, never in a String (#3720); the
+ * arrays given to the constructor are taken and zeroed.
  */
-internal class PasswordWork<T, P>(current: String = "", password: String = "", repeat: String = "") : ViewModel() {
-    var current by mutableStateOf(current)
-    var password by mutableStateOf(password)
-    var repeat by mutableStateOf(repeat)
+internal class PasswordWork<T, P>(current: CharArray = CharArray(0), password: CharArray = CharArray(0), repeat: CharArray = CharArray(0)) : ViewModel() {
+    val current = TypedPassword(current)
+    val password = TypedPassword(password)
+    val repeat = TypedPassword(repeat)
 
     /** What the last submit found and left on the page. It lives with the fields, so a rotation keeps both or neither. */
     var problem by mutableStateOf<P?>(null)
@@ -43,11 +45,11 @@ internal class PasswordWork<T, P>(current: String = "", password: String = "", r
         busy = false
     }
 
-    /** The fields hold passwords as Strings, which the JVM cannot zero, so clearing them only ends their life on this page. */
+    /** Zeroes the three fields. */
     fun clearFields() {
-        current = ""
-        password = ""
-        repeat = ""
+        current.clear()
+        password.clear()
+        repeat.clear()
     }
 
     /** The page was left: its passwords go with it. */
@@ -56,3 +58,10 @@ internal class PasswordWork<T, P>(current: String = "", password: String = "", r
 
 /** An outcome of [PasswordWork], boxed so that a null outcome still counts as one. */
 internal class Ended<T>(val value: T)
+
+/** Runs [block], then zeroes [copies], the copies of the fields a submit hands on, on every path. */
+internal inline fun <R> zeroingAfter(vararg copies: CharArray, block: () -> R): R = try {
+    block()
+} finally {
+    copies.forEach { it.fill(Char(0)) }
+}
