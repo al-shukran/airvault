@@ -162,12 +162,10 @@ class ShowSecretDuressTest {
     }
 
     /**
-     * A screen that recomposes once the session is closed goes to the gate, and the NavHost must have one. Pressing Show makes that
-     * happen now, not whenever a later recomposition does, so the outcome does not depend on how fast the machine is.
+     * A lock sends the screen to the gate by itself, since the open session is observed state (#3665); the NavHost must have a gate. The
+     * test does not touch the screen: a touch could land after the screen has already gone.
      */
     private fun assertTheLockedScreenGoesToTheGate() {
-        compose.onNodeWithText("Show").performClick()
-        // The secret is read off the main thread, so the navigation follows the click by an unknown time.
         awaitRoute(HiddenRoute.GATE)
     }
 

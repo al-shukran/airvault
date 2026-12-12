@@ -199,7 +199,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             raw = raw?.let(Numeric::toHexStringNoPrefix),
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
-        dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
+        dao.append(sendKey, accountKey) { index -> keys.encKey.use { Aead.seal(it, attemptAad(sendKey, accountKey, index), plain) } }
     }
 
     /**
@@ -281,11 +281,11 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 
     private suspend fun replace(row: TxAttemptRow, payload: AttemptPayload) {
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
-        dao.replacePayload(row.sendKey, row.attemptIndex, Aead.seal(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), plain))
+        dao.replacePayload(row.sendKey, row.attemptIndex, keys.encKey.use { Aead.seal(it, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), plain) })
     }
 
     private fun payloadOf(row: TxAttemptRow): AttemptPayload? = try {
-        val plain = Aead.open(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), row.payload)
+        val plain = keys.encKey.use { Aead.open(it, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), row.payload) }
         json.decodeFromString(AttemptPayload.serializer(), plain.decodeToString())
     } catch (e: GeneralSecurityException) {
         null
