@@ -77,6 +77,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /**
@@ -86,7 +88,7 @@ import okhttp3.OkHttpClient
  */
 class LumioApp : Application(), VaultApplication {
     /** The vault. Reset Lumio wipes it (see [eraseLumio]), and every other call reaches it through [vaultGate]. */
-    private val lumioGate: LumioGate by lazy { LumioGate(this, onErased = ::onVaultErased, attach = ::openVault) }
+    private val lumioGate: LumioGate by lazy { LumioGate(this, onErased = ::onVaultErased, attach = ::openVault, purge = ::purgeUnkept) }
     override val vaultGate: VaultGate by lazy { lumioGate.gate }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
@@ -328,11 +330,7 @@ class LumioApp : Application(), VaultApplication {
         runInAppScope { registry }
     }
 
-    /**
-     * Opens Lumio's state for an unlocked vault, and resumes the scan jobs that an earlier session left pending. The purge removes the rows
-     * that this vault's key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and the shared receive code,
-     * which names an address of the vault that went.
-     */
+    /** Opens Lumio's state for an unlocked vault, runs [purgeGone] for it, and resumes the scan jobs that an earlier session left pending. */
     private fun openVault(session: VaultSession): SessionAttachment? {
         val vault = LumioVault(
             session = session,
@@ -345,17 +343,42 @@ class LumioApp : Application(), VaultApplication {
         // Read now, so Settings is whole on its first frame.
         vault.scans.launch { vault.settingsFacts.refresh() }
         vault.scans.launch {
-            // A code shared in an earlier session names an address, and the vault that owned it may be gone.
-            receiveShareDir(this@LumioApp).deleteRecursively()
-            vault.cache.purgeUnreadable()
-            scanQueue.purgeUnreadable()
-            vault.attempts.purgeUnreadable()
-            // Last, because it also empties the database log, which holds the rows that the purges before it deleted.
-            vault.txs.purgeUnreadable()
-            vault.store.retain(bitcoinRefs(session).map { it.key }.toSet())
+            purgeGone(vault)
             scanRunner.pass(selectedNetwork(session))
         }
         return vault
+    }
+
+    /**
+     * The purge of an unlock whose session the gate does not keep: the cover gallery's, or one that a lock refused (see [VaultGate.release]).
+     * A Duress Password unlock on those paths erases the real vault too, so its rows and receive code go as they do on the hidden area's (#3723).
+     */
+    internal suspend fun purgeUnkept(session: VaultSession) {
+        // The Lumio state of the session, not the vault: its wipe zeroes the keys derived for the purge and never reaches Vault.wipe.
+        val lumio = LumioVault(session, database())
+        try {
+            purgeGone(lumio)
+        } finally {
+            lumio.wipe()
+        }
+    }
+
+    /** Runs one purge at a time, so two unlocks never purge the same rows together. */
+    private val purges = Mutex()
+
+    /**
+     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and the shared
+     * receive code, which names an address of the vault that went. Every unlock runs it, kept by the gate or not.
+     */
+    private suspend fun purgeGone(vault: LumioVault) = purges.withLock {
+        // A code shared in an earlier session names an address, and the vault that owned it may be gone.
+        receiveShareDir(this@LumioApp).deleteRecursively()
+        vault.cache.purgeUnreadable()
+        ScanQueue { vault.scanRows }.purgeUnreadable()
+        vault.attempts.purgeUnreadable()
+        // Last, because it also empties the database log, which holds the rows that the purges before it deleted.
+        vault.txs.purgeUnreadable()
+        vault.store.retain(bitcoinRefs(vault.session).map { it.key }.toSet())
     }
 
     /** The scan of one job, with the open vault's accounts and last known balances. */

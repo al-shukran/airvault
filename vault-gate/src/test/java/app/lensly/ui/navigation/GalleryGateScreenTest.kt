@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DeviceSecurity
 import app.lensly.core.vault.FakeClock
@@ -70,7 +71,7 @@ class GalleryGateScreenTest {
     @Test
     fun theGalleryDrawsTheSameNodesWithAndWithoutAVault() {
         val vault = newVault()
-        compose.setContent { key(afterSetup) { GalleryGate(vault = vault, onBack = {}, onErased = {}) } }
+        compose.setContent { key(afterSetup) { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) } }
         val withoutVault = visibleShape()
 
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
@@ -86,7 +87,7 @@ class GalleryGateScreenTest {
     fun aDeviceThatCanNeverHoldAVaultOpensThePhotosWithoutAPassword() {
         val vault = vaultThatCanNeverBeCreated()
 
-        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
 
         compose.waitUntil(WAIT_MS) { photosShown() }
         assertEquals(0, compose.onAllNodesWithText("Application Password", ignoreCase = true).fetchSemanticsNodes().size)
@@ -103,7 +104,7 @@ class GalleryGateScreenTest {
         }
         assertFalse(vault.canNeverCreate(), "a failed probe proved that no vault can be created")
 
-        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
 
         compose.waitUntil(WAIT_MS) { probes >= 2 }
         assertFalse(runCatching { compose.waitUntil(DECIDE_MS) { photosShown() } }.isSuccess, "the photos opened without a password")
@@ -121,7 +122,7 @@ class GalleryGateScreenTest {
             DeviceSecurity(strongBox = false, hardwareBacked = false)
         }
 
-        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
         compose.onNodeWithContentDescription("a").performClick()
         compose.onNodeWithContentDescription("Done").performClick()
         answer.countDown()
@@ -141,7 +142,7 @@ class GalleryGateScreenTest {
         val filesBefore = filesUnder(photos)
         keys.pendingKeyFailure = KeyStoreException("The Keystore is busy.")
 
-        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
 
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("No Photos or Videos Yet", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(filesBefore, filesUnder(photos), "a photo or its key was erased")
@@ -154,7 +155,7 @@ class GalleryGateScreenTest {
         val vault = Vault(layout.value, keys, FakeClock(), KDF, backupAllowed = true)
         assertFalse(vault.canCreate(), "the vault's build can create a vault")
 
-        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
 
         compose.onNodeWithText("Application Password", ignoreCase = true).assertExists()
         assertEquals(0, compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().size)
@@ -166,7 +167,7 @@ class GalleryGateScreenTest {
         val filesBefore = filesUnder(tmp.root)
         val vault = newVault()
         keys.pendingKeyReads = 0
-        compose.setContent { GalleryGate(vault = vault, onBack = {}, onErased = {}) }
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
 
         compose.onNodeWithContentDescription("a").performClick()
         compose.onNodeWithContentDescription("1 characters entered").assertExists()

@@ -12,13 +12,21 @@ import app.lensly.core.vault.VaultSession
  * Only :lumio may depend on this module (FS-655 property 3, checked in the root build.gradle.kts), so :app cannot name [reset], and the
  * public API of :vault-gate keeps no password-free wipe.
  */
-class LumioGate(private val vault: Vault, attach: (VaultSession) -> SessionAttachment? = { null }) {
-    /** Lumio's gate around its vault, which [onErased] follows after the vault erased itself. */
-    constructor(context: Context, onErased: () -> Unit, attach: (VaultSession) -> SessionAttachment? = { null }) :
-        this(Vault(context, onErased = onErased, readsLumio110 = true), attach)
+class LumioGate(
+    private val vault: Vault,
+    purge: (suspend (VaultSession) -> Unit)? = null,
+    attach: (VaultSession) -> SessionAttachment? = { null },
+) {
+    /** Lumio's gate around its vault, which [onErased] follows after the vault erased itself. [purge] is the gate's, see [VaultGate]. */
+    constructor(
+        context: Context,
+        onErased: () -> Unit,
+        purge: (suspend (VaultSession) -> Unit)? = null,
+        attach: (VaultSession) -> SessionAttachment? = { null },
+    ) : this(Vault(context, onErased = onErased, readsLumio110 = true), purge = purge, attach = attach)
 
     /** The gate that every call but [reset] goes through. */
-    val gate: VaultGate = VaultGate(vault, attach)
+    val gate: VaultGate = VaultGate(vault, purge = purge, attach = attach)
 
     /**
      * Reset Lumio: wipes the vault with its Keystore keys, which the owner confirmed on the Reset screen. The gate locks first, so its keys

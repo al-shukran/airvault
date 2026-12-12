@@ -102,7 +102,7 @@ fun CoverNavHost(
                     // Its gate asks for a vault password before any photo is shown.
                     CompositionLocalProvider(LocalVaultLock provides null) {
                         GalleryGate(
-                            vault = gate.vault,
+                            gate = gate,
                             onBack = { navController.popBackStack() },
                             // The last allowed try erased the vault, so the gallery leaves with the session locked, as after any wipe.
                             onErased = {

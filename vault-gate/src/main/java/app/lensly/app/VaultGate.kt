@@ -6,6 +6,10 @@ import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FailureCapResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The app's vault, with the [VaultHolder] that keeps its open session. Screens reach the vault and its session only through this gate,
@@ -18,16 +22,28 @@ import app.lensly.core.vault.VaultSession
 class VaultGate private constructor(
     internal val vault: Vault,
     private val holder: VaultHolder,
+    private val purge: (suspend (VaultSession) -> Unit)?,
 ) {
     /**
      * A gate around [vault]. Only a module that has `:vault` on its compile classpath can name a [Vault]: tests (through `testVaultGate`)
      * and `:lumio-gate`, which keeps the vault for Reset Lumio. `:app` builds its gate from a context.
+     *
+     * [purge] removes the app's data that the vault of a session cannot read, such as what a Duress Password unlock left of the vault it
+     * erased. [attach] runs it for a session the gate keeps, and [release] for one it does not keep, so every unlock runs it (#3723).
      */
-    constructor(vault: Vault, attach: (VaultSession) -> SessionAttachment? = { null }) : this(vault, VaultHolder(attach))
+    constructor(
+        vault: Vault,
+        purge: (suspend (VaultSession) -> Unit)? = null,
+        // Last, so a trailing lambda is the attach, as before the purge was added.
+        attach: (VaultSession) -> SessionAttachment? = { null },
+    ) : this(vault, VaultHolder(attach), purge)
 
     /** The app's gate. */
     constructor(context: Context, onErased: () -> Unit, attach: (VaultSession) -> SessionAttachment? = { null }) :
-        this(Vault(context, onErased = onErased), attach)
+        this(Vault(context, onErased = onErased), attach = attach)
+
+    /** Runs [purge] for the sessions that [release] closes. */
+    private val releases = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** The tries left before erase to warn with, as [Vault.triesBeforeErase] says. */
     suspend fun triesBeforeErase(): Int? = vault.triesBeforeErase()
@@ -72,8 +88,30 @@ class VaultGate private constructor(
     /** Marks the start of an unlock. Pass the value to [adopt]. */
     fun unlockEpoch(): Long = holder.unlockEpoch()
 
-    /** Keeps [opened] as the open session, as [VaultHolder.adopt] does. */
-    fun adopt(opened: VaultSession, epoch: Long): Boolean = holder.adopt(opened, epoch)
+    /**
+     * Keeps [opened] as the open session, as [VaultHolder.adopt] does. A session that is not kept, because the vault was locked meanwhile, goes
+     * to [release], so the purge that its unlock owes still runs.
+     */
+    fun adopt(opened: VaultSession, epoch: Long): Boolean = holder.adopt(opened, epoch, refused = ::release)
+
+    /**
+     * Closes [session], an unlocked session that the gate does not keep, such as the cover gallery's or one that [adopt] refused. The app's
+     * purge runs on it first, in the background, so a Duress Password unlock on any path leaves nothing of the erased vault (#3723); a purge
+     * that fails is run again by the next unlock. The session is then closed once the vault's own cleanup is done with it, as
+     * [Vault.closeAfterCleanup] says. With no purge, it goes to [Vault.closeAfterCleanup] at once. Returns before the purge ends.
+     */
+    fun release(session: VaultSession) {
+        val purge = purge ?: return vault.closeAfterCleanup(session)
+        releases.launch {
+            try {
+                purge(session)
+            } catch (e: Exception) {
+                // The purge runs again at the next unlock.
+            } finally {
+                vault.closeAfterCleanup(session)
+            }
+        }
+    }
 
     /** Closes the open session, as [VaultHolder.lock] does. */
     fun lock() = holder.lock()

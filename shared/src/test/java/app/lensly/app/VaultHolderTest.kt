@@ -103,6 +103,23 @@ class VaultHolderTest {
     }
 
     /**
+     * An unlocked session that an adopt does not keep because its attach failed goes to the refused handler, as one refused by a lock does,
+     * so the app's purge still runs on it (the purge of a Duress Password unlock, #3723).
+     */
+    @Test
+    fun anAdoptWhoseAttachFailsHandsTheSessionToTheRefusedHandler() {
+        val holder = VaultHolder { error("attach failed") }
+        val next = open(5)
+        val refused = mutableListOf<VaultSession>()
+
+        assertFailsWith<IllegalStateException> { holder.adopt(next, holder.unlockEpoch(), refused = { refused += it; it.close() }) }
+
+        assertEquals(listOf(next), refused, "The session that could not be attached goes to the refused handler.")
+        assertEquals(false, isOpen(next))
+        assertNull(holder.openSession(), "The vault is locked.")
+    }
+
+    /**
      * #3665: [VaultHolder.openSession] and [VaultHolder.sessionAttachment] are snapshot reads, and [VaultHolder.adopt] and [VaultHolder.lock] write
      * what they read, so a composable that reads either one recomposes on the change.
      */
