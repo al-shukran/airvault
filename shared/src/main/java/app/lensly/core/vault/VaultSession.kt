@@ -250,7 +250,7 @@ class WalletPad(
     private val random = SecureRandom()
     private val file = File(layout.root, WALLET_PAD_FILE_NAME)
 
-    /** This vault's key, to tell a listed slot that still holds one of its wallets (see [ownsSlot]). Zeroed by [close]. */
+    /** This vault's key, to tell a listed slot that still holds one of its wallets (see [ownsSlotOrNull]). Zeroed by [close]. */
     private val ownerKey: ByteArray = vaultKey.copyOf()
 
     /** This vault's key for its section. It is derived from the vault key, so the other vault's key cannot open it. */
@@ -266,11 +266,11 @@ class WalletPad(
 
     /**
      * Pads the store to its size for the wallets it holds, and gives every unused slot of this vault the wallet folder shape. Best
-     * effort, so an unlock still opens. A listed folder whose key file this vault's key still opens holds a live wallet, which a lost
-     * write left on the list: it is kept as it is and leaves the list (#3668). A Keystore failure while checking stops the pass and
-     * leaves the folder alone.
+     * effort, so an unlock still opens. A listed folder that holds a live wallet, which a lost write left on the list, is kept as it is
+     * and leaves the list (#3668): one in [owned], the wallets the session found, or one out of the folder shape whose key file this
+     * vault's key opens. A folder that cannot be checked is left alone.
      */
-    fun ensure(): Unit = locked {
+    fun ensure(owned: Set<String>): Unit = locked {
         try {
             val free = freeSlots()
             val used = folderDirs().size - free.size
@@ -278,8 +278,15 @@ class WalletPad(
             val live = mutableSetOf<String>()
             for (id in freeSlots()) {
                 val dir = layout.walletDir(id)
-                if (WalletFolder.isUnused(dir)) continue
-                if (ownsSlot(id)) live += id else WalletFolder.makeUnused(dir, keys)
+                if (id in owned) {
+                    live += id
+                } else if (!WalletFolder.isUnused(dir)) {
+                    when (ownsSlotOrNull(id)) {
+                        true -> live += id
+                        false -> WalletFolder.makeUnused(dir, keys)
+                        null -> {}
+                    }
+                }
             }
             if (live.isNotEmpty()) write(freeSlots() - live)
         } catch (e: VaultException) {
@@ -296,33 +303,48 @@ class WalletPad(
     /**
      * Takes one unused slot and returns its id, for a new wallet to write into. Grows the store first if none is free. A listed slot that
      * this vault's key still opens holds a live wallet, which a lost write left on the list: it is not taken, and it leaves the list
-     * (#3668).
+     * (#3668). A slot that cannot be checked is not taken and stays listed.
      *
-     * @throws VaultException if the Keystore fails while a slot is checked, so no slot that may hold a wallet is taken.
+     * @throws VaultException if no slot is free once the store has grown and a slot could not be checked, so no slot that may hold a
+     * wallet is taken.
      */
     fun take(): String? = locked {
         val live = mutableSetOf<String>()
-        var id = firstNotOwned(freeSlots(), live)
+        val unchecked = mutableSetOf<String>()
+        var id = notOwned(freeSlots(), 1, live, unchecked).firstOrNull()
         if (id == null) {
             padTo(roundUp(maxOf(WALLET_SLOT_STEP, folderDirs().size + 1)))
-            id = firstNotOwned(freeSlots() - live, live)
+            id = notOwned(freeSlots() - live - unchecked, 1, live, unchecked).firstOrNull()
+            if (id == null && unchecked.isNotEmpty()) throw VaultException("No wallet slot could be checked.")
         }
         // The slot stops being free before it is written, so a crash cannot make a real wallet look unused.
         write(freeSlots() - live - setOfNotNull(id))
         id
     }
 
-    /** The first of [free], in id order, that this vault's key does not open. Each one it opens is added to [live]. */
-    private fun firstNotOwned(free: Set<String>, live: MutableSet<String>): String? {
+    /**
+     * Up to [count] of [free], in id order, that this vault's key does not open. Each one it opens holds a live wallet and is added to
+     * [live]. Each one it cannot check is added to [unchecked], so it is neither handed out nor taken off the list.
+     */
+    private fun notOwned(free: Set<String>, count: Int, live: MutableSet<String>, unchecked: MutableSet<String>): List<String> {
+        val found = mutableListOf<String>()
         for (id in free.sorted()) {
-            if (!ownsSlot(id)) return id
-            live += id
+            if (found.size >= count) break
+            when (ownsSlotOrNull(id)) {
+                false -> found += id
+                true -> live += id
+                null -> unchecked += id
+            }
         }
-        return null
+        return found
     }
 
-    /** True when the key file of slot [id] opens under this vault's key, so the folder holds one of its wallets. */
-    private fun ownsSlot(id: String): Boolean = ownsWallet(keys, layout, ownerKey, id)
+    /** True when the key file of slot [id] opens under this vault's key, so the folder holds one of its wallets; null when the key file cannot be read or the Keystore fails. */
+    private fun ownsSlotOrNull(id: String): Boolean? = try {
+        ownsWallet(keys, layout, ownerKey, id)
+    } catch (e: VaultException) {
+        null
+    }
 
     /**
      * Turns the wallet folders [ids] into unused slots. Each folder's key goes first and its files are overwritten with random bytes of the
@@ -350,14 +372,17 @@ class WalletPad(
     /**
      * Gives up to [count] unused slots of this section to [other], another vault's section. The Duress setup uses it, so a new
      * Decoy Vault starts with slots of its own and the store does not grow for it. The slots leave this section first, so a crash
-     * cannot leave one in both lists.
+     * cannot leave one in both lists. A listed slot that this vault's key still opens holds a live wallet, which a lost write left on the
+     * list: it is not given, so the other vault cannot take it over and erase it, and it leaves the list (#3668). A slot that cannot be
+     * checked is not given and stays listed.
      */
     fun lend(other: WalletPad, count: Int): Unit = locked {
         val free = freeSlots()
-        val given = free.sorted().take(count).toSet()
-        if (given.isEmpty()) return
-        write(free - given)
-        other.receive(given)
+        val live = mutableSetOf<String>()
+        val given = notOwned(free, count, live, mutableSetOf()).toSet()
+        if (given.isEmpty() && live.isEmpty()) return
+        write(free - given - live)
+        if (given.isNotEmpty()) other.receive(given)
     }
 
     private fun receive(ids: Set<String>) = locked {
@@ -846,9 +871,10 @@ class VaultSession constructor(
      */
     fun ensurePadded(): Unit = synchronized(this) {
         val key = requireOpen()
-        pad?.ensure()
+        val wallets = listWallets()
+        pad?.ensure(wallets.toSet())
         WalletFolder.reconcileFolderKeys(layout.wallets, keys)
-        for (walletId in listWallets()) {
+        for (walletId in wallets) {
             val walletKey = unwrapWalletKey(key, walletId) ?: continue
             try {
                 WalletFolder.settle(layout.walletDir(walletId), walletId, walletKey)

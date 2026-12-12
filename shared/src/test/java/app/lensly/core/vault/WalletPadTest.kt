@@ -1,12 +1,15 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.security.ProviderException
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.SecretKey
 import kotlin.concurrent.thread
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -161,12 +164,79 @@ class WalletPadTest {
         File(layout.walletDir(wallet), WalletFolder.fileNameOf(WalletFolder.BITCOIN)).delete()
 
         val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
-        pad.ensure()
+        pad.ensure(emptySet())
 
         assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
         assertFalse(wallet in pad.freeSlots(), "the live wallet leaves the free list")
         pad.close()
         real.close()
+    }
+
+    @Test
+    fun aLiveWalletLeftOnTheFreeListIsNotLentToTheOtherVault() {
+        create()
+        val real = unlock()
+        val wallet = real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        listAsFree(real, wallet)
+        val key = real.copyOfVaultKey()
+        val mine = WalletPad(layout, keys, key, real.side)
+        val theirs = WalletPad(layout, keys, ByteArray(key.size) { 9 }, 1 - real.side)
+
+        mine.lend(theirs, Int.MAX_VALUE)
+
+        assertFalse(wallet in theirs.freeSlots(), "the other vault does not get the live wallet")
+        assertFalse(wallet in mine.freeSlots(), "the live wallet leaves the free list")
+        // The other vault's next wallet takes a lent slot and clears it.
+        theirs.take()?.let { theirs.clearForWallet(it) }
+        assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
+        mine.close()
+        theirs.close()
+        real.close()
+    }
+
+    @Test
+    fun theUnlockPassTakesALiveWalletInTheFolderShapeOffTheFreeList() {
+        create()
+        val real = unlock()
+        val wallet = real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        listAsFree(real, wallet)
+        assertTrue(WalletFolder.isUnused(layout.walletDir(wallet)), "a settled wallet has the folder shape")
+
+        real.ensurePadded()
+
+        val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
+        assertFalse(wallet in pad.freeSlots(), "the live wallet leaves the free list")
+        assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
+        pad.close()
+        real.close()
+    }
+
+    @Test
+    fun aSlotTheKeystoreCannotCheckIsSkippedAndStaysListed() {
+        create()
+        val real = unlock()
+        val key = real.copyOfVaultKey()
+        val side = real.side
+        real.close()
+        var failing: String? = null
+        val faulty = object : KeystoreBackend by keys {
+            override fun folderKey(keyId: String): SecretKey? {
+                if (failing == null) failing = keyId
+                if (keyId == failing) throw ProviderException("test fault")
+                return keys.folderKey(keyId)
+            }
+        }
+        val pad = WalletPad(layout, faulty, key, side)
+        val first = pad.freeSlots().sorted().first()
+
+        val taken = pad.take()
+
+        assertNotNull(taken)
+        assertNotEquals(first, taken)
+        assertTrue(first in pad.freeSlots(), "a slot that could not be checked stays listed")
+        pad.close()
     }
 
     @Test
@@ -216,6 +286,22 @@ class WalletPadTest {
         real.deleteWallet(real.createWallet())
         assertWalletFolderTimesAreZero()
         real.close()
+    }
+
+    @Test
+    fun settlingAWalletOnUnlockLeavesItsFolderTimesAtZero() {
+        create()
+        val real = unlock()
+        val wallet = real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        real.close()
+        // A record of the wrong size is rewritten when the unlock settles the wallet.
+        File(layout.walletDir(wallet), WalletFolder.fileNameOf(WalletFolder.SOLANA)).writeBytes(ByteArray(10))
+
+        val reopened = unlock()
+
+        assertWalletFolderTimesAreZero()
+        reopened.close()
     }
 
     /** Every file of every wallet folder, and the folder itself, has modification time zero, so no time tells a used slot apart. */
