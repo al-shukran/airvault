@@ -1,5 +1,7 @@
 package app.lumio.approvals
 
+import app.lumio.data.Clock
+import app.lumio.data.MonotonicClock
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.ApprovalLog
@@ -92,7 +94,7 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
 /**
  * The approvals check of #2762. On each network it reads the Approval events of the owners from the first block it has not read to the head, in
  * windows: the first window is the whole range, a failed window is read again at half its size, a read window doubles the next one, and a failed
- * one-block window, or a scan that reads [MAX_WINDOWS] windows (#3735), ends the network as [ApprovalCheck.Incomplete]. Each token and spender an event
+ * one-block window, or a scan that reads [MAX_WINDOWS] windows or runs past [SCAN_MS] (#3735), ends the network as [ApprovalCheck.Incomplete]. Each token and spender an event
  * named, and each one the cache named, gets an allowance read from an endpoint that holds the head; an allowance above 0 is a row. Any failure leaves the network
  * incomplete, never with fewer rows.
  *
@@ -104,10 +106,13 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
  * name the candidates, and a Permit2 allowance read decides. A Permit2 allowance above 0 is a row unless it expired before the head block's time, as
  * Permit2 then lets no one move it; a failed read of that time leaves the network incomplete.
  */
-class ApprovalScan(private val reads: ApprovalReads, private val cache: ApprovalCache) {
+class ApprovalScan(private val reads: ApprovalReads, private val cache: ApprovalCache, private val clock: Clock = MonotonicClock) {
     private companion object {
         /** The windows one event read may try, refused or answered: enough for any real chain history, while a huge head cannot hold the check (#3735). */
         const val MAX_WINDOWS = 1_000_000
+
+        /** The time one network scan may run from its head read. Past it the scan ends as incomplete, so a slow endpoint cannot hold the check for hours (#3735). */
+        const val SCAN_MS = 10 * 60 * 1_000L
     }
 
     /** The state of every network of [targets], sent again each time one changes. Networks are checked at the same time. */
@@ -135,12 +140,13 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         if (sortedTokens.isEmpty() || distinctOwners.isEmpty()) {
             ApprovalCheck.Done(emptyList())
         } else {
+            val deadline = clock.nowMs() + SCAN_MS
             coroutineScope {
                 val head = reads.head(chain)
                 // [logs] adds one to a head of Long.MAX_VALUE and overflows (#3725): such a check ends as incomplete before any event read.
                 if (head == Long.MAX_VALUE) return@coroutineScope ApprovalCheck.Incomplete
                 val proposals = launch { propose(chain, sortedTokens, distinctOwners, head, found) }
-                checked(chain, sortedTokens, distinctOwners, head).also { proposals.cancel() }
+                checked(chain, sortedTokens, distinctOwners, head, deadline).also { proposals.cancel() }
             }
         }
     } catch (e: CancellationException) {
@@ -176,7 +182,7 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         null
     }
 
-    private suspend fun checked(chain: EvmChain, tokens: List<String>, owners: List<String>, head: Long): ApprovalCheck {
+    private suspend fun checked(chain: EvmChain, tokens: List<String>, owners: List<String>, head: Long, deadline: Long): ApprovalCheck {
         val hash = ApprovalCache.tokensHash(tokens)
         // The last blocks are read again next time, as a reorganisation can still replace them.
         val settled = head - TxStore.finalityOf(NetworkId(Networks.evm(chain.chainId), chain.testnet))
@@ -186,8 +192,8 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         for ((owner, entry) in entries) entry?.candidates?.forEach { candidates += owner to it }
         val checkedTokens = tokens.toSet()
         for ((from, group) in owners.groupBy { (entries[it]?.scannedTo ?: -1L) + 1 }) {
-            val erc20 = if (from > head) LogRead(emptyList(), from - 1) else logs(from, head) { start, end -> reads.logs(chain, tokens, group, start, end) }
-            val permit2 = if (from > head) LogRead(emptyList(), from - 1) else logs(from, head) { start, end -> reads.permit2Logs(chain, group, start, end) }
+            val erc20 = if (from > head) LogRead(emptyList(), from - 1) else logs(from, head, deadline) { start, end -> reads.logs(chain, tokens, group, start, end) }
+            val permit2 = if (from > head) LogRead(emptyList(), from - 1) else logs(from, head, deadline) { start, end -> reads.permit2Logs(chain, group, start, end) }
             erc20.logs.forEach { candidates += it.owner to ApprovalCandidate(it.token, it.spender) }
             // Permit2 names every token; only the checked ones are listed, as for ERC-20 approvals.
             permit2.logs.filter { it.token in checkedTokens }.forEach { candidates += it.owner to ApprovalCandidate(it.token, it.spender, permit2 = true) }
@@ -224,17 +230,17 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         return ApprovalCheck.Done(rows)
     }
 
-    /** The events read from [from] up, and the last block read: [head] when every window was read, lower when a one-block window failed or [MAX_WINDOWS] windows were tried. */
+    /** The events read from [from] up, and the last block read: [head] when every window was read, lower when a one-block window failed, [MAX_WINDOWS] windows were tried or the deadline passed. */
     private class LogRead(val logs: List<ApprovalLog>, val readTo: Long)
 
     /** The events [read] gives for each window from [from] to [head], each window read as the class says. */
-    private suspend fun logs(from: Long, head: Long, read: suspend (Long, Long) -> List<ApprovalLog>): LogRead {
+    private suspend fun logs(from: Long, head: Long, deadline: Long, read: suspend (Long, Long) -> List<ApprovalLog>): LogRead {
         val logs = ArrayList<ApprovalLog>()
         var start = from
         var size = head - from + 1
         var windows = 0
         while (start <= head) {
-            if (++windows > MAX_WINDOWS) break
+            if (++windows > MAX_WINDOWS || clock.nowMs() >= deadline) break
             val end = start + minOf(size, head - start + 1) - 1
             val window = try {
                 read(start, end)
