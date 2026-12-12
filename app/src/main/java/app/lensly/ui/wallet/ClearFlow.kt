@@ -33,6 +33,7 @@ import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.lenslyClearPalette
+import app.lensly.ui.theme.fullLine
 
 // The parts the recovery, restore, passphrase, name and key pages share in the Lensly look approved on 2026-12-11 (#3506). Each is drawn only
 // under LenslyClearTheme, which the pages put around themselves until the vault takes the theme as a whole.
@@ -40,25 +41,25 @@ import app.lensly.ui.theme.lenslyClearPalette
 /** The small capital label above a title, such as "WORD 6 OF 24". */
 @Composable
 internal fun FlowEyebrow(text: String, modifier: Modifier = Modifier, color: Color = lenslyClearPalette().ink2) {
-    Text(text = text.uppercase(), modifier = modifier, style = ClearAirType.eyebrow, color = color)
+    Text(text = text.uppercase(), modifier = modifier, style = ClearAirType.eyebrow.fullLine(), color = color)
 }
 
 /** The question or name of a page, in the top title role. */
 @Composable
 internal fun FlowTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text = text, modifier = modifier, style = ClearAirType.titleXL, color = lenslyClearPalette().ink)
+    Text(text = text, modifier = modifier, style = ClearAirType.titleXL.fullLine(), color = lenslyClearPalette().ink)
 }
 
 /** Running text of a page, in the ink colour. */
 @Composable
 internal fun FlowBody(text: String, modifier: Modifier = Modifier) {
-    Text(text = text, modifier = modifier, style = ClearAirType.body, color = lenslyClearPalette().ink)
+    Text(text = text, modifier = modifier, style = ClearAirType.body.fullLine(), color = lenslyClearPalette().ink)
 }
 
 /** Secondary text of a page. */
 @Composable
 internal fun FlowSmall(text: String, modifier: Modifier = Modifier, color: Color = lenslyClearPalette().ink2) {
-    Text(text = text, modifier = modifier, style = ClearAirType.small, color = color)
+    Text(text = text, modifier = modifier, style = ClearAirType.small.fullLine(), color = color)
 }
 
 /**
@@ -100,7 +101,7 @@ internal fun FlowOutlineButton(text: String, onClick: () -> Unit, modifier: Modi
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, style = ClearAirType.label, color = palette.ink)
+        Text(text = text, style = ClearAirType.label.fullLine(), color = palette.ink)
     }
 }
 
@@ -115,7 +116,7 @@ internal fun FlowChip(text: String, modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, style = ClearAirType.label, color = palette.ink)
+        Text(text = text, style = ClearAirType.label.fullLine(), color = palette.ink)
     }
 }
 

@@ -32,6 +32,7 @@ import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.CoverKeyStyle
+import app.lensly.ui.theme.fullLine
 
 /** Minimum password length, shown to the user as "N+ characters". It is the policy's minimum, so the copy cannot drift from it. */
 const val MIN_PASSWORD_LENGTH = PasswordPolicy.MIN_CODE_POINTS
@@ -110,7 +111,7 @@ fun CreatePasswordScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = (if (confirming) "Step 2 of 2" else "Step 1 of 2").uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.fullLine(),
                                 color = colors.onSurfaceVariant,
                             )
                             Spacer(Modifier.width(LenslySpacing.xs))
@@ -121,7 +122,7 @@ fun CreatePasswordScreen(
                         Spacer(Modifier.height(LenslySpacing.sm))
                         Text(
                             text = if (confirming) "Confirm" else "Set Password",
-                            style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
+                            style = (if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge).fullLine(),
                             color = colors.onBackground,
                         )
                         // At a large font size the warning comes first, so it shows in full above the chip.
@@ -169,7 +170,7 @@ fun CreatePasswordScreen(
 private fun LockWarning() {
     Text(
         text = "Removing the screen lock makes the vault unreadable. The vault must then be restored from its backup.",
-        style = MaterialTheme.typography.bodyLarge,
+        style = MaterialTheme.typography.bodyLarge.fullLine(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -179,7 +180,7 @@ private fun LockWarning() {
 private fun PolicyChip(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMedium.fullLine(),
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, LenslyPillShape)

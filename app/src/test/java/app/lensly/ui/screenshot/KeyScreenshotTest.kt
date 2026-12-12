@@ -54,6 +54,57 @@ class KeyScreenshotTest {
     fun keyBackupCopied() = compose.snapshot("key_backup_copied") {
         KeyBackupScreen(hex = KEY, copied = true, onCopiedChange = {}, onCreate = {})
     }
+
+    @Test
+    fun keyEntryEmptyVarstress() = compose.snapshot("key_entry_empty_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        KeyEntryScreen(state = KeyEntryState(), onKey = {}, onBackspace = {}, onDone = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun keyEntryEmptyVarnight() = compose.snapshot("key_entry_empty_night") {
+        KeyEntryScreen(state = KeyEntryState(), onKey = {}, onBackspace = {}, onDone = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun keyEntryEmptyVarnightstress() = compose.snapshot("key_entry_empty_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        KeyEntryScreen(state = KeyEntryState(), onKey = {}, onBackspace = {}, onDone = {})
+    }
+
+    @Test
+    fun keyAddressVarstress() = compose.snapshot("key_address_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        KeyAddressScreen(address = ADDRESS, onConfirm = {}, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun keyAddressVarnight() = compose.snapshot("key_address_night") {
+        KeyAddressScreen(address = ADDRESS, onConfirm = {}, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun keyAddressVarnightstress() = compose.snapshot("key_address_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        KeyAddressScreen(address = ADDRESS, onConfirm = {}, onBack = {})
+    }
+
+    @Test
+    fun keyBackupNotCopiedVarstress() = compose.snapshot("key_backup_not_copied_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        KeyBackupScreen(hex = KEY, copied = false, onCopiedChange = {}, onCreate = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun keyBackupNotCopiedVarnight() = compose.snapshot("key_backup_not_copied_night") {
+        KeyBackupScreen(hex = KEY, copied = false, onCopiedChange = {}, onCreate = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun keyBackupNotCopiedVarnightstress() = compose.snapshot("key_backup_not_copied_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        KeyBackupScreen(hex = KEY, copied = false, onCopiedChange = {}, onCreate = {})
+    }
 }
 
 /** Sample values only. They are not keys or addresses anyone holds. */

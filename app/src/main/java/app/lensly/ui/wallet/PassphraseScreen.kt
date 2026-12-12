@@ -25,10 +25,12 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.gate.GateBody
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.lenslyClearPalette
+import app.lensly.ui.theme.fullLine
 
 /** Steps of the optional passphrase screen. Enter and Confirm each take the same typed input. */
 enum class PassphraseStep { Ask, Enter, Confirm }
@@ -156,47 +158,52 @@ private fun PassphraseEntry(
                 }
             },
         ) {
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FlowEyebrow("Step $step of $ENTRY_STEPS", modifier = Modifier.weight(1f))
-                FlowOutlineButton(text = "Skip", onClick = onSkip)
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowSteps(count = ENTRY_STEPS, filled = step, barHeight = 3.dp, gap = 8.dp)
-            Spacer(Modifier.height(16.dp))
-            FlowTitle(if (confirming) "Confirm" else "Passphrase")
-            Spacer(Modifier.height(8.dp))
-            FlowSmall(if (confirming) "Type it again to check it." else "Part of the backup. Write it down separately.")
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(12.dp))
-            PasswordField(length = state.length, onClick = { focused = true })
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = MESSAGE_SLOT_HEIGHT),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                when {
-                    state.mismatch -> Box(Modifier.padding(top = 12.dp)) {
-                        InlineBanner(message = "Does not match. Try again.", tone = BannerTone.Error)
+            // The header scrolls when it is taller than the space left, so at large text the field and its message stay on screen above the keyboard.
+            GateBody(
+                modifier = Modifier.weight(1f),
+                inset = 0.dp,
+                header = {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FlowEyebrow("Step $step of $ENTRY_STEPS", modifier = Modifier.weight(1f))
+                        FlowOutlineButton(text = "Skip", onClick = onSkip)
                     }
-                    state.ledgerIssue != null -> Box(Modifier.padding(top = 16.dp)) {
-                        InlineBanner(message = LEDGER_WARNING, tone = BannerTone.Warning)
+                    Spacer(Modifier.height(8.dp))
+                    FlowSteps(count = ENTRY_STEPS, filled = step, barHeight = 3.dp, gap = 8.dp)
+                    Spacer(Modifier.height(16.dp))
+                    FlowTitle(if (confirming) "Confirm" else "Passphrase")
+                    Spacer(Modifier.height(8.dp))
+                    FlowSmall(if (confirming) "Type it again to check it." else "Part of the backup. Write it down separately.")
+                },
+                field = {
+                    PasswordField(length = state.length, onClick = { focused = true })
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = MESSAGE_SLOT_HEIGHT),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        when {
+                            state.mismatch -> Box(Modifier.padding(top = 12.dp)) {
+                                InlineBanner(message = "Does not match. Try again.", tone = BannerTone.Error)
+                            }
+                            state.ledgerIssue != null -> Box(Modifier.padding(top = 16.dp)) {
+                                InlineBanner(message = LEDGER_WARNING, tone = BannerTone.Warning)
+                            }
+                            !confirming && state.length == 0 -> Text(
+                                text = "Leave empty for no passphrase.",
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                style = ClearAirType.caption.fullLine(),
+                                color = palette.ink2,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
-                    !confirming && state.length == 0 -> Text(
-                        text = "Leave empty for no passphrase.",
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                        style = ClearAirType.caption,
-                        color = palette.ink2,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(12.dp))
+                },
+            )
         }
     }
 }

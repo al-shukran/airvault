@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.fullLine
 
 /**
  * Neutral message for when the vault cannot be opened on this device. It does not say why, so it gives nothing away
@@ -49,20 +50,20 @@ fun UnavailableScreen(
                 Spacer(Modifier.height(LenslySpacing.lg))
                 Text(
                     text = "Not Available",
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineLarge.fullLine(),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Spacer(Modifier.height(LenslySpacing.md))
                 Text(
                     text = message,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.fullLine(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 detail?.let { reason ->
                     Spacer(Modifier.height(LenslySpacing.sm))
                     Text(
                         text = reason,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.fullLine(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

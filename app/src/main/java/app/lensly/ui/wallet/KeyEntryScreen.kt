@@ -150,7 +150,7 @@ fun KeyAddressScreen(
         Spacer(Modifier.height(16.dp))
         FlowPanel {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AddressIcon(size = 16.dp)
+                AddressIcon(size = 14.dp)
                 FlowEyebrow("Account 1")
             }
             AddressText(address = address, icon = false)

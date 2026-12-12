@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LenslyClearTheme
 
@@ -45,11 +46,13 @@ internal fun GatePage(content: @Composable () -> Unit) {
 /**
  * The part of a password screen above its keyboard: [header] at the top, then [field] (the password field and its status line), with the free
  * space split equally above and under the field. The header scrolls when it is taller than the space left, so at a large font size the field and
- * the status line stay on screen. The gaps are never under 16 dp above the field and 12 dp under it.
+ * the status line stay on screen. The gaps are never under 16 dp above the field and 12 dp under it. [inset] is the padding at each side, 4 dp
+ * on a gate page, whose gutter is 16 dp; a page that sets its own 20 dp gutter passes 0.
  */
 @Composable
 fun GateBody(
     modifier: Modifier = Modifier,
+    inset: Dp = GATE_INSET,
     header: @Composable ColumnScope.() -> Unit,
     field: @Composable ColumnScope.() -> Unit,
 ) {
@@ -58,7 +61,7 @@ fun GateBody(
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), content = header)
             Column(modifier = Modifier.fillMaxWidth(), content = field)
         },
-        modifier = modifier.fillMaxSize().padding(horizontal = GATE_INSET),
+        modifier = modifier.fillMaxSize().padding(horizontal = inset),
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight

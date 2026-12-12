@@ -60,7 +60,7 @@ fun CeremonyChoiceScreen(
                         accent = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    WalletEyebrow("About ${EntropyTargets.DICE_MINIMUM} rolls")
+                    FlowEyebrow("About ${EntropyTargets.DICE_MINIMUM} rolls")
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -71,7 +71,7 @@ fun CeremonyChoiceScreen(
                         onClick = onCoins,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    WalletEyebrow("${EntropyTargets.COIN_MINIMUM} flips")
+                    FlowEyebrow("${EntropyTargets.COIN_MINIMUM} flips")
                 }
             }
             Spacer(Modifier.height(LenslySpacing.xs))
@@ -112,7 +112,7 @@ private fun CommitmentPanel(commitmentHex: String, expanded: Boolean, onToggle: 
             .tapHaptic(haptics)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onToggle),
     ) {
-        WalletEyebrow(if (expanded) "Commitment. Tap to collapse" else "Commitment. Tap to expand")
+        FlowEyebrow(if (expanded) "Commitment. Tap to collapse" else "Commitment. Tap to expand")
         if (expanded) {
             HashLines(hex = commitmentHex)
         } else {

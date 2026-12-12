@@ -52,6 +52,8 @@ import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirCapsule
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LenslySpacing
@@ -255,19 +257,21 @@ private fun ScanToSignButton(onClick: () -> Unit, modifier: Modifier = Modifier)
 @Composable
 private fun EmptyVault(onCreate: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth()) {
+        // The title sits 24 dp under the top bar: the 8 dp of the page and this gap.
+        Spacer(Modifier.height(16.dp))
         Text(
-            // The break keeps the two lines even, so "wallet" never stands alone on the second line.
-            text = "Create or restore\nyour first wallet",
-            style = MaterialTheme.typography.titleLarge,
+            // The break keeps the two lines even, so "Wallet" never stands alone on the second line.
+            text = "Create or Restore\nYour First Wallet",
+            style = ClearAirType.titleXL.fullLine(),
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(LenslySpacing.xs))
         Text(
             text = "Start with a new wallet of 24 words, or restore one you already have.",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(LenslySpacing.md))
+        Spacer(Modifier.height(20.dp))
         // One primary action, and Restore as the text action beside it (control rule 1).
         PillButton(text = "Create", onClick = onCreate, accent = true, modifier = Modifier.fillMaxWidth())
         LumioTextAction(
@@ -279,7 +283,7 @@ private fun EmptyVault(onCreate: () -> Unit, onRestore: () -> Unit, modifier: Mo
         Text(
             text = "Nothing leaves this device.",
             modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.fullLine(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )

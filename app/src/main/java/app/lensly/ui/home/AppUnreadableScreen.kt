@@ -42,6 +42,7 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalLumenPalette
+import app.lensly.ui.theme.fullLine
 
 /** The caution line of an App whose record cannot be read, on its row of the wallet page (#3045). */
 internal const val UNREADABLE_APP_ROW = "Could not be read"
@@ -73,7 +74,7 @@ internal fun UnreadableAppLine(text: String, gap: Dp, modifier: Modifier = Modif
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Icon(KitIcons.Warning, contentDescription = null, tint = caution, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(gap))
-        Text(text = text, style = ClearAirType.caption, color = caution)
+        Text(text = text, style = ClearAirType.caption.fullLine(), color = caution)
     }
 }
 
@@ -114,7 +115,7 @@ fun AppUnreadableScreen(
                 ),
             )
             Spacer(Modifier.height(ClearAirSpacing.lg))
-            Text(text = "What You Can Do", style = ClearAirType.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+            Text(text = "What You Can Do", style = ClearAirType.rowTitle.fullLine(), color = MaterialTheme.colorScheme.onSurface)
             Option(
                 title = setUpAgain,
                 text = "Lensly makes the ${app.label} App again from this wallet's secret, as when you first added it. " +
@@ -153,8 +154,8 @@ private fun UnreadableNote(lines: List<String>) {
     ) {
         Icon(KitIcons.Warning, contentDescription = null, tint = caution, modifier = Modifier.padding(top = 1.dp).size(18.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
-            Text(text = UNREADABLE_APP_TITLE, style = ClearAirType.rowTitle, color = colors.onSurface)
-            lines.forEach { line -> Text(text = line, style = ClearAirType.small, color = colors.onSurface) }
+            Text(text = UNREADABLE_APP_TITLE, style = ClearAirType.rowTitle.fullLine(), color = colors.onSurface)
+            lines.forEach { line -> Text(text = line, style = ClearAirType.small.fullLine(), color = colors.onSurface) }
         }
     }
 }
@@ -166,8 +167,8 @@ private fun Option(title: String, text: String) {
     val hairline = LocalLenslyClearPalette.current?.hairline ?: colors.outlineVariant
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = ClearAirSpacing.sm)) {
-            Text(text = title, style = ClearAirType.rowTitle, color = colors.onSurface)
-            Text(text = text, style = ClearAirType.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
+            Text(text = title, style = ClearAirType.rowTitle.fullLine(), color = colors.onSurface)
+            Text(text = text, style = ClearAirType.small.fullLine(), color = colors.onSurfaceVariant, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
     }
@@ -185,6 +186,6 @@ private fun TextAction(text: String, enabled: Boolean, onClick: () -> Unit) {
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, style = ClearAirType.rowTitle, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+        Text(text = text, style = ClearAirType.rowTitle.fullLine(), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
     }
 }
