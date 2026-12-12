@@ -20,6 +20,12 @@ interface RequestParser {
      * them (see [ParserLimits.lowerTo]).
      */
     fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome
+
+    /**
+     * Every reason [parse] refuses with under the core's limits: a closed list of fixed sentences. A refusal crosses the Parser Sandbox boundary
+     * only as a member of this list, so a reason that is not on it reaches the app as the fixed unreadable sentence (#3672).
+     */
+    val refusals: Set<String>
 }
 
 /** What a [RequestParser] makes of one UR payload. */

@@ -70,6 +70,7 @@ import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.ParseOutcome
 import app.lensly.app.UnreadableSecret
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.VaultGate
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressBookStore
@@ -2049,6 +2050,25 @@ class VaultSignPortsTest {
             makeSecretUnreadable(session, id)
 
             assertFailsWith<WalletUnavailable> { runBlocking { ports.appSign(ready, approvalOf(ready)) } }
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A wallet whose secret record is gone (a partial write, or a wallet removed while its review was open) is refused as unreadable when its
+     * request is signed. The refusal is [UnreadableWallet], which the sign flow shows as the fixed text, so the wallet id in its message is never
+     * shown or recorded (#3673).
+     */
+    @Test
+    fun aWalletWithNoSecretRecordRefusesTheSignatureAsUnreadable() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+            assertTrue(VaultLayout(tmp.root).walletRecordFile(id, WalletRecords.SECRET).delete())
+
+            assertFailsWith<UnreadableWallet> { runBlocking { ports.appSign(ready, approvalOf(ready)) } }
         } finally {
             session.close()
         }
