@@ -1,14 +1,18 @@
 package app.lumio
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** A seeded demo stays in its own launches: the shell's, which carry the token it minted, and no other app's (#1987). */
@@ -16,6 +20,12 @@ import org.robolectric.annotation.Config
 @Config(application = LumioApp::class)
 class DebugDemoLaunchTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    /** MainActivity hides other apps' overlays, which needs HIDE_OVERLAY_WINDOWS. A device grants it at install; Robolectric grants it here. */
+    @Before
+    fun grantHideOverlays() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
+    }
 
     @Test
     fun aLaunchWithOnlyTheDebugHiddenExtraEndsTheSeededDemo() {

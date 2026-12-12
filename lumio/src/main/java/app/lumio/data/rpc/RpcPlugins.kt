@@ -212,8 +212,11 @@ class Tenderly : EvmRpcProvider("tenderly", setOf(Trait.KEYLESS, Trait.FALLBACK_
  * privacy claim, and it states no limit, so its rates are the defaults.
  */
 class CustomRpc(override val allowLocalHttp: Boolean) : EvmRpcProvider(ID, emptySet(), PUBLIC_LIMITS) {
-    /** The endpoints whose chain ID has matched. Only a match is recorded, so an endpoint on another chain is asked again on the next call. */
-    private val chainChecked = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * The pairs of endpoint and chain ID that have matched. Only a match is recorded, so an endpoint on another chain is asked again on the next call,
+     * and a match holds only for the chain it was asked for, so an endpoint saved for two chains is checked for each (#3676).
+     */
+    private val chainChecked = ConcurrentHashMap.newKeySet<Pair<String, Long>>()
 
     override fun endpoint(net: NetworkId, cfg: ProviderConfig): String? {
         val raw = cfg.chainUrls[net.name] ?: return null
@@ -225,16 +228,17 @@ class CustomRpc(override val allowLocalHttp: Boolean) : EvmRpcProvider(ID, empty
     }
 
     /**
-     * Calls the endpoint for [req] once its chain ID is known to be the chain of [req]. An endpoint is asked for its chain ID before its first call, so
-     * an endpoint that serves another chain is refused before anything is read from it, and a match holds for the rest of the session.
+     * Calls the endpoint for [req] once its chain ID is known to be the chain of [req]. An endpoint is asked for its chain ID before its first call on
+     * each chain, so an endpoint that serves another chain is refused before anything is read from it, and a match holds for that chain for the rest
+     * of the session.
      */
     override suspend fun <T> execute(req: Request<T>, cfg: ProviderConfig, http: Http): T {
         val url = endpoint(req.net, cfg) ?: throw ProviderError.Unsupported()
-        if (url !in chainChecked) {
-            val expected = Networks.evmIdOf(req.net.chain)
+        val expected = Networks.evmIdOf(req.net.chain)
+        if (url to expected !in chainChecked) {
             val actual = withContext(Dispatchers.IO) { EvmCalls.chainId(http.client, url, allowLocalHttp) }
             if (actual != expected) throw ProviderError.Fatal("The endpoint reports chain $actual, not $expected.")
-            chainChecked += url
+            chainChecked += url to expected
         }
         return super.execute(req, cfg, http)
     }
