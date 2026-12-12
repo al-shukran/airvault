@@ -123,10 +123,32 @@ class SignedSendStepsTest {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText("may have left", substring = true, useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val body = layouts.single().layoutInput.text
+        assertSenderWithAddress(layouts.single(), "Your 0.25 MON may have left ${isolated("Account 1")} (${groupAddress(from)}). Check its activity before you try again.", from)
+    }
+
+    /** #3766: the page of a broadcast the network refused names the sender with its full address too, in the address face. */
+    @Test
+    fun theRefusedPageNamesTheSenderWithItsFullAddressInTheAddressFace() {
+        compose.mainClock.autoAdvance = false
+        val from = "0x1020000000000000000000000000000000001234"
+        show(failing(ProviderError.Fatal("The endpoint returned a JSON-RPC error.")), seconds = 0, fromAddress = from)
+
+        compose.waitForIdle()
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(1)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("is still in", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertSenderWithAddress(layouts.single(), "Your 0.25 MON is still in ${isolated("Account 1")} (${groupAddress(from)}). The network did not take this send.", from)
+    }
+
+    /** The body reads [expected], the sender's name then its full address, and the address of [from] is drawn in the address face. */
+    private fun assertSenderWithAddress(layout: TextLayoutResult, expected: String, from: String) {
+        val body = layout.layoutInput.text
+        assertEquals(expected, body.text)
         val run = groupAddress(from)
         val start = body.text.indexOf(run)
-        assertTrue(start >= 0, "The failed page does not show the sender's address ${run}: ${body.text}")
         assertEquals(
             ClearAirType.address.fontFamily,
             body.spanStyles.lastOrNull { it.start <= start && it.end >= start + run.length }?.item?.fontFamily,
