@@ -53,7 +53,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
      * every row of the account, the stored ones and [txs], and a stored row whose flag the verdict changes is written again, settled or not: the flag is
      * Lumio's own judgement, not the network's, so a row that settled before the address it copies was stored is flagged once it is (#3655).
      */
-    suspend fun putJudged(account: String, txs: List<LumioTx>, spamIdsOf: (List<LumioTx>) -> Set<String>) {
+    suspend fun putJudged(account: String, txs: List<LumioTx>, spamIdsOf: suspend (List<LumioTx>) -> Set<String>) {
         val accountKey = keys.accountKey(account)
         val stored = dao.rowsOf(accountKey).mapNotNull { row -> open(row)?.let { row to it } }
         val settled = stored.filter { it.first.settled }.mapTo(HashSet()) { it.second.id }

@@ -204,9 +204,9 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
     }
 }
 
-/** The line above a page's action, such as what to do next. */
+/** The line above a page's action, such as what to do next. The pairing review uses it under Update too. */
 @Composable
-private fun SendHint(text: String, bottom: Dp = 10.dp, modifier: Modifier = Modifier) {
+internal fun SendHint(text: String, bottom: Dp = 10.dp, modifier: Modifier = Modifier) {
     Text(
         text = text,
         modifier = modifier.fillMaxWidth().padding(bottom = bottom),

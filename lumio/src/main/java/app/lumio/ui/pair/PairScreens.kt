@@ -53,6 +53,9 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.scan.rememberCameraAccess
+import app.lumio.ui.send.SendConfirm
+import app.lumio.ui.send.SendConfirmRow
+import app.lumio.ui.send.SendHint
 
 /**
  * The camera scan for a pairing code: the Pair with Lensly page, with the live camera in its frame. [progress] fills the bar for an animated code, [status]
@@ -98,9 +101,11 @@ fun PairScanScreen(
  * The review of a scanned pairing, before anything is saved (I11, "Add Air 1?"): the wallet's name, one row per app with its count, and the address
  * book. Only public addresses and names cross from Lensly, and saving keeps them behind the Lumio password. [alreadyPaired] means saving replaces what
  * Lumio holds for the wallet. [error] is shown when a save failed. For a wallet that is already paired, [added] and [removed] are the accounts that
- * saving adds and removes, each listed with its name, app and path and its full address in groups of 4 (a Bitcoin account has no single address).
+ * saving adds and removes, each listed with its name, app and path and its full address in groups of 4 (a Bitcoin account its first receive address).
  * [book] is what saving changes in the wallet's Address Book (issue #1900): under the Address Book row, the entries that are Changed, New and Removed,
- * each with its name, network and full address in groups of 4, then the count of the rest. Null while the stored book is read.
+ * each with its name, network and full address in groups of 4, then the count of the rest. Null while the stored book is read. An update that
+ * [updateNeedsTick] ends the page with the warning [REPAIR_CHECK] and its box, and Update stays disabled, with [REPAIR_HINT] under it, until the box is
+ * [ticked]; [onTick] gets the new state of the box (#3654).
  */
 @Composable
 fun PairReviewScreen(
@@ -114,8 +119,11 @@ fun PairReviewScreen(
     removed: List<DiffAccount> = emptyList(),
     book: BookDiff? = null,
     busy: Boolean = false,
+    ticked: Boolean = false,
+    onTick: (Boolean) -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
+    val needsTick = alreadyPaired && updateNeedsTick(added, book)
     val ethereum = PairImport.accountsOf(pairing, Networks.EIP155).size
     val bitcoin = PairImport.bitcoinAccountsOf(pairing).size
     val solana = PairImport.solanaPublicKeysOf(pairing).size
@@ -160,6 +168,7 @@ fun PairReviewScreen(
             if (added.isNotEmpty()) AccountSection(title = "ADDED · ${added.size}", accounts = added)
             if (removed.isNotEmpty()) AccountSection(title = "REMOVED · ${removed.size}", accounts = removed)
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
+                if (needsTick) SendConfirmRow(SendConfirm(REPAIR_CHECK, REPAIR_TICK, REPAIR_HINT, ticked, onTick))
                 error?.let {
                     Spacer(Modifier.height(ClearAirSpacing.md))
                     Text(text = it, style = ClearAirType.body, color = palette.rose)
@@ -170,12 +179,36 @@ fun PairReviewScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ClearAirPrimaryButton(text = if (alreadyPaired) "Update" else "Save Wallet", onClick = onSave, enabled = !busy, labelStyle = ClearAirType.button)
+            ClearAirPrimaryButton(
+                text = if (alreadyPaired) "Update" else "Save Wallet",
+                onClick = onSave,
+                enabled = !busy && (ticked || !needsTick),
+                labelStyle = ClearAirType.button,
+            )
+            if (needsTick && !ticked) SendHint(text = REPAIR_HINT, bottom = 0.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs))
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirTextAction(text = "Cancel", onClick = onCancel)
         }
     }
 }
+
+/**
+ * True when an update of a paired wallet puts accounts or Address Book entries in it that it does not hold as they are: an [added] account, or a New or
+ * Changed entry of [book]. The pairing code carries no signature, so Lumio cannot check that it came from the owner's Lensly, and such an update waits
+ * for the tick of [REPAIR_TICK] (#3654). Removed accounts and entries alone, and a pairing that changes nothing, need no tick.
+ */
+fun updateNeedsTick(added: List<DiffAccount>, book: BookDiff?): Boolean =
+    added.isNotEmpty() || book != null && (book.new.isNotEmpty() || book.changed.isNotEmpty())
+
+/** The warning of an update that [updateNeedsTick]: true for every such update, since no pairing code is signed (#3654). */
+const val REPAIR_CHECK =
+    "Lumio cannot check that this code came from your Lensly. Compare each added account and each new or changed Address Book entry above with Lensly."
+
+/** The label of the box that [REPAIR_CHECK] needs ticked before Update turns on. */
+const val REPAIR_TICK = "I compared each one with Lensly."
+
+/** The line under Update while the box of [REPAIR_CHECK] is not ticked. */
+const val REPAIR_HINT = "Tick the box to update."
 
 /** One app of the pairing with its count: the name on the left, the count in ink beside it. */
 @Composable
@@ -189,20 +222,18 @@ private fun AppRow(app: String, value: String) {
 
 /**
  * A list of accounts that an update adds or removes, under [title]: one row per account, with its name as the title and its app and path as the
- * caption, and its full address under it in the address style. A Bitcoin account shows its name, app and path only.
+ * caption, and its full address under it in the address style (a Bitcoin account's first receive address).
  */
 @Composable
 private fun AccountSection(title: String, accounts: List<DiffAccount>) {
     ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
     accounts.forEachIndexed { index, account ->
         ClearAirRow(title = account.name, description = withAddressLikeReason("${appOf(account.chain)} · ${account.path}", account.addressLikeName), divider = index > 0)
-        account.address?.let { address ->
-            ClearAirAddressGrid(
-                address = address,
-                style = ADDRESS_LINE_STYLE,
-                modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
-            )
-        }
+        ClearAirAddressGrid(
+            address = account.address,
+            style = ADDRESS_LINE_STYLE,
+            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.sm),
+        )
     }
 }
 

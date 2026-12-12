@@ -13,7 +13,8 @@ enum class SpamReason { ZERO_VALUE, DUST, LOOKALIKE, NAME }
  * pattern: it sends from a lookalike, often a listed token such as USDC, and waits for the holder to copy the address from the history.
  *
  * The other patterns judge only the transfers of tokens that the registry does not list ([isKnownToken]) and the owner did not add ([isCustomToken]); a
- * native coin, a listed token and a token the owner added are never flagged by them. A transfer of such an unlisted token is flagged when it:
+ * native coin, a listed token and a token the owner added are never flagged by them. An Algorand asset that the account has opted in to counts as added
+ * (`optedIn`, #3711). A transfer of such an unlisted token is flagged when it:
  * - moves no value ([SpamReason.ZERO_VALUE]), or less than one millionth of a whole token ([SpamReason.DUST]);
  * - has a name or a symbol with a link or a call to action, "claim" or "visit" ([SpamReason.NAME]).
  *
@@ -28,14 +29,18 @@ class TxSpam(
     private val isKnownToken: (NetworkId, String) -> Boolean,
     private val isCustomToken: (NetworkId, String) -> Boolean,
 ) {
-    /** The reasons that flag [tx]. The set is empty when the transaction is not spam. */
-    fun reasons(tx: LumioTx, knownCounterparties: Set<String>): Set<SpamReason> {
+    /**
+     * The reasons that flag [tx]. The set is empty when the transaction is not spam. [optedIn] holds the network and the asset ID (the row's contract) of
+     * each Algorand asset that the account has opted in to; an empty set, as when the opt-ins could not be read, judges every asset as not added.
+     */
+    fun reasons(tx: LumioTx, knownCounterparties: Set<String>, optedIn: Set<Pair<NetworkId, String>> = emptySet()): Set<SpamReason> {
         if (tx.network.testnet) return emptySet()
         // Only the sender pays an Algorand fee, and only its signature moves its coin: a row with a fee is the account's own. The indexer lists only
         // confirmed transactions, so a pending or Not Sent row is Lumio's own send, which has no fee yet or paid none.
         if (tx.network.isAlgo && (tx.fee != null || tx.status != TxStatus.CONFIRMED)) return emptySet()
         val contract = tx.asset.contract
-        val unlisted = contract != null && !isKnownToken(tx.network, contract) && !isCustomToken(tx.network, contract)
+        val added = contract != null && (isCustomToken(tx.network, contract) || (tx.network.isAlgo && (tx.network to contract) in optedIn))
+        val unlisted = contract != null && !isKnownToken(tx.network, contract) && !added
         return buildSet {
             if (unlisted && tx.amount.signum() == 0) {
                 add(SpamReason.ZERO_VALUE)
@@ -59,21 +64,22 @@ class TxSpam(
     }
 
     /** True when [reasons] is not empty. */
-    fun isSpam(tx: LumioTx, knownCounterparties: Set<String>): Boolean = reasons(tx, knownCounterparties).isNotEmpty()
+    fun isSpam(tx: LumioTx, knownCounterparties: Set<String>, optedIn: Set<Pair<NetworkId, String>> = emptySet()): Boolean =
+        reasons(tx, knownCounterparties, optedIn).isNotEmpty()
 
     /**
      * The ids of the spam among [txs], the rows of one account. The rows are judged oldest first, each against the counterparties of the earlier rows that
      * are not spam: a poisoning transfer comes after the transfer whose address it copies, so the first sync of a history, a page read later and a stored
      * row judged again all reach the same verdict (#3655). Rows of the same time and block are judged together, each against the others as well, so a
-     * lookalike in the same block as the address it copies flags both rows.
+     * lookalike in the same block as the address it copies flags both rows. [optedIn] is as [reasons] reads it.
      */
-    fun spamIds(txs: List<LumioTx>): Set<String> {
+    fun spamIds(txs: List<LumioTx>, optedIn: Set<Pair<NetworkId, String>> = emptySet()): Set<String> {
         val known = HashSet<String>()
         val spam = HashSet<String>()
         val groups = txs.groupBy { it.timestampMs to it.blockNumber }.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))
         for ((_, group) in groups) {
             val seen = known + group.mapNotNull { it.counterparty }
-            val (flagged, clean) = group.partition { isSpam(it, seen) }
+            val (flagged, clean) = group.partition { isSpam(it, seen, optedIn) }
             flagged.forEach { spam += it.id }
             clean.forEach { tx -> tx.counterparty?.let { known += it } }
         }
