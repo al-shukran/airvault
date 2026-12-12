@@ -125,7 +125,7 @@ class AlgorandReviewRowsTest {
 
         assertEquals(listOf(AlgorandWarning.LEASE), review.warnings)
         assertEquals(
-            "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round 50001001.",
+            "This transaction carries a lease: another transaction from the same sender with the same lease cannot be confirmed until round 50001001.",
             algorandWarningText(review, AlgorandWarning.LEASE),
         )
         val warning = review.toReview().warnings.single()

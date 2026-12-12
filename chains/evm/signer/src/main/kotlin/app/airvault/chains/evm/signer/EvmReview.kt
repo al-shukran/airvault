@@ -1310,7 +1310,7 @@ internal const val ACK_UNKNOWN_CALL = "I understand Lensly cannot say what this 
 
 /** The warning on a batch at [batch] that gets native currency but sends none of it to its calls. */
 internal fun strandedValueWarning(batch: String): String =
-    "This batch sends native currency, but its calls receive none of it. The amount stays in the ${batchContract(batch)} and you cannot get it back."
+    "This batch sends native currency, but its calls receive none of it. The amount stays in the ${batchContract(batch)} and can be taken by anyone."
 
 /** The CAUTION on a call of a batch at [batch] that may fail and carries native currency. */
 internal fun failingCallValueWarning(batch: String): String =
@@ -1321,7 +1321,7 @@ private fun batchContract(batch: String): String =
     if (batch.equals(MULTICALL3_ADDRESS, ignoreCase = true)) "Multicall3 contract" else "contract at ${batchName(batch)}"
 
 /** The check the owner ticks for a batch that strands the amount it sends, by name. */
-internal const val ACK_STRANDED_VALUE = "I understand this amount stays in the contract and is lost to me."
+internal const val ACK_STRANDED_VALUE = "I understand this amount stays in the contract and can be taken by anyone."
 
 /** The check the owner ticks for a request that the denylist warns about, by name. */
 internal const val ACK_DENYLIST = "I understand this request matches a known-dangerous request."

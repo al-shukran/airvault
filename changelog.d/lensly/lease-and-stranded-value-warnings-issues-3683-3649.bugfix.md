@@ -1,0 +1,1 @@
+The Algorand lease and cancel cautions now say that a lease blocks only transactions from the same sender. The Multicall3 stranded-value warning and its tick no longer say the amount is lost: they say it stays in the contract and can be taken by anyone.
