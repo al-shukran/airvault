@@ -13,12 +13,14 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 
 class SolanaRequestParserTest {
 
     @Test
     fun theManifestPassesTheRegistryAndRoutesTheRequestType() {
-        assertEquals(SolanaSigner, ChainRegistry(listOf(SolanaSigner)).byRequestType(SolSignRequest.UR_TYPE))
+        val signer = SolanaSigner()
+        assertSame(signer, ChainRegistry(listOf(signer)).byRequestType(SolSignRequest.UR_TYPE))
     }
 
     @Test

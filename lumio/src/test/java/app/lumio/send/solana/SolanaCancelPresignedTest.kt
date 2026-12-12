@@ -73,7 +73,7 @@ class SolanaCancelPresignedTest {
     private fun lenslyAnswer(parts: List<String>): UR {
         val body = requestOf(parts)
         val request = assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, body, ParserLimits())).request
-        val response = SolanaSigner.sign(SolanaSigner.decode(request), approvalOf(request), Keys())
+        val response = SolanaSigner().sign(SolanaSigner().decode(request), approvalOf(request), Keys())
         return UR(SolSignResponse.UR_TYPE, response.cbor)
     }
 

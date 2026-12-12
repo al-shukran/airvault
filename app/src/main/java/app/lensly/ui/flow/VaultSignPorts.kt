@@ -23,6 +23,7 @@ import app.airvault.chains.solana.signer.SolanaCancelShape
 import app.lensly.core.parse.READER_FALLBACK
 import app.airvault.chains.solana.signer.SolanaDecoded
 import app.airvault.chains.solana.signer.SolanaRefusals
+import app.airvault.chains.solana.signer.SolanaSigner
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Approval
@@ -602,14 +603,16 @@ internal class VaultSignPorts(
     /**
      * The installed signer of app [app], which names itself in the header of each request. It is found by app and not by chain, so an Ethereum
      * request on a chain outside the manifest, which its review shows with a warning, is signed as well. The Bitcoin signer is built with the
-     * owner's Bitcoin policies, so a signature is made under the policies its review was made under. The installed instance holds the core
-     * defaults, and it is never used to sign a Bitcoin request.
+     * owner's Bitcoin policies, and the Solana signer with the saved Unknown Contract Calls setting (#3546), so a signature is made under the
+     * settings its review was made under. The installed instances hold the core defaults, and they are never used to sign a Bitcoin or Solana
+     * request.
      */
-    private fun signerOfApp(session: VaultSession, app: AppId): SignerApp<*>? {
-        val installed = installedSignerOf(app) ?: return null
-        if (installed !is BitcoinSigner) return installed
-        val settings = SettingsStore(session).load()
-        return BitcoinSigner(settings.bitcoinInputPolicy, settings.bitcoinSigningSource(), settings.bitcoinFeeThresholds)
+    private fun signerOfApp(session: VaultSession, app: AppId): SignerApp<*>? = when (val installed = installedSignerOf(app)) {
+        is BitcoinSigner -> SettingsStore(session).load().let {
+            BitcoinSigner(it.bitcoinInputPolicy, it.bitcoinSigningSource(), it.bitcoinFeeThresholds)
+        }
+        is SolanaSigner -> SolanaSigner(SettingsStore(session).load().unknownCallPolicy)
+        else -> installed
     }
 
     /**
