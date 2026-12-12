@@ -15,16 +15,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
 import app.lensly.DebugBtcFixture
 import app.lensly.app.export.partsOf
+import app.lensly.app.isolated
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.components.groupAddress
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
@@ -61,6 +65,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -620,6 +625,19 @@ class CancelRouteTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("We Couldn't Confirm It Was Sent") || shown("Your Send Is No Longer Pending") }
         compose.onAllNodesWithText("Your Send Is No Longer Pending").assertCountEquals(0)
         compose.onAllNodesWithText("The cancel was not sent", substring = true).assertCountEquals(0)
+        // #3766: the body names the account with its full address after its name, in the address face.
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("may have left", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val body = layouts.single().layoutInput.text
+        val run = groupAddress(from)
+        assertTrue(body.text.contains("may have left ${isolated("PulsarNova")} ($run)."), "The cancel's body does not name the account with its address: ${body.text}")
+        val start = body.text.indexOf(run)
+        assertEquals(
+            ClearAirType.address.fontFamily,
+            body.spanStyles.lastOrNull { it.start <= start && it.end >= start + run.length }?.item?.fontFamily,
+            "The account's address in the cancel's body is not in the address face.",
+        )
     }
 
     /**
