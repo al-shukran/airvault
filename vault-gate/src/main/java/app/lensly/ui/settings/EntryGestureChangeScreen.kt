@@ -1,6 +1,8 @@
 package app.lensly.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.VaultGate
 import app.lensly.ui.camera.EntryGesture
+import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.EntryGestureChangeFlow
 import app.lensly.ui.flow.EntryGestureChangePorts
 import app.lensly.ui.flow.EntryGestureOutcome
@@ -49,6 +52,19 @@ fun EntryGestureChangeScreen(
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
     val awaitingPassword = (step as? EntryGestureStep.Password)?.busy == false
+    // Back and the lock icon do not leave while the check or the save runs, or before its outcome is routed: the outcome is read only here,
+    // so leaving would drop it, the erase by the last allowed wrong try included. The step is read at the press, not from the last composition (#3627).
+    val running = {
+        when (val now = flow.state.value) {
+            is EntryGestureStep.Password -> now.busy
+            is EntryGestureStep.Practice -> now.busy
+            is EntryGestureStep.Ended -> true
+        }
+    }
+    val back: () -> Unit = { if (!running()) onBack() }
+    BackHandler(onBack = back)
+    val vaultLock = LocalVaultLock.current
+    val lock: (() -> Unit)? = remember(vaultLock, flow) { vaultLock?.let { leave -> { if (!running()) leave() } } }
 
     DisposableEffect(flow) {
         onDispose { password.clear() }
@@ -62,38 +78,40 @@ fun EntryGestureChangeScreen(
         }
     }
 
-    when (val current = step) {
-        is EntryGestureStep.Password -> PasswordStep(
-            busy = current.busy,
-            length = length,
-            onKey = { c ->
-                if (awaitingPassword && password.append(c)) length = password.length
-            },
-            onBackspace = {
-                if (awaitingPassword) {
-                    password.backspace()
-                    length = password.length
-                }
-            },
-            onSubmit = submit@{
-                if (!awaitingPassword || password.isEmpty()) return@submit
-                val entered = password.toCharArray()
-                password.clear()
-                length = 0
-                work.submitPassword(entered)
-            },
-            onBack = onBack,
-            modifier = Modifier,
-            title = "Hidden Entry Gesture",
-            prompt = "Enter your Application Password to change the gesture.",
-            stepCount = GESTURE_STEP_COUNT,
-        )
-        is EntryGestureStep.Practice -> EntryGesturePracticeStep(
-            gesture = target,
-            onPerformed = work::practiced,
-            onBack = onBack,
-        )
-        is EntryGestureStep.Ended -> Unit
+    CompositionLocalProvider(LocalVaultLock provides lock) {
+        when (val current = step) {
+            is EntryGestureStep.Password -> PasswordStep(
+                busy = current.busy,
+                length = length,
+                onKey = { c ->
+                    if (awaitingPassword && password.append(c)) length = password.length
+                },
+                onBackspace = {
+                    if (awaitingPassword) {
+                        password.backspace()
+                        length = password.length
+                    }
+                },
+                onSubmit = submit@{
+                    if (!awaitingPassword || password.isEmpty()) return@submit
+                    val entered = password.toCharArray()
+                    password.clear()
+                    length = 0
+                    work.submitPassword(entered)
+                },
+                onBack = back,
+                modifier = Modifier,
+                title = "Hidden Entry Gesture",
+                prompt = "Enter your Application Password to change the gesture.",
+                stepCount = GESTURE_STEP_COUNT,
+            )
+            is EntryGestureStep.Practice -> EntryGesturePracticeStep(
+                gesture = target,
+                onPerformed = work::practiced,
+                onBack = back,
+            )
+            is EntryGestureStep.Ended -> Unit
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package app.lensly.ui.settings
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -27,6 +28,7 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.EntryGesture
+import app.lensly.ui.components.LocalVaultLock
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -90,14 +92,7 @@ class EntryGestureRotationTest {
 
     @Test
     fun aRotationDuringTheLastWrongCheckStillRoutesTheVaultErase() {
-        runBlocking {
-            assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
-            repeat(FailureDelay.MIN_WIPE_AFTER - 1) {
-                clock.advance(FailureDelay.MAX_CAP_MS + 1)
-                assertEquals(UnlockResult.Rejected, vault.verify(WRONG.toCharArray()))
-            }
-            clock.advance(FailureDelay.MAX_CAP_MS + 1)
-        }
+        oneTryLeft()
         show()
 
         submitHeld(WRONG)
@@ -123,6 +118,52 @@ class EntryGestureRotationTest {
         assertEquals(emptyList(), routed)
     }
 
+    /**
+     * Back and the lock icon during the last allowed wrong check do not leave, so the erase is still routed (#3627). Before, Back
+     * popped the screen, the check erased the vault, and its outcome was dropped.
+     */
+    @Test
+    fun backAndTheLockDuringTheLastWrongCheckDoNotLeaveAndTheEraseIsRouted() {
+        oneTryLeft()
+        show()
+
+        submitHeld(WRONG)
+        // The first system Back hides the keyboard, so the second one would leave; then the top-bar Back and the lock icon.
+        repeat(2) {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+        }
+        compose.onNodeWithContentDescription("Back").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Lock the vault").performClick()
+        settle()
+        assertEquals(CHANGE, route(), "Back and the lock icon do not leave during the check")
+        assertEquals(emptyList(), routed)
+
+        release()
+        awaitUntil { routed.isNotEmpty() }
+        assertEquals(listOf("erased"), routed, "the erase by the last wrong try is routed")
+        assertFalse(vault.exists(), "the vault was erased")
+    }
+
+    @Test
+    fun backBeforeTheCheckLeaves() {
+        show()
+        compose.onNodeWithContentDescription("Back").performClick()
+        settle()
+        assertEquals(listOf("back"), routed)
+    }
+
+    /** Sets the fewest wrong tries before the erase, and makes all of them but the last. */
+    private fun oneTryLeft() = runBlocking {
+        assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
+        repeat(FailureDelay.MIN_WIPE_AFTER - 1) {
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+            assertEquals(UnlockResult.Rejected, vault.verify(WRONG.toCharArray()))
+        }
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+    }
+
     /** Opens the change above a settings screen. Each exit records its name and returns, with the controller of its own composition. */
     private fun show() {
         val gestures = EntryGestureHolder(
@@ -135,15 +176,17 @@ class EntryGestureRotationTest {
             NavHost(navController = controller, startDestination = SETTINGS) {
                 composable(SETTINGS) {}
                 composable(CHANGE) {
-                    EntryGestureChangeScreen(
-                        gate = gate,
-                        gestures = gestures,
-                        target = EntryGesture.PINCH_TRIPLE_TAP,
-                        onSaved = { leave(controller, "saved") },
-                        onUnavailable = { leave(controller, "unavailable") },
-                        onErased = { leave(controller, "erased") },
-                        onBack = { leave(controller, "back") },
-                    )
+                    CompositionLocalProvider(LocalVaultLock provides { leave(controller, "lock") }) {
+                        EntryGestureChangeScreen(
+                            gate = gate,
+                            gestures = gestures,
+                            target = EntryGesture.PINCH_TRIPLE_TAP,
+                            onSaved = { leave(controller, "saved") },
+                            onUnavailable = { leave(controller, "unavailable") },
+                            onErased = { leave(controller, "erased") },
+                            onBack = { leave(controller, "back") },
+                        )
+                    }
                 }
             }
         }

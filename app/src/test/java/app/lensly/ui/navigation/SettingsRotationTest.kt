@@ -28,7 +28,9 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.LumenTheme
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -67,6 +69,10 @@ class SettingsRotationTest {
     @Volatile
     private var hold: CountDownLatch? = null
     private val stretches = AtomicInteger()
+
+    // While set, every password stretch fails as a vault that cannot be read.
+    @Volatile
+    private var unreadable = false
     private lateinit var vault: Vault
     private lateinit var gate: VaultGate
     private lateinit var nav: NavHostController
@@ -77,6 +83,7 @@ class SettingsRotationTest {
         vault = Vault(VaultLayout(File(tmp.root, "vault")), MemoryKeystore(), clock, KDF, argon2 = { password, salt, params ->
             stretches.incrementAndGet()
             hold?.await(10, TimeUnit.SECONDS)
+            if (unreadable) throw VaultException("test: the vault cannot be read")
             Argon2Kdf.derive(password, salt, params)
         })
         gate = testVaultGate(vault)
@@ -102,6 +109,45 @@ class SettingsRotationTest {
         awaitUntil { route() == CAMERA }
         assertEquals(CAMERA, route(), "the erase by the last wrong try leaves the hidden area after the rotation")
         assertFalse(vault.exists(), "the vault was erased")
+    }
+
+    /** A wrong try first returns to the password step; then a right try held across a rotation saves the limits and returns (#3608). */
+    @Test
+    fun aRotationDuringARightFailureLimitsTryStillSavesAndReturns() {
+        show(FAILURE_CAP)
+        compose.onNodeWithContentDescription("Longest Wait").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithText("Continue").performClick()
+        settle()
+
+        WRONG.forEach { compose.onNodeWithContentDescription(it.toString()).performClick() }
+        compose.onNodeWithContentDescription("Done").performClick()
+        awaitUntil { !showing(CHECKING) }
+        assertEquals(FAILURE_CAP, route(), "a wrong password stays on the screen")
+        assertFalse(showing(CHECKING), "a wrong password returns to the password step")
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+
+        submitHeld(APP)
+        rotate()
+        assertTrue(showing(CHECKING), "the recreated screen shows that the check still runs")
+        release()
+        awaitUntil { route() == SETTINGS }
+        assertEquals(SETTINGS, route(), "the saved limits return to Settings after the rotation")
+        assertEquals(FailureCapChoice.TEN_SECONDS.capMs, runBlocking { gate.failureDelayCapMs() })
+    }
+
+    @Test
+    fun aRotationDuringAnUnreadableFailureLimitsCheckStillShowsUnavailable() {
+        show(FAILURE_CAP)
+        compose.onNodeWithContentDescription("Longest Wait").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithText("Continue").performClick()
+        settle()
+
+        unreadable = true
+        submitHeld(APP)
+        rotate()
+        release()
+        awaitUntil { route() == HiddenRoute.UNAVAILABLE }
+        assertEquals(HiddenRoute.UNAVAILABLE, route(), "a vault that cannot be read shows the unavailable screen after the rotation")
     }
 
     @Test
