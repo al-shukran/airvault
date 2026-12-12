@@ -95,4 +95,21 @@ class CoverageScreenshotTest {
             action = "Delete Wallet",
         )
     }
+
+    @Test
+    fun passphraseBackupVarstress() = compose.snapshot("passphrase_backup_screen_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        PassphraseBackupScreen(writtenDown = false, onWrittenDownChange = {}, onCreate = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun passphraseBackupVarnight() = compose.snapshot("passphrase_backup_screen_night") {
+        PassphraseBackupScreen(writtenDown = false, onWrittenDownChange = {}, onCreate = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun passphraseBackupVarnightstress() = compose.snapshot("passphrase_backup_screen_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        PassphraseBackupScreen(writtenDown = false, onWrittenDownChange = {}, onCreate = {})
+    }
 }

@@ -177,7 +177,7 @@ fun DiceEntryScreen(
                 Stat(label = "Bits of $FULL_STRENGTH_BITS", value = "${progress.bits.roundToInt()}")
             }
             Spacer(Modifier.height(LenslySpacing.md))
-            WalletEyebrow("Recent")
+            FlowEyebrow("Recent")
             Spacer(Modifier.height(LenslySpacing.xs))
             if (entered.isEmpty()) {
                 Text(
@@ -236,7 +236,7 @@ private val RECENT_STYLE = ClearAirType.rowValue.copy(fontSize = 16.sp, lineHeig
 @Composable
 private fun Stat(label: String, value: String) {
     Column {
-        WalletEyebrow(label)
+        FlowEyebrow(label)
         // The mono face is taller than its 30 sp line, so the value is centred in a box of that line and may overflow it by a few dp.
         Box(modifier = Modifier.height(with(LocalDensity.current) { STAT_STYLE.lineHeight.toDp() }), contentAlignment = Alignment.CenterStart) {
             Text(
@@ -259,12 +259,12 @@ private fun EntryStatus(status: EntropyStatus, minimumCount: Int, unit: String) 
         horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
     ) {
         when (status) {
-            EntropyStatus.BelowMinimum -> WalletEyebrow("At least $minimumCount $unit")
+            EntropyStatus.BelowMinimum -> FlowEyebrow("At least $minimumCount $unit")
             EntropyStatus.MinimumReached ->
-                WalletEyebrow("Minimum reached · keep going for $FULL_STRENGTH_BITS bits")
+                FlowEyebrow("Minimum reached · keep going for $FULL_STRENGTH_BITS bits")
             EntropyStatus.FullStrength -> {
                 FullStrengthChip()
-                WalletEyebrow("You may continue or tap done")
+                FlowEyebrow("You may continue or tap done")
             }
         }
     }

@@ -1,6 +1,8 @@
 package app.lensly.ui.screenshot
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.lensly.app.DISPLAY_NAME_MAX_LENGTH
 import app.lensly.core.wallet.LedgerPassphraseIssue
 import app.lensly.core.wallet.Mnemonic
@@ -222,7 +224,7 @@ class WalletPartBScreenshotTest {
         )
     }
 
-    private fun passphrase(name: String, state: PassphraseState) = compose.snapshot(name) {
+    private fun passphrase(name: String, state: PassphraseState, stress: Boolean = false) = compose.snapshot(name, frame = if (stress) STRESS_FRAME else null, fontScale = if (stress) 2f else 1f, density = if (stress) 2f else SCREEN_DENSITY) {
         PassphraseScreen(
             state = state,
             onYes = {},
@@ -233,8 +235,8 @@ class WalletPartBScreenshotTest {
         )
     }
 
-    private fun restore(name: String, state: RestoreState, fontScale: Float = 1f, settleMs: Long = 0L) =
-        compose.snapshot(name, settleMs = settleMs, fontScale = fontScale) {
+    private fun restore(name: String, state: RestoreState, fontScale: Float = 1f, settleMs: Long = 0L, stress: Boolean = false) =
+        compose.snapshot(name, settleMs = settleMs, frame = if (stress) STRESS_FRAME else null, fontScale = if (stress) 2f else fontScale, density = if (stress) 2f else SCREEN_DENSITY) {
         RestoreEntryScreen(
             state = state,
             onKey = {},
@@ -259,7 +261,8 @@ class WalletPartBScreenshotTest {
         )
     }
 
-    private fun walletName(snapshotName: String, name: String, placeholder: String?) = compose.snapshot(snapshotName) {
+    private fun walletName(snapshotName: String, name: String, placeholder: String?, stress: Boolean = false) =
+        compose.snapshot(snapshotName, frame = if (stress) STRESS_FRAME else null, fontScale = if (stress) 2f else 1f, density = if (stress) 2f else SCREEN_DENSITY) {
         WalletNameScreen(
             name = name,
             onKey = {},
@@ -274,4 +277,99 @@ class WalletPartBScreenshotTest {
 
     private fun testKeyBytes(): ByteArray =
         ByteArray(TEST_KEY_HEX.length / 2) { i -> TEST_KEY_HEX.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
+
+    @Test
+    fun mnemonicDisplayScreenVarstress() = compose.snapshot("mnemonic_display_screen_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        MnemonicDisplayScreen(words = TEST_WORDS, onWrittenDown = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun mnemonicDisplayScreenVarnight() = compose.snapshot("mnemonic_display_screen_night") {
+        MnemonicDisplayScreen(words = TEST_WORDS, onWrittenDown = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun mnemonicDisplayScreenVarnightstress() = compose.snapshot("mnemonic_display_screen_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        MnemonicDisplayScreen(words = TEST_WORDS, onWrittenDown = {})
+    }
+
+    @Test
+    fun skipWarningScreenVarstress() = compose.snapshot("skip_warning_screen_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        SkipWarningScreen(onConfirm = {}, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun skipWarningScreenVarnight() = compose.snapshot("skip_warning_screen_night") {
+        SkipWarningScreen(onConfirm = {}, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun skipWarningScreenVarnightstress() = compose.snapshot("skip_warning_screen_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        SkipWarningScreen(onConfirm = {}, onBack = {})
+    }
+
+    // The night and 200% text goldens of the passphrase, restore and name pages (#3520).
+
+    @Test
+    fun passphraseEnterScreenStress() = passphrase("passphrase_enter_screen_stress", PassphraseState(step = PassphraseStep.Enter, length = 7), stress = true)
+
+    @Test
+    fun passphraseLedgerWarningScreenStress() = passphrase(
+        "passphrase_ledger_warning_screen_stress",
+        PassphraseState(step = PassphraseStep.Enter, length = 4, ledgerIssue = LedgerPassphraseIssue.UNTYPABLE),
+        stress = true,
+    )
+
+    @Test
+    fun restoreEmptyScreenStress() = restore("restore_empty_screen_stress", RestoreState(), stress = true)
+
+    @Test
+    fun walletNameTypedScreenStress() = walletName("wallet_name_typed_screen_stress", name = "Savings", placeholder = DEFAULT_WALLET_NAME, stress = true)
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun passphraseEnterScreenNight() = passphrase("passphrase_enter_screen_night", PassphraseState(step = PassphraseStep.Enter, length = 7))
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun passphraseLedgerWarningScreenNight() = passphrase(
+        "passphrase_ledger_warning_screen_night",
+        PassphraseState(step = PassphraseStep.Enter, length = 4, ledgerIssue = LedgerPassphraseIssue.UNTYPABLE),
+    )
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun restoreEmptyScreenNight() = restore("restore_empty_screen_night", RestoreState())
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun walletNameTypedScreenNight() = walletName("wallet_name_typed_screen_night", name = "Savings", placeholder = DEFAULT_WALLET_NAME)
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun passphraseEnterScreenNightStress() = passphrase("passphrase_enter_screen_night_stress", PassphraseState(step = PassphraseStep.Enter, length = 7), stress = true)
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun passphraseLedgerWarningScreenNightStress() = passphrase(
+        "passphrase_ledger_warning_screen_night_stress",
+        PassphraseState(step = PassphraseStep.Enter, length = 4, ledgerIssue = LedgerPassphraseIssue.UNTYPABLE),
+        stress = true,
+    )
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun restoreEmptyScreenNightStress() = restore("restore_empty_screen_night_stress", RestoreState(), stress = true)
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun walletNameTypedScreenNightStress() = walletName("wallet_name_typed_screen_night_stress", name = "Savings", placeholder = DEFAULT_WALLET_NAME, stress = true)
+
 }
+
+/** The stress frame of the approved designs: a 360 by 800 dp phone at 200% text. */
+private val STRESS_FRAME = DpSize(360.dp, 800.dp)

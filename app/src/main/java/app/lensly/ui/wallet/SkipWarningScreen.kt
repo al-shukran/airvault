@@ -41,7 +41,7 @@ fun SkipWarningScreen(
         },
     ) {
         Spacer(Modifier.height(LenslySpacing.sm))
-        WalletEyebrow("Skip the Ceremony")
+        FlowEyebrow("Skip the Ceremony")
         Spacer(Modifier.height(LenslySpacing.xxs))
         ScreenHeadline(text = "No Mixing")
         Spacer(Modifier.height(LenslySpacing.sm))

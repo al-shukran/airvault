@@ -36,6 +36,7 @@ import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.lenslyClearPalette
+import app.lensly.ui.theme.fullLine
 
 /** Name suggested before the owner types one. */
 const val DEFAULT_WALLET_NAME = "Wallet 1"
@@ -124,12 +125,12 @@ fun WalletNameScreen(
                         else -> "Up to $maxLength characters"
                     },
                     modifier = Modifier.weight(1f),
-                    style = ClearAirType.caption,
+                    style = ClearAirType.caption.fullLine(),
                     color = helperColor,
                 )
                 Text(
                     text = "${name.length}/$maxLength",
-                    style = ClearAirType.caption,
+                    style = ClearAirType.caption.fullLine(),
                     color = helperColor,
                 )
             }

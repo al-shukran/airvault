@@ -417,6 +417,23 @@ class FlowScreenshotTest {
             autoNameBase = "Hardware key",
         ),
     )
+
+    @Test
+    fun confirmPasswordVarstress() = compose.snapshot("confirm_password_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        ConfirmPasswordScreen(length = 6, busy = false, onKey = {}, onBackspace = {}, onSubmit = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun confirmPasswordVarnight() = compose.snapshot("confirm_password_night") {
+        ConfirmPasswordScreen(length = 6, busy = false, onKey = {}, onBackspace = {}, onSubmit = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun confirmPasswordVarnightstress() = compose.snapshot("confirm_password_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        ConfirmPasswordScreen(length = 6, busy = false, onKey = {}, onBackspace = {}, onSubmit = {})
+    }
 }
 
 /** The pairing and export goldens are drawn in the Lensly look approved on 2026-12-11. */

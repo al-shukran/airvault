@@ -104,6 +104,89 @@ class CeremonyScreenshotTest {
     ) {
         dice(EntropyMode.Coins, count = 40)
     }
+
+    @Test
+    fun ceremonyChoiceVarstress() = compose.snapshot("ceremony_choice_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        CeremonyChoiceScreen(commitmentHex = COMMITMENT, onDice = {}, onCoins = {}, onSkip = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun ceremonyChoiceVarnight() = compose.snapshot("ceremony_choice_night") {
+        CeremonyChoiceScreen(commitmentHex = COMMITMENT, onDice = {}, onCoins = {}, onSkip = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun ceremonyChoiceVarnightstress() = compose.snapshot("ceremony_choice_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        CeremonyChoiceScreen(commitmentHex = COMMITMENT, onDice = {}, onCoins = {}, onSkip = {})
+    }
+
+    @Test
+    fun ceremonyResultVarstress() = compose.snapshot("ceremony_result_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        CeremonyResultScreen(
+            commitmentHex = COMMITMENT,
+            mixedHashHex = MIXED,
+            checksumWord = "river",
+            onConfirm = {},
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun ceremonyResultVarnight() = compose.snapshot("ceremony_result_night") {
+        CeremonyResultScreen(
+            commitmentHex = COMMITMENT,
+            mixedHashHex = MIXED,
+            checksumWord = "river",
+            onConfirm = {},
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun ceremonyResultVarnightstress() = compose.snapshot("ceremony_result_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        CeremonyResultScreen(
+            commitmentHex = COMMITMENT,
+            mixedHashHex = MIXED,
+            checksumWord = "river",
+            onConfirm = {},
+        )
+    }
+
+    @Test
+    fun diceMinimumReachedVarstress() = compose.snapshot("dice_entry_minimum_reached_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        dice(EntropyMode.Dice, count = 60)
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun diceMinimumReachedVarnight() = compose.snapshot("dice_entry_minimum_reached_night") {
+        dice(EntropyMode.Dice, count = 60)
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun diceMinimumReachedVarnightstress() = compose.snapshot("dice_entry_minimum_reached_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        dice(EntropyMode.Dice, count = 60)
+    }
+
+    @Test
+    fun coinsMinimumReachedVarstress() = compose.snapshot("coin_entry_minimum_reached_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        dice(EntropyMode.Coins, count = 140)
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun coinsMinimumReachedVarnight() = compose.snapshot("coin_entry_minimum_reached_night") {
+        dice(EntropyMode.Coins, count = 140)
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun coinsMinimumReachedVarnightstress() = compose.snapshot("coin_entry_minimum_reached_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        dice(EntropyMode.Coins, count = 140)
+    }
 }
 
 private val COMMITMENT = "9c1e4b7a2d8f03e5".repeat(4)

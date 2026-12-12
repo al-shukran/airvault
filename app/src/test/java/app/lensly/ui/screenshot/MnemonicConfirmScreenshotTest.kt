@@ -37,4 +37,33 @@ class MnemonicConfirmScreenshotTest {
             onBack = {},
         )
     }
+
+    @Test
+    fun questionVarstress() = compose.snapshot("mnemonic_confirm_question_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        MnemonicConfirmScreen(
+            state = ConfirmState(step = 1, total = 4, position = 7, choices = choices),
+            onPick = {},
+            onBack = {},
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun questionVarnight() = compose.snapshot("mnemonic_confirm_question_night") {
+        MnemonicConfirmScreen(
+            state = ConfirmState(step = 1, total = 4, position = 7, choices = choices),
+            onPick = {},
+            onBack = {},
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun questionVarnightstress() = compose.snapshot("mnemonic_confirm_question_night_stress", frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        MnemonicConfirmScreen(
+            state = ConfirmState(step = 1, total = 4, position = 7, choices = choices),
+            onPick = {},
+            onBack = {},
+        )
+    }
 }

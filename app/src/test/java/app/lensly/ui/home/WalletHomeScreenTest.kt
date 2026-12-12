@@ -68,7 +68,7 @@ class WalletHomeScreenTest {
         }
         settle()
 
-        compose.onNodeWithText("your first wallet", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Your First Wallet", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Create").assertIsDisplayed()
         compose.onNodeWithText("Restore").assertIsDisplayed()
         compose.onNodeWithTag(HOME_CAROUSEL_TAG).assertDoesNotExist()

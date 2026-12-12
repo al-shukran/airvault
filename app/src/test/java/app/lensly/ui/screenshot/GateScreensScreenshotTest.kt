@@ -111,4 +111,14 @@ class GateScreensScreenshotTest {
             busy = busy,
         )
     }
+
+    @Test
+    fun createPasswordFirstStepEmptyVarstress() = compose.snapshot("create_password_enter_empty_stress", theme = coverTheme, frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        create(CreatePasswordState())
+    }
+
+    @Test
+    fun unlockIdleVarstress() = compose.snapshot("unlock_idle_stress", theme = coverTheme, frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        UnlockScreen(length = 6, busy = false, onKey = {}, onBackspace = {}, onSubmit = {})
+    }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,7 @@ import app.lensly.ui.theme.lenslyClearPalette
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.LocalUppercaseLabels
+import app.lensly.ui.theme.fullLine
 
 private val STATUS_SLOT_HEIGHT = 18.dp
 
@@ -92,18 +94,19 @@ fun ConfirmPasswordScreen(
                         Spacer(Modifier.height(LenslySpacing.xxs))
                         Text(
                             text = "Enter your Application Password to sign.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.fullLine(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     },
                     field = {
                         PasswordField(length = length, onClick = { focused = true })
-                        Spacer(Modifier.height(LenslySpacing.sm))
                         // The line keeps its height, so the keyboard does not move while the status comes and goes. It starts at the left
-                        // edge, under the password dots.
+                        // edge, under the password dots. The approved frame centres the field with the line's 18 dp and draws the line 12 dp
+                        // under the field, so the gap is an offset and not part of the centred block.
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .offset(y = LenslySpacing.sm)
                                 .heightIn(min = STATUS_SLOT_HEIGHT),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -113,7 +116,7 @@ fun ConfirmPasswordScreen(
                                     Spacer(Modifier.width(LenslySpacing.sm))
                                     Text(
                                         text = "Checking",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.fullLine(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

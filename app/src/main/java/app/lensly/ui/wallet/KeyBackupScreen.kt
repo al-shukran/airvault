@@ -19,6 +19,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.lenslyClearPalette
+import app.lensly.ui.theme.fullLine
 
 /**
  * The write-down of a Single Key import, the last step before the wallet is saved. The key is shown once, in groups of
@@ -79,7 +80,7 @@ fun KeyBackupScreen(
                 for (line in formatHexLines(hex)) {
                     Text(
                         text = line,
-                        style = ClearAirType.rowValue.copy(fontFamily = LocalMonoFamily.current, fontWeight = FontWeight.Normal),
+                        style = ClearAirType.rowValue.copy(fontFamily = LocalMonoFamily.current, fontWeight = FontWeight.Normal).fullLine(),
                         color = palette.ink,
                     )
                 }

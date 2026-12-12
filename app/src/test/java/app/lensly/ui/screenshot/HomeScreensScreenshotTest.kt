@@ -1103,6 +1103,23 @@ class HomeScreensScreenshotTest {
 
     private val linea = NetworkEntry(59144L, "Linea", "ETH", 18, FeeModel.L2_ROLLUP, "Lineascan", false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
     private val usdc = TokenEntry(59144L, "0x176211869ca2b568f2a7d4ee941e073a821ee1ff", "USDC", "USD Coin", 6)
+
+    @Test
+    fun homeWithoutWalletsVarstress() = compose.snapshot("home_no_wallets_stress", settleMs = SETTLE_MS, frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        home(wallets = emptyList())
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun homeWithoutWalletsVarnight() = compose.snapshot("home_no_wallets_night", settleMs = SETTLE_MS) {
+        home(wallets = emptyList())
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1600dp-port-night-mdpi")
+    fun homeWithoutWalletsVarnightstress() = compose.snapshot("home_no_wallets_night_stress", settleMs = SETTLE_MS, frame = androidx.compose.ui.unit.DpSize(androidx.compose.ui.unit.Dp(360f), androidx.compose.ui.unit.Dp(800f)), fontScale = 2f, density = 2f) {
+        home(wallets = emptyList())
+    }
 }
 
 /**

@@ -22,6 +22,7 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.CoverKeyStyle
+import app.lensly.ui.theme.fullLine
 
 /**
  * The notice shown as the last tries come: "2 tries left before this vault is erased". Sentence case, and no full stop, as the
@@ -68,17 +69,19 @@ fun UnlockScreen(
                         Spacer(Modifier.height(LenslySpacing.lg))
                         Text(
                             text = "Application Password".uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.fullLine(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(LenslySpacing.sm))
                         Text(
                             text = "Unlock",
-                            style = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) {
-                                MaterialTheme.typography.headlineMedium
-                            } else {
-                                MaterialTheme.typography.headlineLarge
-                            },
+                            style = (
+                                if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) {
+                                    MaterialTheme.typography.headlineMedium
+                                } else {
+                                    MaterialTheme.typography.headlineLarge
+                                }
+                                ).fullLine(),
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                     },

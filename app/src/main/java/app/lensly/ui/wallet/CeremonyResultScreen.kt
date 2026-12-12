@@ -44,7 +44,7 @@ fun CeremonyResultScreen(
         modifier = modifier,
         bottomAction = {
             PillButton(
-                text = "I compared them",
+                text = "I Compared Them",
                 onClick = onConfirm,
                 accent = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -61,12 +61,12 @@ fun CeremonyResultScreen(
         )
         Spacer(Modifier.height(LenslySpacing.md))
         WalletPanel {
-            WalletEyebrow("Pre-commitment")
+            FlowEyebrow("Pre-commitment")
             HashLines(hex = commitmentHex)
         }
         Spacer(Modifier.height(LenslySpacing.sm))
         WalletPanel {
-            WalletEyebrow("Mixed Verification Hash")
+            FlowEyebrow("Mixed Verification Hash")
             HashLines(hex = mixedHashHex)
         }
         Spacer(Modifier.height(LenslySpacing.sm))
@@ -77,7 +77,7 @@ fun CeremonyResultScreen(
             verticalArrangement = Arrangement.spacedBy(LenslySpacing.xs, Alignment.CenterVertically),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            WalletEyebrow("Checksum Word")
+            FlowEyebrow("Checksum Word")
             Text(
                 text = checksumWord,
                 modifier = Modifier.weight(1f, fill = true),
