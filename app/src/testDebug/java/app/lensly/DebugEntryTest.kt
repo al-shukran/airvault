@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -59,6 +61,15 @@ class DebugEntryTest {
         Robolectric.buildActivity(MainActivity::class.java, entry).create()
 
         assertEquals(FIXTURE, DebugBtcFixture.take())
+    }
+
+    @Test
+    fun onlyALaunchThroughTheDebugEntryOpensTheHiddenArea() {
+        val main = Intent(context, MainActivity::class.java).putExtra("debugHidden", true)
+        val entry = Intent().setComponent(ComponentName(context, "app.lensly.DebugEntry")).putExtra("debugHidden", true)
+
+        assertFalse(DebugLaunch.opensHidden(main), "a launch any app can send opened the hidden area")
+        assertTrue(DebugLaunch.opensHidden(entry))
     }
 
     @Test
