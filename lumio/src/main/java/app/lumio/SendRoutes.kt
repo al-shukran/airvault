@@ -163,6 +163,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import org.web3j.utils.Numeric
 
 /**
@@ -256,6 +257,8 @@ internal fun SendRoute(
     scanFirst: Boolean,
     onLock: () -> Unit,
     replaceSendId: String? = null,
+    // Where Lensly's reply is checked and the stored attempts are read; a test holds it to leave the scan while the check runs.
+    replyCheck: CoroutineContext = Dispatchers.IO,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val transactions = rememberTransactions(app)
@@ -449,9 +452,16 @@ internal fun SendRoute(
         }
         scanBusy = true
         scanNotice = SCAN_READ
+        val owner = scan
         scope.launch {
-            val signed = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur, scanning.cancel) } }
+            // The stored attempts are read with the check, so nothing suspends between the guard below and the page it opens.
+            val signed = withContext(replyCheck) {
+                runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur, scanning.cancel) }
+                    .map { paired -> paired to runCatching { store.attempts.attemptsOf(scanning.send.from) }.getOrDefault(emptyList()) }
+            }
             scanBusy = false
+            // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
+            if (scan !== owner || step !== scanning) return@launch
             signed.fold(
                 onFailure = { error ->
                     scan = SignatureScan()
@@ -462,11 +472,10 @@ internal fun SendRoute(
                         scanNotice = ownerWords(error, SIGNATURE_FAILED)
                     }
                 },
-                onSuccess = { paired ->
+                onSuccess = { (paired, stored) ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
                     // A new send at the nonce of a send Lumio stored takes that send's slot, so it is stored, and the sent page leads, under that send.
-                    val stored = withContext(Dispatchers.IO) { runCatching { store.attempts.attemptsOf(scanning.send.from) }.getOrDefault(emptyList()) }
                     val (send, sendKind) = inPendingSlot(stored, scanning.send, kind)
                     val machine = SubmitMachine(
                         signed = paired,

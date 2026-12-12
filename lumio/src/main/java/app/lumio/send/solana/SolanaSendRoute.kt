@@ -544,11 +544,14 @@ internal fun SolanaSendRoute(
         }
         scanBusy = true
         scanNotice = SCAN_READ
+        val owner = scan
         scope.launch {
             val signed = withContext(io) {
                 runCatching { SolanaSend.signed(current.plan, ur) to SolanaCancel.signedCancel(current.cancel, ur, System.currentTimeMillis()) }
             }
             scanBusy = false
+            // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
+            if (scan !== owner || step !== current) return@launch
             signed.fold(
                 onFailure = { error ->
                     scan = SignatureScan()

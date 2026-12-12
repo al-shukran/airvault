@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.printToString
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -56,11 +57,17 @@ import app.lumio.pair.PairedWallets
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -220,6 +227,49 @@ class SendRouteVaultTest {
     }
 
     /**
+     * #3763: Back on the scan page while Lensly's reply is still checked leaves that scan. The check that finishes afterwards changes nothing: the page
+     * stays on Show to Lensly and never moves on to the result of the scan that was left, here "This Signature Is for a Different Send".
+     */
+    @Test
+    fun backWhileTheReplyIsCheckedKeepsTheShowPage() {
+        DebugBtcFixture.take()
+        val check = Executors.newSingleThreadExecutor()
+        val release = CountDownLatch(1)
+        // The check of the reply waits behind this task until the test releases it, as a slow check does.
+        check.execute { release.await() }
+        try {
+            val wallet = openVaultWithEthereumWallet(attached = true)
+            compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), check.asCoroutineDispatcher()) } } }
+            typeAmount()
+            compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+            compose.onNodeWithText("Review").performClick()
+            compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+            compose.onNodeWithText("Show to Lensly").performClick()
+            compose.waitUntil(timeoutMillis = WAIT_MS) { shown(SCAN_NEXT) }
+            // A signature that answers another request: its check ends on the mismatch page, which shows only if the check's result is applied.
+            val reply = partsOf(EthSignatureEncoder.encode(ByteArray(16) { 7 }, ByteArray(65) { 1 })).joinToString(" ")
+            DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
+            compose.onNodeWithText(SCAN_NEXT).performClick()
+            compose.waitUntil(timeoutMillis = WAIT_MS) { shown(SIGNATURE_READ) }
+
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            Snapshot.sendApplyNotifications()
+            compose.waitUntil(timeoutMillis = WAIT_MS) { shown(SCAN_NEXT) }
+            release.countDown()
+            // The check has ended once a task queued after it runs; its result then reaches the page on the main thread.
+            check.submit {}.get(WAIT_MS, TimeUnit.MILLISECONDS)
+            compose.waitForIdle()
+
+            assertFalse(shown(MISMATCH), "The check of a scan left with Back moved the page on to its result.")
+            assertTrue(shown(SCAN_NEXT), "Back during the check did not keep the Show to Lensly page. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        } finally {
+            release.countDown()
+            check.shutdown()
+            DebugBtcFixture.take()
+        }
+    }
+
+    /**
      * #3576, #3583: on the real send route, a record of earlier sends that does not parse shows its warning with the tick, and Show to Lensly stays off
      * while the check runs and until the tick.
      */
@@ -273,7 +323,7 @@ class SendRouteVaultTest {
     }
 
     @Composable
-    private fun sendRouteOf(wallet: OpenWallet, navController: NavHostController) {
+    private fun sendRouteOf(wallet: OpenWallet, navController: NavHostController, replyCheck: CoroutineContext = Dispatchers.IO) {
         SendRoute(
             navController = navController,
             gate = wallet.gate,
@@ -284,6 +334,7 @@ class SendRouteVaultTest {
             initialContract = null,
             scanFirst = false,
             onLock = {},
+            replyCheck = replyCheck,
         )
     }
 
@@ -348,6 +399,9 @@ class SendRouteVaultTest {
         const val UNREADABLE =
             "Lumio could not read the record of your earlier sends, so it could not check whether this send replaces one that is still pending."
         const val START = "start"
+        const val SCAN_NEXT = "Next: Scan Lensly's Reply"
+        const val SIGNATURE_READ = "Signature read."
+        const val MISMATCH = "This Signature Is for a Different Send"
         const val SEND = "send"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
