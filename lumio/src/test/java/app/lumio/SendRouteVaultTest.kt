@@ -72,7 +72,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -80,7 +79,7 @@ import org.robolectric.annotation.Config
  * The EVM send route and the vault its gate holds (#3226): a send is prepared only while the gate holds this session's LumioVault, the store its
  * broadcast is recorded in. Lumio's own gate always attaches one (LumioApp.openVault), so the refusal is fail-closed defence for a gate without it.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(CborRobolectricRunner::class)
 @Config(application = LumioApp::class, qualifiers = "w411dp-h2000dp-port-420dpi")
 class SendRouteVaultTest {
     @get:Rule
@@ -163,6 +162,21 @@ class SendRouteVaultTest {
         compose.onNodeWithText(BOOK_TICK).performScrollTo().performClick()
         compose.waitForIdle()
         assertFalse(showEnabled(), "Show to Lensly is on while the Address Book warning is not ticked.")
+    }
+
+    /** #3695: on the real send route, a code that is not part of Lensly's reply shows the line and Start Scan Again, which starts the scan again. */
+    @Test
+    fun aCodeThatIsNotPartOfTheReplyShowsStartScanAgain() {
+        showSend(openVaultWithEthereumWallet(attached = true))
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Next: Scan Lensly's Reply") }
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", NotPartScan.REPLY))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        NotPartScan.assertStartScanAgain(compose)
     }
 
     /**

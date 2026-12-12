@@ -68,7 +68,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
@@ -78,7 +77,7 @@ import org.robolectric.annotation.Config
  * CANCEL attempt, and shows Your Cancel Is on Its Way. The words "Signature read" never show, and the way out is Go Back. A reply that signs anything
  * but the cancel is never sent.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(CborRobolectricRunner::class)
 @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
 class CancelRouteTest {
     @get:Rule
@@ -339,6 +338,17 @@ class CancelRouteTest {
         val attempts = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
         assertEquals(listOf(stored.raw.toHex()), attempts.first().refusedCancels)
+    }
+
+    /** #3695: on the real EVM cancel route, a code that is not part of Lensly's reply shows the line and Start Scan Again, which starts the scan again. */
+    @Test
+    fun aCodeThatIsNotPartOfTheReplyShowsStartScanAgain() {
+        val (cancel, first) = cancelOfStoredSend()
+        showFlow(cancel, first, AtomicInteger())
+        compose.onNodeWithText("Cancel This Send").performClick()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", NotPartScan.REPLY))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        NotPartScan.assertStartScanAgain(compose)
     }
 
     /**
