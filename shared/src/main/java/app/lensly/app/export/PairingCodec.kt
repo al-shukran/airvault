@@ -604,13 +604,15 @@ object PairingCodec {
         return shown
     }
 
-    /** The character types [withoutUnshownCharacters] removes: the ones [app.lensly.app.plainNameOf] removes that [hasNoHiddenCharacter] lets through. */
-    private val UNSHOWN_TYPES = setOf(
-        Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.PRIVATE_USE, Character.SURROGATE, Character.UNASSIGNED,
-    )
+    /**
+     * The character types [withoutUnshownCharacters] removes: the ones [app.lensly.app.plainNameOf] removes that [hasNoHiddenCharacter] lets through,
+     * but unassigned code points. Which code points are unassigned depends on the phone's Unicode version, so removing them would read one code two
+     * ways on two phones and refuse a name of a newer emoji alone. Such a code point adds no line.
+     */
+    private val UNSHOWN_TYPES = setOf(Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.PRIVATE_USE, Character.SURROGATE)
 
     /**
-     * [text] without line and paragraph separators and without private-use, surrogate and unassigned code points. A separator in a name would add a
+     * [text] without line and paragraph separators and without private-use and surrogate code points. A separator in a name would add a
      * line of the code's own words to every screen that shows the name, such as the Pair review's title (#3721). A released Lensly took these
      * characters in a name it was given, so a code that holds one is read without them, not refused.
      */

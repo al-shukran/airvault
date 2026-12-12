@@ -355,6 +355,20 @@ class PairingCodecTest {
         assertEquals("This is not a pairing code from Lensly.", refusalOf { roundTrip(RealisticPairing.payload().copy(name = ls + ls)) })
     }
 
+    /**
+     * A code point this phone's Unicode tables do not know yet, such as an emoji newer than its Android, is kept: a Lensly on a newer phone takes
+     * it in a name, and it cannot add a line, so a code reads the same on every phone and is not refused for a name of such a character alone.
+     */
+    @Test
+    fun aCodePointThisPhoneDoesNotKnowIsKeptAsItIs() {
+        val unknown = Char(0x0378).toString()
+        assertEquals(Character.UNASSIGNED.toInt(), Character.getType(0x0378))
+        val payload = withAccounts(RealisticPairing.payload()) { it.copy(name = "Acct$unknown") }.copy(name = unknown)
+        val decoded = roundTrip(payload)
+        assertEquals(unknown, decoded.name)
+        assertEquals(setOf("Acct$unknown"), decoded.accounts.map { it.name }.toSet())
+    }
+
     private fun roundTrip(payload: PairingPayload): PairingPayload = PairingCodec.decode(PairingCodec.encode(payload, null), null)
 
     /** The payload with every account replaced by [transform]. */

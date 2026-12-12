@@ -3,6 +3,10 @@ package app.lumio
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.isolated
+import app.lensly.core.registry.RegistryLoader
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
 import app.lensly.ui.components.groupAddress
 import app.lumio.approvals.ApprovalAccount
 import app.lumio.approvals.ApprovalCheck
@@ -15,14 +19,19 @@ import app.lumio.approvals.ApprovalsPages
 import app.lumio.approvals.SpenderNames
 import app.lumio.approvals.SpenderSource
 import app.lumio.evm.EvmChain
+import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedAccount
 import app.lumio.pair.PairedWallet
+import app.lumio.tokens.CustomTokenStore
 import app.lumio.tokens.Token
+import app.lumio.tokens.TokenCatalog
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.web3j.crypto.Keys
 
 /** The names the Token Approvals screen reads from the paired wallets (#2762 T5): plain text only, as on Send. */
@@ -186,7 +195,8 @@ class ApprovalsSetupTest {
         assertEquals(setOf(1L to copycat.contract), custom)
         val wallets = listOf(wallet(emptyList(), PairedAccount(0, own, "Savings", null, null)))
         val accounts = approvalAccountsOf(wallets)
-        val setup = ApprovalsSetup(emptyList(), emptyList(), accounts, tokens, emptyMap(), listed, emptyMap(), emptyMap(), custom = custom)
+        val network = ApprovalNetwork(1L, "Ethereum", 2, 1)
+        val setup = ApprovalsSetup(listOf(network), emptyList(), accounts, tokens, emptyMap(), listed, emptyMap(), emptyMap(), custom = custom)
         val chain = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
         fun copyOf(token: Token) =
             revokeCopyOf(setup, wallets, ApprovalKey(1L, token.contract, own.lowercase(), ApprovalsFixture.PERMIT2), chain, accounts.single(), token)
@@ -198,13 +208,34 @@ class ApprovalsSetupTest {
         assertEquals("${isolated("USDT")} · custom token, not verified", added.tokenValue)
         assertEquals(groupAddress(Keys.toChecksumAddress(copycat.contract)), added.contractValue)
 
-        val network = ApprovalNetwork(1L, "Ethereum", 2, 1)
         val rows = listOf(usdt, copycat).map { ApprovalRow(1L, it.contract, own.lowercase(), ApprovalsFixture.PERMIT2, ApprovalsFixture.UNLIMITED) }
-        val page = ApprovalsPages.pageOf(
-            listOf(network), accounts, mapOf(1L to ApprovalCheck.Done(rows)), { chainId, contract -> tokens[chainId to contract] }, setup::spenderName,
-            customToken = setup::isCustom,
-        ) as ApprovalsPage.Listed
+        val page = setup.pageOf(mapOf(1L to ApprovalCheck.Done(rows))) as ApprovalsPage.Listed
         val titles = page.wallets.flatMap { it.accounts }.flatMap { it.lines }.associate { it.token to it.title }
         assertEquals(mapOf(usdt.contract to "USDT", copycat.contract to added.tokenValue), titles)
+    }
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /**
+     * #3724: the setup the route reads from the vault holds the owner's added token that no list of Lumio's holds as custom, and an added copy of a
+     * bundled contract as the bundled token.
+     */
+    @Test
+    fun theSetupReadFromTheVaultHoldsOnlyAnAddedTokenNoListHoldsAsCustom() {
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { it.toByte() })
+        val registry = RegistryLoader.load { path ->
+            listOf("../shared/src/main/assets", "../shared/src/debug/assets").map { File(it, path) }.firstOrNull(File::isFile)?.readText()
+        }
+        val defaults = TokenCatalog.parse(File("src/main/assets/tokens/default-tokens.json").readText())
+        val bundled = defaults.first { it.chainId == 1L }
+        val copycat = bundled.copy(contract = "0x" + "ba".repeat(20))
+        CustomTokenStore.add(session, copycat)
+        CustomTokenStore.add(session, bundled.copy(symbol = "Mine"))
+
+        val setup = approvalsSetupOf(registry, defaults, listed, session, NetworkMode.MAINNET)
+        assertTrue(setup.isCustom(1L, copycat.contract.lowercase()))
+        assertFalse(setup.isCustom(1L, bundled.contract.lowercase()))
+        assertEquals(bundled.symbol, setup.tokens[1L to bundled.contract.lowercase()]?.symbol)
     }
 }

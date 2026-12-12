@@ -26,6 +26,7 @@ import app.lensly.ui.navigation.openHidden
 import app.lumio.approvals.ApprovalAccount
 import app.lumio.approvals.ApprovalCache
 import app.lumio.approvals.ApprovalCheck
+import app.lumio.approvals.ApprovalKey
 import app.lumio.approvals.ApprovalNetwork
 import app.lumio.approvals.ApprovalScan
 import app.lumio.approvals.ApprovalTarget
@@ -34,6 +35,7 @@ import app.lumio.approvals.ApprovalsPage
 import app.lumio.approvals.ApprovalsPages
 import app.lumio.approvals.checkedAtAfter
 import app.lumio.approvals.EvmApprovalReads
+import app.lumio.approvals.RevokeMark
 import app.lumio.approvals.UncheckedReason
 import app.lumio.approvals.mark
 import app.lumio.approvals.withoutRevoked
@@ -80,6 +82,13 @@ internal class ApprovalsSetup(
 ) {
     /** Whether the token of [contract] (lower case) on [chainId] is one only the owner added ([custom]). */
     fun isCustom(chainId: Long, contract: String): Boolean = (chainId to contract) in custom
+
+    /**
+     * The page for [checks] ([ApprovalsPages.pageOf]) with the tokens, spender names and marks this setup holds: a spender whose name looks like part
+     * of an address ([addressLike]) and a token only the owner added ([custom]). [revokes] and [checkedAt] are as there.
+     */
+    fun pageOf(checks: Map<Long, ApprovalCheck>, revokes: Map<ApprovalKey, RevokeMark> = emptyMap(), checkedAt: String? = null): ApprovalsPage =
+        ApprovalsPages.pageOf(networks, accounts, checks, { chainId, contract -> tokens[chainId to contract] }, ::spenderName, revokes, checkedAt, addressLike::contains, ::isCustom)
 
     /**
      * The name of [spender] (lower case) on [chainId]: the address book's or the wallets' own, which win as the user set them, else the bundled
@@ -216,16 +225,10 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
     LaunchedEffect(current) { start(current.targets) }
     val revokes by vault.revokes.states.collectAsState()
     TokenApprovalsScreen(
-        page = ApprovalsPages.pageOf(
-            networks = current.networks,
-            accounts = current.accounts,
+        page = current.pageOf(
             checks = withoutRevoked(checks, revokes, startedAt),
-            tokenOf = { chainId, contract -> current.tokens[chainId to contract] },
-            spenderName = current::spenderName,
             revokes = revokes.mapNotNull { (key, state) -> state.mark()?.let { key to it } }.toMap(),
             checkedAt = checkedAt,
-            addressLikeSpender = current.addressLike::contains,
-            customToken = current::isCustom,
         ),
         iconOf = { line -> current.icons[line.chainId to line.token] ?: AssetIconSpec.Letter(line.symbol.take(1).uppercase()) },
         networkIconOf = { chainId -> current.networkIcons[chainId] ?: AssetIconSpec.Letter("?") },

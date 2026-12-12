@@ -14,7 +14,9 @@ import app.lensly.ui.theme.LumenTheme
 import app.lumio.approvals.ApprovalKey
 import app.lumio.approvals.ApprovalsFixture
 import app.lumio.approvals.ApprovalsPage
+import app.lumio.approvals.ApprovalsPages
 import app.lumio.approvals.key
+import app.lumio.tokens.TokenCatalog
 import app.lumio.ui.home.AssetIconSpec
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -54,6 +56,18 @@ class TokenApprovalsScreenTest {
                 onOpen = { opened = it },
             )
         }
+    }
+
+    /** #3724: the row of a token only the owner added is marked as a custom token that is not verified, as a send's review marks it. */
+    @Test
+    fun theRowOfAnAddedTokenIsMarked() {
+        show(
+            ApprovalsPages.pageOf(
+                ApprovalsFixture.NETWORKS, ApprovalsFixture.ACCOUNTS, ApprovalsFixture.ONE, ApprovalsFixture::tokenOf, { _, spender -> ApprovalsFixture.NAMES[spender] },
+                customToken = { _, _ -> true },
+            ),
+        )
+        compose.onNodeWithText(TokenCatalog.customTokenValue("cbETH"), useUnmergedTree = true).assertExists()
     }
 
     @Test
