@@ -167,8 +167,11 @@ private fun dayOf(atMs: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(at
 /** The test tag of the chart's tappable area, so a test can find it. */
 internal const val HOME_CHART_TAG = "home-chart"
 
+/** The test tag of the bars, so a test can measure their height. */
+internal const val HOME_CHART_BARS_TAG = "home-chart-bars"
+
 /** The height of the bars. */
-private val CHART_HEIGHT = 120.dp
+private val CHART_HEIGHT = 116.dp
 
 /** The least height of the empty chart, which is the dashed line and its words between two hairlines. */
 private val EMPTY_CHART_HEIGHT = 96.dp
@@ -280,7 +283,7 @@ private fun ChartBody(
 private fun ChartBars(chart: ActivityChart, breakdown: ChartBreakdown) {
     val colors = MaterialTheme.colorScheme
     val segmentColours = chart.segments.mapIndexed { index, segment -> segmentColour(breakdown, index, segment.key) }
-    Canvas(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT)) {
+    Canvas(modifier = Modifier.fillMaxWidth().height(CHART_HEIGHT).testTag(HOME_CHART_BARS_TAG)) {
         val peak = chart.days.maxOf { day -> day.counts.sum() }.coerceAtLeast(1)
         val slot = size.width / chart.days.size
         val barWidth = slot * BAR_FILL

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -30,6 +31,7 @@ import app.lensly.app.sign.ReviewRecord
 import app.lensly.ui.navigation.HiddenRoute
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.LumenTheme
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -321,6 +323,19 @@ class WalletHomeScreenTest {
         compose.onNodeWithTag(HOME_CHART_TAG).performClick()
 
         assertTrue(opened)
+    }
+
+    @Test
+    fun theChartBarsAre116dpHigh() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                Home(wallets = wallets(2), recent = listOf(activity(0)))
+            }
+        }
+        settle()
+
+        compose.onNodeWithTag(HOME_CHART_BARS_TAG, useUnmergedTree = true).assertHeightIsEqualTo(116.dp)
     }
 
     @Test
