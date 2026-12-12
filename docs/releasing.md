@@ -53,12 +53,13 @@ never print them, and each sign job gets the two secrets of its own app only.
 
 `scripts/ci/check-workflow-guards.sh` fails a pull request when a sign job does not need `build`, `rebuild` and `verify_rebuild`, when
 a job that reads one of these secrets lacks `environment: release`,
-has more than `contents: read`, names Gradle, reads the secrets of both apps, or has any step other than these six, in this order:
-a checkout pinned by SHA, the refusal of a tag that is not on master, `actions/download-artifact` of the unsigned APK,
+has more than `contents: read`, names Gradle, reads the secrets of both apps, or has any step other than these seven, in this order:
+a checkout pinned by SHA, the refusal of a tag that is not on master, the check of the signing script against the `release`
+environment variable `SIGN_SCRIPT_SHA256`, `actions/download-artifact` of the unsigned APK,
 `bash scripts/ci/sign-release.sh`, the keystore cleanup and `actions/upload-artifact` of the signed APK. Changing a sign job
 means changing the allowlist in the guard (`SIGN_STEPS`) in the same pull request. Changing `scripts/ci/sign-release.sh`
-needs the same scrutiny, because it runs with the signing secrets, and the guard pins its SHA-256 (`SIGN_SCRIPT_SHA256`), so the
-same pull request updates that constant.
+needs the same scrutiny, because it runs with the signing secrets: it takes two pull requests and an update of the `release`
+environment variable `SIGN_SCRIPT_SHA256` by a maintainer, as `scripts/ci/README.md` describes (#3651).
 
 The guard holds `rebuild`, and `build` without its upload, to an allow-list, so no cache, artifact or output of another job or run
 reaches the rebuild. `rebuild` has only the job keys `name`, `runs-on`, `timeout-minutes`, `permissions`, `outputs` and

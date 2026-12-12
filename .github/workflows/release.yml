@@ -284,6 +284,18 @@ jobs:
             exit 1
           fi
 
+      # The signing script must hash to the release environment variable SIGN_SCRIPT_SHA256, which no pull request can change (#3651).
+      - name: Check the signing script against the release pin
+        env:
+          SIGN_SCRIPT_SHA256: ${{ vars.SIGN_SCRIPT_SHA256 }}
+        run: |
+          set -euo pipefail
+          actual=$(sha256sum scripts/ci/sign-release.sh | cut -d ' ' -f 1)
+          if [ -z "${SIGN_SCRIPT_SHA256:-}" ] || [ "$actual" != "$SIGN_SCRIPT_SHA256" ]; then
+            echo "::error::scripts/ci/sign-release.sh has SHA-256 $actual, not the SIGN_SCRIPT_SHA256 variable of the release environment (empty or another hash). A script change is signed only after a maintainer sets that variable."
+            exit 1
+          fi
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-apk
@@ -331,6 +343,18 @@ jobs:
           git fetch --no-tags origin '+refs/heads/master:refs/remotes/origin/master'
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
             echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not an ancestor of master. Only master commits are released."
+            exit 1
+          fi
+
+      # The signing script must hash to the release environment variable SIGN_SCRIPT_SHA256, which no pull request can change (#3651).
+      - name: Check the signing script against the release pin
+        env:
+          SIGN_SCRIPT_SHA256: ${{ vars.SIGN_SCRIPT_SHA256 }}
+        run: |
+          set -euo pipefail
+          actual=$(sha256sum scripts/ci/sign-release.sh | cut -d ' ' -f 1)
+          if [ -z "${SIGN_SCRIPT_SHA256:-}" ] || [ "$actual" != "$SIGN_SCRIPT_SHA256" ]; then
+            echo "::error::scripts/ci/sign-release.sh has SHA-256 $actual, not the SIGN_SCRIPT_SHA256 variable of the release environment (empty or another hash). A script change is signed only after a maintainer sets that variable."
             exit 1
           fi
 

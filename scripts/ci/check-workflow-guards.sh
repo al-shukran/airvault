@@ -9,7 +9,7 @@
 # than GITHUB_TOKEN, in the same job, so an off-master tag is never signed (#624, #1408). Every job that reads a signing secret
 # also has environment: release (whose tag rules keep a branch workflow from reading the secrets), contents: read as its only
 # permission, no Gradle, the secrets of one app only (#1493, GitHub advisory on repository-level signing secrets) and no step
-# other than the six of SIGN_STEPS (#1531, #1532). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
+# other than the seven of SIGN_STEPS (#1531, #1532, #3651). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
 # verify_rebuild; rebuild repeats build's steps on its own runner, and both hold only what the allow-list in check_rebuild names (no
 # cache, artifact, container, token or other run's output); verify_rebuild fails unless both reported the same unsigned SHA-256 (#1944). CMakeLists.txt keeps the prefix-map and build-id flags the rebuild match needs (check (d)).
 #
@@ -25,8 +25,8 @@
 # has its own concurrency group (its run id), so master runs never queue behind each other (check (c)).
 #
 # scripts/ci/sign-release.sh, the one script a sign job runs with the keystore and its password, must hash to SIGN_SCRIPT_SHA256 (#1581).
-# Changing the script means changing that constant in the same pull request: run `shasum -a 256 scripts/ci/sign-release.sh`
-# (or `sha256sum`) and paste the hash into SIGN_SCRIPT_SHA256 below, so a reviewer sees both edits together.
+# Each sign job also refuses to run it unless it hashes to the variable SIGN_SCRIPT_SHA256 of the release environment, which a pull
+# request cannot change (#3651). How a deliberate script change lands: scripts/ci/README.md.
 #
 # comment-run.yml: /run-perf runs on the reference device only for a merged pull request (#3647). Every setup-gradle step is
 # cache-disabled or cache-read-only (#3650). The signing script must hash to the pin on the base branch as well, and CODEOWNERS names
@@ -165,9 +165,10 @@ release.yml secrets.LUMIO_KEYSTORE_PASS
 #    gr""adlew counts and an unrelated word does not), and secrets of one app only (LENSLY_ or LUMIO_), so a poisoned build step never
 #    shares a runner with a key, and a Lensly release never exposes the Lumio key.
 #  - Such a job has exactly the steps of SIGN_STEPS, in that order, and each has exactly the keys and values the script expects. The
-#    only run steps are the refusal, `bash scripts/ci/sign-release.sh` and the keystore cleanup, so no extra step can send the
-#    decoded keystore (in $RUNNER_TEMP) anywhere, and the two artifact steps move only the unsigned and the signed APK. The bytes of
-#    sign-release.sh are pinned by SIGN_SCRIPT_SHA256, so a command added to the script cannot send it either.
+#    only run steps are the refusal, the signing-script pin, `bash scripts/ci/sign-release.sh` and the keystore cleanup, so no extra
+#    step can send the decoded keystore (in $RUNNER_TEMP) anywhere, and the two artifact steps move only the unsigned and the signed APK.
+#    The bytes of sign-release.sh are pinned by SIGN_SCRIPT_SHA256 here and, at run time, by the pin step (#3651), so a command added
+#    to the script cannot send it either.
 #  - Every step after the refusal has only the keys name, id, run, env, uses and with, so no if (in any letter case), continue-on-error
 #    or timeout-minutes can make a step run, or keep running, after the refusal failed. The one exception is the keystore cleanup
 #    step: name "Delete the decoded keystore", only name, if and run, with if exactly "always()", which reads no secret.
@@ -210,7 +211,19 @@ STEP_KEYS = {"name", "id", "run", "env", "uses", "with"}
 CLEANUP = "Delete the decoded keystore"
 CLEANUP_RUN = 'rm -f "$RUNNER_TEMP/release.keystore"'
 # The steps of a job that reads a signing secret, in order. release.yml's sign jobs are exactly this list (#1531).
-SIGN_STEPS = ["checkout", "refusal", "download", "sign", "cleanup", "upload"]
+SIGN_STEPS = ["checkout", "refusal", "pin", "download", "sign", "cleanup", "upload"]
+# The pin step (#3651): before the download, it refuses a signing script whose SHA-256 is not the variable SIGN_SCRIPT_SHA256 of the
+# release environment, which no pull request can change; an empty or missing variable fails too. Its env is exactly PIN_ENV and its run
+# is exactly PIN_RUN, line for line (blank lines and indentation aside), so removing or weakening it fails this guard.
+PIN_ENV = {"SIGN_SCRIPT_SHA256": "${{ vars.SIGN_SCRIPT_SHA256 }}"}
+PIN_RUN = [
+    "set -euo pipefail",
+    "actual=$(sha256sum scripts/ci/sign-release.sh | cut -d ' ' -f 1)",
+    'if [ -z "${SIGN_SCRIPT_SHA256:-}" ] || [ "$actual" != "$SIGN_SCRIPT_SHA256" ]; then',
+    'echo "::error::scripts/ci/sign-release.sh has SHA-256 $actual, not the SIGN_SCRIPT_SHA256 variable of the release environment (empty or another hash). A script change is signed only after a maintainer sets that variable."',
+    "exit 1",
+    "fi",
+]
 SIGN_RUN = "bash scripts/ci/sign-release.sh"
 # The SHA-256 of scripts/ci/sign-release.sh (#1581). The script runs with the keystore and its password, so its bytes are as much part
 # of the trust boundary as the workflow. After a deliberate edit of the script, replace this with `shasum -a 256 scripts/ci/sign-release.sh`.
@@ -374,6 +387,8 @@ def step_kind(step):
             return "download"
         if UPLOAD.fullmatch(uses) and step["with"] == UPLOAD_WITH:
             return "upload"
+    if keys - {"name"} == {"env", "run"} and step["env"] == PIN_ENV and [line.strip(" \t") for line in str(step["run"]).split("\n") if line.strip(" \t")] == PIN_RUN:
+        return "pin"
     if keys - {"name"} == {"env", "run"} and step["run"] == SIGN_RUN and isinstance(step["env"], dict) and set(step["env"]) == SIGN_ENV:
         return "sign"
     if keys == {"name", "if", "run"} and step["name"] == CLEANUP and step["if"] == "always()" and step["run"] == CLEANUP_RUN:
@@ -410,7 +425,7 @@ def check_release(doc):
                 errors.append("release.yml job %s reads a signing secret but its permissions are not exactly contents: read (no id-token, attestations or write)" % name)
             kinds = [step_kind(step) for step in steps]
             if kinds != SIGN_STEPS:
-                errors.append("release.yml job %s reads a signing secret, so its steps must be exactly %s (a SHA-pinned checkout, the refusal, download-artifact of the unsigned APK, `%s`, the keystore cleanup, upload-artifact of the signed APK), but they are %s" % (name, SIGN_STEPS, SIGN_RUN, kinds))
+                errors.append("release.yml job %s reads a signing secret, so its steps must be exactly %s (a SHA-pinned checkout, the refusal, the signing-script pin against the release variable SIGN_SCRIPT_SHA256, download-artifact of the unsigned APK, `%s`, the keystore cleanup, upload-artifact of the signed APK), but they are %s" % (name, SIGN_STEPS, SIGN_RUN, kinds))
             if any(runs_gradle(text) for text in strings(job)):
                 errors.append("release.yml job %s reads a signing secret and runs Gradle (build dependencies would share a runner with the key)" % name)
             if len(apps) > 1:
