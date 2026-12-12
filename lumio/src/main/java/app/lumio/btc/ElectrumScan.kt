@@ -92,7 +92,9 @@ internal suspend fun electrumChain(
     var unused = 0
     var size = firstWindowOf(usedBelow, BtcAccount.GAP_LIMIT)
     while (unused < BtcAccount.GAP_LIMIT) {
-        val window = List(size) { addressAt(index + it) }
+        if (index > BtcUsed.MAX_INDEX) throw pastLimit()
+        // A window ends at the limit, so the walk never asks past BtcUsed.MAX_INDEX.
+        val window = List(minOf(size, BtcUsed.MAX_INDEX + 1 - index)) { addressAt(index + it) }
         for ((offset, reading) in read(window).withIndex()) {
             memo[window[offset]] = MemoStats(reading, nowMs)
             if (reading.used) {
@@ -102,7 +104,7 @@ internal suspend fun electrumChain(
                 break
             }
         }
-        index += size
+        index += window.size
         size = BtcAccount.GAP_LIMIT
     }
     return ChainScan(found)

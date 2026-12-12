@@ -134,9 +134,11 @@ internal suspend fun scanChain(
     try {
         while (unused < BtcAccount.GAP_LIMIT) {
             coroutineContext.ensureActive()
-            // Every address before this one has been walked and the gap is still open, so the next window is asked for at once.
+            // A walk that reaches the limit without a gap fails here: it never asks past BtcUsed.MAX_INDEX (see [pastLimit]).
+            if (index > BtcUsed.MAX_INDEX) throw pastLimit()
+            // Every address before this one has been walked and the gap is still open, so the next window is asked for at once. A window ends at the limit.
             if (index == reads.size) {
-                repeat(size) { reads += read(reads.size) }
+                repeat(minOf(size, BtcUsed.MAX_INDEX + 1 - reads.size)) { reads += read(reads.size) }
                 size = window
             }
             val reading = reads[index].await()
@@ -301,6 +303,12 @@ suspend fun scanAccount(
     }
     return snapshot()
 }
+
+/**
+ * The failure of a walk or a change search that reaches [BtcUsed.MAX_INDEX] without a gap of [BtcAccount.GAP_LIMIT] unused addresses. A server
+ * that answers used for every address ends the walk here, and the scan or the send fails, so no partial total is shown as the whole balance.
+ */
+internal fun pastLimit(): BtcReadException = BtcReadException(BtcReadStep.ADDRESS_HISTORY, ProviderError.Unreadable("no unused address was found within the limit"))
 
 /**
  * What [tx] does to an account that owns the addresses in [owned]: the value of the outputs paid to those addresses, minus the value of
