@@ -2,6 +2,8 @@
 
 AirVault is the project name. Lensly is the offline vault and signer in `app/`. Lumio is the online companion in `lumio/`. Do not use the repository folder name as the project name.
 
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md) code of conduct.
+
 ## Contributor License Agreement
 
 Sign the [Contributor License Agreement](CLA.md) on your first pull request. Comment exactly this sentence on the pull request:
