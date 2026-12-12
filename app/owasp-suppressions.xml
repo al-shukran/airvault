@@ -12,4 +12,58 @@
     <packageUrl regex="true">^pkg:maven/io\.github\.zxing\-cpp/android@3\.1\.1$</packageUrl>
     <cve>CVE-2012-2055</cve>
   </suppress>
+  <!--
+    The androidx.sqlite 2.6.2 artifacts (sqlite, sqlite-android, sqlite-framework, sqlite-framework-android) are Kotlin and
+    Java wrappers over the Android platform SQLite (android.database.sqlite), not the SQLite C library. Their AARs contain no
+    native libraries (no jni/ or .so entries) and classes.jar declares no native methods. The Android (aar) variants of their
+    Gradle module metadata depend only on annotation, kotlin-stdlib and sibling androidx.sqlite artifacts; sqlite-bundled,
+    which ships SQLite C code, is not resolved by the Android build (absent from gradle/verification-metadata.xml). OWASP
+    matched the CVEs to the CPE cpe:2.3:a:sqlite:sqlite:2.6.2 by version string only. This suppression covers the 39 CVEs
+    reported for these artifacts at version 2.6.2, scoped by packageUrl and CPE, so a later androidx.sqlite release, or a
+    release that bundles SQLite, is scanned again.
+  -->
+  <suppress>
+    <notes>CPE false positive: androidx.sqlite 2.6.2 is a wrapper over the Android platform SQLite and bundles no SQLite C library. The CVEs are for the SQLite C library, matched by the version string 2.6.2.</notes>
+    <packageUrl regex="true">^pkg:maven/androidx\.sqlite/(sqlite|sqlite\-android|sqlite\-framework|sqlite\-framework\-android)@2\.6\.2$</packageUrl>
+    <cpe regex="true">^cpe:2\.3:a:sqlite:sqlite:2\.6\.2:.*$</cpe>
+    <cve>CVE-2015-3414</cve>
+    <cve>CVE-2015-3415</cve>
+    <cve>CVE-2015-3416</cve>
+    <cve>CVE-2015-3717</cve>
+    <cve>CVE-2015-5895</cve>
+    <cve>CVE-2015-6607</cve>
+    <cve>CVE-2016-6153</cve>
+    <cve>CVE-2017-10989</cve>
+    <cve>CVE-2018-20346</cve>
+    <cve>CVE-2018-20505</cve>
+    <cve>CVE-2018-20506</cve>
+    <cve>CVE-2018-8740</cve>
+    <cve>CVE-2019-19645</cve>
+    <cve>CVE-2019-19646</cve>
+    <cve>CVE-2020-11655</cve>
+    <cve>CVE-2020-11656</cve>
+    <cve>CVE-2020-13434</cve>
+    <cve>CVE-2020-13435</cve>
+    <cve>CVE-2020-13630</cve>
+    <cve>CVE-2020-13631</cve>
+    <cve>CVE-2020-13632</cve>
+    <cve>CVE-2020-15358</cve>
+    <cve>CVE-2022-35737</cve>
+    <cve>CVE-2023-7104</cve>
+    <cve>CVE-2025-6965</cve>
+    <cve>CVE-2025-70873</cve>
+    <cve>CVE-2026-11822</cve>
+    <cve>CVE-2026-11824</cve>
+    <cve>CVE-2026-119371</cve>
+    <cve>CVE-2026-119372</cve>
+    <cve>CVE-2026-119373</cve>
+    <cve>CVE-2026-119374</cve>
+    <cve>CVE-2026-119375</cve>
+    <cve>CVE-2026-119376</cve>
+    <cve>CVE-2026-119377</cve>
+    <cve>CVE-2026-119378</cve>
+    <cve>CVE-2026-119379</cve>
+    <cve>CVE-2026-119586</cve>
+    <cve>CVE-2026-119591</cve>
+  </suppress>
 </suppressions>
