@@ -87,6 +87,25 @@ class FailureStoreListingFailureTest {
         assertEquals(setOf(1L, 2L), keys.failureMacKeySeqs().toSet())
 
         assertTamperLock(store(dir).load(clock))
+        // The lock is saved under its own number, and the keys of both older pairs go.
+        assertEquals(listOf(3L), keys.failureMacKeySeqs())
+    }
+
+    @Test
+    fun aLoadThatCanListTheKeysAgainLetsTheNextSaveThrough() {
+        val dir = File(tmp.root, "vault")
+        store(dir).initialize(clock)
+        FailureStore.forget(dir)
+
+        flaky.failListing = true
+        val unchecked = store(dir).load(clock)
+        assertFailsWith<VaultException> { store(dir).recordFailure(unchecked, clock) }
+
+        // The refusal lasts only until a load can list the keys: the try after it is counted and saved.
+        flaky.failListing = false
+        val counted = store(dir).recordFailure(store(dir).load(clock), clock)
+        assertEquals(1, counted.failures)
+        assertEquals(listOf(counted.seq), keys.failureMacKeySeqs())
     }
 
     @Test
