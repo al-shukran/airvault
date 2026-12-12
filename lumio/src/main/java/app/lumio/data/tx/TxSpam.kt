@@ -7,13 +7,14 @@ import java.math.BigInteger
 enum class SpamReason { ZERO_VALUE, DUST, LOOKALIKE, NAME }
 
 /**
- * The spam heuristic. It judges only the ERC-20 transfers of mainnet tokens that the registry does not list ([isKnownToken]) and the owner did not add
- * ([isCustomToken]). A native coin, a listed token, a token the owner added and any testnet transfer are never flagged. A transfer of an unlisted token is
- * flagged when it:
+ * The spam heuristic. It judges the mainnet transfers of tokens and coins; a testnet transfer is never flagged. Every transfer the account receives,
+ * of any token or coin, listed, added by the owner or not, is flagged when it comes from an address that looks like one the account has dealt with: the
+ * same first four and last four hex digits as a known address, but a different address ([SpamReason.LOOKALIKE], #3655). This is the address-poisoning
+ * pattern: it sends from a lookalike, often a listed token such as USDC, and waits for the holder to copy the address from the history.
+ *
+ * The other patterns judge only the transfers of tokens that the registry does not list ([isKnownToken]) and the owner did not add ([isCustomToken]); a
+ * native coin, a listed token and a token the owner added are never flagged by them. A transfer of such an unlisted token is flagged when it:
  * - moves no value ([SpamReason.ZERO_VALUE]), or less than one millionth of a whole token ([SpamReason.DUST]);
- * - is received from an address that looks like one the account has dealt with: the same first four and last four hex digits as a known address, but a
- *   different address ([SpamReason.LOOKALIKE]). This is the address-poisoning pattern: it sends from a lookalike and waits for the holder to copy the
- *   address from the history;
  * - has a name or a symbol with a link or a call to action, "claim" or "visit" ([SpamReason.NAME]).
  *
  * An Algorand row with a fee is one the account sent and signed (an opt-in is a transfer of 0 to itself), so it is the account's own and never flagged;
@@ -27,21 +28,32 @@ class TxSpam(
 ) {
     /** The reasons that flag [tx]. The set is empty when the transaction is not spam. */
     fun reasons(tx: LumioTx, knownCounterparties: Set<String>): Set<SpamReason> {
-        val contract = tx.asset.contract ?: return emptySet()
-        if (tx.network.testnet || isKnownToken(tx.network, contract) || isCustomToken(tx.network, contract)) return emptySet()
+        if (tx.network.testnet) return emptySet()
         // Only the sender pays an Algorand fee, and only its signature moves its coin: a row with a fee is the account's own. The indexer lists only
         // confirmed transactions, so a pending or Not Sent row is Lumio's own send, which has no fee yet or paid none.
         if (tx.network.isAlgo && (tx.fee != null || tx.status != TxStatus.CONFIRMED)) return emptySet()
+        val contract = tx.asset.contract
+        val unlisted = contract != null && !isKnownToken(tx.network, contract) && !isCustomToken(tx.network, contract)
         return buildSet {
-            if (tx.amount.signum() == 0) {
+            if (unlisted && tx.amount.signum() == 0) {
                 add(SpamReason.ZERO_VALUE)
-            } else if (isDust(tx.amount, tx.asset.decimals)) {
+            } else if (unlisted && isDust(tx.amount, tx.asset.decimals)) {
                 add(SpamReason.DUST)
             }
             val sender = tx.counterparty
             if (tx.direction == TxDirection.IN && sender != null && isLookalike(sender, knownCounterparties)) add(SpamReason.LOOKALIKE)
-            if (NAME.containsMatchIn(tx.asset.name) || NAME.containsMatchIn(tx.asset.symbol)) add(SpamReason.NAME)
+            if (unlisted && (NAME.containsMatchIn(tx.asset.name) || NAME.containsMatchIn(tx.asset.symbol))) add(SpamReason.NAME)
         }
+    }
+
+    /**
+     * True when [tx] moved an EVM token that the registry does not list ([isKnownToken]) and the owner did not add ([isCustomToken]): its activity row and
+     * its page say UNVERIFIED, as anyone can deploy a token with any name and symbol (#3659). Testnets are included, unlike [reasons]. A native coin, a
+     * Bitcoin row and an Algorand asset are never marked: an Algorand asset arrives only after its owner opts in to it, which is adding it.
+     */
+    fun isUnverified(tx: LumioTx): Boolean {
+        val contract = tx.asset.contract ?: return false
+        return tx.network.isEvm && !isKnownToken(tx.network, contract) && !isCustomToken(tx.network, contract)
     }
 
     /** True when [reasons] is not empty. */

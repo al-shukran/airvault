@@ -59,15 +59,33 @@ class TxSpamTest {
     }
 
     @Test
-    fun aListedTokenIsNeverSpam() {
+    fun aListedTokenIsNotFlaggedForItsValueOrItsName() {
         assertTrue(spam.reasons(token(amount = BigInteger.ZERO, contract = listedToken), emptySet()).isEmpty())
+        assertTrue(spam.reasons(token(amount = BigInteger.ONE, decimals = 18, contract = listedToken, name = "Visit claim.io"), setOf(friend)).isEmpty())
+    }
+
+    /** #3655: address poisoning often sends a listed token such as USDC, so the lookalike test runs for a listed token too. */
+    @Test
+    fun aLookalikeSenderOfAListedTokenIsFlagged() {
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(token(from = lookalike, amount = BigInteger.ZERO, contract = listedToken), setOf(friend)))
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(token(from = lookalike, contract = listedToken), setOf(friend)))
+        assertTrue(spam.reasons(token(from = friend, contract = listedToken), setOf(friend)).isEmpty())
+        assertTrue(spam.reasons(token(from = lookalike, contract = listedToken, direction = TxDirection.OUT), setOf(friend)).isEmpty())
     }
 
     @Test
-    fun aNativeCoinIsNeverSpam() {
+    fun aNativeCoinIsNotFlaggedForItsValue() {
         val native = token(amount = BigInteger.ZERO).copy(asset = TxAsset(null, "ETH", "Ether", 18))
 
         assertTrue(spam.reasons(native, setOf(friend)).isEmpty())
+    }
+
+    /** #3655, the same pattern without a token: a coin received from a lookalike of a past counterparty is flagged. */
+    @Test
+    fun aLookalikeSenderOfANativeCoinIsFlagged() {
+        val native = token(from = lookalike, amount = BigInteger.ZERO).copy(asset = TxAsset(null, "ETH", "Ether", 18))
+
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(native, setOf(friend)))
     }
 
     @Test
@@ -77,11 +95,11 @@ class TxSpamTest {
     }
 
     @Test
-    fun aTokenTheOwnerAddedIsNeverSpam() {
+    fun aTokenTheOwnerAddedIsNotFlaggedForItsValueButItsLookalikeSenderIs() {
         val owned = TxSpam(isKnownToken = { _, _ -> false }, isCustomToken = { _, contract -> contract == usdc })
 
         assertTrue(owned.reasons(token(amount = BigInteger.ZERO), emptySet()).isEmpty())
-        assertTrue(owned.reasons(token(from = lookalike), setOf(friend)).isEmpty())
+        assertEquals(setOf(SpamReason.LOOKALIKE), owned.reasons(token(from = lookalike), setOf(friend)))
     }
 
     @Test

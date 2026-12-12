@@ -229,6 +229,7 @@ internal object PortfolioReads {
             val rows = shown.take(PAGE)
             val ids = rows.map { assetIdOf(it) }.distinct()
             val prices = if (live) app.prices.assetPrices(ids) else app.prices.lastPrices(ids)
+            val spam = app.txSpam(session)
             val items = rows.map { tx ->
                 val price = prices[assetIdOf(tx)]
                 TxFeedItem(
@@ -236,6 +237,7 @@ internal object PortfolioReads {
                     usd = price?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
                     chain = chainLabel(tx.network, chainNames),
                     attempts = attemptCounts[tx.hash] ?: 1,
+                    unverified = spam.isUnverified(tx),
                 )
             }
             ActivityPage(items, matches.size - shown.size, names, addressLike)

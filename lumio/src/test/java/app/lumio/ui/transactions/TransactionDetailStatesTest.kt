@@ -46,6 +46,8 @@ class TransactionDetailStatesTest {
         blockNumber: Long? = null,
         usd: Double? = null,
         attempt: PendingAttempt? = null,
+        asset: TxAsset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18),
+        unverified: Boolean = false,
     ): TxDetail = TxDetail(
         tx = LumioTx(
             id = "tx-1",
@@ -53,7 +55,7 @@ class TransactionDetailStatesTest {
             account = account,
             hash = "01".repeat(32),
             timestampMs = 1_700_000_000_000L,
-            asset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18),
+            asset = asset,
             amount = BigInteger.TEN.pow(17),
             direction = direction,
             fee = null,
@@ -71,6 +73,7 @@ class TransactionDetailStatesTest {
         explorerUrl = explorerUrl,
         flags = emptyList(),
         attempt = attempt,
+        unverified = unverified,
     )
 
     private fun show(detail: TxDetail, onAddress: (String) -> Unit = {}, onExplorer: () -> Unit = {}) {
@@ -97,6 +100,26 @@ class TransactionDetailStatesTest {
 
         // The title is both the page's top bar and the status hero, so it is on the screen twice.
         assertTrue(compose.onAllNodesWithText("Sent", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** #3659: the page of an unverified token says UNVERIFIED in its status and shows the token's whole contract address, not its short form. */
+    @Test
+    fun anUnverifiedTokenShowsTheTagAndItsFullContractAddress() {
+        val contract = "0x" + "ab".repeat(20)
+        show(detail(asset = TxAsset(contract = contract, symbol = "FREE", name = "Free claim token", decimals = 18), unverified = true))
+
+        compose.onNodeWithText("UNVERIFIED").assertIsDisplayed()
+        compose.onNodeWithText(groupAddress(Keys.toChecksumAddress(contract))).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aListedTokenShowsNoTagAndNoContractAddress() {
+        val contract = "0x" + "ab".repeat(20)
+        show(detail(asset = TxAsset(contract = contract, symbol = "USDC", name = "USD Coin", decimals = 6)))
+
+        compose.onNodeWithText("USD Coin").performScrollTo().assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("UNVERIFIED").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText(groupAddress(Keys.toChecksumAddress(contract))).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

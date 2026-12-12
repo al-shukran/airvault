@@ -41,7 +41,7 @@ class EvmTxMappingTest {
         createdContract = createdContract,
     )
 
-    private fun token(from: String, to: String?, amount: Long = 1_500_000L, ordinal: Int = 0) = ExplorerTx.Token(
+    private fun token(from: String, to: String?, amount: Long = 1_500_000L, ordinal: Int = 0, name: String = "USD Coin", symbol: String = "USDC") = ExplorerTx.Token(
         hash = hash,
         timestampSec = 1_693_526_411L,
         from = from,
@@ -49,8 +49,8 @@ class EvmTxMappingTest {
         confirmations = 900L,
         blockNumber = block,
         contract = usdc,
-        name = "USD Coin",
-        symbol = "USDC",
+        name = name,
+        symbol = symbol,
         decimals = 6,
         amount = BigInteger.valueOf(amount),
         ordinal = ordinal,
@@ -74,6 +74,16 @@ class EvmTxMappingTest {
     fun aShownRowTakesTheEndpointsDepthAsItsConfirmations() {
         val rows = listOf(normal(from = other, to = me), token(from = other, to = me))
         assertEquals(listOf(12L, 12L), rows.toLumioTxs(me, ETH, native, observedMs) { Inclusion(12L, failed = false) }.map { it.confirmations })
+    }
+
+    /** A token's contract chose its symbol and name: a direction mark or an invisible character in them is removed before a row shows them. */
+    @Test
+    fun aTokensSymbolAndNameAreReadAsPlainText() {
+        val tx = map(token(from = other, to = me, name = "USD\u202E Coin\u200B", symbol = "\u2067USDC\u2069")).single()
+
+        assertEquals("USDC", tx.asset.symbol)
+        assertEquals("USD Coin", tx.asset.name)
+        assertEquals("USDC", map(token(from = other, to = me, name = "\u202E", symbol = "USDC")).single().asset.name)
     }
 
     @Test

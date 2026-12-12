@@ -238,6 +238,15 @@ class LumioApp : Application(), VaultApplication {
             defaultTokens.any { it.chainId == chainId && it.contract.equals(contract, ignoreCase = true) }
     }
 
+    /** The spam heuristic and the unverified-token test of [session]: the registry's tokens and the owner's own tokens are the known ones. */
+    fun txSpam(session: VaultSession): TxSpam {
+        val owned = CustomTokenStore.read(session)
+        return TxSpam(
+            isKnownToken = { network, contract -> isKnownToken(network, contract) },
+            isCustomToken = { network, contract -> CustomTokenStore.holds(owned, network, contract) },
+        )
+    }
+
     /**
      * The transaction history of [vault]: the scheduler's provider reads, written to the vault's store. Its EVM reads follow the owner's [PreferRpcStore]
      * choice, and its native coins are the chains that the vault lists, the registry's and the owner's own.
@@ -245,14 +254,10 @@ class LumioApp : Application(), VaultApplication {
     fun txHistory(vault: LumioVault): TxHistory {
         val session = vault.session
         val chains = EvmCatalog.chains(registry, EvmSettingsStore.read(session))
-        val owned = CustomTokenStore.read(session)
         return TxHistory(
             scheduler = scheduler,
             store = vault.txs,
-            spam = TxSpam(
-                isKnownToken = { network, contract -> isKnownToken(network, contract) },
-                isCustomToken = { network, contract -> CustomTokenStore.holds(owned, network, contract) },
-            ),
+            spam = txSpam(session),
             nativeAsset = { net ->
                 chains.firstOrNull { net.isEvm && it.chainId.toString() == net.name }
                     ?.let { TxAsset(contract = null, symbol = it.symbol, name = it.name, decimals = it.decimals) }

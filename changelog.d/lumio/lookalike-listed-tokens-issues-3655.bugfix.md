@@ -1,0 +1,1 @@
+The spam check flags a received transfer from an address that looks like one the account has dealt with for every token and coin, listed or added ones included, not only unlisted tokens. A token's symbol and name from the explorer are shown as plain text.

@@ -1,6 +1,7 @@
 package app.lumio.ui.transactions
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -53,14 +54,16 @@ class ActivityRowItemTest {
     private val account = "0x" + "a1".repeat(20)
     private val friend = "0x" + "5c".repeat(20)
 
-    private fun item(status: TxStatus): TxFeedItem = TxFeedItem(
+    private val unlistedToken = TxAsset(contract = "0x" + "ee".repeat(20), symbol = "FREE", name = "Free Token", decimals = 18)
+
+    private fun item(status: TxStatus, asset: TxAsset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18), unverified: Boolean = false): TxFeedItem = TxFeedItem(
         tx = LumioTx(
             id = "tx-$status",
             network = NetworkId(Networks.evm(1), testnet = false),
             account = account,
             hash = "02".repeat(32),
             timestampMs = 1_700_000_000_000L,
-            asset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18),
+            asset = asset,
             amount = BigInteger.TEN.pow(17),
             direction = TxDirection.IN,
             fee = null,
@@ -71,6 +74,7 @@ class ActivityRowItemTest {
             memo = null,
         ),
         chain = "Ethereum",
+        unverified = unverified,
     )
 
     @Test
@@ -139,6 +143,43 @@ class ActivityRowItemTest {
         assertEquals(ClearAirType.address.fontFamily, ADDRESS_LINE_STYLE.fontFamily)
         assertEquals(ClearAirType.caption.fontFamily, compose.onNodeWithText("From", useUnmergedTree = true).fontFamily())
         assertEquals(ClearAirType.rowTitle.fontFamily, compose.onNodeWithText("Received", useUnmergedTree = true).fontFamily())
+    }
+
+    /** #3659: the row of an unverified token says UNVERIFIED under its amount, beside the title and stacked under the detail. */
+    @Test
+    fun anUnverifiedTokenRowSaysUnverifiedUnderItsAmount() {
+        compose.setContent {
+            ClearAirTheme {
+                Column {
+                    for (stacked in listOf(false, true)) {
+                        ActivityRowItem(item = item(TxStatus.CONFIRMED, unlistedToken, unverified = true), names = emptyMap(), zone = ZoneId.of("UTC"), shown = true, onClick = {}, stacked = stacked)
+                    }
+                }
+            }
+        }
+
+        val tags = compose.onAllNodesWithText("UNVERIFIED", useUnmergedTree = true)
+        val amounts = compose.onAllNodesWithText("+0.1 FREE", useUnmergedTree = true)
+        tags.assertCountEquals(2)
+        for (row in 0..1) {
+            assertTrue(tags[row].getBoundsInRoot().top >= amounts[row].getBoundsInRoot().bottom, "row $row: the tag sits under the amount")
+        }
+    }
+
+    /** A listed or added token, a native coin and an Algorand asset are built with no mark ([app.lumio.data.tx.TxSpam.isUnverified]): their rows say nothing of it. */
+    @Test
+    fun aRowThatIsNotUnverifiedHasNoTag() {
+        compose.setContent {
+            ClearAirTheme {
+                Column {
+                    for (asset in listOf(unlistedToken, TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18))) {
+                        ActivityRowItem(item = item(TxStatus.CONFIRMED, asset), names = emptyMap(), zone = ZoneId.of("UTC"), shown = true, onClick = {})
+                    }
+                }
+            }
+        }
+
+        assertTrue(compose.onAllNodesWithText("UNVERIFIED", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
