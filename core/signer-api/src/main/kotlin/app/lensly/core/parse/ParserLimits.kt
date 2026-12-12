@@ -129,7 +129,7 @@ class DecodeBudget(
     /** Counts one item. Returns the reason to refuse the input, or null while the budget holds. */
     fun charge(): String? {
         items++
-        if (items > maxItems) return "$name has more than $maxItems items"
+        if (items > maxItems) return overReason(name, maxItems)
         if (nanoTime() - started > maxNanos) return timeUpReason(name)
         return null
     }
@@ -137,6 +137,9 @@ class DecodeBudget(
     companion object {
         /** The reason [charge] gives when a decode named [name] runs past its time budget. [shownRefusal] reads it to recognise a time-up. */
         fun timeUpReason(name: String): String = "$name decoding ran past its time budget"
+
+        /** The reason [charge] gives when a decode named [name] reads more than [maxItems] items. */
+        fun overReason(name: String, maxItems: Int): String = "$name has more than $maxItems items"
     }
 }
 

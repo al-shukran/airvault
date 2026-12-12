@@ -25,6 +25,8 @@ internal val SOLANA_LIMITS = ParserLimits(
  * The sign data is kept as the body, which the Solana review reads again.
  */
 object SolanaRequestParser : RequestParser {
+    override val refusals: Set<String> get() = SolanaRefusals.LIST
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType != SolSignRequest.UR_TYPE) return ParseOutcome.Refused(SolSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(SOLANA_LIMITS)

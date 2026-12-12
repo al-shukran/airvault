@@ -1,5 +1,6 @@
 package app.lensly.core.parse
 
+import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.evmManifest
@@ -11,6 +12,7 @@ import app.airvault.core.model.ChainId
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
+import app.lensly.chains.installedSigners
 import app.lensly.core.ur.KeystoneVectors
 import app.lensly.core.ur.framesOf
 import app.lensly.fuzz.FuzzSeeds
@@ -102,7 +104,7 @@ class SandboxedParserTest {
     fun callsFromTwoCallersAtOnceAreNeverRefusedWhileTheSandboxAnswers() {
         // Two calls in flight are within the bound, so no call may be refused. A pool that refused a call while its last thread was still
         // finishing the one before refused calls here, though the bound was not reached.
-        val answer = ParserWire.encodeCallReply(CallDecode.Refused("answered"))
+        val answer = ParserWire.encodeCallReply(CallDecode.Refused(AbiDecoder.LENGTH_REFUSAL))
         val parser = SandboxedParser(object : SandboxTransport {
             override fun call(method: Int, payload: ByteArray): ByteArray = answer
 
@@ -112,7 +114,7 @@ class SandboxedParserTest {
         val callers = List(MAX_CALLS_IN_FLIGHT) {
             thread {
                 repeat(HAMMER_CALLS) {
-                    if (parser.decodeCall(ByteArray(4), emptyList()) != CallDecode.Refused("answered")) refused.incrementAndGet()
+                    if (parser.decodeCall(ByteArray(4), emptyList()) != CallDecode.Refused(AbiDecoder.LENGTH_REFUSAL)) refused.incrementAndGet()
                 }
             }
         }
@@ -138,6 +140,55 @@ class SandboxedParserTest {
         }
         val staticReply = SandboxedParser(ScriptedSandbox { _, _ -> byteArrayOf(0, 0, 0, 1) })
         assertEquals(CallDecode.Refused(CANNOT_BE_READ), staticReply.decodeCall(ByteArray(4), emptyList()))
+    }
+
+    /**
+     * A refusal reason crosses the Parser Sandbox boundary only as a member of the fixed list (#3672). A parser that refuses with any other text,
+     * which could hold scanned data, is answered with the fixed unreadable sentence.
+     */
+    @Test
+    fun aRefusalReasonThatIsNotOnTheFixedListNeverCrossesTheBoundary() {
+        val echoing = object : RequestParser {
+            override fun scan(parts: List<String>): ScanReply = InProcessParser.scan(parts)
+
+            override fun decodeCall(calldata: ByteArray, params: List<WhitelistParam>): CallDecode = CallDecode.Refused("Scanned: 0xdeadbeef")
+        }
+        val parser = SandboxedParser(ScriptedSandbox { method, payload -> SandboxAnswers(echoing).answer(method, payload) })
+
+        assertEquals(CallDecode.Refused(CANNOT_BE_READ), parser.decodeCall(ByteArray(4), emptyList()))
+    }
+
+    /** A reply that carries its reason as text, or names a reason the list does not hold, is refused by the app (#3672). */
+    @Test
+    fun aReplyWhoseReasonIsTextOrOffTheListIsRefused() {
+        val text = "Scanned: 0xdeadbeef".toByteArray()
+        val replies = listOf(
+            ByteBuffer.allocate(8 + text.size).putInt(0).putInt(text.size).put(text).array(),
+            ByteBuffer.allocate(8).putInt(0).putInt(Int.MAX_VALUE).array(),
+            ByteBuffer.allocate(8).putInt(0).putInt(-1).array(),
+        )
+        for (reply in replies) {
+            assertEquals(ScanReply.Refused(CANNOT_BE_READ), SandboxedParser(ScriptedSandbox { _, _ -> reply }).scan(TEXT))
+            assertEquals(CallDecode.Refused(CANNOT_BE_READ), SandboxedParser(ScriptedSandbox { _, _ -> reply }).decodeCall(ByteArray(4), emptyList()))
+        }
+    }
+
+    /** Every reason on the fixed list crosses the wire unchanged, in both kinds of reply (#3672). */
+    @Test
+    fun everyReasonOnTheFixedListCrossesTheWire() {
+        for (reason in SANDBOX_REFUSALS) {
+            assertEquals(ScanReply.Refused(reason), ParserWire.decodeScanReply(ParserWire.encodeScanReply(ScanReply.Refused(reason))))
+            assertEquals(CallDecode.Refused(reason), ParserWire.decodeCallReply(ParserWire.encodeCallReply(CallDecode.Refused(reason))))
+        }
+    }
+
+    /** Each installed app's parser names its reasons, and the list holds them, so none of them is shown as unreadable instead (#3672). */
+    @Test
+    fun theFixedListHoldsTheReasonsOfEveryInstalledParser() {
+        for (signer in installedSigners) {
+            assertTrue(signer.parser.refusals.isNotEmpty(), "${signer.manifest.id.value} names no refusal reason")
+            assertTrue(SANDBOX_REFUSALS.containsAll(signer.parser.refusals), signer.manifest.id.value)
+        }
     }
 
     @Test
