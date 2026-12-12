@@ -1,11 +1,17 @@
 package app.lumio.ui.pair
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
@@ -26,7 +32,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The pairing review lists the Address Book entries that saving changes, each with its name, network and full address in groups of 4, in the order
- * Changed, New, Removed, then the count of the rest, and Update needs no tick (issue #1900).
+ * Changed, New, Removed, then the count of the rest (issue #1900). An update with a New or Changed entry waits for the box (#3654).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
@@ -36,7 +42,7 @@ class PairReviewBookTest {
     val compose = createComposeRule()
 
     @Test
-    fun theReviewListsChangesWithFullAddressesAndDoesNotGateSave() {
+    fun theReviewListsChangesWithFullAddressesAndUpdateWaitsForTheBox() {
         val kept = AddressBookEntry("5f0c2a1e-0004", "0x52908400098527886E0F7030069857D2E4169EE7", "Payroll", null)
         val redirected = ADDRESS_BOOK_ALICE.copy(name = "Exchange deposit", address = ATTACKER)
         val storedDeposit = ADDRESS_BOOK_ALICE.copy(name = "Exchange deposit")
@@ -44,6 +50,7 @@ class PairReviewBookTest {
         val stored = listOf(storedDeposit, ADDRESS_BOOK_COLD, ADDRESS_BOOK_FAUCET, kept)
         val scanned = listOf(redirected, added, kept)
         val pairing = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Demo 0"))).copy(addressBook = scanned)
+        var ticked by mutableStateOf(false)
 
         compose.setContent {
             LumenTheme {
@@ -56,6 +63,8 @@ class PairReviewBookTest {
                         onCancel = {},
                         onLock = {},
                         book = PairBookDiff.diff(stored, scanned),
+                        ticked = ticked,
+                        onTick = { ticked = it },
                     )
                 }
             }
@@ -88,8 +97,10 @@ class PairReviewBookTest {
         }
         assertTrue("sections in the order Changed, New, Removed, unchanged: $order", order.zipWithNext().all { (a, b) -> a < b })
 
+        compose.onNodeWithText("Update").assertIsNotEnabled()
+        compose.onAllNodes(isToggleable()).assertCountEquals(1)
+        compose.onNodeWithText(REPAIR_TICK).performScrollTo().performClick()
         compose.onNodeWithText("Update").assertIsEnabled()
-        compose.onAllNodes(isToggleable()).assertCountEquals(0)
     }
 
     /** A rename of a kept address names the old name. */

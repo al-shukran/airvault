@@ -52,12 +52,14 @@ class PairAccountDiffTest {
     }
 
     @Test
-    fun aBitcoinAccountIsListedWithItsPathAndNoAddress() {
-        val diff = PairAccountDiff.diff(wallet(evm = 1), pairing(evm(0), PairFixtures.bitcoinAccounts().first()))
+    fun anAddedBitcoinAccountIsListedWithItsPathAndItsFirstReceiveAddress() {
+        val scanned = pairing(evm(0), PairFixtures.bitcoinAccounts().first())
+        val diff = PairAccountDiff.diff(wallet(evm = 1), scanned)
 
         val added = diff.added.single()
         assertEquals(PairChain.BITCOIN, added.chain)
-        assertEquals(null, added.address)
+        // The address the user compares with Lensly: the key of the added account, not only its path (#3654).
+        assertEquals(PairImport.bitcoinAccountsOf(scanned).single().receiveAddress(0), added.address)
         assertTrue(added.path, added.path.matches(Regex("m/\\d+'/\\d+'/0'")))
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -29,6 +30,7 @@ import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.SyncRow
+import app.lumio.ui.pair.REPAIR_TICK
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -115,6 +117,8 @@ class FirstSyncNavigationTest {
         }
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Update").fetchSemanticsNodes().isNotEmpty() }
 
+        // The re-pair adds a Solana account, so Update waits for the box (#3654).
+        compose.onNodeWithText(REPAIR_TICK).performScrollTo().performClick()
         compose.onNodeWithText("Update").performClick()
 
         compose.waitUntil(timeoutMillis = 10_000) { currentRoute() == LumioRoute.FIRST_SYNC }

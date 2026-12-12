@@ -19,6 +19,7 @@ import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcUsed
 import app.lumio.btc.BtcUsedIndexes
 import app.lumio.evm.EvmSentNonces
+import app.lumio.ui.pair.updateNeedsTick
 import app.lumio.data.net.Networks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -227,6 +228,12 @@ fun Map<String, InternalAccount>.plainNames(): Map<String, String> = mapNotNull 
 data class PairSaved(val id: String, val created: Boolean)
 
 /**
+ * Thrown by [PairedWallets.save] for an update that the owner did not compare and that adds accounts or Address Book entries ([updateNeedsTick]): a
+ * pairing code carries no signature, so such an update waits for the box of the review (#3654). Nothing is written.
+ */
+class PairNeedsTick : IllegalStateException("The update adds accounts or Address Book entries that were not compared with Lensly.")
+
+/**
  * The paired wallets of an open Lumio vault. Each is one wallet folder of the vault, so its records are sealed with the wallet's own key:
  * META holds the fingerprint, the creation time, the name, the address of each Ethereum account and the name of each other account, each Ethereum
  * account's record holds its name, label and group, and the BITCOIN record holds the watch-only Accounts. A pairing whose fingerprint is already paired replaces that wallet's
@@ -299,24 +306,30 @@ object PairedWallets {
      * Stores [pairing], as Lensly exported it. Lensly is the source of truth: the names, labels and groups, the accounts, the keys and the
      * Address Book replace what Lumio held for the same fingerprint, so an account or an entry that Lensly no longer lists is removed. A new
      * fingerprint makes a new wallet. A pairing that gives an account path of the readable wallet of its fingerprint another key or address is
-     * refused, and nothing is written (see [refusalOf]).
+     * refused, and nothing is written (see [refusalOf]). A save that is not [compared] (the review's box is not ticked) of an update that adds accounts
+     * or Address Book entries to the wallet it replaces, readable or not ([unreadableWith]), is refused too: the check reads the wallet that the save
+     * writes over, under the save lock (#3654). The review passes its box; every other caller saves as compared.
      * @throws PairingRefusal with the refusal that [refusalOf] gives.
+     * @throws PairNeedsTick for an update that is not [compared] and adds accounts or Address Book entries.
      */
-    fun save(session: VaultSession, pairing: PairingPayload, nowMs: Long): PairSaved = synchronized(saveLock) {
+    fun save(session: VaultSession, pairing: PairingPayload, nowMs: Long, compared: Boolean = true): PairSaved = synchronized(saveLock) {
         val stored = list(session).firstOrNull { it.fingerprint == pairing.fingerprint }
         onSaveRead?.invoke()
         // The check runs here, not only on the review, so no caller can store a changed key (issue #1901).
         refusalFor(stored, pairing)?.let { throw PairingRefusal(it) }
-        val paired = stored?.let { it.id to it.createdAtMs } ?: unreadableWith(session, pairing.fingerprint)
-        val id = paired?.first ?: session.createWallet()
+        val replaced = stored ?: unreadableWith(session, pairing.fingerprint)
+        if (!compared && replaced != null && updateNeedsTick(PairAccountDiff.diff(replaced, pairing).added, PairBookDiff.diff(replaced.addressBook, pairing.addressBook))) {
+            throw PairNeedsTick()
+        }
+        val id = replaced?.id ?: session.createWallet()
         try {
-            session.putRecords(id, recordsFor(pairing, createdAtMs = paired?.second ?: nowMs), deletesFor(pairing))
+            session.putRecords(id, recordsFor(pairing, createdAtMs = replaced?.createdAtMs ?: nowMs), deletesFor(pairing))
             PairAddressBooks.replace(session, id, pairing.addressBook)
         } catch (e: Throwable) {
-            if (paired == null) session.deleteWallet(id)
+            if (replaced == null) session.deleteWallet(id)
             throw e
         }
-        PairSaved(id, created = paired == null)
+        PairSaved(id, created = replaced == null)
     }
 
     /**
@@ -411,16 +424,19 @@ object PairedWallets {
     }
 
     /**
-     * The folder, and its creation time, of a kept wallet whose META record reads and holds [fingerprint] while another of its records does not. A
-     * pairing of that fingerprint replaces its records, so it never adds a second wallet beside it.
+     * The kept wallet whose META record reads and holds [fingerprint] while another of its records does not, or null. A pairing of that fingerprint
+     * replaces its records, so it never adds a second wallet beside it. Nothing else of it can be compared, so it holds its folder, name and creation
+     * time only, with no accounts and no Address Book: every account and entry of such a pairing is added (#3654).
      */
-    private fun unreadableWith(session: VaultSession, fingerprint: Long): Pair<String, Long>? = session.listWallets().firstNotNullOfOrNull { id ->
+    internal fun unreadableWith(session: VaultSession, fingerprint: Long): PairedWallet? = session.listWallets().firstNotNullOfOrNull { id ->
         val meta = try {
             session.getRecord(id, WalletRecordNames.META)?.let { PairRecords.decodeMeta(it) }
         } catch (e: IllegalArgumentException) {
             null
         }
-        meta?.takeIf { it.fingerprint == fingerprint }?.let { id to it.createdAtMs }
+        meta?.takeIf { it.fingerprint == fingerprint }?.let {
+            PairedWallet(id = id, name = it.name, autoNameBase = it.autoNameBase, fingerprint = it.fingerprint, createdAtMs = it.createdAtMs, bitcoin = emptyList())
+        }
     }
 
     /**
