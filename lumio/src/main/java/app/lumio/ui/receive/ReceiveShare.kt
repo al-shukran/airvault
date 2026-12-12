@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import app.lensly.ui.qr.QrMatrix
 import java.io.File
+import java.util.UUID
 
 /** The side of the shared code's image, in pixels: sharp enough to scan from a screen after a messenger has scaled it. */
 private const val SHARE_PIXELS = 768
@@ -18,8 +19,11 @@ private const val SHARE_MARGIN = 4
 /** The folder of the app's cache that holds the shared code. [FileProvider] shares from it, and no other folder. */
 private const val SHARE_DIR = "receive"
 
-/** The file name of the shared code. It is written again on each share, so the cache keeps one code. */
-private const val SHARE_FILE = "receive-qr.png"
+/**
+ * The start of a shared code's file name. Each share writes a file of its own, so the URI that an earlier share granted never names a later code,
+ * and the files of earlier shares go, so the cache keeps one code (#3679).
+ */
+private const val SHARE_PREFIX = "receive-qr-"
 
 private const val PNG_QUALITY = 100
 
@@ -30,14 +34,22 @@ private const val PNG_QUALITY = 100
 internal fun writeReceiveCode(context: Context, address: String): Uri {
     val pixels = QrMatrix.pixelsForCentredLogo(address, margin = SHARE_MARGIN, targetPx = SHARE_PIXELS)
     val bitmap = Bitmap.createBitmap(pixels.argb, pixels.size, pixels.size, Bitmap.Config.ARGB_8888)
-    val file = File(receiveShareDir(context).apply { mkdirs() }, SHARE_FILE)
+    val dir = receiveShareDir(context).apply { mkdirs() }
+    // The codes of earlier shares go first, with the read grants on their URIs, so an app given an earlier share reads nothing more.
+    dir.listFiles().orEmpty().forEach { old ->
+        context.revokeUriPermission(shareUri(context, old), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        old.delete()
+    }
+    val file = File(dir, "$SHARE_PREFIX${UUID.randomUUID()}.png")
     try {
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
     } finally {
         bitmap.recycle()
     }
-    return FileProvider.getUriForFile(context, "${context.packageName}.receive", file)
+    return shareUri(context, file)
 }
+
+private fun shareUri(context: Context, file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.receive", file)
 
 /** The folder of the shared code. It names an address of the owner's, so every erase of Lumio deletes it (see [app.lumio.eraseOutsideVault]). */
 internal fun receiveShareDir(context: Context): File = File(context.cacheDir, SHARE_DIR)

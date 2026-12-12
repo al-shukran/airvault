@@ -59,4 +59,21 @@ class CustomRpcChainTest {
         assertEquals(BigInteger.valueOf(7), provider.execute(NativeBalance(net, address), config(), http))
         assertEquals(3, server.requestCount, "eth_chainId once, then one eth_getBalance per read")
     }
+
+    @Test
+    fun aMatchOnOneChainDoesNotCoverAnotherChainSavedWithTheSameEndpoint() = runBlocking {
+        val other = NetworkId(Networks.evm(10), testnet = false)
+        val url = server.url("/").toString()
+        val shared = ProviderConfig().copy(chainUrls = mapOf("1" to url, "10" to url))
+        server.enqueue(answer("0x1"))
+        server.enqueue(answer("0x2a"))
+        server.enqueue(answer("0x1"))
+        val provider = CustomRpc(allowLocalHttp = true)
+
+        assertEquals(BigInteger.valueOf(42), provider.execute(NativeBalance(net, address), shared, http))
+        val failure = assertFailsWith<ProviderError.Fatal> { provider.execute(NativeBalance(other, address), shared, http) }
+
+        assertEquals("The endpoint reports chain 1, not 10.", failure.message)
+        assertEquals(3, server.requestCount, "chain 10 asks eth_chainId itself, so no balance is read for it from a chain 1 endpoint")
+    }
 }

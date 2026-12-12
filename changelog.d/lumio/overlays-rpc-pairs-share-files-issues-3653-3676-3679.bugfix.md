@@ -1,0 +1,1 @@
+Lumio now hides other apps' overlays while it is open, checks a custom RPC address separately for each chain it is saved for, and writes each shared receive code to a file of its own, so an app given an earlier share cannot read a later one.
