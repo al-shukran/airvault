@@ -56,14 +56,21 @@ import com.sparrowwallet.hummingbird.URDecoder
 import java.io.IOException
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -159,6 +166,7 @@ class RevokeFlowTest {
         onLeave: () -> Unit = {},
         copy: RevokeCopy = this.copy,
         ownPending: (PreparedSend) -> OwnPendingCheck = { OwnPendingCheck.CLEAR },
+        replyCheck: CoroutineContext = Dispatchers.IO,
     ) {
         compose.setContent {
             LumenTheme {
@@ -184,6 +192,7 @@ class RevokeFlowTest {
                         offline = null,
                         onLock = {},
                         newRequestId = { requestId.copyOf() },
+                        replyCheck = replyCheck,
                     )
                 }
             }
@@ -422,6 +431,47 @@ class RevokeFlowTest {
         compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
         compose.onNodeWithText(RevokeCopy.SCAN_BODY).assertExists()
         assertCancelReturnsToApprovals(leaves)
+    }
+
+    /**
+     * #3769: Cancel Revoke on the scan page while Lensly's reply is still checked sends nothing. Cancel pops the route, so the flow stays composed while
+     * the page slides out; here onLeave only counts, which keeps it composed. The check that finishes afterwards is dropped: no broadcast, no sent page.
+     */
+    @Test
+    fun cancelRevokeWhileTheReplyIsCheckedSendsNothing() {
+        val check = Executors.newSingleThreadExecutor()
+        val release = CountDownLatch(1)
+        val queued = CountDownLatch(1)
+        // The check of the reply waits behind this task until the test releases it, as a slow check does.
+        check.execute { release.await() }
+        val held = Executor { task -> queued.countDown(); check.execute(task) }.asCoroutineDispatcher()
+        try {
+            val send = revoke()
+            val broadcasts = AtomicInteger()
+            val leaves = AtomicInteger()
+            showFlow(send, broadcasts, onLeave = { leaves.incrementAndGet() }, replyCheck = held)
+            waitForShow()
+            compose.onNodeWithText(RevokeCopy.SHOW).performClick()
+            // Lensly's genuine signature of this revoke: applied, it sends the revoke at once.
+            DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(send)))
+            compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+            // The reply is decoded off the main thread and delivered on the main looper: the looper must run for the check to start.
+            compose.waitUntil(timeoutMillis = 10_000) { compose.waitForIdle(); queued.count == 0L }
+
+            compose.onNodeWithText(RevokeCopy.CANCEL_REVOKE).performClick()
+            compose.waitForIdle()
+            release.countDown()
+            // The check has ended once a task queued after it runs; its result then reaches the flow on the main thread.
+            check.submit {}.get(10_000, TimeUnit.MILLISECONDS)
+            compose.waitForIdle()
+
+            assertEquals(1, leaves.get())
+            assertEquals(0, broadcasts.get(), "The check of a scan left with Cancel Revoke sent the revoke")
+            assertFalse(shown(RevokeCopy.SENT_HEADING), "The check of a scan left with Cancel Revoke opened the sent page.")
+        } finally {
+            release.countDown()
+            check.shutdown()
+        }
     }
 
     /** Cancel Revoke after a reply for another request returns to Token Approvals too: Lensly's reply was read, so nothing says it did not sign. */

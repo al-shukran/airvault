@@ -84,6 +84,7 @@ import app.lumio.ui.send.rememberSendOffline
 import com.sparrowwallet.hummingbird.UR
 import java.security.SecureRandom
 import java.time.ZoneId
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -296,6 +297,8 @@ internal fun RevokeFlow(
     offline: String?,
     onLock: () -> Unit,
     newRequestId: () -> ByteArray = { ByteArray(REVOKE_REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) } },
+    // Where Lensly's reply is checked; a test holds it to leave the scan while the check runs.
+    replyCheck: CoroutineContext = Dispatchers.IO,
 ) {
     val scope = rememberCoroutineScope()
     var loads by remember { mutableIntStateOf(0) }
@@ -346,7 +349,7 @@ internal fun RevokeFlow(
         scanBusy = true
         val owner = scan
         scope.launch {
-            val checked = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur) } }
+            val checked = withContext(replyCheck) { runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur) } }
             scanBusy = false
             // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
             if (scan !== owner || step !== scanning) return@launch
@@ -484,7 +487,11 @@ internal fun RevokeFlow(
             notice = notice,
             onText = { text -> onSignatureText(now, text) },
             onBack = { step = RevokeStep.Show(now.send, now.requestId, now.parts) },
-            onCancel = onLeave,
+            // Leaving pops the route, which changes no step: a new scan drops a reply check still running, which would otherwise send the revoke (#3769).
+            onCancel = {
+                scan = SignatureScan()
+                onLeave()
+            },
             backLabel = backLabel,
             onLock = onLock,
             body = RevokeCopy.SCAN_BODY,
