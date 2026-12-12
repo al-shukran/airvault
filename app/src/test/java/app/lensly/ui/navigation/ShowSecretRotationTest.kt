@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -26,6 +28,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
 import app.lensly.ui.theme.LumenTheme
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -34,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -42,11 +46,13 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * A configuration change (rotation) while Show Secret checks the App Password does not drop the outcome: the recreated screen still shows
  * that the check runs, and the outcome is shown or routed when it ends (#3608). StateRestorationTester recreates the composition as a rotation
- * does, with the same back stack entries and their view models. The check runs off the main thread and is held by the test.
+ * does, with the same back stack entries and their view models, after the activity stops while it changes configuration. The check runs off
+ * the main thread and is held by the test.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w720dp-h1600dp-port-mdpi")
@@ -66,6 +72,7 @@ class ShowSecretRotationTest {
     private val stretches = AtomicInteger()
     private lateinit var vault: Vault
     private lateinit var gate: VaultGate
+    private lateinit var session: VaultSession
     private lateinit var walletId: String
     private lateinit var nav: NavHostController
     private lateinit var restoration: StateRestorationTester
@@ -80,7 +87,7 @@ class ShowSecretRotationTest {
         gate = testVaultGate(vault)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
-            val session = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
+            session = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
             walletId = WalletStore(session).create(name = "Seed", deviceGenerated = false, words = WORDS, passphrase = null, nowMs = 1L)
             gate.adopt(session, gate.unlockEpoch())
         }
@@ -144,6 +151,62 @@ class ShowSecretRotationTest {
         assertTrue(showing(PROMPT), "the recreated screen asks for the App Password again")
     }
 
+    /** A rotation at the warning drops the accepted App Password, as before (#3608): the recreated screen asks for it again. */
+    @Test
+    fun aRotationAtTheWarningAsksForThePasswordAgain() {
+        show()
+        submitHeld(APP)
+        release()
+        awaitUntil { showing(WARNING) }
+
+        rotate()
+        assertFalse(showing(WARNING), "the rotation drops the accepted password")
+        assertTrue(showing(PROMPT), "the recreated screen asks for the App Password again")
+    }
+
+    /** SHOW pressed before a rotation still shows the secret after it: the read runs on (#3608). */
+    @Test
+    fun aRotationDuringTheReadStillShowsTheSecret() {
+        warning()
+        val held = holdSession()
+        compose.onNodeWithText("Show").performClick()
+        rotate()
+        assertTrue(showing(WARNING), "the recreated screen waits for the read")
+
+        held.countDown()
+        awaitUntil { showing(SHOWN) }
+        assertTrue(showing(SHOWN), "the read started before the rotation shows the secret after it")
+    }
+
+    /** Done on the last page, pressed before a rotation, still records the backup and leaves after it (#3608). */
+    @Test
+    fun aRotationDuringTheLastPageDoneStillLeaves() {
+        warning()
+        compose.onNodeWithText("Show").performClick()
+        awaitUntil { showing(SHOWN) }
+        repeat(WORDS.size - 1) { compose.onNodeWithText("Next").performClick() }
+        val held = holdSession()
+        compose.onNodeWithText("Done").performClick()
+        rotate()
+
+        held.countDown()
+        awaitUntil { route() != SHOW }
+        assertEquals(HiddenRoute.GATE, route(), "Done pressed before the rotation leaves the screen after it")
+        assertTrue(WalletStore(session).meta(walletId)?.seedBackedUp == true, "the wallet is marked backed up")
+    }
+
+    /** A stop that leaves the foreground, not a rotation, ends a running check: its outcome is not shown. */
+    @Test
+    fun aStopDuringARightTryDoesNotOpenTheWarning() {
+        show()
+        submitHeld(APP)
+        moveActivity(Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP)
+        release()
+        moveActivity(Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME)
+        awaitUntil(timeoutMs = 2_000) { showing(WARNING) }
+        assertFalse(showing(WARNING), "a check that ends after the app left the foreground opens nothing")
+    }
+
     /** Sets the fewest wrong tries before the erase, and makes all of them but the last. */
     private fun oneTryLeft() = runBlocking {
         assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
@@ -194,11 +257,50 @@ class ShowSecretRotationTest {
         hold = null
     }
 
-    /** Recreates the composition from its saved state, as a rotation recreates the activity. */
+    /** Opens Show Secret and enters the right App Password, so the warning is shown. */
+    private fun warning() {
+        show()
+        submitHeld(APP)
+        release()
+        awaitUntil { showing(WARNING) }
+    }
+
+    /**
+     * Holds the open session's lock on another thread until the returned latch is counted down, so a read or write of the wallet waits.
+     */
+    private fun holdSession(): CountDownLatch {
+        val held = CountDownLatch(1)
+        val locked = CountDownLatch(1)
+        thread(isDaemon = true) {
+            synchronized(session) {
+                locked.countDown()
+                held.await(10, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue(locked.await(10, TimeUnit.SECONDS))
+        return held
+    }
+
+    /**
+     * Rotates as a device does: the activity stops while it changes configuration, and the composition is recreated from its saved state.
+     * The test starts the activity again before the recreation, since its nodes can be read only while it is started.
+     */
     private fun rotate() {
+        compose.runOnIdle { ReflectionHelpers.setField(compose.activity, "mChangingConfigurations", true) }
+        moveActivity(Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP)
+        compose.runOnIdle { ReflectionHelpers.setField(compose.activity, "mChangingConfigurations", false) }
+        moveActivity(Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME)
         restoration.emulateSavedInstanceStateRestore()
         settle()
         assertEquals(SHOW, route(), "the rotation keeps the screen")
+    }
+
+    private fun moveActivity(vararg events: Lifecycle.Event) {
+        compose.runOnIdle {
+            val lifecycle = compose.activity.lifecycle as LifecycleRegistry
+            events.forEach { lifecycle.handleLifecycleEvent(it) }
+        }
+        compose.waitForIdle()
     }
 
     private fun route(): String? = nav.currentBackStackEntry?.destination?.route
@@ -211,9 +313,9 @@ class ShowSecretRotationTest {
         compose.waitForIdle()
     }
 
-    /** Idles the UI until [done] holds; gives up quietly after 10 s, so the assertion after it names the failure. */
-    private fun awaitUntil(done: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 10_000
+    /** Idles the UI until [done] holds; gives up quietly after [timeoutMs], so the assertion after it names the failure. */
+    private fun awaitUntil(timeoutMs: Long = 10_000, done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             settle()
             if (done()) return

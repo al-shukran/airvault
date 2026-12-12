@@ -30,6 +30,7 @@ import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.wallet.ShowSecretScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,8 +64,8 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 password.clear()
-                // A rotation stops the activity too. It clears only a secret on screen, so a running check or read still ends on the
-                // recreated screen.
+                // A rotation stops the activity too. It clears only what the App Password opened, so a running check or read still ends
+                // on the recreated screen.
                 if (activity?.isChangingConfigurations == true) work.clearShown() else work.flow.leave(ClearReason.LOCKED)
             }
         }
@@ -72,7 +73,7 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             password.clear()
-            // A secret on screen goes with the screen. Any other step ends when the screen is left, which clears the view model.
+            // What the App Password opened goes with the screen. Any other step ends when the screen is left, which clears the view model.
             work.clearShown()
         }
     }
@@ -132,12 +133,15 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
 /**
  * The [RevealFlow] of one visit to Show Secret, and its running check, read and finish. It is a view model of the screen's back stack entry,
  * so a configuration change (rotation) recreates the screen with the same flow, and a check or read that was running still shows or routes its
- * outcome (#3608). A secret on screen is still cleared by a rotation, and the recreated screen then asks for the App Password again. Leaving the
- * screen clears the view model, which ends the flow, so no secret outlives the visit.
+ * outcome (#3608). The warning and a secret on screen are still cleared by a rotation, and the recreated screen then asks for the App Password
+ * again. Leaving the screen clears the view model, which ends the flow, so no secret outlives the visit.
  */
 internal class ShowSecretWork(private val newFlow: () -> RevealFlow) : ViewModel() {
     var flow by mutableStateOf(newFlow())
         private set
+
+    // The read that SHOW started, while it runs on the warning.
+    private var read: Job? = null
 
     /** [password] is zeroed by the flow. */
     fun submitPassword(password: CharArray) {
@@ -147,21 +151,25 @@ internal class ShowSecretWork(private val newFlow: () -> RevealFlow) : ViewModel
 
     fun show() {
         val current = flow
-        viewModelScope.launch { current.show() }
+        read = viewModelScope.launch { current.show() }
     }
 
-    /** Runs [record], then leaves with [ClearReason.DONE]. */
+    /** Runs [record], then leaves with [ClearReason.DONE]. A rotation while [record] runs replaces the flow, so the flow on screen then leaves. */
     fun finish(record: suspend () -> Unit) {
-        val current = flow
         viewModelScope.launch {
             record()
-            current.leave(ClearReason.DONE)
+            flow.leave(ClearReason.DONE)
         }
     }
 
-    /** Clears a secret on screen and starts the visit again from the App Password. Any other step goes on. */
+    /**
+     * Clears what the App Password opened, the warning or a secret on screen, and starts the visit again from the App Password. A running
+     * check, or the read that SHOW started, goes on.
+     */
     fun clearShown() {
-        if (flow.state.value !is RevealStep.Revealed) return
+        val step = flow.state.value
+        val opened = step is RevealStep.Revealed || (step == RevealStep.Warning && read?.isActive != true)
+        if (!opened) return
         flow.leave(ClearReason.LOCKED)
         flow = newFlow()
     }
