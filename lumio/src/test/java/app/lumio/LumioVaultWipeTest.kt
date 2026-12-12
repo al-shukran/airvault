@@ -4,8 +4,10 @@ import app.lensly.app.VaultHolder
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.VaultSessionClosed
 import app.lumio.btc.AddressReading
 import app.lumio.btc.remember
+import app.lumio.data.cache.CachePolicy
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
@@ -66,6 +68,30 @@ class LumioVaultWipeTest {
         assertEquals("The next list reads them again.", listed, PairedWallets.list(session))
     }
 
+    /** #3660: the wipe zeroes the keys derived from the session, so no store of the locked vault reads or writes with them. */
+    @Test
+    fun wipeLeavesNoDerivedKeyToReadOrWriteWith() = runBlocking {
+        val vault = vaultIn("derived")
+        vault.cache.put(CachePolicy.LastKnown, "balance", byteArrayOf(1))
+        vault.txs.setComment("tx-1", "rent", updatedAt = 1L)
+        val queue = ScanQueue { vault.scanRows }
+        queue.enqueue(ScanJob(walletId = "wallet-1", net = arrivalNet, accountRef = "account-a", priority = Priority.FOREGROUND))
+
+        vault.wipe()
+
+        assertClosed("A cache read") { vault.cache.get(CachePolicy.LastKnown, "balance") }
+        assertClosed("A cache write") { vault.cache.put(CachePolicy.LastKnown, "other", byteArrayOf(2)) }
+        assertClosed("A comment read") { vault.txs.comment("tx-1") }
+        assertClosed("A comment write") { vault.txs.setComment("tx-2", "food", updatedAt = 2L) }
+        assertClosed("A broadcast attempt read") { vault.attempts.attempts("send-1") }
+        assertClosed("A scan queue read") { queue.pending() }
+    }
+
+    private suspend fun assertClosed(what: String, use: suspend () -> Unit) {
+        val failure = runCatching { use() }.exceptionOrNull()
+        assertTrue("$what after the wipe fails as a closed session, not with $failure.", failure is VaultSessionClosed)
+    }
+
     @Test
     fun aNewVaultSessionStartsWithAnEmptyAddressMemo() {
         val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() })
@@ -83,9 +109,12 @@ class LumioVaultWipeTest {
     @Test
     fun aLockCancelsAScanPassAndTheNextPassRunsItsJobs() = runBlocking {
         val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() })
-        val vault = LumioVault(session, LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "scan.db")))
+        val database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "scan.db"))
+        val vault = LumioVault(session, database)
         val net = NetworkId(Networks.BTC_MAINNET, testnet = false)
-        val queue = ScanQueue { vault.scanRows }
+        // The queue reads the rows of the vault that is open, as the app's queue does: the wiped vault's keys are zeroed, so the next pass runs in the next one.
+        var rows = vault.scanRows
+        val queue = ScanQueue { rows }
         queue.enqueue(ScanJob(walletId = "wallet-1", net = net, accountRef = "account-a", priority = Priority.FOREGROUND))
         queue.enqueue(ScanJob(walletId = "wallet-1", net = net, accountRef = "account-b", priority = Priority.VISIBLE))
         val ran = mutableListOf<String>()
@@ -108,6 +137,7 @@ class LumioVaultWipeTest {
         assertTrue("The scan scope takes no new pass.", vault.scans.launch { runner.pass(net) }.also { it.join() }.isCancelled)
         assertTrue("No job ran after the lock.", ran.isEmpty())
         hang = false
+        rows = LumioVault(session, database).scanRows
         assertEquals("The next pass finds both jobs released.", 2, runner.pass(net))
         assertEquals(listOf("account-a", "account-b"), ran)
     }

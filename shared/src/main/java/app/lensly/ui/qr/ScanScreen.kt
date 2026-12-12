@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -25,7 +24,6 @@ import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.ScanFrame as KitScanFrame
-import app.lensly.ui.navigation.PickerStop
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyClearTheme
@@ -55,11 +53,6 @@ fun ScanScreen(
     frameSource: FrameSource? = null,
     signing: Boolean = false,
 ) {
-    // The camera is a launch of its own: while the scanner is shown, a policy that keeps own launches unlocked waits on the idle lock.
-    DisposableEffect(Unit) {
-        PickerStop.hold()
-        onDispose { PickerStop.release() }
-    }
     ScanFrame(
         title = title,
         progress = progress,

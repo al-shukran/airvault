@@ -282,7 +282,7 @@ class TxStoreTest {
         // Each payload is replaced by sealed text that is not a transaction. The rows keep their names and their settled flags.
         for (row in database.txs().rowsPage(10, 0)) {
             val aad = "lumio-tx-row-v1".toByteArray() + row.txId + row.accountKey
-            database.txs().insertRow(TxRow(row.txId, row.accountKey, row.assetKey, row.spam, row.settled, Aead.seal(keys().encKey, aad, "{not a transaction".toByteArray())))
+            database.txs().insertRow(TxRow(row.txId, row.accountKey, row.assetKey, row.spam, row.settled, keys().encKey.use { Aead.seal(it, aad, "{not a transaction".toByteArray()) }))
         }
 
         store.dropPending(btcAccount, btc, keep = emptySet())
@@ -379,7 +379,7 @@ class TxStoreTest {
         // Sealed under the open key and the row's own name, but the payload is not a transaction.
         val damaged = TxRow(
             row.txId, row.accountKey, row.assetKey, row.spam, row.settled,
-            Aead.seal(keys().encKey, "lumio-tx-row-v1".toByteArray() + row.txId + row.accountKey, "{not a transaction".toByteArray()),
+            keys().encKey.use { Aead.seal(it, "lumio-tx-row-v1".toByteArray() + row.txId + row.accountKey, "{not a transaction".toByteArray()) },
         )
         database.txs().insertRow(damaged)
 
