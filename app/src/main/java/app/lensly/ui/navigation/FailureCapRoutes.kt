@@ -8,8 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.FailureCapResult
@@ -30,18 +32,31 @@ import kotlinx.coroutines.withContext
  * continues. The App Password is then checked through the vault's own check, so a running delay refuses the change and a wrong
  * password counts as a failure. Both are saved only when the password is right, and the owner returns to Settings. A wrong password,
  * or one refused during a Failure Delay, clears the field and shows nothing, as at the gate. The try that erases the vault leaves
- * the hidden area, as after any wipe.
+ * the hidden area, as after any wipe. The step and the running check are held by [FailureCapWork], so a rotation keeps them and still
+ * routes the outcome (#3608).
  */
 @Composable
 internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) {
-    rememberOpenSession(navController, gate) ?: return
-    val scope = rememberCoroutineScope()
+    val work = viewModel { FailureCapWork() }
+    // An outcome that leaves is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed. Each
+    // exit leaves this screen, so it is routed once. It is routed before the session is read: an erase may close the session, and the screen
+    // then leaves as after any erase, not for the gate.
+    val exit = work.exit
+    LaunchedEffect(exit) {
+        when (exit) {
+            FailureCapOutcome.Saved -> navController.popBackStack()
+            FailureCapOutcome.Erased -> leaveHidden(navController, gate)
+            FailureCapOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
+            FailureCapOutcome.Rejected, null -> Unit
+        }
+    }
+    if (exit == null) rememberOpenSession(navController, gate) ?: return
+    val step = work.step
     val password = remember { PasswordBuffer() }
     var saved by remember { mutableStateOf<FailureCapChoice?>(null) }
     var selected by remember { mutableStateOf<FailureCapChoice?>(null) }
     var savedErase by remember { mutableStateOf<Int?>(null) }
     var selectedErase by remember { mutableStateOf<Int?>(null) }
-    var step by remember { mutableStateOf<FailureCapStep>(FailureCapStep.Choose) }
     var length by remember { mutableIntStateOf(0) }
     val shown = selected ?: saved
     val shownErase = selectedErase ?: savedErase
@@ -61,7 +76,7 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
     fun backToChoose() {
         password.clear()
         length = 0
-        step = FailureCapStep.Choose
+        work.step = FailureCapStep.Choose
     }
 
     // Back leaves the App Password step only when no check is running, and otherwise returns to the choice.
@@ -85,7 +100,7 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
             val choice = shown
             val erase = shownErase
             if (choice != null && erase != null && saved != null && savedErase != null && (choice != saved || erase != savedErase)) {
-                step = FailureCapStep.Password(choice, erase, busy = false)
+                work.step = FailureCapStep.Password(choice, erase, busy = false)
             }
         },
         onKey = { c ->
@@ -104,15 +119,7 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
             val entered = password.toCharArray()
             password.clear()
             length = 0
-            step = current.copy(busy = true)
-            scope.launch {
-                when (saveFailureLimits(gate, entered, current.choice.capMs, current.eraseAfter)) {
-                    FailureCapOutcome.Saved -> navController.popBackStack()
-                    FailureCapOutcome.Rejected -> step = current.copy(busy = false)
-                    FailureCapOutcome.Erased -> leaveHidden(navController, gate)
-                    FailureCapOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
-                }
-            }
+            work.save(gate, entered, current)
         },
         onBack = {
             when (val current = step) {
@@ -122,6 +129,29 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
         },
         warning = triesLeft?.let(::eraseWarning),
     )
+}
+
+/**
+ * The step of [FailureCapRoute] and its running check. It is a view model of the screen's back stack entry, so a configuration change
+ * (rotation) recreates the screen on the same step with the check still running, and the screen routes the outcome when it ends (#3608).
+ */
+internal class FailureCapWork : ViewModel() {
+    var step by mutableStateOf<FailureCapStep>(FailureCapStep.Choose)
+
+    /** An outcome that leaves the screen. The screen routes it. */
+    var exit by mutableStateOf<FailureCapOutcome?>(null)
+        private set
+
+    /** Saves [password]'s [step] choice. The vault zeroes [password]. A wrong password returns to the step, as at the gate. */
+    fun save(gate: VaultGate, password: CharArray, step: FailureCapStep.Password) {
+        this.step = step.copy(busy = true)
+        viewModelScope.launch {
+            when (val outcome = saveFailureLimits(gate, password, step.choice.capMs, step.eraseAfter)) {
+                FailureCapOutcome.Rejected -> this@FailureCapWork.step = step.copy(busy = false)
+                else -> exit = outcome
+            }
+        }
+    }
 }
 
 /** What a save of the limits found. */

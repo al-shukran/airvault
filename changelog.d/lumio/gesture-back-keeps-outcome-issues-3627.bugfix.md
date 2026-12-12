@@ -1,0 +1,1 @@
+Back or the lock icon while Hidden Entry Gesture checks the App Password no longer leaves the screen before the result: the last allowed wrong password now leaves as after any erase, instead of returning to the gesture list.
