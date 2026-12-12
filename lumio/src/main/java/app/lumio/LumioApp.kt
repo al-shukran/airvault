@@ -11,6 +11,7 @@ import app.lensly.app.GateBiometric
 import app.lensly.app.SessionAttachment
 import app.lensly.app.VaultGate
 import app.lensly.app.logBackupExclusion
+import app.lensly.app.shredRecordingInBackground
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
@@ -319,6 +320,10 @@ class LumioApp : Application(), VaultApplication {
         // The QR decoder runs in an isolated process that cannot open preferences or files; it needs none of the app's state.
         if (android.os.Process.isIsolated()) return
         logBackupExclusion()
+        // A video that an interrupted recording left in the cache is plain, so it goes at the start, as in Lensly. A large one takes
+        // seconds, so it goes in the background.
+        val layout = VaultLayout.of(this)
+        shredRecordingInBackground { layout.shredRecordingAtStartup() }
         // The chain registry parses its catalogs on the app scope, so no screen's first composition parses them on the main thread.
         runInAppScope { registry }
     }

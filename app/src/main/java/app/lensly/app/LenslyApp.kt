@@ -6,12 +6,7 @@ import app.lensly.core.parse.BinderTransport
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.parse.SandboxedParser
 import app.lensly.core.vault.VaultLayout
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /**
  * Application object. It owns the single [VaultGate], so an open vault is shared by every screen. Screens never close the vault
@@ -45,18 +40,6 @@ class LenslyApp : Application(), VaultApplication {
 
     /** What the startup shred does, replaceable in tests. */
     internal var startupShredAction: (VaultLayout) -> Unit = { it.shredRecordingAtStartup() }
-}
-
-/** Runs [shred] on [dispatcher], and returns at once. A failed shred, an Error too, never crashes the app. */
-internal fun shredRecordingInBackground(
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    shred: () -> Unit,
-): Job = CoroutineScope(SupervisorJob() + dispatcher).launch {
-    try {
-        shred()
-    } catch (e: Throwable) {
-        // The shred is best effort, and the next start tries again.
-    }
 }
 
 /** The app-wide parser of scanned input, which runs in the Parser Sandbox. */
