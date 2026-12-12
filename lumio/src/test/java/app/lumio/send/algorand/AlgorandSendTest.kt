@@ -713,6 +713,70 @@ class AlgorandSendTest {
         assertEquals(Landing.DROPPED, AlgorandSend.landing(scheduler, ALGORAND_TESTNET, POOL_TXID, lastValid = 100UL))
     }
 
+    /**
+     * Answers the local algod for a send of the asset [assetId]: every account holds 5,000,000 base units of it, so the recipient has opted in, and the
+     * asset's params give [decimals] places.
+     */
+    private fun algodWithAsset(assetId: ULong, decimals: Int) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.target.startsWith("/v2/accounts/") ->
+                    MockResponse.Builder().body("""{"amount":2000000,"assets":[{"asset-id":$assetId,"amount":5000000,"is-frozen":false}]}""").build()
+                request.target == "/v2/transactions/params" -> MockResponse.Builder().body(
+                    """{"genesis-id":"testnet-v1.0","genesis-hash":"SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=","last-round":61000000,""" +
+                        """"fee":0,"min-fee":1000}""",
+                ).build()
+                request.target == "/v2/assets/$assetId" ->
+                    MockResponse.Builder().body("""{"index":$assetId,"params":{"decimals":$decimals,"unit-name":"TKN","name":"Token"}}""").build()
+                else -> MockResponse.Builder().code(404).build()
+            }
+        }
+    }
+
+    private suspend fun reviewAsset(scope: CoroutineScope, asset: AlgorandAsset, amount: String = "1.5"): AlgorandSendPlan = reviewPlan(
+        scheduler(scope), ALGORAND_TESTNET, AlgorandAccount.addressOf(signer), asset, AlgoAddress.encode(recipient), amount, 0x1234_5678L, 3, signer,
+    ).plan.getOrThrow()
+
+    /**
+     * AV-017: the decimals that scale the typed amount come from one algod answer. The review reads the asset's params again and refuses when they
+     * give other decimals than the form used, so a wrong scale is never signed.
+     */
+    @Test
+    fun theReviewRefusesAnAssetWhoseDecimalsTheNetworkGivesOtherwiseAtReview() = runBlocking<Unit> {
+        algodWithAsset(777UL, decimals = 2)
+        val formAsset = AlgorandAsset(777UL, "TKN", decimals = 6, held = BigInteger.valueOf(5_000_000L))
+
+        val refusal = assertFailsWith<IllegalArgumentException> { reviewAsset(this, formAsset) }
+        assertEquals("Lumio could not confirm the decimal places of TKN. Open Send again.", refusal.message)
+    }
+
+    /** AV-017: an asset that Lumio's verified list holds is sent only with the list's decimals, whatever the network answers. */
+    @Test
+    fun theReviewRefusesAVerifiedAssetWhoseNetworkDecimalsDifferFromTheList() = runBlocking<Unit> {
+        algodWithAsset(10_458_941UL, decimals = 2) // testnet USDC has 6 places on the verified list
+        val formAsset = AlgorandAsset(10_458_941UL, "USDC", decimals = 2, held = BigInteger.valueOf(5_000_000L))
+
+        assertFailsWith<IllegalArgumentException> { reviewAsset(this, formAsset) }
+    }
+
+    /**
+     * AV-017: the review of an asset the verified list does not hold shows the base units the transfer carries, in Lensly's words for an asset it
+     * does not know, so a wrong scale shows before the send. A verified asset, whose decimals Lumio confirms from its list, has no such row.
+     */
+    @Test
+    fun theReviewOfAnAssetNotOnTheVerifiedListShowsItsBaseUnits() = runBlocking<Unit> {
+        algodWithAsset(777UL, decimals = 6)
+        val plan = reviewAsset(this, AlgorandAsset(777UL, "TKN", decimals = 6, held = BigInteger.valueOf(5_000_000L)))
+        assertEquals(
+            listOf("Amount" to "1.5 TKN", "Base Units" to "1500000 base units"),
+            algorandRows(plan, "TKN", 6, "Algorand Testnet").map { it.label to it.value }.take(2),
+        )
+
+        algodWithAsset(10_458_941UL, decimals = 6)
+        val usdc = reviewAsset(this, AlgorandAsset(10_458_941UL, "USDC", decimals = 6, held = BigInteger.valueOf(5_000_000L)))
+        assertEquals(listOf("Amount", "Network Fee", "Network", "From"), algorandRows(usdc, "USDC", 6, "Algorand Testnet").map { it.label })
+    }
+
     private fun scheduler(scope: CoroutineScope): Scheduler = Scheduler(
         providers = listOf(AlgorandAlgod(mapOf("testnet" to server.url("/").toString().trimEnd('/')))),
         configs = { ProviderCatalog.withDefaults(emptyMap()) },
