@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The DCO check, called from `.github/workflows/dco.yml`.
+"""The DCO check, called from the `DCO` step of `.github/workflows/ci.yml`.
 
 Every non-merge commit in a pull request must carry a `Signed-off-by:` trailer
 whose email matches the commit author email, compared without case. A commit
