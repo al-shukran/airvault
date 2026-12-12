@@ -40,7 +40,21 @@ class PasswordPagesHoldNoStringTest {
         }
     }
 
+    @Test
+    fun onlyAShownFieldDrawsItsCharacters() {
+        val text = File(FIELD).readText()
+        val field = text.substring(text.indexOf("fun ClearAirKeyboardField("))
+            .let { it.substring(0, it.indexOf("\n@Composable").takeIf { end -> end > 0 } ?: it.length) }
+        val reads = Regex("""\.read\s*\{|concatToString\(|\bString\(""").findAll(field).map { it.value }.toList()
+        assertEquals(listOf(".read {", "concatToString("), reads, "$FIELD makes the password's characters into text more than once")
+        assertTrue(Regex("""\n\s*else -> value\.read \{ it\.concatToString\(\) \}""").containsMatchIn(field), "$FIELD draws the characters of a field not shown")
+        assertTrue(Regex("""\n\s*masked -> MASK_DOT\.toString\(\)\.repeat\(value\.length\)""").containsMatchIn(field), "$FIELD draws a masked field from more than its length")
+    }
+
     private companion object {
+        /** The field that draws a typed password: only a field the owner chose to show makes its characters into a String (#3720). */
+        const val FIELD = "src/main/java/app/lumio/ui/kit/ClearAirField.kt"
+
         val FIELD_GETTERS = setOf("getCurrent", "getPassword", "getRepeat")
 
         val CHECKS = mapOf(
