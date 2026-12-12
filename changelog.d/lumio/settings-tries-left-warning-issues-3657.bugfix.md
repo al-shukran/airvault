@@ -1,0 +1,1 @@
+Every Settings step that asks for the current password (Change Password, Set Duress Password, Auto-Lock, Device Protection and the Hidden Entry Gesture change) shows the tries left before Lumio is erased, in the gate's words, once the next wrong tries can erase it.

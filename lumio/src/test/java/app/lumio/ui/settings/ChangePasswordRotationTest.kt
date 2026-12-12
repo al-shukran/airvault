@@ -4,14 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -45,6 +43,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import app.lumio.ui.kit.typeInField
 
 private const val HOME = "test-settings"
 private const val CHANGE = "test-change"
@@ -184,6 +183,7 @@ class ChangePasswordRotationTest {
                                     onErased = { leave(controller, "erased") },
                                     onBack = { leave(controller, "back") },
                                     onLock = { leave(controller, "lock") },
+                                    triesLeft = { null },
                                     copy = copy,
                                 )
                             }
@@ -203,10 +203,9 @@ class ChangePasswordRotationTest {
     }
 
     private fun fillAndSubmit(copy: PasswordFormCopy = PasswordFormCopy.Change) {
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performTextInput(APP)
-        fields[1].performTextInput(STRONG)
-        fields[2].performTextInput(STRONG)
+        compose.typeInField(0, APP)
+        compose.typeInField(1, STRONG)
+        compose.typeInField(2, STRONG)
         button(copy).performClick()
         awaitUntil { started.isCompleted }
         assertEquals(true, started.isCompleted, "the work runs")

@@ -404,6 +404,7 @@ class LumioScreenshotTest {
             onDuress = {},
             onBiometric = {},
             checkPassword = { PasswordCheck.Accepted },
+            triesLeft = { null },
             onAutoLock = {},
             offline = null, onLock = {}, onBack = {},
         )
@@ -421,6 +422,7 @@ class LumioScreenshotTest {
             onDuress = {},
             onBiometric = {},
             checkPassword = { PasswordCheck.Accepted },
+            triesLeft = { null },
             onAutoLock = {},
             offline = null, onLock = {}, onBack = {},
         )
@@ -437,6 +439,7 @@ class LumioScreenshotTest {
             onDuress = {},
             onBiometric = {},
             checkPassword = { PasswordCheck.Accepted },
+            triesLeft = { null },
             onAutoLock = {},
             offline = null, onLock = {}, onBack = {},
         )
@@ -454,6 +457,7 @@ class LumioScreenshotTest {
             onDuress = {},
             onBiometric = {},
             checkPassword = { PasswordCheck.Accepted },
+            triesLeft = { null },
             onAutoLock = {},
             offline = null, onLock = {}, onBack = {},
         )
