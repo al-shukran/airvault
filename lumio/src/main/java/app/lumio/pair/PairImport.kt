@@ -3,7 +3,6 @@ package app.lumio.pair
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.core.islands.Islands
 import app.airvault.core.model.Capability
-import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
 import app.airvault.core.signer.AccountExport
 import app.airvault.core.signer.Path
@@ -132,7 +131,8 @@ object PairImport {
 
     /**
      * Each chain's accounts are checked for the count Lumio keeps, for a repeated account, for the key rules of their chain (see [checkAccount]), and
-     * for their numbering: the accounts of a chain with single keys are numbered 0 to n-1, since Lumio's records keep them by position.
+     * for their numbering: the single-key accounts of one namespace are numbered 0 to n-1 in order, since Lumio's records keep them by position and
+     * read each one's Auto-Name and signing path from it. One namespace counts as one numbering also when its accounts are on two networks (#3667).
      */
     private fun checkAccounts(accounts: List<PairingAccount>) {
         for (namespace in accounts.map { it.export.chain.namespace }.distinct()) {
@@ -142,7 +142,7 @@ object PairImport {
         }
         if (accounts.map { it.export.chain to it.export.signer.path }.distinct().size != accounts.size) throw PairingRefusal(DUPLICATE)
         accounts.forEach { checkAccount(it.export) }
-        accounts.filter { it.export.chainCode == null }.groupBy { shapeOf(it.export) }.values.forEach { group ->
+        accounts.filter { it.export.chainCode == null }.groupBy { it.export.chain.namespace }.values.forEach { group ->
             group.forEachIndexed { position, account ->
                 if (account.export.signer.path[ACCOUNT_LEVEL].index != position) throw PairingRefusal(OUT_OF_ORDER)
             }
@@ -182,10 +182,6 @@ object PairImport {
 
     /** The length of a key on [curve]: a compressed secp256k1 key, or an Ed25519 key with no prefix. */
     private fun keyBytesOf(curve: Curve): Int = if (curve == Curve.SECP256K1) COMPRESSED_KEY_BYTES else ED25519_KEY_BYTES
-
-    /** The chain, the purpose and coin type, and the suffix of an account's path: the accounts that share one numbering. */
-    private fun shapeOf(export: AccountExport): Triple<ChainId, List<PathStep>, List<PathStep>> =
-        Triple(export.chain, export.signer.path.take(ACCOUNT_LEVEL), export.signer.path.drop(ACCOUNT_LEVEL + 1))
 
     /** The name of the chains of [namespace] as a pairing names them, from the manifest of the wallet that serves them. */
     private fun nameOf(namespace: String): String =
