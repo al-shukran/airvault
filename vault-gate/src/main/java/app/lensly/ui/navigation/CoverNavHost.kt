@@ -101,6 +101,8 @@ fun CoverNavHost(
                     CompositionLocalProvider(LocalVaultLock provides null) {
                         GalleryGate(
                             vault = gate.vault,
+                            // The app's purge runs on each session the gallery opens, as on every unlock (#3723).
+                            release = gate::release,
                             onBack = { navController.popBackStack() },
                             // The last allowed try erased the vault, so the gallery leaves with the session locked, as after any wipe.
                             onErased = {

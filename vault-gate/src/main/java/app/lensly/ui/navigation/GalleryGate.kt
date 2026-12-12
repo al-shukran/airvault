@@ -21,6 +21,7 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
 import app.lensly.ui.camera.GalleryScreen
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.gate.PasswordBuffer
@@ -36,7 +37,8 @@ import kotlinx.coroutines.withContext
  * cannot be read. It goes through [Vault.unlock], so it behaves as any unlock: the Failure Delay counts gallery guesses too, and the
  * Duress Password erases the real vault, promotes the Decoy Vault and opens the promoted vault's folder, with no wrong try counted. It
  * returns as soon as the unlock has, for every password, and never waits for the cleanup of a promotion. The session is handed to
- * [Vault.closeAfterCleanup], which closes it at once, or when the cleanup that needs it ends, so the vault stays locked. NonCancellable, so
+ * [release], by default [Vault.closeAfterCleanup], which closes it at once, or when the cleanup that needs it ends, so the vault stays
+ * locked. The app's cover passes [app.lensly.app.VaultGate.release], which runs the app's purge first, in the background (#3723). NonCancellable, so
  * a session that opened is always closed. [password] is zeroed by the vault. A wrong try that is the
  * owner's last allowed one erases the vault, and [onErased] runs instead of a folder.
  *
@@ -50,6 +52,7 @@ suspend fun galleryStoreFor(
     password: CharArray,
     onErased: () -> Unit = {},
     stretchPass: () -> Unit = ::stretchPassOnFixedInput,
+    release: (VaultSession) -> Unit = vault::closeAfterCleanup,
 ): PhotoStore? =
     withContext(NonCancellable) {
         // Both are read before the unlock, which zeroes the password.
@@ -62,7 +65,7 @@ suspend fun galleryStoreFor(
                     try {
                         PhotoStore.of(layout, side = session.side, privateKey = session.photoPrivateKey())
                     } finally {
-                        vault.closeAfterCleanup(session)
+                        release(session)
                     }
                 }
                 UnlockResult.Rejected -> {
@@ -134,13 +137,14 @@ private fun noVaultCanEverExist(vault: Vault): Boolean =
  * setup, and no photo is read, counted or shown. On a device that can never hold a vault (see [noVaultCanEverExist]) no password is asked
  * for, and the photos taken so far open at once; reading them erases nothing. Until the device has answered, the gate is shown and no photo
  * is read. A password typed then never replaces photos that opened meanwhile. The check and the photos it opened are held by [GalleryWork], so a
- * rotation keeps them and still routes an erase (#3608).
+ * rotation keeps them and still routes an erase (#3608). Each session a password opens goes to [release], as [galleryStoreFor] says.
  */
 @Composable
 fun GalleryGate(
     vault: Vault,
     onBack: () -> Unit,
     onErased: () -> Unit,
+    release: (VaultSession) -> Unit = vault::closeAfterCleanup,
 ) {
     val context = LocalContext.current
     val layout = VaultLayout.of(context)
@@ -194,7 +198,7 @@ fun GalleryGate(
                     val password = buffer.toCharArray()
                     buffer.clear()
                     length = 0
-                    work.open { onErased -> galleryStoreFor(vault, layout, password, onErased) }
+                    work.open { onErased -> galleryStoreFor(vault, layout, password, onErased, release = release) }
                 },
             )
         }

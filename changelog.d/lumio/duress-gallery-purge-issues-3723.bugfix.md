@@ -1,0 +1,1 @@
+A Duress Password typed at the cover camera's gallery, or an unlock interrupted by a lock, now removes the real vault's shared receive code and its transaction data at once, as an unlock of the hidden area does.
