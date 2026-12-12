@@ -458,7 +458,8 @@ object SolanaRequestCheck {
 
     /**
      * Checks [request] against account [index], whose public key is [signer]. [check] calls it with the key of the wallet's stored account. It
-     * reads the instructions of [signData] itself, as [instructionsOf] does.
+     * reads the instructions of [signData] itself, as [instructionsOf] does. [unknownCalls] has no default: every caller names the Unknown Contract
+     * Calls setting in force, so an omitted setting does not compile and cannot review an unknown program under Warn (#3622).
      */
     fun checkSigner(
         request: SolSignRequest,
@@ -466,14 +467,15 @@ object SolanaRequestCheck {
         index: Int,
         signer: ByteArray,
         tokens: SolanaTokenList = SolanaTokenList.EMPTY,
-        unknownCalls: UnknownCallPolicy = UnknownCallPolicy.WARN,
+        unknownCalls: UnknownCallPolicy,
         fees: SolanaFees = SolanaFees.DEFAULT,
     ): Result = checkSigner(request, signData, instructionsOf(signData), index, signer, tokens, unknownCalls, fees)
 
     /**
      * Checks [request] against account [index], whose public key is [signer], with the [instructions] of [signData] that [instructionsOf] decoded
      * before any key was opened. The signer calls it at sign time with the key the key access derived, so a key that is not the account the request
-     * names signs nothing, under the same rules that the review applied. It decodes no request byte.
+     * names signs nothing, under the same rules that the review applied. It decodes no request byte. [unknownCalls] has no default, as in the
+     * other overload (#3622).
      */
     fun checkSigner(
         request: SolSignRequest,
@@ -482,7 +484,7 @@ object SolanaRequestCheck {
         index: Int,
         signer: ByteArray,
         tokens: SolanaTokenList = SolanaTokenList.EMPTY,
-        unknownCalls: UnknownCallPolicy = UnknownCallPolicy.WARN,
+        unknownCalls: UnknownCallPolicy,
         fees: SolanaFees = SolanaFees.DEFAULT,
     ): Result {
         requestOnlyRefusal(request, signData, instructions)?.let { return Result.Refused(it) }
