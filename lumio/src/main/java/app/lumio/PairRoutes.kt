@@ -183,6 +183,8 @@ internal fun PairReviewRoute(
     var error by remember { mutableStateOf<String?>(null) }
     // True while a save runs: Save is disabled, and a tap during the save does nothing (#3666, #3680).
     var saving by remember { mutableStateOf(false) }
+    // System back waits for a save that runs, so the save's outcome (First sync) still follows it (#3574, #3590).
+    BackHandler(enabled = saving) {}
     val scope = rememberCoroutineScope()
     // The paired wallet of the pairing's fingerprint, by its name, and what the pairing changes in its accounts. Null for a wallet that is not paired.
     val stored by produceState<Pair<String, AccountDiff>?>(initialValue = null, session, pairing) {
@@ -241,6 +243,8 @@ internal fun PairReviewRoute(
             }
         },
         onCancel = {
+            // Cancel and the top bar's back wait for a save that runs, for the same reason (#3574, #3590).
+            if (saving) return@PairReviewScreen
             draft.clear()
             navController.backToAccounts()
         },
