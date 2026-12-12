@@ -158,7 +158,7 @@ class WalletStoreProfilePresenceTest {
     @Test
     fun aProfileRecordTheMetaRecordDoesNotNameReadsAsTheDefault() {
         session.close()
-        val pad = WalletPad(layout, keys, vaultKey, section = 0).also { it.ensure() }
+        val pad = WalletPad(layout, keys, vaultKey, section = 0).also { it.ensure(emptySet()) }
         session = VaultSession(layout, keys, vaultKey, pad = pad)
         store = WalletStore(session)
         val id = walletWithThreeEthereumAccounts()

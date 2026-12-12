@@ -82,7 +82,7 @@ class WalletStoreRecordPresenceTest {
     @Test
     fun aWalletInAPaddedSlotReadsTheAppsItHasNotInstalledAsEmpty() {
         session.close()
-        val pad = WalletPad(layout, keys, vaultKey, section = 0).also { it.ensure() }
+        val pad = WalletPad(layout, keys, vaultKey, section = 0).also { it.ensure(emptySet()) }
         session = VaultSession(layout, keys, vaultKey, pad = pad)
         store = WalletStore(session)
 
