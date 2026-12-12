@@ -197,6 +197,17 @@ object WalletFolder {
     fun erase(dir: File, name: String) {
         val file = File(dir, fileNameOf(name))
         if (file.isFile) writeRandom(file, sizeOf(name))
+        clearTimes(dir)
+    }
+
+    /**
+     * Gives every file of the wallet folder [dir], and the folder itself, modification time zero, as the photo files have. Called after
+     * every write into a wallet folder, so the times of the folders tell neither a used slot from an unused one nor when a wallet was last
+     * written (#3682). Best effort: a time that cannot be set fails nothing.
+     */
+    fun clearTimes(dir: File) {
+        dir.listFiles().orEmpty().forEach { it.setLastModified(0L) }
+        dir.setLastModified(0L)
     }
 
     /**
@@ -223,8 +234,12 @@ object WalletFolder {
                 }
             }
         } finally {
-            writeUnusedKeyFile(dir, keys)
-            NAMES.forEach { name -> writeRandom(File(dir, fileNameOf(name)), sizeOf(name)) }
+            try {
+                writeUnusedKeyFile(dir, keys)
+                NAMES.forEach { name -> writeRandom(File(dir, fileNameOf(name)), sizeOf(name)) }
+            } finally {
+                clearTimes(dir)
+            }
         }
         return erased
     }
@@ -255,6 +270,7 @@ object WalletFolder {
             if (bytes != null && bytes.size == size) continue
             writeRandom(file, size)
         }
+        clearTimes(dir)
     }
 
     /**
@@ -293,6 +309,7 @@ object WalletFolder {
         val folderKey = keystoreCall { keys.folderKey(keyId) ?: keys.createFolderKey(keyId) }
         val inner = encodeBlob(Aead.seal(vaultKey, walletId.toByteArray(StandardCharsets.UTF_8), walletKey))
         writeAtomically(File(dir, KEY_FILE_NAME), keyFileOf(keyId, folderKey, inner))
+        clearTimes(dir)
     }
 
     /**

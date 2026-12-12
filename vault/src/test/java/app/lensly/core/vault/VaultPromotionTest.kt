@@ -431,6 +431,41 @@ class VaultPromotionTest {
         assertFalse(vault.exists())
     }
 
+    /** #3669: the old vault's sealed key still opens under the enrolled biometric key, so the promotion overwrites it in place. */
+    @Test
+    fun thePromotionOverwritesTheOldSealedKeyInPlace() {
+        create(P1)
+        val real = unlocked(P1)
+        setDuress(real, P2).key.fill(0)
+        real.close()
+        val old = ByteArray(64) { 7 }
+        val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME).apply { writeBytes(old) }
+        val oldBlocks = File(tmp.newFolder("links"), "sealed").toPath().also { Files.createLink(it, sealedKey.toPath()) }
+
+        unlocked(P2).also { awaitCleanup() }.close()
+
+        assertFalse(Files.readAllBytes(oldBlocks).contentEquals(old), "the old sealed key stays in its blocks")
+    }
+
+    /** #3669: the record files that removing the Duress Password retires are overwritten in place before they are deleted. */
+    @Test
+    fun removingTheDuressPasswordOverwritesTheRetiredRecordFilesInPlace() {
+        create(P1)
+        val real = unlocked(P1)
+        setDuress(real, P2).key.fill(0)
+        val links = tmp.newFolder("links")
+        val before = layout.vaultRecords.listFiles().orEmpty().filter { it.isFile }.associate { file ->
+            file.name to (File(links, file.name).toPath().also { Files.createLink(it, file.toPath()) } to file.readBytes())
+        }
+
+        runBlocking { vault.removeDuress(real) }
+        real.close()
+
+        val retired = before.filterKeys { !File(layout.vaultRecords, it).exists() }
+        assertTrue(retired.isNotEmpty(), "no record file was retired")
+        retired.forEach { (name, old) -> assertFalse(Files.readAllBytes(old.first).contentEquals(old.second), "$name stays in its blocks") }
+    }
+
     @Test
     fun theSealedKeyOfBiometricUnlockIsSealedForThePromotedVaultAtTheCommitEvenWhenTheCleanupNeverRuns() {
         create(P1)

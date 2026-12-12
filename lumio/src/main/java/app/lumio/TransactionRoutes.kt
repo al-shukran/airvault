@@ -255,7 +255,7 @@ private suspend fun importComments(context: Context, app: LumioApp, session: Vau
     val vault = app.lumioVault()
     if (session == null || vault == null) return "Unlock Lumio to import the comments."
     return try {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return "The file could not be read."
+        val bytes = context.contentResolver.openInputStream(uri)?.use { TxCommentTransfer.readExport(it) } ?: return "The file could not be read."
         val applied = TxCommentTransfer.restore(vault.txs, TxKeys.from(session), bytes)
         if (applied == 0) "The comments here are already up to date." else "Restored $applied comments."
     } catch (e: CommentImportException) {

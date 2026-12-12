@@ -136,4 +136,11 @@ class BtcTxMappingTest {
     fun theIdNamesTheNetworkAndTheTransaction() {
         assertEquals("BTC:mainnet:$txid", map(tx(inputs = listOf(other to 1_000L), outputs = listOf(me to 900L))).id)
     }
+
+    /** #3678: a block time whose milliseconds would wrap is replaced by the observed time. */
+    @Test
+    fun aBlockTimeThatCannotBeInMillisecondsIsReplacedByTheObservedTime() {
+        val tx = map(tx(inputs = listOf(other to 50_000L), outputs = listOf(me to 40_000L), time = Long.MAX_VALUE / 1_000L + 1))
+        assertEquals(observedAtMs, tx.timestampMs)
+    }
 }
