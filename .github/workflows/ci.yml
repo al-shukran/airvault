@@ -200,7 +200,8 @@ jobs:
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories
       # (GITLEAKS_LICENSE), and this repository has none. The tarball is checked against the SHA-256 published with the release.
       # The range is the commit range of the event (the pull request or the push), so only changed content is checked.
-      # .gitleaks.toml keeps the default rules and allowlists shared/src/test/resources/vectors.
+      # The config is the .gitleaks.toml of the base commit, never the checkout's copy, which a pull request can change (#3670).
+      # It keeps the default rules and allowlists shared/src/test/resources/vectors.
       - name: Scan the commits of the event for secrets
         env:
           GITLEAKS_VERSION: 8.30.0
@@ -214,10 +215,22 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          # The config commit is the base of a pull request, or the before commit of a push (origin/master when a push has none).
+          # Without a config there, the default rules run and no path is allowlisted.
+          config_sha="$BASE_SHA"
+          if [ "$config_sha" = "0000000000000000000000000000000000000000" ]; then
+            config_sha=origin/master
+          fi
+          config="$RUNNER_TEMP/gitleaks.toml"
+          if git cat-file -e "$config_sha:.gitleaks.toml" 2>/dev/null; then
+            git show "$config_sha:.gitleaks.toml" > "$config"
+          else
+            printf '[extend]\nuseDefault = true\n' > "$config"
+          fi
           if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             BASE_SHA="$(git rev-parse HEAD~1)"
           fi
-          "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact \
+          "$RUNNER_TEMP/gitleaks" git --config "$config" --redact \
             --log-opts="${BASE_SHA}..${HEAD_SHA}" --exit-code 1 .
 
       # Diffs the dependency graph that dependency-graph.yml submits on master. It needs Settings -> Code security -> Dependency
