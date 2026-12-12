@@ -114,6 +114,16 @@ abstract class TxDao {
         return removed
     }
 
+    /**
+     * Writes [row] with [terms] when the stored row of its id still holds [payload], the one its writer read, so a write since that read is not undone.
+     * Returns how many rows and terms the write removed.
+     */
+    @Transaction
+    open suspend fun rewriteRow(row: TxRow, terms: List<TxTermRow>, payload: ByteArray): Int {
+        val current = row(row.txId, row.accountKey) ?: return 0
+        return if (current.payload.contentEquals(payload)) writeRow(row, terms) else 0
+    }
+
     /** Deletes the row of [txId] for [accountKey], and its terms. Returns how many rows and terms it removed. */
     @Transaction
     open suspend fun removeRow(txId: ByteArray, accountKey: ByteArray): Int {

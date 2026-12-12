@@ -138,6 +138,26 @@ class TxSpamTest {
         assertTrue(spam.reasons(token(name = "USD Coin", symbol = "USDC"), emptySet()).isEmpty())
     }
 
+    /** A sender that looks like the account itself is flagged, whatever the case of either address: an explorer writes lower case, a wallet checksum case. */
+    @Test
+    fun aSenderThatLooksLikeTheAccountItselfIsFlagged() {
+        val mine = token(from = "0xabab" + "c".repeat(32) + "abab", contract = listedToken).copy(account = "0xABAB" + "ab".repeat(16) + "ABAB")
+
+        assertEquals(setOf(SpamReason.LOOKALIKE), spam.reasons(mine, emptySet()))
+        assertTrue(spam.reasons(token(from = friend.uppercase().replace("0X", "0x"), contract = listedToken), setOf(friend)).isEmpty())
+    }
+
+    /** #3655: the rows of one read are judged oldest first, so a lookalike that the same read lists after the address it copies is flagged. */
+    @Test
+    fun aLookalikeIsFlaggedWhenTheAddressItCopiesIsAnEarlierRowOfTheSameRead() {
+        val real = token(from = friend, contract = listedToken).copy(id = "real", timestampMs = 1_000L, blockNumber = 10L)
+        val poison = token(from = lookalike, contract = listedToken).copy(id = "poison", timestampMs = 2_000L, blockNumber = 11L)
+
+        assertEquals(setOf("poison"), spam.spamIds(listOf(poison, real)))
+        // In the same block neither row can be shown to come first, so both are flagged.
+        assertEquals(setOf("poison", "real"), spam.spamIds(listOf(poison.copy(timestampMs = 1_000L, blockNumber = 10L), real)))
+    }
+
     @Test
     fun anOrdinaryTransferOfAnUnlistedTokenIsNotSpam() {
         assertFalse(spam.isSpam(token(), setOf(friend)))

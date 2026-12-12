@@ -281,11 +281,9 @@ class TxHistory(
         return valueWei == row.amount && from.equals(sender, ignoreCase = true) && to.equals(recipient, ignoreCase = true)
     }
 
-    /** [fetched], flagged by the spam heuristic against the counterparties the store already holds, then written. Returns the number written. */
+    /** [fetched], written with the spam flags that the heuristic gives the whole history of [address] (see [TxSpam.spamIds]). Returns the number written. */
     private suspend fun write(address: String, fetched: List<LumioTx>): Int {
-        val known = store.counterparties(address)
-        val flagged = fetched.map { it.copy(spam = spam.isSpam(it, known)) }
-        store.put(flagged)
-        return flagged.size
+        store.putJudged(address, fetched, spam::spamIds)
+        return fetched.size
     }
 }

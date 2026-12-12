@@ -21,6 +21,8 @@ enum class SpamReason { ZERO_VALUE, DUST, LOOKALIKE, NAME }
  * so is a pending or Not Sent Algorand row, which only Lumio's own send writes.
  *
  * [knownCounterparties] are the addresses that the account has dealt with, and the caller reads them from the store, never from the transaction itself.
+ * The account's own address is known too: a sender that looks like the account itself is the same bait. Addresses are compared without regard to case,
+ * as an explorer writes them in lower case and a wallet in its checksum case.
  */
 class TxSpam(
     private val isKnownToken: (NetworkId, String) -> Boolean,
@@ -41,7 +43,7 @@ class TxSpam(
                 add(SpamReason.DUST)
             }
             val sender = tx.counterparty
-            if (tx.direction == TxDirection.IN && sender != null && isLookalike(sender, knownCounterparties)) add(SpamReason.LOOKALIKE)
+            if (tx.direction == TxDirection.IN && sender != null && isLookalike(sender, knownCounterparties + tx.account)) add(SpamReason.LOOKALIKE)
             if (unlisted && (NAME.containsMatchIn(tx.asset.name) || NAME.containsMatchIn(tx.asset.symbol))) add(SpamReason.NAME)
         }
     }
@@ -49,7 +51,7 @@ class TxSpam(
     /**
      * True when [tx] moved an EVM token that the registry does not list ([isKnownToken]) and the owner did not add ([isCustomToken]): its activity row and
      * its page say UNVERIFIED, as anyone can deploy a token with any name and symbol (#3659). Testnets are included, unlike [reasons]. A native coin, a
-     * Bitcoin row and an Algorand asset are never marked: an Algorand asset arrives only after its owner opts in to it, which is adding it.
+     * Bitcoin row and an Algorand asset are never marked: an Algorand asset arrives only after its owner opts in to it.
      */
     fun isUnverified(tx: LumioTx): Boolean {
         val contract = tx.asset.contract ?: return false
@@ -58,6 +60,25 @@ class TxSpam(
 
     /** True when [reasons] is not empty. */
     fun isSpam(tx: LumioTx, knownCounterparties: Set<String>): Boolean = reasons(tx, knownCounterparties).isNotEmpty()
+
+    /**
+     * The ids of the spam among [txs], the rows of one account. The rows are judged oldest first, each against the counterparties of the earlier rows that
+     * are not spam: a poisoning transfer comes after the transfer whose address it copies, so the first sync of a history, a page read later and a stored
+     * row judged again all reach the same verdict (#3655). Rows of the same time and block are judged together, each against the others as well, so a
+     * lookalike in the same block as the address it copies flags both rows.
+     */
+    fun spamIds(txs: List<LumioTx>): Set<String> {
+        val known = HashSet<String>()
+        val spam = HashSet<String>()
+        val groups = txs.groupBy { it.timestampMs to it.blockNumber }.entries.sortedWith(compareBy({ it.key.first }, { it.key.second }))
+        for ((_, group) in groups) {
+            val seen = known + group.mapNotNull { it.counterparty }
+            val (flagged, clean) = group.partition { isSpam(it, seen) }
+            flagged.forEach { spam += it.id }
+            clean.forEach { tx -> tx.counterparty?.let { known += it } }
+        }
+        return spam
+    }
 
     companion object {
         private val DUST_SCALE: BigInteger = BigInteger.valueOf(1_000_000)
@@ -69,10 +90,11 @@ class TxSpam(
         /** True when [amount] of a coin with [decimals] decimals is less than one millionth of a whole unit. */
         fun isDust(amount: BigInteger, decimals: Int): Boolean = amount.multiply(DUST_SCALE) < BigInteger.TEN.pow(decimals)
 
-        /** True when [sender] is not one of [known], and it shares its first four and last four hex digits with one of them. */
+        /** True when [sender] is not one of [known], and it shares its first four and last four hex digits with one of them. Case does not count. */
         fun isLookalike(sender: String, known: Set<String>): Boolean = known.any { k ->
-            k != sender && k.length == sender.length && k.take(LOOKALIKE_PREFIX) == sender.take(LOOKALIKE_PREFIX) &&
-                k.takeLast(LOOKALIKE_SUFFIX) == sender.takeLast(LOOKALIKE_SUFFIX)
+            !k.equals(sender, ignoreCase = true) && k.length == sender.length &&
+                k.take(LOOKALIKE_PREFIX).equals(sender.take(LOOKALIKE_PREFIX), ignoreCase = true) &&
+                k.takeLast(LOOKALIKE_SUFFIX).equals(sender.takeLast(LOOKALIKE_SUFFIX), ignoreCase = true)
         }
 
         /** `0x` and four hex digits. */
