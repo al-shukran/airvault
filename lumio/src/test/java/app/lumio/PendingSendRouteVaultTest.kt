@@ -432,11 +432,11 @@ class PendingSendRouteVaultTest {
         }
     }
 
-    private fun recordCancel(opened: Opened) {
+    private fun recordCancel(opened: Opened, sendId: String = send.sendId) {
         val cancel = PreparedSend(
             chain = sepolia, index = 0, from = from, to = from, valueWei = BigInteger.ZERO, nonce = 41, gasLimit = BigInteger.valueOf(21_000),
             maxFeePerGas = BigInteger.valueOf(14_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L), balanceWei = BigInteger.TEN.pow(18),
-            sendId = send.sendId,
+            sendId = sendId,
         )
         runBlocking { opened.vault.attempts.recordEvmBroadcast(cancel, cancelTxid, AttemptKind.CANCEL) }
     }
@@ -519,6 +519,33 @@ class PendingSendRouteVaultTest {
         awaitText("The Cancel Came Too Late")
         awaitText("Sent 0.25 ETH")
         assertEquals(0, compose.onAllNodesWithText("Art 1").fetchSemanticsNodes().size)
+    }
+
+    /**
+     * PR #3779 review (lane A, #3786): the first attempt, sent to an own account, confirmed before the cancel, after a replacement to another address.
+     * The outcome page names the own account over the send that confirmed, so the name over the To card comes from the address the page shows.
+     */
+    @Test
+    fun aLateSendToAnOwnAccountAfterAReplacementIsNamedAsTheOwnAccount() {
+        val toOwn = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = PairFixtures.address(signerSeed, 1), valueWei = send.valueWei, nonce = 41, gasLimit = send.gasLimit,
+            maxFeePerGas = send.maxFeePerGas, maxPriorityFeePerGas = send.maxPriorityFeePerGas, balanceWei = send.balanceWei,
+        )
+        val replacement = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = send.to, valueWei = BigInteger.TEN.pow(17), nonce = 41, gasLimit = send.gasLimit,
+            maxFeePerGas = BigInteger.valueOf(3_000_000_000L), maxPriorityFeePerGas = BigInteger.valueOf(1_100_000_000L), balanceWei = send.balanceWei,
+            sendId = toOwn.sendId,
+        )
+        val opened = openVaultWithPendingSend(toOwn, accounts = 2)
+        runBlocking { opened.vault.attempts.recordEvmBroadcast(replacement, "0x" + "44".repeat(32), AttemptKind.REPLACE) }
+        recordCancel(opened, toOwn.sendId)
+        runBlocking { opened.vault.txs.put(listOf(row(sendTxid, TxStatus.CONFIRMED))) }
+        showRoute(opened, toOwn.sendId)
+
+        awaitText("The Cancel Came Too Late")
+        awaitText("Sent 0.25 ETH")
+        awaitText("Art 1")
+        awaitText("Your account")
     }
 
     /** A replacement of the send at its nonce: 0.1 ETH to account 1, an own account, at a higher fee. */

@@ -259,6 +259,11 @@ class CancelRouteVaultTest {
         awaitText("YOUR SEND · ATTEMPT 2 · PENDING")
         awaitText("The cancel is refused and costs nothing. The 0.1 ETH reaches ${groupAddress(OTHER_RECIPIENT)}.")
         assertEquals(0, compose.onAllNodesWithText("Cancel Your 0.25 ETH Send?").fetchSemanticsNodes().size)
+        // PR #3779 review (lane A, #3786): the send's fee and the comparison with it are the replacement's too (3 gwei x 21,000 gas), not the first
+        // attempt's 2.4 gwei.
+        awaitText("Max fee 0.000063 ETH · 3 gwei")
+        awaitText("above your send's 3 gwei", substring = true)
+        assertEquals(0, compose.onAllNodesWithText("2.4 gwei", substring = true).fetchSemanticsNodes().size)
     }
 
     /**
@@ -482,8 +487,8 @@ class CancelRouteVaultTest {
         }
     }
 
-    private fun awaitText(text: String) {
-        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+    private fun awaitText(text: String, substring: Boolean = false) {
+        runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             throw AssertionError("No text \"$text\" on screen. The screen shows: ${compose.onRoot(useUnmergedTree = true).printToString()}", it)
         }
     }
