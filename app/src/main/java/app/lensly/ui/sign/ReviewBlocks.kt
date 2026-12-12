@@ -197,20 +197,25 @@ internal fun ReviewSummary(
 ) {
     val clear = LocalClearReview.current
     Column(modifier = modifier.fillMaxWidth().clipToRow()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            icon?.let {
-                it()
-                Spacer(Modifier.width(LenslySpacing.sm))
+        // The approved frames draw no line for an empty sentence, and no gap under a sentence that has no facts (#3515).
+        val sentenceShown = !clear || sentence.isNotEmpty()
+        if (sentenceShown) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                icon?.let {
+                    it()
+                    Spacer(Modifier.width(LenslySpacing.sm))
+                }
+                Text(
+                    text = sentence,
+                    modifier = Modifier.weight(1f),
+                    style = if (clear) ClearAirType.titleL.copy(fontWeight = FontWeight.Normal).fullLine()
+                    else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
-            Text(
-                text = sentence,
-                modifier = Modifier.weight(1f),
-                style = if (clear) ClearAirType.titleL.copy(fontWeight = FontWeight.Normal).fullLine()
-                else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
         }
-        Spacer(Modifier.height(LenslySpacing.md.takeIf { !clear } ?: ClearAirSpacing.sm))
+        if (!clear) Spacer(Modifier.height(LenslySpacing.md))
+        else if (sentenceShown && facts.isNotEmpty()) Spacer(Modifier.height(ClearAirSpacing.sm))
         facts.forEach { fact -> ReviewFactRow(label = fact.label, value = fact.value, mono = fact.mono) }
     }
 }
