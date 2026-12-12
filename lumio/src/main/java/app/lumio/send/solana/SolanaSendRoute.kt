@@ -38,6 +38,7 @@ import app.lumio.LocalSendStartKey
 import app.lumio.PENDING_UNREADABLE
 import app.lumio.headingWithRecipient
 import app.lumio.recipientOf
+import app.lumio.scan.rememberScanPump
 import app.lumio.transactions.EvmPendingSend
 import app.lumio.transactions.EvmReplace
 import app.lumio.transactions.ReplaceView
@@ -256,6 +257,7 @@ internal fun SolanaSendRoute(
     var notice by remember { mutableStateOf<String?>(null) }
     var recipientStatus by remember { mutableStateOf(RECIPIENT_HINT) }
     var scan by remember { mutableStateOf(SignatureScan()) }
+    val scanPump = rememberScanPump()
     var scanReading by remember { mutableStateOf<ReplyReading?>(null) }
     // True while the scan read a code that is not part of the reply being read: the scan page says so, with Start Scan Again (#3695).
     var scanNotPart by remember { mutableStateOf(false) }
@@ -577,20 +579,23 @@ internal fun SolanaSendRoute(
 
     fun onSignatureText(current: SolanaSendStep.Scanning, text: String) {
         if (scanBusy) return
-        val result = scan.onText(text)
-        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
-        if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
-        when (result) {
-            is SignatureStep.Reading -> {
-                scanReading = ReplyReading(result.received, result.expected)
+        val owner = scan
+        // A step applies only while this scan page and this scan still show: Back or Cancel during a decode drops it (#3751).
+        scanPump.submit(text, isCurrent = { scan === owner && step === current }, decode = { owner.onText(it) }) { result ->
+            // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+            if (result != SignatureStep.Ignored) scanNotPart = result == SignatureStep.NotPart
+            when (result) {
+                is SignatureStep.Reading -> {
+                    scanReading = ReplyReading(result.received, result.expected)
+                }
+                is SignatureStep.Complete -> applySignature(current, result.ur)
+                SignatureStep.Refused -> {
+                    scan = SignatureScan()
+                    scanReading = null
+                    scanNotice = SIGNATURE_FAILED
+                }
+                SignatureStep.NotPart, SignatureStep.Ignored -> Unit
             }
-            is SignatureStep.Complete -> applySignature(current, result.ur)
-            SignatureStep.Refused -> {
-                scan = SignatureScan()
-                scanReading = null
-                scanNotice = SIGNATURE_FAILED
-            }
-            SignatureStep.NotPart, SignatureStep.Ignored -> Unit
         }
     }
 

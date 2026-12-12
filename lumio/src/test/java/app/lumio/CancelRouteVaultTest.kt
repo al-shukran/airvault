@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,6 +28,7 @@ import app.lensly.app.export.partsOf
 import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
+import app.lensly.core.parse.DecodeClock
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -57,6 +59,8 @@ import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -271,8 +275,9 @@ class CancelRouteVaultTest {
         awaitText("Cancel This Send")
         val first = cancelOf(opened)
         scanReply(replySigning(first))
-        compose.waitUntil(timeoutMillis = WAIT_MS) { posts.get() == 1 }
-        runCatching { compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { opened.vault.attempts.attempts(send.sendId) }.size == 2 } }
+        // The scan reply is decoded off the main thread and delivered on the main looper: the looper must run for the broadcast to start.
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.waitForIdle(); posts.get() == 1 }
+        runCatching { compose.waitUntil(timeoutMillis = 5_000L) { compose.waitForIdle(); runBlocking { opened.vault.attempts.attempts(send.sendId) }.size == 2 } }
 
         val stored = runBlocking { opened.vault.attempts.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), stored.map { it.kind })
@@ -280,6 +285,44 @@ class CancelRouteVaultTest {
         assertEquals(listOf("0x" + Hash.sha3(raw).toHex(), raw.toHex()), listOf(stored[1].txid, stored[1].raw))
         val next = cancelOf(opened)
         assertTrue(next.maxFeePerGas.multiply(BigInteger.TEN) >= first.maxFeePerGas.multiply(BigInteger.valueOf(11)), "${next.maxFeePerGas} after ${first.maxFeePerGas}")
+    }
+
+    /**
+     * A reply still being decoded when Back leaves the scan page is never applied: the page stays on Show This Cancel to Lensly, and no cancel is
+     * broadcast. The reply is decoded off the main thread, so Back can come between the scan and the step it delivers.
+     */
+    @Test
+    fun aReplyStillDecodingWhenBackLeavesTheScanPageIsNotApplied() {
+        val opened = openVaultWithPendingSend()
+        showRoute(opened)
+        awaitText("Cancel This Send")
+        val reply = replySigning(cancelOf(opened))
+        // The decoder's clock holds the scan's background thread inside the reply until the test lets it go.
+        val main = Looper.getMainLooper().thread
+        val inDecoder = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val wallClock = DecodeClock.nanoTime
+        DecodeClock.nanoTime = {
+            if (Thread.currentThread() !== main) {
+                inDecoder.countDown()
+                release.await(WAIT_MS, TimeUnit.MILLISECONDS)
+            }
+            System.nanoTime()
+        }
+        try {
+            scanReply(reply)
+            compose.waitUntil(timeoutMillis = WAIT_MS) { compose.waitForIdle(); inDecoder.count == 0L }
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            awaitText("Show This Cancel to Lensly")
+            release.countDown()
+            // Time for the decoded reply to reach the main thread and, were it applied, for the cancel to be broadcast.
+            runCatching { compose.waitUntil(timeoutMillis = WAIT_MS) { compose.waitForIdle(); posts.get() > 0 } }
+            assertEquals(0, posts.get())
+            awaitText("Show This Cancel to Lensly")
+        } finally {
+            release.countDown()
+            DecodeClock.nanoTime = wallClock
+        }
     }
 
     /**

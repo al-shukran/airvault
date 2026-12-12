@@ -36,6 +36,7 @@ import app.lumio.pair.PairingRefusal
 import app.lumio.pair.ScanStep
 import app.lumio.pair.SyncRow
 import app.lumio.pair.SyncStep
+import app.lumio.scan.rememberScanPump
 import app.lumio.ui.pair.FirstSyncScreen
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairReviewScreen
@@ -78,6 +79,7 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
     val activity = LocalActivity.current
     val gate = LocalContext.current.vaultGate()
     var scan by remember { mutableStateOf(PairScan()) }
+    val scanPump = rememberScanPump()
     var progress by remember { mutableStateOf<Float?>(null) }
     var status by remember { mutableStateOf(SCAN_HINT) }
     var finished by remember { mutableStateOf(false) }
@@ -91,50 +93,52 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
 
     fun onText(text: String) {
         if (finished) return
-        val step = scan.onText(text)
-        // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
-        if (step != ScanStep.Ignored) notPart = step == ScanStep.NotPart
-        when (step) {
-            is ScanStep.Reading -> {
-                progress = step.fraction
-                status = readingStatus(step.received, step.expected)
-                refused = false
-                parts++
-            }
-            is ScanStep.Complete -> {
-                finished = true
-                // The code read is a new one, so an earlier refusal no longer says anything about it.
-                if (refused) status = SCAN_HINT
-                refused = false
-                scope.launch {
-                    // A refusal that cannot be read here leaves the check to the save, which makes it again (issue #1901).
-                    val session = gate.openSession()
-                    val refusal = session?.let { open -> onVault(null) { PairedWallets.refusalOf(open, step.pairing) } }
-                    if (refusal != null) {
-                        scan = PairScan()
-                        progress = null
-                        status = refusal
-                        refused = true
-                        finished = false
-                        return@launch
-                    }
-                    draft.pairing = step.pairing
-                    progress = 1f
-                    complete = true
-                    // The bar fills and the check shows for a moment before the review opens (section 2.1).
-                    delay(COMPLETE_MS)
-                    navController.navigate(LumioRoute.PAIR_REVIEW) {
-                        popUpTo(route) { inclusive = true }
+        val owner = scan
+        scanPump.submit(text, isCurrent = { scan === owner }, decode = { owner.onText(it) }) { step ->
+            // A taken part clears the not-part line, as a new code does on Lensly; Ignored changes nothing.
+            if (step != ScanStep.Ignored) notPart = step == ScanStep.NotPart
+            when (step) {
+                is ScanStep.Reading -> {
+                    progress = step.fraction
+                    status = readingStatus(step.received, step.expected)
+                    refused = false
+                    parts++
+                }
+                is ScanStep.Complete -> {
+                    finished = true
+                    // The code read is a new one, so an earlier refusal no longer says anything about it.
+                    if (refused) status = SCAN_HINT
+                    refused = false
+                    scope.launch {
+                        // A refusal that cannot be read here leaves the check to the save, which makes it again (issue #1901).
+                        val session = gate.openSession()
+                        val refusal = session?.let { open -> onVault(null) { PairedWallets.refusalOf(open, step.pairing) } }
+                        if (refusal != null) {
+                            scan = PairScan()
+                            progress = null
+                            status = refusal
+                            refused = true
+                            finished = false
+                            return@launch
+                        }
+                        draft.pairing = step.pairing
+                        progress = 1f
+                        complete = true
+                        // The bar fills and the check shows for a moment before the review opens (section 2.1).
+                        delay(COMPLETE_MS)
+                        navController.navigate(LumioRoute.PAIR_REVIEW) {
+                            popUpTo(route) { inclusive = true }
+                        }
                     }
                 }
+                is ScanStep.Refused -> {
+                    scan = PairScan()
+                    progress = null
+                    status = step.reason
+                    refused = true
+                }
+                ScanStep.NotPart, ScanStep.Ignored -> Unit
             }
-            is ScanStep.Refused -> {
-                scan = PairScan()
-                progress = null
-                status = step.reason
-                refused = true
-            }
-            ScanStep.NotPart, ScanStep.Ignored -> Unit
         }
     }
 

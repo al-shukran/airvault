@@ -1,11 +1,19 @@
 package app.lensly.core.ur
 
+import app.lensly.core.parse.DecodeClock
 import app.lensly.core.parse.ParserLimits
 import com.sparrowwallet.hummingbird.ResultType
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
 
 private val SEQUENCE_COMPONENT = Regex("""(\d+)-(\d+)""")
+
+/**
+ * The most wall-clock time one scan may spend in the decoder before it fails (issue #3727). The decoder reduces each mixed
+ * frame against the frames it already holds, so its cost per frame grows with the frames taken, and a crafted animation
+ * could hold the decoder for minutes. A scan past this budget without a complete UR is refused.
+ */
+private const val MAX_SCAN_DECODE_NANOS = 10_000_000_000L
 
 /**
  * The path of a UR part split as the decoder splits it, which drops trailing empty segments, so both read the same frame.
@@ -63,15 +71,25 @@ internal fun maxScanParts(declared: Int): Int = 4 * declared + 64
  * Collects scanned QR payloads, either one single-part UR or the frames of an animated one, until a UR is complete.
  * Input may be upper- or lowercase, since the decoder ignores case.
  */
-class UrScanner {
+class UrScanner(private val nanoTime: () -> Long = DecodeClock.nanoTime) {
     private val decoder = URDecoder()
 
     /** The sequence indexes of the frames taken, each once, so a looping animation does not use up [maxScanParts]. */
     private val indexes = HashSet<Int>()
 
-    /** True once the scan took [maxScanParts] distinct frames without completing the UR. No frame is taken after that. */
+    /** The time spent in the decoder so far, in nanoseconds. */
+    private var decodeNanos = 0L
+
+    /** True once the decoder spent more than [MAX_SCAN_DECODE_NANOS] on this scan without completing the UR. */
+    private val timedOut: Boolean
+        get() = decoder.result == null && decodeNanos > MAX_SCAN_DECODE_NANOS
+
+    /**
+     * True once the scan took [maxScanParts] distinct frames, or spent [MAX_SCAN_DECODE_NANOS] in the decoder, without
+     * completing the UR. No frame is taken after that.
+     */
     private val exhausted: Boolean
-        get() = decoder.result == null && decoder.expectedPartCount > 0 && indexes.size >= maxScanParts(decoder.expectedPartCount)
+        get() = timedOut || (decoder.result == null && decoder.expectedPartCount > 0 && indexes.size >= maxScanParts(decoder.expectedPartCount))
 
     /**
      * Feeds one scanned payload. Returns false for anything that is not a valid frame of the current UR, for any frame
@@ -82,7 +100,12 @@ class UrScanner {
         if (urPartRefusal(part) != null || exhausted) return false
         val index = urSequenceIndex(part)
         if (index == null && decoder.expectedPartCount > 0) return false
-        if (!decoder.receivePart(part)) return false
+        val started = nanoTime()
+        val accepted = decoder.receivePart(part)
+        decodeNanos += nanoTime() - started
+        // The frame that takes the scan past its time budget is reported even when the decoder refused it, so the caller
+        // reads the refusal in the same call (see [failed]).
+        if (!accepted) return timedOut
         if (index != null) indexes += index
         return true
     }
@@ -100,8 +123,9 @@ class UrScanner {
         get() = if (result() != null) 1.0 else decoder.estimatedPercentComplete
 
     /**
-     * True once the decoder has failed the UR, for example because the checksum of the joined message does not match, or
-     * once the scan took [maxScanParts] distinct frames without completing it. No part is taken after that.
+     * True once the decoder has failed the UR, for example because the checksum of the joined message does not match, once
+     * the scan took [maxScanParts] distinct frames without completing it, or once it spent [MAX_SCAN_DECODE_NANOS] in the
+     * decoder without completing it. No part is taken after that.
      */
     val failed: Boolean
         get() = decoder.result?.type == ResultType.FAILURE || exhausted
