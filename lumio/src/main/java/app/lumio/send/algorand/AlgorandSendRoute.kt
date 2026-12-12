@@ -688,6 +688,7 @@ internal fun AlgorandSendRoute(
         }
         scanBusy = true
         scanNotice = SCAN_READ
+        val owner = scan
         scope.launch {
             val signed = withContext(Dispatchers.Default) {
                 runCatching {
@@ -696,6 +697,8 @@ internal fun AlgorandSendRoute(
                 }
             }
             scanBusy = false
+            // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
+            if (scan !== owner || step !== current) return@launch
             signed.fold(
                 onFailure = { error ->
                     scan = SignatureScan()

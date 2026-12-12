@@ -476,9 +476,12 @@ internal fun EvmCancelFlow(
     fun applySignature(scanning: CancelStep.Scanning, ur: com.sparrowwallet.hummingbird.UR) {
         scanBusy = true
         val signing = cancel
+        val owner = scan
         scope.launch {
             val checked = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(signing, scanning.requestId, ur) } }
             scanBusy = false
+            // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
+            if (scan !== owner || step !== scanning) return@launch
             checked.fold(
                 onFailure = { error ->
                     scan = SignatureScan()

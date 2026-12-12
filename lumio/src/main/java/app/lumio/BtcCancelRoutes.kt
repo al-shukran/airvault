@@ -324,9 +324,12 @@ internal fun BtcCancelFlow(
     /** Checks Lensly's reply against the cancel and, when it is the signed cancel, sends it at once. */
     fun applySignature(scanning: BtcCancelStep.Scanning, ur: UR) {
         scanBusy = true
+        val owner = scan
         scope.launch {
             val checked = withContext(Dispatchers.Default) { runCatching { BtcSend.signed(scanning.cancel, ur) } }
             scanBusy = false
+            // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
+            if (scan !== owner || step !== scanning) return@launch
             checked.fold(
                 onFailure = { error ->
                     scan = SignatureScan()

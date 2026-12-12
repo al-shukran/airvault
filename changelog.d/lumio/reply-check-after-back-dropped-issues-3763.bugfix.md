@@ -1,0 +1,1 @@
+Back or Cancel on a signature scan while Lumio is still checking Lensly's reply now stays where it leads: the finished check no longer moves the send on to the mismatch page or to Last Chance, and no send, cancel or revoke goes out from a scan that was left.
