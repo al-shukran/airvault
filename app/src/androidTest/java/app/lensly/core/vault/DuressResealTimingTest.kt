@@ -42,7 +42,7 @@ class DuressResealTimingTest {
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
         val session = (runBlocking { vault.unlock(APP.toCharArray()) } as UnlockResult.Unlocked).session
         session.createWallet()
-        val cover = PhotoStore.forCover(layout)
+        val cover = PhotoStore.forCover(layout, AndroidKeystoreBackend(context, hardwareKeyUserAuth = false))
         val photo = ByteArray(PHOTO_MB * MB) { (it * 7).toByte() }
         repeat(PHOTOS) { assertTrue(cover.savePhoto(photo.copyOf(), nowMs = 1_000L + it)) }
         val video = ByteArray(VIDEO_MB * MB) { (it * 13).toByte() }

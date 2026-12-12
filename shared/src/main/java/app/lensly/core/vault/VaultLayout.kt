@@ -116,7 +116,8 @@ class VaultLayout(
     /**
      * The public key that the photos of side [side] are sealed to. It is a plain file beside the photo folders, so the cover can seal
      * without a session. Until the vault of the side has a key of its own, its file holds [placeholderPhotoKey] or a key nobody holds
-     * any more, so the folder shows the same files whether or not a Decoy Vault exists.
+     * any more, so the folder shows the same files whether or not a Decoy Vault exists. The key is followed by its tag, and the cover seals
+     * only to a key whose tag verifies (see [PhotoKeyFile]).
      */
     fun photoKeyFile(side: Int): File = File(photos, "$side.bin")
 

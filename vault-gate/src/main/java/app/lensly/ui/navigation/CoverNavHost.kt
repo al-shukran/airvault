@@ -36,6 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.app.vaultGate
+import app.lensly.core.vault.AndroidKeystoreBackend
 import app.lensly.core.vault.ensurePendingPhotoKey
 import app.lensly.ui.camera.CameraScreen
 import app.lensly.ui.components.LocalVaultLock
@@ -93,6 +94,7 @@ fun CoverNavHost(
                         onHiddenEntry = { navController.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true } },
                         entryGesture = entryGestures.current,
                         ensurePendingPhotoKey = { ensurePendingPhotoKey(appContext) },
+                        photoKeys = AndroidKeystoreBackend(appContext),
                     )
                 }
                 composable(LenslyRoute.GALLERY) {

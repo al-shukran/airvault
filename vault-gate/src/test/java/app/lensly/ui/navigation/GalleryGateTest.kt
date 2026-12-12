@@ -192,7 +192,7 @@ class GalleryGateTest {
 
     /** Saves a photo the way the cover does, with no password: the vault's public key alone seals it. */
     private fun saveRealPhoto(): File {
-        assertTrue(PhotoStore.forCover(layout).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
         return PhotoStore.of(layout, side = 0).directory.listFiles().orEmpty().single()
     }
 
@@ -202,7 +202,7 @@ class GalleryGateTest {
     /** Saves a photo the way the cover does: one copy sealed to each vault's public key. Returns the side 0 copy. */
     private fun saveCoverPhoto(): File {
         val before = PhotoStore.of(layout, side = 0).directory.listFiles().orEmpty().toSet()
-        assertTrue(PhotoStore.forCover(layout).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
+        assertTrue(PhotoStore.forCover(layout, keys).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
         return PhotoStore.of(layout, side = 0).directory.listFiles().orEmpty().toSet().minus(before).single()
     }
 

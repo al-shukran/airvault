@@ -232,7 +232,7 @@ class GalleryGateScreenTest {
     private fun vaultThatCanNeverBeCreated(): Vault {
         val appLayout = VaultLayout.of(RuntimeEnvironment.getApplication())
         PendingPhotoKey.ensure(appLayout, keys)
-        assertTrue(PhotoStore.forCover(appLayout).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
+        assertTrue(PhotoStore.forCover(appLayout, keys).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
         keys.probeResult = { DeviceSecurity(strongBox = false, hardwareBacked = false) }
         val vault = Vault(appLayout, keys, FakeClock(), KDF)
         assertTrue(vault.canNeverCreate(), "the test device can hold a vault")
@@ -244,7 +244,7 @@ class GalleryGateScreenTest {
     /** Saves a photo as the cover's camera does before setup: the pending key pair is made, and the shot is sealed to its public half. */
     private fun savePhotoBeforeSetup() {
         PendingPhotoKey.ensure(layout.value, keys)
-        assertTrue(PhotoStore.forCover(layout.value).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
+        assertTrue(PhotoStore.forCover(layout.value, keys).savePhoto(PHOTO.copyOf(), nowMs = 1_000L))
     }
 
     private fun filesUnder(root: File): Map<String, List<Byte>> =

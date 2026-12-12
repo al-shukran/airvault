@@ -981,7 +981,7 @@ class Vault constructor(
         try {
             PhotoStore.sealer.execute {
                 try {
-                    startPhotoCopies(layout, decoySide, decoyPublicKey, realPhotoKey, generation, onEnd)
+                    startPhotoCopies(layout, decoySide, keys, decoyPublicKey, realPhotoKey, generation, onEnd)
                 } catch (e: Exception) {
                     // The mark stays and the next unlock tries again. The keys were zeroed.
                 }
@@ -1650,7 +1650,7 @@ class Vault constructor(
                     val copyKey = realPhotoKey
                     realPhotoKey = null
                     try {
-                        dropSidePhotos(layout, decoySide, photoKey, copyKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
+                        dropSidePhotos(layout, decoySide, keys, photoKey, copyKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
                     } catch (e: RejectedExecutionException) {
                         // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
                         // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
@@ -1752,7 +1752,7 @@ class Vault constructor(
             bestEffort { session.setPhotoCopiesPending(null) }
             bestEffort {
                 purgeUnowned(listOf(vaultKey), session.side)
-                dropSidePhotos(layout, 1 - session.side)
+                dropSidePhotos(layout, 1 - session.side, keys)
             }
         } finally {
             Arrays.fill(vaultKey, 0)
@@ -2506,8 +2506,9 @@ private fun shredOverwrite(file: File) {
 /**
  * Makes the photo folder of [side], the dropped Decoy Vault's, hold a file for each photo of the other side's folder, and nothing else, so a
  * Duress Password that is set or removed changes nothing that a listing of the two folders shows. The cover saves each photo twice under
- * one name. The key file becomes [keyFile]: the public half of the new decoy's photo key, or a placeholder when no decoy remains. It is
- * written first, inside the sealer, so a photo saved after it is sealed to the new key and one saved before it is in the listing.
+ * one name. The key file becomes [keyFile] with its tag under [keys] (see [PhotoKeyFile]): the public half of the new decoy's photo key, or
+ * a placeholder when no decoy remains. It is written first, inside the sealer, so a photo saved after it is sealed to the new key and one
+ * saved before it is in the listing.
  *
  * With [realPhotoKey], the private half of the other side's photo key, each file of [side] is replaced by a copy of the photo sealed to
  * [keyFile], so the decoy opens the photos taken before it existed. Name, size and modification time stay as the cover leaves them, and
@@ -2529,6 +2530,7 @@ private fun shredOverwrite(file: File) {
 private fun dropSidePhotos(
     layout: VaultLayout,
     side: Int,
+    keys: KeystoreBackend,
     keyFile: ByteArray = placeholderPhotoKey(),
     realPhotoKey: ByteArray? = null,
     onEnd: (completed: Boolean) -> Unit = {},
@@ -2539,7 +2541,7 @@ private fun dropSidePhotos(
     try {
         PhotoStore.whileNoSaveRuns {
             started = true
-            startPhotoCopies(layout, side, keyFile, realPhotoKey, generation, onEnd)
+            startPhotoCopies(layout, side, keys, keyFile, realPhotoKey, generation, onEnd)
         }
     } catch (e: Throwable) {
         // A task that the sealer refused never ran, so nothing else zeroes the keys. Once it has run, [startPhotoCopies] has done it.
@@ -2564,6 +2566,7 @@ private fun ByteArray.tracked(): ByteArray = also { keyCopyForTesting?.invoke(it
 internal fun startPhotoCopies(
     layout: VaultLayout,
     side: Int,
+    keys: KeystoreBackend,
     keyFile: ByteArray,
     realPhotoKey: ByteArray?,
     generation: Long,
@@ -2576,10 +2579,12 @@ internal fun startPhotoCopies(
     try {
         var keyWritten = false
         try {
-            writeAtomically(layout.photoKeyFile(side), keyFile)
+            PhotoKeyFile.write(layout, side, keyFile, keys)
             keyWritten = true
         } catch (e: IOException) {
             // The next unlock of the decoy would replace it anyway; the drop itself must not fail half way.
+        } catch (e: VaultException) {
+            // Same as above: the Keystore could not tag the key file.
         }
         val photos = source.listFiles().orEmpty().filter { it.isFile }
         val names = photos.map { it.name }.toSet()
