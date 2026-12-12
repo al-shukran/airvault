@@ -1,0 +1,1 @@
+Token Approvals marks a token you added that no list of Lumio's holds as a custom token that is not verified, on its row and on its revoke review, as the send review does. The revoke review also shows that token's contract address.

@@ -63,7 +63,8 @@ import kotlinx.coroutines.withContext
  * counts, every EVM account of every paired wallet, the tokens by chain and lower-case contract, the names Lumio holds for addresses (the
  * address book and the wallets' own accounts) by lower-case address, and the bundled spender list's names (`SpenderNames`, #2762 D3) by chain
  * ID and lower-case address. [addressLike] holds the lower-case addresses whose name Lumio holds is not shown because it looks like part of an
- * address ([approvalAddressLikeOf], #3386).
+ * address ([approvalAddressLikeOf], #3386). [custom] holds the chain IDs and lower-case contracts of the tokens only the owner added, which no list of
+ * Lumio's holds: their rows and revoke reviews mark them as custom tokens that are not verified (#3724).
  */
 internal class ApprovalsSetup(
     val networks: List<ApprovalNetwork>,
@@ -75,7 +76,11 @@ internal class ApprovalsSetup(
     val icons: Map<Pair<Long, String>, AssetIconSpec>,
     val networkIcons: Map<Long, AssetIconSpec>,
     val addressLike: Set<String> = emptySet(),
+    val custom: Set<Pair<Long, String>> = emptySet(),
 ) {
+    /** Whether the token of [contract] (lower case) on [chainId] is one only the owner added ([custom]). */
+    fun isCustom(chainId: Long, contract: String): Boolean = (chainId to contract) in custom
+
     /**
      * The name of [spender] (lower case) on [chainId]: the address book's or the wallets' own, which win as the user set them, else the bundled
      * spender list's for that network, else null ("Unknown Spender").
@@ -94,15 +99,24 @@ internal fun approvalsSetupOf(registry: Registry, defaults: List<Token>, listed:
         ApprovalNetwork(chain.chainId, chain.name, target.tokens.size, ApprovalTokens.onChain(registry, defaults, emptyList(), chain.chainId).size)
     }
     val accounts = approvalAccountsOf(wallets)
-    // A token Lumio lists twice keeps the first: the registry's, then the bundled defaults, then the owner's.
-    val tokens = LinkedHashMap<Pair<Long, String>, Token>()
-    registry.tokens().forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), Token(it.chainId, it.contract, it.symbol, it.name, it.decimals)) }
-    (defaults + custom).forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), it) }
+    val (tokens, added) = approvalTokensOf(registry.tokens().map { Token(it.chainId, it.contract, it.symbol, it.name, it.decimals) } + defaults, custom)
     val icons = tokens.mapValues { (key, token) -> tokenIcon(registry.token(key.first, key.second), null, token.symbol) }
     return ApprovalsSetup(
         networks, targets, accounts, tokens, approvalNamesOf(wallets), listed, icons, chains.associate { it.chainId to chainIconOf(registry, it.chainId, it.name) },
         approvalAddressLikeOf(wallets),
+        added,
     )
+}
+
+/**
+ * The tokens by chain ID and lower-case contract, and the keys of the ones only [custom] holds. A token listed twice keeps the first: [known] (the
+ * registry's, then the bundled defaults), then the owner's [custom] tokens, so an added token with a known contract is the known token (#3724).
+ */
+internal fun approvalTokensOf(known: List<Token>, custom: List<Token>): Pair<Map<Pair<Long, String>, Token>, Set<Pair<Long, String>>> {
+    val tokens = LinkedHashMap<Pair<Long, String>, Token>()
+    known.forEach { tokens.putIfAbsent(it.chainId to it.contract.lowercase(), it) }
+    val added = custom.mapNotNull { token -> (token.chainId to token.contract.lowercase()).takeIf { tokens.putIfAbsent(it, token) == null } }.toSet()
+    return tokens to added
 }
 
 /**
@@ -211,6 +225,7 @@ internal fun TokenApprovalsRoute(navController: NavHostController, gate: VaultGa
             revokes = revokes.mapNotNull { (key, state) -> state.mark()?.let { key to it } }.toMap(),
             checkedAt = checkedAt,
             addressLikeSpender = current.addressLike::contains,
+            customToken = current::isCustom,
         ),
         iconOf = { line -> current.icons[line.chainId to line.token] ?: AssetIconSpec.Letter(line.symbol.take(1).uppercase()) },
         networkIconOf = { chainId -> current.networkIcons[chainId] ?: AssetIconSpec.Letter("?") },

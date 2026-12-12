@@ -2,10 +2,13 @@ package app.lumio
 
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
 import app.lensly.app.AddressBookEntry
+import app.lensly.app.isolated
+import app.lensly.ui.components.groupAddress
 import app.lumio.approvals.ApprovalAccount
 import app.lumio.approvals.ApprovalCheck
 import app.lumio.approvals.ApprovalKey
 import app.lumio.approvals.ApprovalNetwork
+import app.lumio.approvals.ApprovalRow
 import app.lumio.approvals.ApprovalsFixture
 import app.lumio.approvals.ApprovalsPage
 import app.lumio.approvals.ApprovalsPages
@@ -20,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.web3j.crypto.Keys
 
 /** The names the Token Approvals screen reads from the paired wallets (#2762 T5): plain text only, as on Send. */
 class ApprovalsSetupTest {
@@ -168,5 +172,39 @@ class ApprovalsSetupTest {
         assertEquals("My Router", plain.spender)
         assertEquals(SpenderSource.BOOK.detail, plain.spenderDetail)
         assertFalse(plain.fromDetail.contains(ADDRESS_LIKE_NAME_REASON))
+    }
+
+    /**
+     * #3724: a token the owner added whose contract answers a bundled token's symbol and name is marked on its row and on its revoke review, as a send's
+     * review marks it (#1896), and the review names its contract. The bundled token, and an added copy of the bundled contract, are not marked.
+     */
+    @Test
+    fun anAddedTokenWithABundledSymbolIsMarkedOnItsRowAndItsRevokeReview() {
+        val usdt = Token(1L, "0xdac17f958d2ee523a2206206994597c13d831ec7", "USDT", "Tether USD", 6)
+        val copycat = Token(1L, "0x" + "ba".repeat(20), "USDT", "Tether USD", 6)
+        val (tokens, custom) = approvalTokensOf(listOf(usdt), listOf(copycat, usdt.copy(symbol = "Mine")))
+        assertEquals(setOf(1L to copycat.contract), custom)
+        val wallets = listOf(wallet(emptyList(), PairedAccount(0, own, "Savings", null, null)))
+        val accounts = approvalAccountsOf(wallets)
+        val setup = ApprovalsSetup(emptyList(), emptyList(), accounts, tokens, emptyMap(), listed, emptyMap(), emptyMap(), custom = custom)
+        val chain = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
+        fun copyOf(token: Token) =
+            revokeCopyOf(setup, wallets, ApprovalKey(1L, token.contract, own.lowercase(), ApprovalsFixture.PERMIT2), chain, accounts.single(), token)
+
+        val bundled = copyOf(usdt)
+        assertEquals("USDT", bundled.tokenValue)
+        assertEquals(null, bundled.contractValue)
+        val added = copyOf(copycat)
+        assertEquals("${isolated("USDT")} · custom token, not verified", added.tokenValue)
+        assertEquals(groupAddress(Keys.toChecksumAddress(copycat.contract)), added.contractValue)
+
+        val network = ApprovalNetwork(1L, "Ethereum", 2, 1)
+        val rows = listOf(usdt, copycat).map { ApprovalRow(1L, it.contract, own.lowercase(), ApprovalsFixture.PERMIT2, ApprovalsFixture.UNLIMITED) }
+        val page = ApprovalsPages.pageOf(
+            listOf(network), accounts, mapOf(1L to ApprovalCheck.Done(rows)), { chainId, contract -> tokens[chainId to contract] }, setup::spenderName,
+            customToken = setup::isCustom,
+        ) as ApprovalsPage.Listed
+        val titles = page.wallets.flatMap { it.accounts }.flatMap { it.lines }.associate { it.token to it.title }
+        assertEquals(mapOf(usdt.contract to "USDT", copycat.contract to added.tokenValue), titles)
     }
 }

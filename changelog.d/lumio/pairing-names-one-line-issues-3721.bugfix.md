@@ -1,0 +1,1 @@
+Lumio reads the names, labels and groups of a pairing code without line or paragraph separators and private-use characters, so a name can no longer add a line of its own to the Pair review or to the other screens that show it.
