@@ -152,6 +152,7 @@ internal fun WalletsRoute(
             rows = view?.let { shown -> walletRows(shown, selection) }.orEmpty(),
             loading = view == null,
             totalUsd = view?.let(::allWalletsUsd),
+            incomplete = view?.incomplete() == true,
             showTotal = display.showTotal,
             refreshing = board.refreshing,
             refreshByPull = board.refreshByPull,
@@ -570,6 +571,7 @@ private fun walletRow(view: WalletsView, wallet: PairedWallet, active: Boolean, 
         changePct = total.changePct,
         active = active,
         tone = WalletEmblemTone.at(position),
+        incomplete = total.incomplete,
     )
 }
 

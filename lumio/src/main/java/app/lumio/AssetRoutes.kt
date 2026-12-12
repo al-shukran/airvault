@@ -68,6 +68,7 @@ import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.changeText
 import app.lumio.ui.home.letterOf
 import app.lumio.ui.home.tokenIcon
+import app.lumio.ui.kit.INCOMPLETE
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.receive.ReceiveFlowSheet
 import app.lumio.ui.receive.receiveCoinStartOf
@@ -76,6 +77,7 @@ import app.lumio.ui.transactions.ActivityRowsColumn
 import app.lumio.ui.wallets.AssetRows
 import app.lumio.ui.wallets.NATIVE_ASSET_KEY
 import app.lumio.wallets.WalletAccount
+import app.lumio.wallets.bitcoinIncomplete
 import app.lumio.watchlist.FIRST_RUN_ASSETS
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchedLabel
@@ -182,6 +184,7 @@ internal fun AssetRoute(
             summary = holdingsSummary(accounts = holdings.size, chains = chains.size),
             value = price?.let { Masking.amount(fiat.amount(sum.toDouble() * it.usd), hidden = !display.showAssets) },
             chainIcons = chains.map { AssetRows.nativeIcon(it.network, symbol, app.registry::network) },
+            incomplete = bitcoinIncomplete(accounts.filter { canHold(it, asset) }),
         )
     }
     var receive by remember { mutableStateOf<ReceiveAnswers?>(null) }
@@ -195,6 +198,7 @@ internal fun AssetRoute(
             detail = accountDetail(wallet?.name.orEmpty(), account),
             address = account.address,
             trailing = amount?.let { Masking.amount(amountText(it, symbol), hidden = !display.showAssets) },
+            trailingNote = INCOMPLETE.takeIf { amount != null && account.incomplete },
             onSend = coinSendRoute(account, asset, selection.mode)?.let { route -> { navController.navigate(route) } },
             onReceive = {
                 receive = receiveCoinStartOf(account, asset.network, symbol, name, coinIcon, networkIcon, held = total != null, wallets = view.wallets)
@@ -323,7 +327,9 @@ internal fun HoldingsRoute(
     HoldingsPage(
         title = "Your $symbol",
         symbol = symbol,
-        chains = chainHoldings(holdingsOf(asset, symbol, view.accountsOf(walletId), board.tokenHeld), wallet.name),
+        chains = view.accountsOf(walletId).let { accounts ->
+            chainHoldings(holdingsOf(asset, symbol, accounts, board.tokenHeld), wallet.name, incomplete = bitcoinIncomplete(accounts.filter { canHold(it, asset) }))
+        },
         showBalance = display.showAssets,
         onAccount = { navController.navigate(LumioRoute.account(it.walletId, it.accountId)) },
         onBack = { navController.popBackStack() },

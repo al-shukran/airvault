@@ -39,7 +39,10 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRefreshBox
+import app.lumio.ui.kit.ClearAirIncomplete
 import app.lumio.ui.kit.ClearAirRow
+import app.lumio.ui.kit.INCOMPLETE
+import app.lumio.ui.kit.IncompleteStyle
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirWalletEmblem
 import app.lumio.ui.kit.WalletEmblemTone
@@ -49,7 +52,8 @@ import app.lumio.ui.pair.PAIR_STEPS
 
 /**
  * One row of the Accounts list: the wallet's [id] and [name], its [summary] line, its dollar [usd] total, or null when none of its balances has a price,
- * and its [changePct] over 24 hours. [active] marks the wallet the tabs show, which is tagged ACTIVE.
+ * and its [changePct] over 24 hours. [active] marks the wallet the tabs show, which is tagged ACTIVE. [incomplete] when [usd] includes a Bitcoin total
+ * that may be less than the coins held.
  */
 data class WalletRow(
     val id: String,
@@ -59,6 +63,7 @@ data class WalletRow(
     val changePct: Double? = null,
     val active: Boolean = false,
     val tone: WalletEmblemTone = WalletEmblemTone.BLUE,
+    val incomplete: Boolean = false,
 )
 
 /** The caption under the wallets: what a wallet is, and where its accounts are grouped. */
@@ -91,6 +96,7 @@ fun WalletsScreen(
     clock: Clock = WallClock,
     refreshByPull: Boolean = false,
     loading: Boolean = false,
+    incomplete: Boolean = false,
 ) {
     ClearAirRefreshBox(refreshByPull = refreshByPull, onRefresh = onRefresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = ClearAirSpacing.md)) {
@@ -108,7 +114,15 @@ fun WalletsScreen(
                 }
             } else {
                 item(key = "header") {
-                    WalletsHeader(count = rows.size, totalUsd = totalUsd, showTotal = showTotal, refreshing = refreshing, updatedAtMs = updatedAtMs, clock = clock)
+                    WalletsHeader(
+                        count = rows.size,
+                        totalUsd = totalUsd,
+                        showTotal = showTotal,
+                        refreshing = refreshing,
+                        updatedAtMs = updatedAtMs,
+                        clock = clock,
+                        incomplete = incomplete,
+                    )
                 }
                 notice?.let { message ->
                     item(key = "notice") {
@@ -120,7 +134,7 @@ fun WalletsScreen(
                     val amountOf: (Double) -> String = LocalFiat.current::amount
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
-                        val valuePxs = rows.map { row -> row.usd?.let { measurer.valueWidthPx(walletValueLines(it, row.changePct, showTotal, amountOf)) } }
+                        val valuePxs = rows.map { row -> row.usd?.let { measurer.valueWidthPx(walletValueLines(it, row.changePct, showTotal, amountOf, row.incomplete)) } }
                         val valueRows = rows.mapIndexed { index, row -> ValueRow(title = row.name, description = row.summary, valuePx = valuePxs[index]) }
                         val stacked = valuesStack(valueRows, widthPx)
                         Column {
@@ -130,7 +144,7 @@ fun WalletsScreen(
                                     description = row.summary,
                                     leading = { ClearAirWalletEmblem(tone = row.tone) },
                                     tag = if (row.active) "ACTIVE" else null,
-                                    trailing = if (row.usd == null) null else ({ WalletValue(usd = row.usd, changePct = row.changePct, shown = showTotal) }),
+                                    trailing = if (row.usd == null) null else ({ WalletValue(usd = row.usd, changePct = row.changePct, shown = showTotal, incomplete = row.incomplete) }),
                                     onClick = { onWallet(row.id) },
                                     divider = index > 0,
                                     valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
@@ -178,7 +192,7 @@ private fun EmptyWallets(onPair: () -> Unit, modifier: Modifier = Modifier) {
 
 /** The eyebrow over the wallets, with their total at its right, and the line that says how fresh the total is. */
 @Composable
-private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock) {
+private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock, incomplete: Boolean) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
         // The eyebrow sits 11 dp under the top of the row, where the frames set it, not under its default 18 dp.
         ClearAirEyebrowTotal(
@@ -189,21 +203,30 @@ private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, ref
             plainTotal = true,
             top = 14.dp,
             totalTop = 9.dp,
+            incomplete = incomplete,
         )
         FreshnessLine(refreshing = refreshing, updatedAtMs = updatedAtMs, clock = clock)
     }
 }
 
-/** The lines a wallet's value draws, each with its style, as [WalletValue] sets them: its dollars, masked when hidden, over its change when that is known and the balances are shown. */
-private fun walletValueLines(usd: Double, changePct: Double?, shown: Boolean, amountOf: (Double) -> String): List<Pair<String, TextStyle>> =
-    listOfNotNull((if (shown) amountOf(usd) else HIDDEN_AMOUNT) to ClearAirType.rowValue, changePct?.takeIf { shown }?.let { PortfolioFormat.change(it) to ClearAirType.body })
+/**
+ * The lines a wallet's value draws, each with its style, as [WalletValue] sets them: its dollars, masked when hidden, over its change when that is known
+ * and the balances are shown, then [INCOMPLETE] when [incomplete].
+ */
+private fun walletValueLines(usd: Double, changePct: Double?, shown: Boolean, amountOf: (Double) -> String, incomplete: Boolean): List<Pair<String, TextStyle>> =
+    listOfNotNull(
+        (if (shown) amountOf(usd) else HIDDEN_AMOUNT) to ClearAirType.rowValue,
+        changePct?.takeIf { shown }?.let { PortfolioFormat.change(it) to ClearAirType.body },
+        (INCOMPLETE to IncompleteStyle).takeIf { incomplete },
+    )
 
 /**
  * A wallet's value at the end of its row: its dollars, and under them its change over 24 hours. Frame p2-02 sets the dollars as one plain run in ink and
  * the change in ink2 at either sign, so this screen draws them so; the shared [ClearAirAmount] keeps its look elsewhere. A hidden balance shows no change.
+ * [incomplete] adds [INCOMPLETE] under them, hidden balance or not.
  */
 @Composable
-private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean) {
+private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean, incomplete: Boolean) {
     val palette = LocalClearAirPalette.current
     val dollars = LocalFiat.current.amount(usd)
     Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
@@ -215,5 +238,6 @@ private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean) {
             maxLines = 1,
         )
         changePct?.takeIf { shown }?.let { Text(text = PortfolioFormat.change(it), style = ClearAirType.body, color = palette.ink2) }
+        if (incomplete) ClearAirIncomplete()
     }
 }

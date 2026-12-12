@@ -63,6 +63,15 @@ data class WalletAccount(
 }
 
 /**
+ * True when the Bitcoin figures of [accounts] may be less than the coins held, by the rule of HomeBalances.bitcoin: some Bitcoin account has a balance,
+ * and some has none yet or one from a scan that failed part way. With no Bitcoin balance at all there is no Bitcoin figure to mark.
+ */
+internal fun bitcoinIncomplete(accounts: List<WalletAccount>): Boolean {
+    val bitcoin = accounts.filter { it.namespace == Networks.BIP122 }
+    return bitcoin.any { it.balance != null } && bitcoin.any { it.balance == null || it.incomplete }
+}
+
+/**
  * The accounts of paired wallets, each with the balance of the network that the side shows for it. A side shows its own networks only: Bitcoin
  * accounts on the side's Bitcoin network, an Ethereum account's native coin on the side's primary network, and each Algorand or Solana account on
  * the side's coin. Every read comes from the vault's caches, so the mapping reads no network.

@@ -8,7 +8,10 @@ import app.lumio.wallets.WalletAccount
 import app.lumio.watchlist.WatchedAsset
 import java.math.BigDecimal
 
-/** One account's share of a coin: its name, its wallet's name and index, its address (shown on its own line), and the amount it holds. */
+/**
+ * One account's share of a coin: its name, its wallet's name and index, its address (shown on its own line), and the amount it holds. [incomplete] when
+ * that amount is a Bitcoin balance that may be less than the coins held.
+ */
 internal data class AccountHolding(
     val walletId: String,
     val accountId: AccountId,
@@ -17,10 +20,20 @@ internal data class AccountHolding(
     val detail: String,
     val address: String,
     val amount: BigDecimal,
+    val incomplete: Boolean = false,
 )
 
-/** The accounts of one chain that hold a coin, with their total and the network that names the chain's logo. The accounts are the largest first. */
-internal data class ChainHolding(val chain: String, val network: NetworkId, val total: BigDecimal, val accounts: List<AccountHolding>)
+/**
+ * The accounts of one chain that hold a coin, with their total and the network that names the chain's logo. The accounts are the largest first.
+ * [incomplete] when the total may be less than the coins held.
+ */
+internal data class ChainHolding(
+    val chain: String,
+    val network: NetworkId,
+    val total: BigDecimal,
+    val accounts: List<AccountHolding>,
+    val incomplete: Boolean = false,
+)
 
 /** What one account holds of a coin, and the network and chain that amount is on. */
 internal data class WalletHolding(val account: WalletAccount, val network: NetworkId, val chain: String, val amount: BigDecimal)
@@ -61,9 +74,9 @@ internal fun accountDetail(walletName: String, account: WalletAccount): String =
 
 /**
  * A coin's holdings as [holdingsOf] reads them, one group per chain. Chains are in name order, as the design lists them, and each chain's accounts are
- * the largest first.
+ * the largest first. [incomplete] marks each chain's total as one that may be less than the coins held, and each account keeps its own mark.
  */
-internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String): List<ChainHolding> = holdings
+internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String, incomplete: Boolean = false): List<ChainHolding> = holdings
     .groupBy { it.chain }
     .map { (chain, rows) ->
         val accounts = rows.map { holding ->
@@ -75,6 +88,7 @@ internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String): L
                 detail = accountDetail(walletName, holding.account),
                 address = holding.account.address,
                 amount = holding.amount,
+                incomplete = holding.account.incomplete,
             )
         }
         ChainHolding(
@@ -82,6 +96,7 @@ internal fun chainHoldings(holdings: List<WalletHolding>, walletName: String): L
             network = rows.first().network,
             total = rows.map { it.amount }.reduce(BigDecimal::add),
             accounts = accounts.sortedByDescending { it.amount },
+            incomplete = incomplete,
         )
     }
     .sortedBy { it.chain }

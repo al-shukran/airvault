@@ -26,7 +26,7 @@ const val NATIVE_ASSET_KEY = "native"
  * One row of an account's assets (section 2.1, Account): a coin or token that the account holds. [assetKey] names it in the asset route, and [symbol]
  * titles its row. [name] is its full name and [network] the network it sits on. [amountText] is the amount in whole units, and [usd] its value in
  * dollars, null while no price is known. [assetId] is what its price is of, null when no price source names it. [testnet] marks a testnet coin, and
- * [zero] a coin of nothing.
+ * [zero] a coin of nothing. [incomplete] when the amount is a Bitcoin balance that may be less than the coins held.
  */
 internal data class AssetRowModel(
     val assetKey: String,
@@ -40,6 +40,7 @@ internal data class AssetRowModel(
     val isNative: Boolean,
     val testnet: Boolean,
     val zero: Boolean,
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -134,6 +135,7 @@ internal object AssetRows {
             isNative = true,
             testnet = balance.testnet,
             zero = balance.balance.signum() == 0,
+            incomplete = balance.incomplete,
         )
     }
 

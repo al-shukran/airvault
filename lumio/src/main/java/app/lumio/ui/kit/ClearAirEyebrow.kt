@@ -49,6 +49,7 @@ fun ClearAirEyebrow(
 /**
  * An eyebrow with a [total] at the end of its line, such as a group heading "ALGORAND APP · 2" with its value. The eyebrow never wraps: when the label and the total do
  * not fit on one line, the total moves under the label, aligned to the start. A null [total] is left out. With [plainTotal] the total is one plain run in ink2, not an amount with its currency mark raised. The label's numbers stay on their words.
+ * [incomplete] puts [INCOMPLETE] under a total that may be less than the coins held, aligned with it.
  */
 @Composable
 fun ClearAirEyebrowTotal(
@@ -61,25 +62,34 @@ fun ClearAirEyebrowTotal(
     totalTop: Dp = 0.dp,
     verticalAlignment: Alignment.Vertical = Alignment.Top,
     plainTotal: Boolean = false,
+    incomplete: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val gapPx = with(LocalDensity.current) { ClearAirSpacing.sm.roundToPx() }
     val shown = keepNumbersWithWords(text)
     val labelPx = measurer.lineWidth(uppercaseKeepingMints(shown), ClearAirType.eyebrow)
-    val totalPx = total?.let { measurer.lineWidth(if (totalHidden) HIDDEN_AMOUNT else it, totalStyle) } ?: 0
+    val marked = incomplete && total != null
+    val markPx = if (marked) measurer.lineWidth(INCOMPLETE, IncompleteStyle) else 0
+    val totalPx = total?.let { maxOf(measurer.lineWidth(if (totalHidden) HIDDEN_AMOUNT else it, totalStyle), markPx) } ?: 0
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val rowPx = with(LocalDensity.current) { maxWidth.roundToPx() }
         if (total == null || labelPx + gapPx + totalPx <= rowPx) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = verticalAlignment) {
                 ClearAirEyebrow(text = shown, modifier = Modifier.weight(1f), top = top, maxLines = 1)
                 if (total != null) {
-                    EyebrowTotal(total, totalHidden, totalStyle, plainTotal, Modifier.padding(top = totalTop))
+                    Column(modifier = Modifier.padding(top = totalTop), horizontalAlignment = Alignment.End) {
+                        EyebrowTotal(total, totalHidden, totalStyle, plainTotal, Modifier)
+                        if (marked) ClearAirIncomplete(textAlign = TextAlign.End)
+                    }
                 }
             }
         } else {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ClearAirEyebrow(text = shown, top = top, maxLines = 1)
-                EyebrowTotal(total, totalHidden, totalStyle, plainTotal, Modifier.padding(top = totalTop))
+                Column(modifier = Modifier.padding(top = totalTop)) {
+                    EyebrowTotal(total, totalHidden, totalStyle, plainTotal, Modifier)
+                    if (marked) ClearAirIncomplete()
+                }
             }
         }
     }

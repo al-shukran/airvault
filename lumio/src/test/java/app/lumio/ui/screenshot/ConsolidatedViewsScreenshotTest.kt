@@ -93,6 +93,13 @@ class ConsolidatedViewsScreenshotTest {
     @Test
     fun portfolioBalancesLargestFont() = compose.portfolioFrame("portfolio_balances_font_2", fontScale = 2f) { PortfolioSample(PortfolioFilter()) }
 
+    /** A Bitcoin account whose scan failed part way: the hero and the Bitcoin row each say "Incomplete" (#3791). */
+    @Test
+    fun portfolioIncomplete() = compose.portfolioFrame("portfolio_incomplete") { PortfolioSample(PortfolioFilter(), incomplete = true) }
+
+    @Test
+    fun portfolioIncompleteLargestFont() = compose.portfolioFrame("portfolio_incomplete_font_2", fontScale = 2f) { PortfolioSample(PortfolioFilter(), incomplete = true) }
+
     @Test
     fun portfolioEmptyLargeFont() = compose.portfolioFrame("portfolio_empty_font_1_3", fontScale = 1.3f) { PortfolioEmpty() }
 
@@ -262,7 +269,10 @@ internal fun ComposeContentTestRule.portfolioFrame(
     }
 }
 
-/** The Portfolio tab with the sample balances under [filter]. The approved frames end above the Activity section, so a golden shows its rows only when given [recent]. */
+/**
+ * The Portfolio tab with the sample balances under [filter]. The approved frames end above the Activity section, so a golden shows its rows only when given
+ * [recent]. With [incomplete], the last Bitcoin holding is the kept result of a scan that failed part way (#3791).
+ */
 @Composable
 internal fun PortfolioSample(
     filter: PortfolioFilter,
@@ -270,9 +280,11 @@ internal fun PortfolioSample(
     nowMs: Long = System.currentTimeMillis(),
     recent: List<TxFeedItem> = emptyList(),
     sheetOpen: Boolean = false,
+    incomplete: Boolean = false,
 ) {
+    val partial = if (incomplete) holdings.indexOfLast { it.coin == "BTC" } else -1
     PortfolioScreen(
-        holdings = holdings,
+        holdings = holdings.mapIndexed { index, holding -> if (index == partial) holding.copy(incomplete = true) else holding },
         nowMs = nowMs,
         filter = filter,
         onPick = {},

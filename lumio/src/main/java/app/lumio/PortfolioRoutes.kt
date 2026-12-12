@@ -220,6 +220,7 @@ internal fun otherSideOf(held: PortfolioHolding, chains: Map<NetworkId, EvmChain
         testnet = other == NetworkMode.TESTNET,
         icon = icon,
         onSwitch = onSwitch,
+        incomplete = held.incomplete,
     )
 
 /** The number of accounts of each chain family across the wallets, for the chain choices. */
