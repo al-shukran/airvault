@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.Argon2Kdf
 import app.lensly.core.vault.KdfCalibration
 import app.lensly.core.vault.KdfParams
@@ -38,7 +39,7 @@ import kotlinx.coroutines.withContext
  * Duress Password erases the real vault, promotes the Decoy Vault and opens the promoted vault's folder, with no wrong try counted. It
  * returns as soon as the unlock has, for every password, and never waits for the cleanup of a promotion. The session is handed to
  * [release], by default [Vault.closeAfterCleanup], which closes it at once, or when the cleanup that needs it ends, so the vault stays
- * locked. The app's cover passes [app.lensly.app.VaultGate.release], which runs the app's purge first, in the background (#3723). NonCancellable, so
+ * locked. [GalleryGate] passes [VaultGate.release], which runs the app's purge first, in the background (#3723). NonCancellable, so
  * a session that opened is always closed. [password] is zeroed by the vault. A wrong try that is the
  * owner's last allowed one erases the vault, and [onErased] runs instead of a folder.
  *
@@ -137,15 +138,16 @@ private fun noVaultCanEverExist(vault: Vault): Boolean =
  * setup, and no photo is read, counted or shown. On a device that can never hold a vault (see [noVaultCanEverExist]) no password is asked
  * for, and the photos taken so far open at once; reading them erases nothing. Until the device has answered, the gate is shown and no photo
  * is read. A password typed then never replaces photos that opened meanwhile. The check and the photos it opened are held by [GalleryWork], so a
- * rotation keeps them and still routes an erase (#3608). Each session a password opens goes to [release], as [galleryStoreFor] says.
+ * rotation keeps them and still routes an erase (#3608). The gate unlocks [gate]'s vault, and each session a password opens goes to
+ * [VaultGate.release], which runs the app's purge on it (#3723); taking the gate, not the vault, leaves no way to skip that purge.
  */
 @Composable
 fun GalleryGate(
-    vault: Vault,
+    gate: VaultGate,
     onBack: () -> Unit,
     onErased: () -> Unit,
-    release: (VaultSession) -> Unit = vault::closeAfterCleanup,
 ) {
+    val vault = gate.vault
     val context = LocalContext.current
     val layout = VaultLayout.of(context)
     val work = viewModel { GalleryWork() }
@@ -198,7 +200,7 @@ fun GalleryGate(
                     val password = buffer.toCharArray()
                     buffer.clear()
                     length = 0
-                    work.open { onErased -> galleryStoreFor(vault, layout, password, onErased, release = release) }
+                    work.open { onErased -> galleryStoreFor(vault, layout, password, onErased, release = gate::release) }
                 },
             )
         }

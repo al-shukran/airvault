@@ -47,7 +47,7 @@ class VaultHolder(
     /**
      * Keeps [opened] as the open session. Returns false, and hands [opened] to [refused], which closes it, if the vault was locked after
      * [epoch] was read. A session that [opened] replaces goes as in [lock]: its attachment is wiped first, then it is closed. If that wipe or
-     * [attach] fails, [opened] is closed too and the vault stays locked, so no session is kept with the wiped attachment of another.
+     * [attach] fails, [opened] goes to [refused] too and the vault stays locked, so no session is kept with the wiped attachment of another.
      * Readers hear of the change once the new attachment is in place.
      */
     @Synchronized
@@ -67,7 +67,7 @@ class VaultHolder(
             attachment = attach(opened)
         } catch (e: Throwable) {
             session = null
-            opened.close()
+            refused(opened)
             throw e
         } finally {
             changes.intValue++

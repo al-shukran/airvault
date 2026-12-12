@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
@@ -21,6 +22,7 @@ import app.lumio.data.tx.TxStatus
 import app.lumio.ui.receive.receiveShareDir
 import java.io.File
 import java.math.BigInteger
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -28,6 +30,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,7 +42,8 @@ import org.robolectric.annotation.Config
 /**
  * A Duress Password unlock whose session the gate does not keep erases the real vault as any unlock does, so Lumio's purge runs on it too
  * (#3723): the cover gallery's unlock, and an unlock refused because the vault was locked meanwhile. The real vault's receive code and
- * transaction row go, and the promoted vault's row stays.
+ * transaction row go, and the promoted vault's row stays. The gate is built on the vault that ran the promotion, with the app's purge, so
+ * the session is closed by that vault once its own cleanup is done, exactly once.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LumioApp::class)
@@ -53,25 +57,24 @@ class DuressUnkeptUnlockClearsRealRowsTest {
     @Test
     fun aDuressPasswordAtTheCoverGalleryClearsTheRealVaultsData() = runBlocking {
         val (vault, database) = realAndDecoy()
-        val photos = galleryStoreFor(vault, VaultLayout(File(tmp.root, "lumio-vault")), DURESS.toCharArray(), release = app.vaultGate::release)
+        val gate = purgingGate(vault, database)
+        val photos = galleryStoreFor(vault, VaultLayout(File(tmp.root, "lumio-vault")), DURESS.toCharArray(), release = gate::release)
         assertNotNull(photos, "The Duress Password opens the gallery of the promoted vault.").close()
-        // The purge runs in the background, so it shows only after it has had time to run.
-        delay(SETTLE_MS)
-        assertCleared(database)
+        assertCleared(gate, database)
         database.close()
     }
 
     @Test
     fun aDuressUnlockThatALockRefusesClearsTheRealVaultsData() = runBlocking {
         val (vault, database) = realAndDecoy()
-        val gate = app.vaultGate
+        val gate = purgingGate(vault, database)
         val epoch = gate.unlockEpoch()
         val promoted = unlocked(vault.unlock(DURESS.toCharArray()))
         assertEquals(1, promoted.side)
         gate.lock()
         assertFalse(gate.adopt(promoted, epoch), "The vault was locked during the unlock, so its session is not kept.")
-        delay(SETTLE_MS)
-        assertCleared(database)
+        assertCleared(gate, database)
+        assertEquals(listOf(promoted), purged, "The refused session is the one purged.")
         database.close()
     }
 
@@ -104,10 +107,37 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         return vault to database
     }
 
-    private fun assertCleared(database: LumioDatabase) {
+    /** The sessions the app's purge ran on, what the promoted session read right after it, and the sessions the vault closed. */
+    private val purged = CopyOnWriteArrayList<VaultSession>()
+    private val readAfterPurge = CopyOnWriteArrayList<LumioTx?>()
+    private val closed = CopyOnWriteArrayList<VaultSession>()
+
+    /**
+     * A gate on [vault] with the app's own purge. Right after the purge, the session it ran on reads the promoted transaction back, so the row
+     * that is left is shown to be the promoted vault's, not just counted. [vault] notes each session it closes.
+     */
+    private fun purgingGate(vault: Vault, database: LumioDatabase): VaultGate {
+        vault.sessionClosedForTesting = { closed += it }
+        return testVaultGate(vault, purge = { session ->
+            app.purgeUnkept(session)
+            purged += session
+            val lumio = LumioVault(session, database)
+            try {
+                readAfterPurge += lumio.txs.tx(DECOY_TX.account, DECOY_TX.id)
+            } finally {
+                lumio.wipe()
+            }
+        })
+    }
+
+    private suspend fun assertCleared(gate: VaultGate, database: LumioDatabase) {
+        // The purge runs in the background, and the vault closes the session last.
+        withTimeout(SETTLE_MS) { while (closed.isEmpty()) delay(20) }
+        assertEquals(purged.toList(), closed.toList(), "The vault that ran the promotion closes the purged session, once.")
         assertFalse(File(receiveShareDir(app), "receive-qr.png").exists(), "The receive code of the real vault goes.")
-        assertEquals(1, rowsIn(database, "tx"), "Only the promoted vault's transaction row is left.")
-        assertTrue(app.vaultGate.openSession() == null, "The vault stays locked.")
+        assertEquals(1, rowsIn(database, "tx"), "One transaction row is left.")
+        assertEquals(listOf<LumioTx?>(DECOY_TX), readAfterPurge.toList(), "The row left is the promoted vault's: its session reads it.")
+        assertTrue(gate.openSession() == null, "The vault stays locked.")
     }
 
     /** The number of rows in [table], whatever key they are sealed under. */
@@ -126,7 +156,7 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         const val REAL = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val DURESS = "Hj3\$kP9wQz!Lm6Tn2Ysd"
         const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
-        const val SETTLE_MS = 1_500L
+        const val SETTLE_MS = 10_000L
         val REAL_TX = txOf(1, "0x" + "ab".repeat(20))
         val DECOY_TX = txOf(2, "0x" + "cd".repeat(20))
 

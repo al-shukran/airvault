@@ -348,12 +348,13 @@ class LumioApp : Application(), VaultApplication {
      * The purge of an unlock whose session the gate does not keep: the cover gallery's, or one that a lock refused (see [VaultGate.release]).
      * A Duress Password unlock on those paths erases the real vault too, so its rows and receive code go as they do on the hidden area's (#3723).
      */
-    private suspend fun purgeUnkept(session: VaultSession) {
-        val vault = LumioVault(session, database())
+    internal suspend fun purgeUnkept(session: VaultSession) {
+        // The Lumio state of the session, not the vault: its wipe zeroes the keys derived for the purge and never reaches Vault.wipe.
+        val lumio = LumioVault(session, database())
         try {
-            purgeGone(vault)
+            purgeGone(lumio)
         } finally {
-            vault.wipe()
+            lumio.wipe()
         }
     }
 

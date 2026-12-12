@@ -200,7 +200,7 @@ class GateRotationTest {
                 composable(CAMERA) {}
                 composable(GALLERY) {
                     GalleryGate(
-                        vault = vault,
+                        gate = testVaultGate(vault),
                         onBack = { controller.popBackStack() },
                         onErased = {
                             routed += "erased"
