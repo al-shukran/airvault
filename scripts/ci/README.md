@@ -244,7 +244,7 @@ and exit 0 locally; set `CI=true` to make that case fail.
 
 Where each kind runs (`comment-run.yml`): `screenshot-testing`, `security` and `fuzz` on `ubuntu-latest`; `instrumented` and `e2e`
 on an emulator; `perf` on the self-hosted reference device (`[self-hosted, android-ref]`), because the 10% benchmark gate only
-judges that phone.
+judges that phone. `/run-perf` runs only on a merged pull request, from its merge commit on master (#3647).
 
 ```bash
 scripts/ci/run-extended.sh security   # lintDebug + both dependencyCheckAnalyze, then check-manifest.sh

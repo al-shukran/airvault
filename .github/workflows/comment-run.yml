@@ -57,9 +57,19 @@ jobs:
               ;;
           esac
 
+          if [ "$kind" = perf ]; then
+            # The reference device runs only code that master holds: the merge commit of a merged pull request (#3647).
+            sha=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json mergeCommit -q '.mergeCommit.oid // ""')
+            if [ -z "$sha" ]; then
+              echo "::error::/run-perf runs only on a merged pull request; the reference device never runs unmerged code."
+              exit 1
+            fi
+          else
+            sha=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid -q .headRefOid)
+          fi
+
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
-          echo "sha=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid -q .headRefOid)" \
-            >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   # Host layers: screenshot-testing (1.5), security (1.8), fuzz (1.8). No device needed.
   run-host:
@@ -85,6 +95,8 @@ jobs:
           java-version: '21.0.13+9'
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
 
       - name: Run ${{ needs.gate.outputs.kind }} on the runner
         run: scripts/ci/run-extended.sh "${{ needs.gate.outputs.kind }}"
@@ -112,6 +124,8 @@ jobs:
           java-version: '21.0.13+9'
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
 
       - name: Run ${{ needs.gate.outputs.kind }} on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -146,6 +160,8 @@ jobs:
           java-version: '21.0.13+9'
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
 
       # No emulator step and no EMULATOR suppression: this is the phone whose numbers the
       # baseline was recorded on. Set BENCHMARK_RESULT to also run the 10% gate.

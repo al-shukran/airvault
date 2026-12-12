@@ -1,3 +1,5 @@
 # Changes to the pull request gate and its guards need the owner's review.
 /.github/ @heyaibi
 /scripts/ci/ @heyaibi
+/scripts/ci/sign-release.sh @heyaibi
+/scripts/ci/check-workflow-guards.sh @heyaibi
