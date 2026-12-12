@@ -150,6 +150,8 @@ Runs in the `static` step. It feeds `check-cleartext-sources.sh` and `check-work
 a shared resource, a bare `author_association`, a commented-out or late release refusal, an extra step in a sign job, a quoted `gr""adlew`, a command added to `sign-release.sh`, an `if` on `pr-ok` or on a gate job, a `pr-ok` step that passes any result but success, a second `pr-ok` step, a `tests` matrix other than parts 1 and 2, a `closed` pull request type, a push group that another push shares, a screenshots job that needs build) and expects each to fail, it checks that `require_unit_tests` in `run-step.sh` fails for a module whose only `*Test.kt` is under `src/test/resources`, and it runs
 `close-refresh-pr.sh` against a stub `gh` whose first close fails and expects one comment. Add a case here with every change to a guard.
 
+**Changing `scripts/ci/sign-release.sh` (#3651).** The static guard (check h) requires the script's SHA-256 to be accepted on the base branch: the `SIGN_SCRIPT_SHA256` line or a hash on the `SIGN_SCRIPT_ACCEPTED` line of `check-workflow-guards.sh`. A change takes two pull requests. First, add the new hash (`shasum -a 256 scripts/ci/sign-release.sh`) to `SIGN_SCRIPT_ACCEPTED`, with the script unchanged, and merge it. Second, change the script and set `SIGN_SCRIPT_SHA256` to the new hash; the hash is already accepted on master, so the check passes. A pull request that changes the script and its pin together fails, because its hash is not yet accepted on the base. Both pull requests get the code-owner review that CODEOWNERS names.
+
 ## Release classpath guard — `check-release-classpath.sh`
 
 Runs in the nightly workflow after `:app:assembleRelease`. It fails when Netty or Vert.x (web3j 6 declares both) is on the release
