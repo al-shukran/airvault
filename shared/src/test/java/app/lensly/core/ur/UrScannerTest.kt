@@ -146,7 +146,10 @@ class UrScannerTest {
             taken++
             assertNull(scanner.result())
         }
-        assertEquals(maxScanParts(scanner.expectedParts), taken)
+        // The bound is 4 x declared + 64, stated here as numbers so a change to it fails this test.
+        assertEquals(64, scanner.expectedParts)
+        assertEquals(320, taken)
+        assertEquals(4_160, maxScanParts(ParserLimits.MAX_UR_PARTS))
         assertTrue(scanner.failed)
         assertFalse(scanner.receive(frames.next()))
     }
