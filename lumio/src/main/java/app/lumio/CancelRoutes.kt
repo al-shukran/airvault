@@ -696,6 +696,7 @@ internal fun EvmCancelFlow(
                     failed = sent,
                     amount = copy.cancelValue,
                     fromName = copy.ownName,
+                    fromAddress = copy.ownAddress,
                     onTryAgain = {
                         if (sent.retryable) {
                             scope.launch { now.machine.submit() }

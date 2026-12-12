@@ -8,7 +8,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import app.lensly.app.isolated
+import app.lensly.ui.components.groupAddress
+import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.net.NetworkId
@@ -25,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +60,7 @@ class SignedSendStepsTest {
         droppedWords: DroppedSend = DroppedSend.SEND,
         recipient: String = "FelixStone",
         nameDropped: Boolean = false,
+        fromAddress: String? = null,
     ) {
         compose.setContent {
             LumenTheme {
@@ -82,6 +88,7 @@ class SignedSendStepsTest {
                         onCancel = {},
                         droppedWords = droppedWords,
                         nameDropped = nameDropped,
+                        fromAddress = fromAddress,
                     )
                 }
             }
@@ -101,6 +108,52 @@ class SignedSendStepsTest {
         compose.mainClock.advanceTimeBy(2_000L)
         compose.waitForIdle()
         assertEquals(1, broadcasts.get())
+    }
+
+    /** #3766: the failed page of an EVM send names the sender with its full address, in the address face. */
+    @Test
+    fun theFailedPageNamesTheSenderWithItsFullAddressInTheAddressFace() {
+        compose.mainClock.autoAdvance = false
+        val from = "0x1020000000000000000000000000000000001234"
+        show(failing(ProviderError.Transient(SocketTimeoutException("timeout"))), seconds = 0, fromAddress = from)
+
+        compose.waitForIdle()
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("may have left", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertSenderWithAddress(layouts.single(), "Your 0.25 MON may have left ${isolated("Account 1")} (${groupAddress(from)}). Check its activity before you try again.", from)
+    }
+
+    /** #3766: the page of a broadcast the network refused names the sender with its full address too, in the address face. */
+    @Test
+    fun theRefusedPageNamesTheSenderWithItsFullAddressInTheAddressFace() {
+        compose.mainClock.autoAdvance = false
+        val from = "0x1020000000000000000000000000000000001234"
+        show(failing(ProviderError.Fatal("The endpoint returned a JSON-RPC error.")), seconds = 0, fromAddress = from)
+
+        compose.waitForIdle()
+        sendNow()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(1)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("is still in", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertSenderWithAddress(layouts.single(), "Your 0.25 MON is still in ${isolated("Account 1")} (${groupAddress(from)}). The network did not take this send.", from)
+    }
+
+    /** The body reads [expected], the sender's name then its full address, and the address of [from] is drawn in the address face. */
+    private fun assertSenderWithAddress(layout: TextLayoutResult, expected: String, from: String) {
+        val body = layout.layoutInput.text
+        assertEquals(expected, body.text)
+        val run = groupAddress(from)
+        val start = body.text.indexOf(run)
+        assertEquals(
+            ClearAirType.address.fontFamily,
+            body.spanStyles.lastOrNull { it.start <= start && it.end >= start + run.length }?.item?.fontFamily,
+            "The sender's address on the failed page is not in the address face.",
+        )
     }
 
     /** Taps Send Now: at zero seconds it is the only way the signed send goes out. */
