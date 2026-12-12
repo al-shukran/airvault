@@ -1,0 +1,1 @@
+An update of an already-paired wallet that adds accounts or Address Book entries now asks you to compare each one with Lensly and tick a box before Update turns on, since Lumio cannot check that a pairing code came from your Lensly. An added or removed Bitcoin account now shows its first receive address.
