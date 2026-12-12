@@ -1,6 +1,7 @@
 package app.lumio
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
@@ -56,6 +57,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -75,6 +77,14 @@ class PairScanRefusalHoldTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
+
+    private var launchedAs: ComponentName? = null
+
+    /** Gives the activity its own component back, so ActivityScenario still finds it by its intent when it closes. */
+    @After
+    fun restoreTheLaunch() {
+        launchedAs?.let { compose.activity.intent.component = it }
+    }
 
     @Test
     fun aRefusedCodeStaysAfterTheStallTime() {
@@ -209,6 +219,9 @@ class PairScanRefusalHoldTest {
         compose.mainClock.autoAdvance = false
         // The extra goes on the activity's own intent: ActivityScenario finds its activity by that intent, and a new one hangs the teardown.
         compose.activity.intent.putExtra("debugPairParts", parts.joinToString(" "))
+        // Only a launch through the debug entry hands the scan frames (#3648), so the intent names it until the test ends.
+        launchedAs = compose.activity.intent.component
+        compose.activity.intent.component = ComponentName(compose.activity, "app.lumio.DebugEntry")
         compose.setContent {
             val owner = camera ?: LocalActivityResultRegistryOwner.current!!
             CompositionLocalProvider(LocalContext provides GateContext(LocalContext.current, gate), LocalActivityResultRegistryOwner provides owner) {
