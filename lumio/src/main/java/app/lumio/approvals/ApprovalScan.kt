@@ -92,8 +92,9 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
 /**
  * The approvals check of #2762. On each network it reads the Approval events of the owners from the first block it has not read to the head, in
  * windows: the first window is the whole range, a failed window is read again at half its size, a read window doubles the next one, and a failed
- * one-block window ends the network as [ApprovalCheck.Incomplete]. Each token and spender an event named, and each one the cache named, gets an
- * allowance read from an endpoint that holds the head; an allowance above 0 is a row. Any failure leaves the network incomplete, never with fewer rows.
+ * one-block window, or a scan that reads [MAX_WINDOWS] windows (#3735), ends the network as [ApprovalCheck.Incomplete]. Each token and spender an event
+ * named, and each one the cache named, gets an allowance read from an endpoint that holds the head; an allowance above 0 is a row. Any failure leaves the network
+ * incomplete, never with fewer rows.
  *
  * Meanwhile an outside indexer is asked for each owner's Approval events (#2762 D1). It only proposes: a pair it names on a checked token is shown as
  * found while the network is still read, and only once an allowance read over RPC shows it above 0. Its pairs never enter the cache, the result or the
@@ -104,6 +105,11 @@ class ApprovalTarget(val chain: EvmChain, val tokens: List<String>)
  * Permit2 then lets no one move it; a failed read of that time leaves the network incomplete.
  */
 class ApprovalScan(private val reads: ApprovalReads, private val cache: ApprovalCache) {
+    private companion object {
+        /** The windows one event read may try, refused or answered: enough for any real chain history, while a huge head cannot hold the check (#3735). */
+        const val MAX_WINDOWS = 1_000_000
+    }
+
     /** The state of every network of [targets], sent again each time one changes. Networks are checked at the same time. */
     fun check(targets: List<ApprovalTarget>, owners: List<String>): Flow<Map<Long, ApprovalCheck>> = channelFlow {
         val states = LinkedHashMap<Long, ApprovalCheck>()
@@ -218,7 +224,7 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         return ApprovalCheck.Done(rows)
     }
 
-    /** The events read from [from] up, and the last block read: [head] when every window was read, lower when a one-block window failed. */
+    /** The events read from [from] up, and the last block read: [head] when every window was read, lower when a one-block window failed or [MAX_WINDOWS] windows were tried. */
     private class LogRead(val logs: List<ApprovalLog>, val readTo: Long)
 
     /** The events [read] gives for each window from [from] to [head], each window read as the class says. */
@@ -226,7 +232,9 @@ class ApprovalScan(private val reads: ApprovalReads, private val cache: Approval
         val logs = ArrayList<ApprovalLog>()
         var start = from
         var size = head - from + 1
+        var windows = 0
         while (start <= head) {
+            if (++windows > MAX_WINDOWS) break
             val end = start + minOf(size, head - start + 1) - 1
             val window = try {
                 read(start, end)

@@ -1,0 +1,1 @@
+Token Approvals ends the check of a network as incomplete when its scan reads more than 1,000,000 event windows, such as an endpoint with a huge head that answers only one-block windows, instead of reading on while Token Approvals stays open.

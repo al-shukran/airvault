@@ -514,4 +514,34 @@ class ApprovalScanTest {
         assertTrue(chain.windows.isEmpty())
         assertTrue(chain.indexerReads.isEmpty())
     }
+
+    /** A head of 2^40 whose endpoint refuses every event window longer than one block and answers each one-block window with no event (#3735). */
+    private class OneBlockEndpoint : ApprovalReads {
+        override suspend fun head(chain: EvmChain): Long = 1L shl 40
+
+        override suspend fun logs(chain: EvmChain, tokens: List<String>, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> = oneBlock(fromBlock, toBlock)
+
+        override suspend fun permit2Logs(chain: EvmChain, owners: List<String>, fromBlock: Long, toBlock: Long): List<ApprovalLog> = oneBlock(fromBlock, toBlock)
+
+        private suspend fun oneBlock(fromBlock: Long, toBlock: Long): List<ApprovalLog> {
+            // A real read suspends, so the timeout of the test can end a scan that reads on.
+            yield()
+            if (fromBlock != toBlock) throw ProviderError.Transient()
+            return emptyList()
+        }
+
+        override suspend fun indexed(chain: EvmChain, owner: String, toBlock: Long): List<ApprovalLog> = emptyList()
+
+        // No row is read: the events name no candidate and the indexer proposes none.
+        override suspend fun allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): BigInteger = TODO()
+
+        override suspend fun permit2Allowance(chain: EvmChain, token: String, owner: String, spender: String, minBlock: Long): Permit2.Allowance = TODO()
+
+        override suspend fun blockTime(chain: EvmChain, height: Long): Long = TODO()
+    }
+
+    @Test
+    fun aHugeHeadAnsweredOneBlockAtATimeEndsTheCheckAsIncompleteAtTheWindowCap() {
+        assertEquals(ApprovalCheck.Incomplete, runBlocking { withTimeoutOrNull(10_000) { ApprovalScan(OneBlockEndpoint(), cache).network(ethereum, listOf(usdc, dai), listOf(owner)) } })
+    }
 }
