@@ -17,7 +17,7 @@ private const val MAX_MEMO_CHARS = 1_000
  * The longest input that a row keeps: `0x` and the hex of the 4 bytes of each memo character at most. An input past it gives no memo, so it is cut here
  * before it is stored. A longer input would make the row larger than a cursor window, which then cannot be read back (#3726).
  */
-private const val MAX_INPUT_CHARS = 2 + 2 * 4 * MAX_MEMO_CHARS
+internal const val MAX_INPUT_CHARS = 2 + 2 * 4 * MAX_MEMO_CHARS
 
 /**
  * The rows of one EVM account's history as [LumioTx]. [account] is the address that the request named, [net] its network, and [native] the network's
