@@ -151,6 +151,8 @@ dependencies {
 
     // The arrival notice posts only while the app is in the background, which ProcessLifecycleOwner tells.
     implementation(libs.androidx.lifecycle.process)
+    // The view models that keep a password page's running vault work across a rotation (#3602).
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     // The cache and the scan queue are one Room database in the app's private storage. Room's processor runs through KSP.
     implementation(libs.androidx.room.runtime)

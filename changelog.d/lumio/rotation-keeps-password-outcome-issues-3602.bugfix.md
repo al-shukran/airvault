@@ -1,0 +1,1 @@
+Turning the phone while Change Password, Set Duress Password or the first run's Create Password and Duress Password steps check the password or do their work no longer drops the result: the page still shows that the work runs, and its result is shown afterwards. A lock while the work runs shows the locked screen, never a success.
