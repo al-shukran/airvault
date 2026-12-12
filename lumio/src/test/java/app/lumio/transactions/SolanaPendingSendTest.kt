@@ -160,3 +160,17 @@ class SolanaPendingSendTest {
         assertFailsWith<IllegalArgumentException> { view(listOf(cancel())) }
     }
 }
+
+/** #3678: a block time that cannot be held in milliseconds reads as the observed time, not as a time wrapped into 1969. */
+@Test
+fun aBlockTimeThatCannotBeInMillisecondsReadsAsTheObservedTime() {
+    val observed = java.time.Instant.parse("2026-12-12T14:12:00Z").toEpochMilli()
+    val view = requireNotNull(
+        SolanaPendingSend.outcomeOf(
+            listOf(send(), cancel()), rowOf(cancel(), 10L).copy(blockTimeS = Long.MAX_VALUE), ownName = "Sol 0", recipientName = null,
+            recipientLine = null, zone = PendingSendFrames.utc, observedMs = observed,
+        ),
+    )
+    assertEquals(PendingOutcome.CANCELLED, view.outcome)
+    assertEquals("Cancel landed · 14:12", view.status)
+}

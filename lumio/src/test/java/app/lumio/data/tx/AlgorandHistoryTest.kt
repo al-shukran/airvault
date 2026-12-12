@@ -64,15 +64,52 @@ class AlgorandHistoryTest {
     private fun indexer(vararg nets: app.lumio.data.net.NetworkId = arrayOf(net)) =
         FakeProvider("algorand", networks = nets.toSet(), ops = setOf(Ops.ALGO_TX_HISTORY, Ops.ALGO_ASSET_INFO))
 
-    private fun history(scope: CoroutineScope, provider: FakeProvider) = TxHistory(
-        scheduler = Scheduler(listOf(provider), { emptyMap() }, Http(OkHttpClient()), FakeClock(0L), Random(7), scope),
+    private fun history(scope: CoroutineScope, provider: FakeProvider, clock: FakeClock = FakeClock(0L)) = TxHistory(
+        scheduler = Scheduler(listOf(provider), { emptyMap() }, Http(OkHttpClient()), clock, Random(7), scope),
         store = store,
         spam = TxSpam(isKnownToken = { _, _ -> false }, isCustomToken = { _, _ -> false }),
         nativeAsset = { null },
         preferRpc = { false },
-        clock = FakeClock(0L),
+        clock = clock,
         algorandLastValid = { lastValid[it] },
     )
+
+    /** #3678: a round time that cannot be held in milliseconds is stored at the time Lumio read it, not at a time wrapped into the past. */
+    @Test
+    fun anAlgorandRowWhoseRoundTimeCannotBeInMillisecondsIsStoredAtTheObservedTime() = runBlocking {
+        val clock = FakeClock(1_700_000_000_000L)
+        val provider = indexer()
+        provider.outcomes.add(AlgorandTxPage(500L, null, listOf(pay(1).copy(roundTime = Long.MAX_VALUE))))
+        assertEquals(1, history(this, provider, clock).refresh(net, me))
+        assertEquals(1_700_000_000_000L, rows().single().timestampMs)
+    }
+
+    /**
+     * #3677: a refresh reads at most 200 pages. It keeps the rows it read and judges no pending row, since a row it does not list may sit on a page
+     * it did not read. The pending row here would end as failed if it were judged: the round is past its last valid round.
+     */
+    @Test
+    fun anAlgorandRefreshStopsAtThePageLimitAndJudgesNoPendingRow() = runBlocking {
+        val provider = indexer()
+        val page = (1..ALGORAND_TX_PAGE).map { pay(it) }
+        repeat(250) { provider.outcomes.add(AlgorandTxPage(500L, "token$it", page)) }
+        store.put(listOf(pending(999)))
+        lastValid[txid(999)] = 1L
+        history(this, provider).refresh(net, me)
+        assertEquals(200, provider.calls)
+        assertEquals(TxStatus.PENDING, store.tx(me, txIdOf(net, txid(999)))?.status)
+    }
+
+    /** #3677: a refresh that runs past its deadline reads no further page. Each provider call moves the clock 60 s, so ten pages are read. */
+    @Test
+    fun anAlgorandRefreshStopsAtTheDeadline() = runBlocking {
+        val clock = FakeClock(0L)
+        val provider = FakeProvider("algorand", networks = setOf(net), ops = setOf(Ops.ALGO_TX_HISTORY, Ops.ALGO_ASSET_INFO), now = { clock.now += 60_000L; clock.now })
+        val page = (1..ALGORAND_TX_PAGE).map { pay(it) }
+        repeat(50) { provider.outcomes.add(AlgorandTxPage(500L, "token$it", page)) }
+        history(this, provider, clock).refresh(net, me)
+        assertEquals(10, provider.calls)
+    }
 
     private fun txid(n: Int) = n.toString().padStart(52, 'A').replace('0', 'B').replace('1', 'C').replace('8', 'D').replace('9', 'E')
 

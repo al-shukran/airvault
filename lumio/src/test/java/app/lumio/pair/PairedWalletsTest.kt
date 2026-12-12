@@ -16,6 +16,9 @@ import app.lensly.core.wallet.HdWallet
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -469,6 +472,30 @@ class PairedWalletsTest {
             check(System.nanoTime() < deadline) { "${thread.name} never blocked on the lock." }
             Thread.sleep(1)
         }
+    }
+
+    @Test
+    fun twoSavesOfOneFingerprintAtTheSameTimeStoreOneWallet() {
+        // Each save holds after it reads the stored wallets until the other save has read too, or 500 ms pass. Unserialized, both read
+        // nothing and both create a wallet.
+        val reads = CountDownLatch(2)
+        PairedWallets.onSaveRead = {
+            reads.countDown()
+            reads.await(500, TimeUnit.MILLISECONDS)
+        }
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val saves = listOf(
+                pool.submit<PairSaved> { PairedWallets.save(session, payload(name = "Demo", accounts = listOf(account(0, "Savings"))), nowMs = 100L) },
+                pool.submit<PairSaved> { PairedWallets.save(session, payload(name = "Renamed", accounts = listOf(account(0, "Savings"))), nowMs = 200L) },
+            )
+            saves.forEach { it.get(10, TimeUnit.SECONDS) }
+        } finally {
+            PairedWallets.onSaveRead = null
+            pool.shutdownNow()
+        }
+
+        assertEquals(1, PairedWallets.list(session).size)
     }
 
     /** A Keystore that counts the folder keys it hands out, one for each unwrap of a wallet's key. */

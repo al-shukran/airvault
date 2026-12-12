@@ -38,10 +38,10 @@ fun algorandAssetIds(txs: List<AlgorandIndexerTx>, account: String): Set<ULong> 
  * The fee is set only on a node the account sent, since the sender pays it. A node that names the account in no other way gives no row. An inner node's id
  * is its parent's with its path, and its hash is the parent's, which the explorer shows. Every row is confirmed, at the depth of [currentRound].
  */
-fun AlgorandIndexerTx.toLumioTxs(account: String, net: NetworkId, currentRound: Long, assets: Map<ULong, TxAsset>): List<LumioTx> {
+fun AlgorandIndexerTx.toLumioTxs(account: String, net: NetworkId, currentRound: Long, observedAtMs: Long, assets: Map<ULong, TxAsset>): List<LumioTx> {
     val root = checkNotNull(id) { "A listed transaction has an ID." }
     val base = txIdOf(net, root)
-    return nodes("").mapNotNull { (path, node) -> node.rowOf(account, net, currentRound, assets, if (path.isEmpty()) base else "$base:inner:$path", root) }
+    return nodes("").mapNotNull { (path, node) -> node.rowOf(account, net, currentRound, observedAtMs, assets, if (path.isEmpty()) base else "$base:inner:$path", root) }
 }
 
 /** This transaction and its inner ones, each with its path: "" for this one, "0", "0.1" and so on below it. */
@@ -60,7 +60,7 @@ private fun AlgorandIndexerTx.involves(account: String): Boolean {
     return sender == account || sourceOf(move) == account || move.receiver == account || move.closeTo == account
 }
 
-private fun AlgorandIndexerTx.rowOf(account: String, net: NetworkId, currentRound: Long, assets: Map<ULong, TxAsset>, rowId: String, hash: String): LumioTx? {
+private fun AlgorandIndexerTx.rowOf(account: String, net: NetworkId, currentRound: Long, observedAtMs: Long, assets: Map<ULong, TxAsset>, rowId: String, hash: String): LumioTx? {
     if (!involves(account)) return null
     val move = move?.takeIf { sourceOf(it) == account || it.receiver == account || it.closeTo == account }
     val source = move?.let { sourceOf(it) }
@@ -83,7 +83,7 @@ private fun AlgorandIndexerTx.rowOf(account: String, net: NetworkId, currentRoun
         network = net,
         account = account,
         hash = hash,
-        timestampMs = roundTime * MILLIS,
+        timestampMs = millisOf(roundTime, observedAtMs),
         asset = move?.assetId?.let { checkNotNull(assets[it]) { "No decimals for asset $it." } } ?: ALGO_ASSET,
         amount = amount,
         direction = direction,
@@ -102,5 +102,3 @@ private fun AlgorandIndexerTx.rowOf(account: String, net: NetworkId, currentRoun
 
 /** The note as a memo: printable UTF-8 text, as [memoOf] reads EVM input data. */
 private fun memoOf(note: ByteArray): String? = memoOf("0x" + note.joinToString("") { "%02x".format(it) })
-
-private const val MILLIS = 1_000L
