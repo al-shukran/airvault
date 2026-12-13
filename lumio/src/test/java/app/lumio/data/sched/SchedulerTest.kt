@@ -1,5 +1,6 @@
 package app.lumio.data.sched
 
+import app.lensly.core.vault.VaultSessionClosed
 import app.lumio.data.BTC
 import app.lumio.data.Clock
 import app.lumio.data.ETH
@@ -24,8 +25,13 @@ import java.net.SocketTimeoutException // CI_ALLOW_NETWORK_REFERENCE: exception 
 import java.net.UnknownHostException // CI_ALLOW_NETWORK_REFERENCE: exception type only, used as a fixture; no network access
 import javax.net.ssl.SSLHandshakeException
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -196,6 +202,49 @@ class SchedulerTest {
         assertEquals(5_000L, testScheduler.currentTime)
         assertEquals(2, a.calls)
         assertEquals(1, b.calls)
+    }
+
+    /**
+     * #3811: the vault locks while a call waits for a cooldown, and the wake timer then reads the closed session. The failure must not leave the
+     * timer's scope, and the call must end rather than wait for a grant that never comes. A scheduler built after the next unlock starts with no
+     * waiters or cooldowns.
+     */
+    @Test
+    fun aLockDuringACooldownWaitEndsTheCallAndRaisesNoFailure() = runTest {
+        val a = provider("a").apply { outcomes.add(ProviderError.RateLimited(retryAfterMs = 60_000)) }
+        var locked = false
+        val raised = ArrayList<Throwable>()
+        val timers = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, e -> raised.add(e) })
+        val s = Scheduler(
+            providers = listOf(a),
+            configs = { if (locked) throw VaultSessionClosed() else emptyMap() },
+            http = Http(OkHttpClient()),
+            clock = Clock { testScheduler.currentTime },
+            random = Random(7),
+            scope = timers,
+        )
+
+        val call = async { failureOf { s.run(TipHeight(ETH), Priority.BACKGROUND) } }
+        advanceTimeBy(1_000)
+        assertFalse("The call waits for the cooldown.", call.isCompleted)
+
+        locked = true
+        advanceUntilIdle()
+
+        assertTrue("The wake timer raises no failure: $raised", raised.isEmpty())
+        assertTrue("The waiting call ends, it does not hang.", call.isCompleted)
+        assertTrue("The waiting call is refused as a send that never left.", call.await() is ProviderError.Transient)
+
+        locked = false
+        val fresh = Scheduler(
+            providers = listOf(provider("b")),
+            configs = { emptyMap() },
+            http = Http(OkHttpClient()),
+            clock = Clock { testScheduler.currentTime },
+            random = Random(7),
+            scope = this,
+        )
+        assertEquals(100L, fresh.run(TipHeight(ETH)))
     }
 
     @Test

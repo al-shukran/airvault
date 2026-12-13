@@ -1,5 +1,6 @@
 package app.lumio.data.sched
 
+import app.lensly.core.vault.VaultSessionClosed
 import app.lumio.data.Clock
 import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CachePolicy
@@ -436,10 +437,27 @@ class Scheduler(
         scope.launch {
             delay((wakeAt - clock.nowMs()).coerceAtLeast(1L))
             mutex.withLock {
-                if (generation == wakeGen) scheduleWakeLocked(pumpLocked(clock.nowMs()))
+                if (generation == wakeGen) scheduleWakeLocked(pumpWakeLocked())
             }
         }
     }
+
+    /**
+     * [pumpLocked] for a wake timer. The timer runs on [scope], and a failure that escapes it goes to that scope's handler, or to the thread's
+     * uncaught handler. The vault can lock while calls wait: their configs then throw [VaultSessionClosed]. Each waiting call is refused as a send
+     * that never left, so it ends instead of waiting for a grant that will not come, and no timer is set.
+     */
+    private fun pumpWakeLocked(): Long? =
+        try {
+            pumpLocked(clock.nowMs())
+        } catch (e: VaultSessionClosed) {
+            for (w in waiters) {
+                w.refusal = ProviderError.Transient(NotSent("The vault locked while the call waited."))
+                w.wake.complete(null)
+            }
+            waiters.clear()
+            null
+        }
 
     private suspend fun jitterMs(ceiling: Long): Long = mutex.withLock { random.nextLong(ceiling + 1) }
 
