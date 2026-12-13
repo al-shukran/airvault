@@ -8,6 +8,7 @@ import androidx.navigation.NavGraph
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import app.airvault.core.model.AccountId
+import app.lensly.ui.navigation.LenslyRoute
 import app.lumio.send.algorand.AlgorandAssets
 import app.lumio.send.solana.SolanaAssets
 import kotlin.test.assertEquals
@@ -47,12 +48,31 @@ class LumioNavGraphTest {
         }
     }
 
+    /** Device protection's Enable returns after a Keystore prompt, so it can end after a lock. No hidden screen may open on the cover then (#3813). */
+    @Test
+    fun aPairStepThatOpensAfterALockStaysOnTheCamera() {
+        compose.setContent {
+            nav = rememberNavController()
+            LumioNavHost(navController = nav)
+        }
+        compose.waitForIdle()
+
+        compose.runOnUiThread { openPairStep(nav, LumioRoute.HOME) }
+        compose.waitForIdle()
+
+        assertEquals(LenslyRoute.CAMERA, nav.currentBackStackEntry?.destination?.route)
+    }
+
     /** What each send route was given as its starting coin, by chain, in the order that the routes composed. */
     private val started = mutableMapOf<String, MutableList<String>>()
 
     private fun startOn(route: String, chain: String): String {
         started.clear()
-        compose.runOnUiThread { nav.navigate(route) }
+        compose.runOnUiThread {
+            // The app reaches a send only from inside the Hidden Area: a move straight from the cover is undone (#3813).
+            if (nav.currentBackStackEntry?.destination?.route == LenslyRoute.CAMERA) nav.navigate(LenslyRoute.HIDDEN)
+            nav.navigate(route)
+        }
         // The vault is locked, so a send sends the owner to the gate on a later frame: stop on the frame that composes the send.
         repeat(MAX_FRAMES) { if (started[chain].isNullOrEmpty()) compose.mainClock.advanceTimeByFrame() }
         return checkNotNull(started[chain]?.lastOrNull()) { "$route did not open the $chain send." }

@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -73,6 +74,7 @@ fun CoverNavHost(
     val entryGestures = LocalContext.current.entryGestureHolder()
     ReturnToCameraWhenBackgrounded(navController, gate, lockPolicy)
     OpenHiddenOnDebugLaunch(navController, debugHiddenRequest)
+    UndoStaleHiddenMoves(navController, gate)
     val touchModifier = InactivityLock(navController, gate, lockPolicy)
 
     Box(modifier = modifier.fillMaxSize().then(touchModifier)) {
@@ -180,6 +182,25 @@ private fun OpenHiddenOnDebugLaunch(navController: NavHostController, request: I
         if (request == 0) return@LaunchedEffect
         val inHidden = navController.currentBackStackEntry?.destination.inHiddenGraph()
         if (!inHidden) navController.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true }
+    }
+}
+
+/**
+ * The Hidden Area is entered from outside only through its gate. A move from outside it straight to another of its screens comes from a
+ * screen that a lock has already left, still composed while it animates out: work that ends late, such as a device prompt, navigates from
+ * there. Such a move is undone at once, so the lock ends on the cover (#3813).
+ */
+@Composable
+fun UndoStaleHiddenMoves(navController: NavHostController, gate: VaultGate) {
+    DisposableEffect(navController) {
+        var outside = false
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            val entered = outside && destination.inHiddenGraph()
+            outside = !destination.inHiddenGraph()
+            if (entered && destination.route != GateRoutes.GATE) leaveHidden(navController, gate)
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
     }
 }
 
