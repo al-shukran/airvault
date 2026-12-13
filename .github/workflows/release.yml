@@ -420,8 +420,9 @@ jobs:
 
   publish:
     name: publish ${{ github.ref_name }}
-    # No if: publish runs only when approve_publish succeeded.
     needs: approve_publish
+    # One sign job is skipped, so without this if GitHub would skip publish too.
+    if: ${{ !cancelled() && needs.approve_publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

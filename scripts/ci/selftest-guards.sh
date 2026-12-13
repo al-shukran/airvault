@@ -1073,6 +1073,8 @@ if output=$(NDK_SCRIPT="$work/install-ndk.sh" "$guards" 2>&1); then fail "an NDK
 elif ! grep -q 'pins ndkVersion' <<<"$output"; then fail "an NDK script with another version was rejected for another reason: $output"; fi
 mutate release.yml 'del(.jobs.publish.needs)'
 expect_environment_error "publish that does not need approve_publish" 'job publish can write'
+mutate release.yml 'del(.jobs.publish.if)'
+expect_environment_error "publish that GitHub skips because one sign job is skipped" 'job publish can write'
 mutate release.yml '.jobs.publish.environment = "release"'
 expect_environment_error "publish in the release environment, next to the keystore secrets" 'job publish can write'
 mutate release.yml ".jobs.publish.if = \"\${{ !cancelled() }}\""

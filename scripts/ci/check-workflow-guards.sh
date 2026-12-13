@@ -227,11 +227,15 @@ CHECK_STEP = {
     "run": 'bash scripts/ci/check-published-release.sh "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json"',
 }
 JOB_KEYS = {"name", "needs", "if", "runs-on", "timeout-minutes", "environment", "permissions", "outputs", "steps"}
+# A job after approve_publish needs this if: one sign job is always skipped, and without a status function GitHub skips every job
+# that has a skipped job anywhere before it (the 2.0.0 releases published nothing).
+APPROVED_IF = "${{ !cancelled() && needs.approve_publish.result == 'success' }}"
 # The only job-level if expressions: the sign job of the tagged app, and approve_publish once one of them succeeded.
 JOB_IF = {
     "startsWith(github.ref_name, 'lensly-v')",
     "startsWith(github.ref_name, 'lumio-v')",
     PUBLISH_IF,
+    APPROVED_IF,
 }
 SECRET_OF_APP = re.compile(r"secrets\.([a-z]+)_")
 STEP_KEYS = {"name", "id", "run", "env", "uses", "with"}
@@ -509,8 +513,8 @@ def check_writers(name, doc, release=False):
             continue
         perms = job["permissions"] if "permissions" in job else doc.get("permissions")
         writes = perms is None or perms == "write-all" or (isinstance(perms, dict) and "write" in perms.values())
-        if release and writes and (job.get("needs") not in (APPROVE_JOB, [APPROVE_JOB]) or "if" in job or "environment" in job):
-            errors.append("release.yml job %s can write (permissions %r) but its needs are not exactly %s with no if and no environment, so it can run without the release approval or next to the keystore secrets (#3827)" % (job_name, perms, APPROVE_JOB))
+        if release and writes and (job.get("needs") not in (APPROVE_JOB, [APPROVE_JOB]) or job.get("if") != APPROVED_IF or "environment" in job):
+            errors.append("release.yml job %s can write (permissions %r) but it does not have exactly needs %s, if %s and no environment, so it can run without the release approval, next to the keystore secrets, or be skipped (#3827)" % (job_name, perms, APPROVE_JOB, APPROVED_IF))
         if dispatch and can_write_contents(job, doc):
             terms = [t.strip() for t in str(job.get("if") or "").replace("${{", "").replace("}}", "").split("&&")]
             if "||" in str(job.get("if") or "") or "github.ref == 'refs/heads/master'" not in terms:
