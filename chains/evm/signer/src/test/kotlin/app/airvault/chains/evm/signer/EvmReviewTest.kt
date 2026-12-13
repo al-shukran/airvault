@@ -1415,7 +1415,7 @@ class EvmReviewTest {
         )
         val registry = REGISTRY.withWhitelist(listOf(entry))
 
-        refusalOf(txParsed(FAKE_BATCH, batch), builder(registry))
+        refusalOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
         refusalOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.REFUSE_ALL_PROXIES))
         val review = reviewOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
@@ -2054,7 +2054,7 @@ class EvmReviewTest {
         assertEquals(ACK_UPGRADE, warning.acknowledge)
         assertEquals(IMPLEMENTATION, review.sections.single { it.heading == "Arguments" }.rows.single { it.label == "Implementation" }.value.text())
         // The default policy refuses the same proxy, so the second confirmation is the only way to sign it.
-        refusalOf(txParsed(NFT, fooCalldata()), builder(registry))
+        refusalOf(txParsed(NFT, fooCalldata()), builder(registry, proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
     }
 
     @Test
@@ -2072,7 +2072,7 @@ class EvmReviewTest {
         assertEquals(FieldPath("evm.data.call[0].function"), warning.field)
         assertEquals(ACK_UPGRADE, warning.acknowledge)
         assertEquals(IMPLEMENTATION, review.sections.single { it.heading == "Calls" }.rows.single { it.label == "Implementation" }.value.text())
-        refusalOf(txParsed(MULTICALL3, batch), builder(registry))
+        refusalOf(txParsed(MULTICALL3, batch), builder(registry, proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
     }
 
     @Test
@@ -2208,7 +2208,7 @@ class EvmReviewTest {
         val codeHash = "0x" + "ab".repeat(32)
         val proxy = fooEntry().copy(upgradeable = true, proxy = ProxyBinding(implementationAddress = IMPLEMENTATION, implementationCodeHash = codeHash))
 
-        val refused = refusalOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(proxy))))
+        val refused = refusalOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(proxy)), proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
 
         assertEquals("0x" + List(8) { "abababab" }.joinToString(" "), refused.rows.single { it.label == "Approved Code Hash" }.value.text())
         // The rows of a refused call, in the order its screen shows them: the call's own rows, then the proxy's binding, then the calldata.

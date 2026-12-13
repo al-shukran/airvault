@@ -122,14 +122,14 @@ class SettingsScreenTest {
     fun theProxyPolicyRowNamesTheSavedPolicyAndMarksTheDefault() {
         show(proxyPolicy = ProxyPolicy.DEFAULT)
 
-        compose.onNodeWithText("Bind to Implementation (default)").assertExists()
+        compose.onNodeWithText("Warn and Confirm (default)").assertExists()
     }
 
     @Test
     fun theProxyPolicyRowShowsAChangedPolicyWithoutTheDefaultMark() {
-        show(proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM)
+        show(proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION)
 
-        compose.onNodeWithText("Warn and Confirm").assertExists()
+        compose.onNodeWithText("Bind to Implementation").assertExists()
     }
 
     @Test
