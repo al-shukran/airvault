@@ -439,6 +439,10 @@ mutate nightly.yml 'del(.jobs.reproducible)'
 expect_fail "a nightly.yml with no job that runs check-reproducible-build.sh" guard_with
 mutate nightly.yml '(.jobs.reproducible.steps[] | select(.run == "scripts/ci/check-reproducible-build.sh") | .run) = "# scripts/ci/check-reproducible-build.sh"'
 expect_fail "a reproducible step whose call is a comment" guard_with
+mutate nightly.yml '.jobs.reproducible.steps |= map(select(.run != "bash scripts/ci/install-ndk.sh"))'
+expect_fail "a reproducible job that does not install the pinned NDK (#3837)" guard_with
+mutate nightly.yml '(.jobs.reproducible.steps) |= (map(select(.run == "bash scripts/ci/install-ndk.sh")) as $n | map(select(.run != "bash scripts/ci/install-ndk.sh")) + $n)'
+expect_fail "a reproducible job that installs the NDK after the check (#3837)" guard_with
 mutate nightly.yml '.jobs.reproducible.if = "${{ !cancelled() }}"'
 expect_fail "a reproducible job that also runs on a master push" guard_with
 mutate nightly.yml 'del(.jobs.report.needs[] | select(. == "reproducible"))'
