@@ -1,1 +1,0 @@
-A send of a token added by hand now reads the token's decimals again first. When the answer differs from the stored one, or the token no longer reports its decimals, Lumio builds no send and says why.

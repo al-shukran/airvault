@@ -1,1 +1,0 @@
-The reason Lensly gives for leaving a Solana amount's decimal places out of the signed-bytes check now says an unknown token is shown as "an unknown token" with its decimal count in brackets, as the amount row writes it.

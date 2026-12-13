@@ -1,1 +1,0 @@
-A restart that Lensly can see in the saved failure no longer shortens the wait after wrong passwords, until the next right password. A restart it cannot see, because the phone had been on longer than when the failure was last saved, is not covered.

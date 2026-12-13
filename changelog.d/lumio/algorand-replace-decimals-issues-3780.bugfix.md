@@ -1,1 +1,0 @@
-Replace Send of an Algorand asset stops when the pending send was planned with other decimal places than the form uses, and its review shows the base units of an asset that is not on the verified list.

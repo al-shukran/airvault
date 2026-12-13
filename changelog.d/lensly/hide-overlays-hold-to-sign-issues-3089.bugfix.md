@@ -1,1 +1,0 @@
-Other apps' overlays, such as chat heads, are no longer drawn over Lensly; windows of accessibility services, such as TalkBack's, still show. While another app's screen is open over Lensly, Hold to Sign's long-press action (TalkBack, switch access) signs nothing, and a screen that opens during the fill stops it.

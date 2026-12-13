@@ -1,1 +1,0 @@
-After Replace Send, the cancel review and Pending Send describe the replacement, the attempt that is pending, on every chain: its amount, recipient, attempt number and fee, the name over its recipient, and View on Explorer. A send that confirmed before its cancel is still described as it was sent.

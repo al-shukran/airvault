@@ -1,1 +1,0 @@
-At 200% text size, the restore word tiles, the Delete Wallet button, the line that warns before the vault is erased and the Set Duress Password screen now show every word whole, and the keyboard stays on screen (#3524).

@@ -1,1 +1,0 @@
-At a Last Chance of 0 seconds, Lumio no longer sends a signed transaction on its own: the page shows Send Now and Stop, Don't Send with no countdown and waits until one is tapped. Every other value counts down as before.
