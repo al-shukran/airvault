@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.security.keystore.UserNotAuthenticatedException
 import app.lensly.shared.BuildConfig
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -50,6 +51,8 @@ import javax.crypto.spec.PSource
  *   [app.lensly.core.registry.update.RegistryUpdate]). Never deleted, and [deleteAll] leaves it.
  * - `k8.<id>`: AES-256-GCM, one for each wallet folder, wallet or unused slot alike. The id is random and kept in
  *   the folder's key file (see [WalletFolder]). Deleting the key makes that folder's key file unreadable, even with the Vault Key.
+ * - `k2`, `k3` and `k7.<seq>` work only while the device is unlocked (see [hmacKeySpec]); a refusal on a locked device is a
+ *   [VaultDeviceLockedException].
  * - `k5`: AES-256-GCM. It wraps the private photo key of photos taken before the first setup
  *   (see [PendingPhotoKey]). The vault takes that key over when it is created, and the key is deleted with it.
  * - `k12`: HMAC-SHA256, TEE-backed and not StrongBox, with no user auth. It tags the photo key files, so the cover, which has no
@@ -301,7 +304,7 @@ object VaultKeystore {
 
     private fun macUnder(alias: String, what: String, message: ByteArray): ByteArray {
         val key = get(alias) ?: throw VaultKeyInvalidatedException("The vault's $what key is missing from the Keystore.")
-        return Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(message)
+        return refusingWhileLocked { Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(message) }
     }
 
     /** The Delay State MAC key for [seq], or null once it has been deleted. */
@@ -477,16 +480,38 @@ object VaultKeystore {
         return key
     }
 
-    private fun generateHmac(alias: String, strongBox: Boolean): SecretKey {
-        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+    private fun generateHmac(alias: String, strongBox: Boolean): SecretKey =
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, PROVIDER)
+            .apply { init(hmacKeySpec(alias, strongBox)) }
+            .generateKey()
+
+    /**
+     * The spec of the HMAC key [alias]. The slot key, the header key and the Delay State keys work only while the device is unlocked, so
+     * a locked phone gives no way to test a password outside the failure count (#3812). The other HMAC keys are not part of a password
+     * check, and the photo key file tag key is used by the cover, so they are not bound. A key made without the rule, such as the slot
+     * key of a Lumio 1.1.0 vault, stays as it is.
+     */
+    internal fun hmacKeySpec(alias: String, strongBox: Boolean): KeyGenParameterSpec =
+        KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
             .setKeySize(256)
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setIsStrongBoxBacked(strongBox)
+            .setUnlockedDeviceRequired(
+                alias == SLOT_KEY_ALIAS || alias == HEADER_KEY_ALIAS || alias.startsWith("$FAILURE_MAC_PREFIX."),
+            )
             .build()
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, PROVIDER)
-            .apply { init(spec) }
-            .generateKey()
-    }
+}
+
+/**
+ * Runs a use of a key that needs the device unlocked and no user authentication. The Keystore refuses such a key on a locked device with
+ * a [UserNotAuthenticatedException], which here can mean nothing else, so it becomes a [VaultDeviceLockedException].
+ */
+internal inline fun <T> refusingWhileLocked(block: () -> T): T = try {
+    block()
+} catch (e: Exception) {
+    // JCA may hand the refusal over as the cause of its own exception.
+    if (generateSequence<Throwable>(e) { it.cause }.none { it is UserNotAuthenticatedException }) throw e
+    throw VaultDeviceLockedException(e)
 }
 
 /**

@@ -81,6 +81,23 @@ class BiometricUnlockTest {
         assertFalse(Files.readAllBytes(oldBlocks).contentEquals(blob), "the 1.1.0 file stays in its blocks")
     }
 
+    /** #3812: a locked device refuses the header key, which says nothing about the sealed key, so biometric unlock stays on. */
+    @Test
+    fun aLockedDeviceLeavesBiometricUnlockOn() {
+        val session = openApp()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+        val lockedKeys = object : VaultKeys by sharedKeys {
+            override fun headerMac(message: ByteArray): ByteArray = throw VaultDeviceLockedException()
+        }
+        val locked = Vault(layout, lockedKeys, clock, KDF)
+
+        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(locked) })
+
+        assertTrue(layout.exists())
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+    }
+
     @Test
     fun enablingThenUnlockingOpensTheSameRealVaultAndThePasswordStillWorks() {
         val session = openApp()

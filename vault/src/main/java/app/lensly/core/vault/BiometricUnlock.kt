@@ -175,6 +175,9 @@ class BiometricUnlock internal constructor(
             vault.promotionMarkerPresent()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: VaultDeviceLockedException) {
+            // A locked device says nothing about the sealed key, so biometric unlock stays on.
+            return BiometricOutcome.Declined
         } catch (e: Exception) {
             true
         }
@@ -203,6 +206,8 @@ class BiometricUnlock internal constructor(
                 if (key.size != KEY_BYTES || (side != 0 && side != 1)) null else vault.unlockWithVaultKey(key, side)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: VaultDeviceLockedException) {
+                return BiometricOutcome.Declined
             } catch (e: Exception) {
                 null
             }
