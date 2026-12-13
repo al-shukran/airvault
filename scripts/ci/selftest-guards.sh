@@ -13,7 +13,7 @@
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools and NDK, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
-#   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
+#   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493), and the pinned build-tools (#3826)
 #   install-ndk.sh               the NDK archive's SHA-256 and revision before it replaces the runner image's NDK (#3826)
 #   check-published-release.sh   a published release that is not immutable or holds other files is deleted; one it cannot check is kept (#3827)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -1248,28 +1248,31 @@ done
 signer=$root/scripts/ci/sign-release.sh
 sdir=$work/sign
 rm -rf "$sdir"
-mkdir -p "$sdir/unsigned" "$sdir/tools" "$sdir/tmp"
+# The tools sit in the build-tools folder of the version release.yml pins, under a fake SDK (#3826).
+bt_version=$(yq '.env.ANDROID_BUILD_TOOLS_VERSION' .github/workflows/release.yml)
+tools_dir=$sdir/sdk/build-tools/$bt_version
+mkdir -p "$sdir/unsigned" "$tools_dir" "$sdir/tmp"
 printf 'apk bytes' >"$sdir/unsigned/lensly.apk"
 good_sha=$(sha256sum "$sdir/unsigned/lensly.apk" | cut -d' ' -f1)
-cat >"$sdir/tools/aapt2" <<'STUB'
+cat >"$tools_dir/aapt2" <<'STUB'
 #!/usr/bin/env bash
 echo "package: name='app.lensly' versionCode='$FAKE_VERSION_CODE' versionName='1.0.0' platformBuildVersionName='15'"
 STUB
-cat >"$sdir/tools/zipalign" <<'STUB'
+cat >"$tools_dir/zipalign" <<'STUB'
 #!/usr/bin/env bash
 cp "$5" "$6"
 STUB
-cat >"$sdir/tools/apksigner" <<'STUB'
+cat >"$tools_dir/apksigner" <<'STUB'
 #!/usr/bin/env bash
 [ "${KEYSTORE_PASS:-}" = secret ] || exit 3
 while [ $# -gt 1 ]; do [ "$1" = --out ] && out=$2; shift; done
 cp "$1" "$out"
 STUB
-chmod +x "$sdir/tools/"*
+chmod +x "$tools_dir/"*
 sign_with() {
-    # sign_with <expected sha> <version code> <keystore b64> <password>
+    # sign_with <expected sha> <version code> <keystore b64> <password>; SIGN_BT names another build-tools version.
     (cd "$sdir" && rm -rf signed && env APP=lensly EXPECTED_SHA256="$1" FAKE_VERSION_CODE="$2" KEYSTORE_B64="$3" KEYSTORE_PASS="$4" \
-        BUILD_TOOLS="$sdir/tools" RUNNER_TEMP="$sdir/tmp" bash "$signer")
+        ANDROID_HOME="$sdir/sdk" ANDROID_BUILD_TOOLS_VERSION="${SIGN_BT:-$bt_version}" RUNNER_TEMP="$sdir/tmp" bash "$signer")
 }
 keystore_b64=$(printf 'keystore bytes' | base64)
 expect_fail "an APK whose SHA-256 differs from the build job's" sign_with "$(printf %064d 0)" 7 "$keystore_b64" secret
@@ -1280,6 +1283,18 @@ expect_fail "version code 1" sign_with "$good_sha" 1 "$keystore_b64" secret
 expect_fail "no version code" sign_with "$good_sha" "" "$keystore_b64" secret
 expect_pass "an APK that matches its hash, with version code 7" sign_with "$good_sha" 7 "$keystore_b64" secret
 [ -f "$sdir/signed/lensly.apk" ] || fail "sign-release.sh wrote no signed/lensly.apk"
+# The pinned build-tools only (#3826): a newer version whose tools fail must not be used, and a version the runner image lacks fails
+# with an error that names it.
+newer_tools=$sdir/sdk/build-tools/99.0.0
+mkdir -p "$newer_tools"
+for tool in aapt2 zipalign apksigner; do printf '#!/usr/bin/env bash\nexit 9\n' >"$newer_tools/$tool"; done
+chmod +x "$newer_tools/"*
+expect_pass "signing with the pinned build-tools while a newer version is installed" sign_with "$good_sha" 7 "$keystore_b64" secret
+if output=$(SIGN_BT=98.0.0 sign_with "$good_sha" 7 "$keystore_b64" secret 2>&1); then fail "sign-release.sh signed without the pinned build-tools"
+elif ! grep -q 'build-tools 98.0.0 .* is not installed' <<<"$output"; then fail "sign-release.sh without the pinned build-tools failed for another reason: $output"; fi
+if output=$(SIGN_BT=latest sign_with "$good_sha" 7 "$keystore_b64" secret 2>&1); then fail "sign-release.sh signed with a build-tools pin that is not one version"
+elif ! grep -q "is 'latest', not one exact build-tools version" <<<"$output"; then fail "sign-release.sh with a build-tools pin that is not one version failed for another reason: $output"; fi
+rm -rf "$newer_tools"
 
 # --- run-step.sh require_unit_tests: the function is copied out of the script, so the self-test checks the code CI runs (#1625).
 units=$work/units

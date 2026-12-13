@@ -26,9 +26,9 @@ on:
 permissions:
   contents: read
 
-# The one Android build-tools version (zipalign, apksigner, aapt2) that checks a release (#3826). publish uses exactly this version and
-# fails when the runner image does not install it, so a runner image update never changes these tools; scripts/ci/sign-release.sh moves
-# to it in a second pull request, as a change of that script must (#3651). A new version is a reviewed change of this line. scripts/ci/check-workflow-guards.sh allows
+# The one Android build-tools version (zipalign, apksigner, aapt2) that signs and checks a release (#3826). The sign jobs
+# (scripts/ci/sign-release.sh) and publish use exactly this version and fail when the runner image does not install it, so a runner
+# image update never changes these tools. A new version is a reviewed change of this line. scripts/ci/check-workflow-guards.sh allows
 # this one key, with a version number as its value, as the workflow's env.
 env:
   ANDROID_BUILD_TOOLS_VERSION: '37.0.0'

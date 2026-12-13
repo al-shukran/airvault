@@ -4,8 +4,10 @@
 # value app/build.gradle.kts falls back to when it cannot count commits; a signed 1 could never update an installed copy).
 #
 # Environment: APP (lensly or lumio), EXPECTED_SHA256 (from the build job), KEYSTORE_B64 and KEYSTORE_PASS (that app's secrets).
-# Optional: UNSIGNED (default unsigned/$APP.apk), OUT_DIR (default signed), BUILD_TOOLS (default: the newest build-tools directory
-# under $ANDROID_HOME). The decoded keystore is written to $RUNNER_TEMP/release.keystore; the next workflow step deletes it.
+# ANDROID_BUILD_TOOLS_VERSION (the workflow env of release.yml) names the one build-tools version whose zipalign, apksigner and aapt2
+# run, under $ANDROID_HOME; when the runner image does not install it, the script fails and names it (#3826).
+# Optional: UNSIGNED (default unsigned/$APP.apk), OUT_DIR (default signed). The decoded keystore is written to
+# $RUNNER_TEMP/release.keystore; the next workflow step deletes it.
 # Writes $OUT_DIR/$APP.apk.
 
 set -euo pipefail
@@ -30,9 +32,18 @@ if [ -z "${KEYSTORE_B64:-}" ] || [ -z "${KEYSTORE_PASS:-}" ]; then
     exit 1
 fi
 
-if [ -z "${BUILD_TOOLS:-}" ]; then
-    BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+build_tools_version=${ANDROID_BUILD_TOOLS_VERSION:-}
+if ! [[ $build_tools_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "::error::ANDROID_BUILD_TOOLS_VERSION is '$build_tools_version', not one exact build-tools version such as 37.0.0 (release.yml sets it)."
+    exit 1
 fi
+BUILD_TOOLS=${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools/$build_tools_version
+for tool in aapt2 zipalign apksigner; do
+    if [ ! -x "$BUILD_TOOLS/$tool" ]; then
+        echo "::error::Android build-tools $build_tools_version (ANDROID_BUILD_TOOLS_VERSION in release.yml) is not installed at $BUILD_TOOLS: it has no $tool."
+        exit 1
+    fi
+done
 version_code=$("$BUILD_TOOLS/aapt2" dump badging "$unsigned" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
 if [ -z "$version_code" ] || [ "$version_code" = 1 ]; then
     echo "::error::The APK has version code '${version_code}'. The build could not count commits (needs a full clone); a signed 1 could never update an installed copy."
