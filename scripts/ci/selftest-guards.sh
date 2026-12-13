@@ -1292,8 +1292,8 @@ chmod +x "$newer_tools/"*
 expect_pass "signing with the pinned build-tools while a newer version is installed" sign_with "$good_sha" 7 "$keystore_b64" secret
 if output=$(SIGN_BT=98.0.0 sign_with "$good_sha" 7 "$keystore_b64" secret 2>&1); then fail "sign-release.sh signed without the pinned build-tools"
 elif ! grep -q 'build-tools 98.0.0 .* is not installed' <<<"$output"; then fail "sign-release.sh without the pinned build-tools failed for another reason: $output"; fi
-sign_latest() { SIGN_BT=latest sign_with "$good_sha" 7 "$keystore_b64" secret; }
-expect_fail "a build-tools pin that is not one version" sign_latest
+if output=$(SIGN_BT=latest sign_with "$good_sha" 7 "$keystore_b64" secret 2>&1); then fail "sign-release.sh signed with a build-tools pin that is not one version"
+elif ! grep -q "is 'latest', not one exact build-tools version" <<<"$output"; then fail "sign-release.sh with a build-tools pin that is not one version failed for another reason: $output"; fi
 rm -rf "$newer_tools"
 
 # --- run-step.sh require_unit_tests: the function is copied out of the script, so the self-test checks the code CI runs (#1625).
