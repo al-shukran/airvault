@@ -1,1 +1,0 @@
-The Accounts tab, a wallet's accounts and an Ethereum account's page move closer to their approved designs: the caption and the eyebrow sit where the designs put them, each account row shows its short address on its line, and Ethereum accounts are listed first.

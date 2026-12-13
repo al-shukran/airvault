@@ -1,1 +1,0 @@
-Cancel This Send on the sent screen of a pending EVM send opens the cancel: a review of the cancel with its fee already set, Show This Cancel to Lensly, and a scan of Lensly's reply that sends the cancel the moment it is read.

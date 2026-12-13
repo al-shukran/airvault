@@ -1,1 +1,0 @@
-The address sheet of an address that is not in the address book moves closer to its approved design in the dark theme: the question mark is in the muted ink, and the Copy Address label is set at the design's size.

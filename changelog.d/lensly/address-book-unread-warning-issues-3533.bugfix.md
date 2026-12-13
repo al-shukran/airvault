@@ -1,1 +1,0 @@
-A sign review whose Address Book cannot be read no longer shows the green "No warnings" line: it says the address could not be checked for a lookalike, and a lookalike found by an earlier read stays shown.

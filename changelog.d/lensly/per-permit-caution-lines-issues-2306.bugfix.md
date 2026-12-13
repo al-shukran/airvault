@@ -1,1 +1,0 @@
-A Universal Router call with two permits now shows each permit's signature, signature deadline and nonce on a line of its own under Details. Two flagged commands, two settles of the native coin and two Uniswap v2 swaps of an amount already paid each get their own line too.

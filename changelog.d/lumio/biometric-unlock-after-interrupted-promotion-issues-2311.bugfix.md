@@ -1,1 +1,0 @@
-A Duress Password unlock that is stopped part way no longer leaves the biometric unlock key of the vault from before: the next password unlock seals it again for the vault that opens, and a biometric unlock before that turns biometric unlock off.

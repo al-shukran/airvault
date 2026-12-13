@@ -1,1 +1,0 @@
-Activity now names the account a Bitcoin change output went to, as "Your change · <account name>". Activity no longer shows any entry recorded by earlier versions, on every chain (Ethereum, Bitcoin, Solana, Algorand, messages and typed data), not only Bitcoin, so from this update on it lists only reviews recorded by this version (signed, refused and cancelled).

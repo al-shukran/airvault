@@ -1,1 +1,0 @@
-On Receive, when the step label does not fit beside the back arrow at larger text sizes, "Step 3 of 3" moves to a line of its own instead of wrapping after a dot, and the back arrow lines up with the first line of the label.

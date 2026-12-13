@@ -1,1 +1,0 @@
-The checks that decide which values of a contract call the review accounts for, and which router amounts may be left behind, now receive exactly what the call holds, and this is proved for every call. No change to what you see.

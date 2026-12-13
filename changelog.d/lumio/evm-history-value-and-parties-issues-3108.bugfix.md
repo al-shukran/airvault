@@ -1,1 +1,0 @@
-An Ethereum-family history entry for a coin transfer shows as confirmed only once the network shows the transaction's sender, recipient and amount as the explorer lists them; until then it stays "Confirming".

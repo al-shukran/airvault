@@ -1,1 +1,0 @@
-A locked phone can no longer be used to test App Password guesses on a newly created vault: the vault's password keys now work only while the phone is unlocked. An existing vault keeps working unchanged. On Android 12 to 14, after unlocking the phone with face unlock, unlock it once with its PIN, pattern or password if the vault does not open.
