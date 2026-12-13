@@ -8,18 +8,23 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultRecordNames
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.photoMarkHookForTesting
+import app.lensly.ui.flow.PasswordAccepted
+import app.lensly.ui.flow.RemoveDuressPorts
+import app.lensly.ui.flow.ShredOutcome
 import app.lensly.ui.settings.ChangeOutcome
 import java.io.File
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -41,9 +46,10 @@ class DuressSetEraseTest {
     /** Once set, every save of the failure state after [savesAllowed] more fails, so the drop of a committed decoy cannot write its key file. */
     private var armed = false
     private var savesAllowed = 0
+    private var refusal: () -> VaultException = { VaultException("The Keystore refused the key.") }
     private val keys: VaultKeys = object : VaultKeys by memory {
         override fun createFailureMacKey(seq: Long): SecretKey {
-            if (armed && savesAllowed-- <= 0) throw VaultException("The Keystore refused the key.")
+            if (armed && savesAllowed-- <= 0) throw refusal()
             return memory.createFailureMacKey(seq)
         }
     }
@@ -63,6 +69,41 @@ class DuressSetEraseTest {
         assertEquals(ChangeOutcome.Erased, runBlocking { setDuressWith(gate, DURESS.toCharArray()) })
 
         assertErased()
+    }
+
+    /** #3820: a drop that a lock refuses reads as a lock, erases nothing, and leaves the notice for the next unlock. */
+    @Test
+    fun aClaimThatFailsAndADropThatALockRefusesReadAsALock() {
+        val real = open()
+        val own = VaultRecordNames.KNOWN.map { real.vaultRecordFileForTesting(it).name }.toSet()
+        layout.vaultRecords.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".bin") && it.name !in own }.forEach { it.delete() }
+        refusal = { VaultDeviceLockedException() }
+        armed = true
+        savesAllowed = 1
+
+        assertEquals(ChangeOutcome.Locked, runBlocking { setDuressWith(gate, DURESS.toCharArray()) })
+
+        assertTrue(vault.exists())
+        assertEquals(0, erasedCalls)
+        assertTrue(gate.duressUnfinished)
+    }
+
+    /** #3820: a lock at the decoy's own commit reads as a lock, for the set and for the removal. */
+    @Test
+    fun aLockAtTheKeyFileCommitReadsAsALock() {
+        open()
+        refusal = { VaultDeviceLockedException() }
+        armed = true
+
+        assertEquals(ChangeOutcome.Locked, runBlocking { setDuressWith(gate, DURESS.toCharArray()) })
+        assertFalse(gate.duressUnfinished)
+
+        armed = false
+        val ports = RemoveDuressPorts(gate)
+        val accepted = assertIs<PasswordAccepted>(runBlocking { ports.checkPassword(APP.toCharArray()) })
+        armed = true
+        assertEquals(ShredOutcome.LOCKED, runBlocking { ports.erase(accepted) })
+        assertEquals(0, erasedCalls)
     }
 
     @Test

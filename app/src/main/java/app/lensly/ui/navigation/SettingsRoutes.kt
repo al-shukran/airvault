@@ -28,6 +28,7 @@ import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.vault.DuressResult
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.gate.eraseWarning
@@ -352,6 +353,9 @@ internal suspend fun setDuressWith(gate: VaultGate, password: CharArray): Change
                 DuressResult.DecoyEmpty, DuressResult.Failed -> ChangeOutcome.Unavailable
                 DuressResult.Erased -> ChangeOutcome.Erased
             }
+        } catch (e: VaultDeviceLockedException) {
+            // To the cover. A decoy that could not be dropped is stated at the next unlock (#3820).
+            ChangeOutcome.Locked
         } catch (e: VaultException) {
             ChangeOutcome.Unavailable
         } catch (e: IllegalStateException) {

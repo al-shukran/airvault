@@ -76,6 +76,12 @@ class VaultGate private constructor(
     /** Removes the Duress Password and its Decoy Vault, as [Vault.removeDuress] does. The real vault's files are never touched. */
     suspend fun removeDuress(session: VaultSession) = vault.removeDuress(session)
 
+    /** Whether the Duress Password may be set by a setup that a lock cut short, as [Vault.duressUnfinished] says. */
+    val duressUnfinished: Boolean get() = vault.duressUnfinished
+
+    /** Drops [duressUnfinished] once the owner has read it. */
+    fun dismissDuressUnfinished() = vault.dismissDuressUnfinished()
+
     /** The Keystore capabilities of the vault, as [Vault.deviceSecurity] says. */
     fun deviceSecurity(): DeviceSecurity = vault.deviceSecurity()
 

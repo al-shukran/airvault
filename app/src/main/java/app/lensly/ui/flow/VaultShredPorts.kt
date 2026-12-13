@@ -2,6 +2,7 @@ package app.lensly.ui.flow
 
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,9 @@ internal class RemoveDuressPorts(private val gate: VaultGate) : ShredPorts {
             ShredOutcome.ERASED
         } catch (e: CancellationException) {
             throw e
+        } catch (e: VaultDeviceLockedException) {
+            // Nothing was removed. The screen leaves as for a lock (#3820).
+            ShredOutcome.LOCKED
         } catch (e: VaultException) {
             ShredOutcome.UNAVAILABLE
         } catch (e: IllegalStateException) {
