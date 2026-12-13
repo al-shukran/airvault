@@ -15,14 +15,18 @@ laptop, and the signing keys never enter the repository.
 
 3. The workflow runs these jobs on separate runners:
    - `build` builds `:app:assembleRelease` or `:lumio:assembleRelease` with R8. It has no secrets and read-only permissions, and
-     uploads the unsigned APK with its SHA-256 and the release SBOM.
+     uploads the unsigned APK with its SHA-256 and the release SBOM. Before Gradle runs, `scripts/ci/install-ndk.sh` installs the NDK
+     from its archive and fails unless the archive has the SHA-256 the script records (#3826).
    - `rebuild` runs the same steps as `build` on a fresh runner of its own, with no cache, no artifact and no secrets, and reports the
      SHA-256 of the unsigned APK it built. It uploads nothing.
    - `verify_rebuild` fails unless `build` and `rebuild` reported the same SHA-256. Nothing is signed after it fails.
    - `sign_lensly` or `sign_lumio` (the one for the tag) needs `build`, `rebuild` and `verify_rebuild`, and runs no Gradle. It checks the APK against that SHA-256, refuses version
      code 1, then aligns and signs it with the keystore of the `release` environment, using `scripts/ci/sign-release.sh`.
-   - `publish` has no secrets. It verifies the signed APK and creates a GitHub release with the APK, `SHA256SUMS`, a build
-     provenance attestation, the SBOM `<tag>-sbom.json`, and the APK and signing-certificate SHA-256 digests in the notes.
+   - `publish` reads no secret, but it is the one job that writes a release, so it has `environment: release` and waits for
+     its own approval after the sign job's (#3827). It verifies the signed APK and creates a GitHub release with the APK,
+     `SHA256SUMS`, a build provenance attestation, the SBOM `<tag>-sbom.json`, and the APK and signing-certificate SHA-256 digests
+     in the notes. `gh release create` makes a draft, attaches every asset to it, then publishes it. The last step fails when the
+     published release is not immutable.
 
 The SBOM lists the libraries of the app's `releaseRuntimeClasspath`, as CycloneDX 1.5 JSON, written by
 `scripts/ci/release-sbom.py` from Gradle's dependency report. Its `metadata.properties` records the commit the tag points at under
@@ -36,6 +40,38 @@ the workflow fails if it does.
 The version code is the commit count of HEAD, so the workflow clones the full history. Do not change its `fetch-depth`.
 
 The release notes come from `.github/release-notes/lensly.md` and `.github/release-notes/lumio.md`.
+
+## Pinned Build Tools
+
+- **Android build-tools.** `ANDROID_BUILD_TOOLS_VERSION`, the one `env` key of `release.yml`, names the build-tools version
+  whose `zipalign`, `apksigner` and `aapt2` check the release in `publish`. When the runner image does not install that
+  version, the step fails and names it. A new version is a reviewed change of that line. `scripts/ci/sign-release.sh` still
+  takes the newest installed version until its change lands (#3826), which takes two pull requests and a maintainer update of
+  `SIGN_SCRIPT_SHA256` (`scripts/ci/README.md`).
+- **NDK.** `scripts/ci/install-ndk.sh` records the NDK version, its linux archive and the archive's SHA-256. The build and
+  rebuild jobs download that archive from `dl.google.com`, refuse any other hash and replace the runner image's copy with it.
+  `scripts/ci/check-workflow-guards.sh` fails a pull request whose `ndkVersion` in `app/build.gradle.kts` or
+  `lumio/build.gradle.kts` differs from the version the script records. To change the NDK, download the new archive, check
+  its SHA-1 against the `ndk;<version>` entry of `https://dl.google.com/android/repository/repository2-3.xml`, and record
+  its SHA-256 in the script.
+
+## Release Immutability
+
+Release immutability is a repository setting (Settings > General > Releases). `publish` checks it after the release is
+published and fails when the release is not immutable. GitHub documents what it locks and what it leaves open:
+
+- Locked once the release is published: every attached asset (no change, no deletion) and the tag (no move, no deletion while
+  the release exists). A deleted immutable release's tag name cannot be used again.
+- Not locked: the title, the release notes (which state the APK and certificate SHA-256), and the prerelease and latest marks.
+  A token with `contents: write` can still edit those or delete the whole release.
+- Not locked: a draft. Between the draft and the publication, inside `gh release create`, a token with `contents: write`
+  can change the draft's assets.
+
+Every job outside `release.yml` that has `contents: write` in a workflow with `workflow_dispatch` runs only for master
+(`nightly.yml` `screenshots`, `dependency-graph.yml` `submit`), and the guard requires that. These conditions sit in the
+workflow files, so they hold for runs of master's files only. A branch that edits a workflow runs its own copy and can ask for
+`contents: write`. For such a run, release immutability is what keeps a published asset from changing, and nothing in this
+repository stops it from editing the notes or deleting a release.
 
 ## Signing Secrets
 
@@ -87,7 +123,7 @@ The rebuild match protects the APK against one tampered build runner, and nothin
   job of `nightly.yml`, which opens an issue when they differ.
 - `aapt2`, `zipalign` and `apksigner` parse that APK. A malicious APK reaches those tools on the runner
   that holds the keys.
-- The `publish` job checks that the APK is signed with the v2 and v3 schemes by a single certificate. It does not compare the
+- The `publish` job checks, with the pinned build-tools, that the APK is signed with the v2 and v3 schemes by a single certificate. It does not compare the
   certificate with an expected fingerprint.
 
 What keeps the source and its dependencies honest is review: only commits on master are released, and the refusal step refuses a

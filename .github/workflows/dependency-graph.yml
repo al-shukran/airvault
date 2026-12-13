@@ -27,8 +27,9 @@ concurrency:
 jobs:
   submit:
     # Neither half can work without the other: the submission API is off while the graph is off,
-    # and the Dependency review step of ci.yml stays skipped until the variable is set.
-    if: vars.DEPENDENCY_GRAPH_ENABLED == 'true'
+    # and the Dependency review step of ci.yml stays skipped until the variable is set. Its token can write the repository, so a
+    # manual run on a branch other than master skips it (#3827, check-workflow-guards.sh).
+    if: github.ref == 'refs/heads/master' && vars.DEPENDENCY_GRAPH_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

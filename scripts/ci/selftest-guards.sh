@@ -12,8 +12,9 @@
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
-#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok and the nightly reproducible-build job (#1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools and NDK and the jobs that can write a release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
+#   install-ndk.sh               the NDK archive's SHA-256 and revision before it replaces the runner image's NDK (#3826)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   check-touches-lensly.py      a pull request that changes code shipped in Lensly without the label touches-lensly fails; an unreadable diff or label list fails; a push is not checked
 #   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
@@ -871,7 +872,8 @@ expect_environment_error "the build job reading a keystore secret" 'without envi
 mutate release.yml '.jobs.build.environment = "release" | .jobs.build.steps += [{"name": "Late", "run": "true", "env": {"K": "${{ secrets.LENSLY_KEYSTORE_PASS }}"}}]'
 expect_environment_error "the build job with the release environment that reads a keystore secret and runs Gradle" 'runs Gradle'
 mutate release.yml '.jobs.publish.steps += [{"name": "Late", "run": "true", "env": {"K": "${{ secrets.LENSLY_KEYSTORE_PASS }}"}}]'
-expect_environment_error "the publish job reading a keystore secret" 'without environment: release'
+# publish has environment: release since #3827, so its write permissions are what reject a keystore read there.
+expect_environment_error "the publish job reading a keystore secret" 'reads a signing secret but its permissions are not exactly contents: read'
 mutate release.yml '.jobs.build.if = "always()"'
 expect_environment_error "a build job that runs on always()" 'not one of the expressions listed in JOB_IF'
 # release-needs-rebuild (#1944): a sign job needs build, rebuild and verify_rebuild; rebuild repeats build's steps on a runner of its own,
@@ -1041,6 +1043,66 @@ expect_pass "the signing-script pin with the script's hash" env SIGN_SCRIPT_SHA2
 expect_fail "the signing-script pin with another hash" env SIGN_SCRIPT_SHA256="$(printf '%064d' 0)" bash -c "$pin_run"
 expect_fail "the signing-script pin with an empty variable" env SIGN_SCRIPT_SHA256= bash -c "$pin_run"
 expect_fail "the signing-script pin with no variable" env -u SIGN_SCRIPT_SHA256 bash -c "$pin_run"
+
+# --- The pinned build-tools and NDK of the release build (#3826), and the jobs that can write a release (#3827).
+mutate release.yml 'del(.env)'
+expect_environment_error "release.yml without the build-tools pin" 'release.yml env must be exactly ANDROID_BUILD_TOOLS_VERSION'
+mutate release.yml '.env.ANDROID_BUILD_TOOLS_VERSION = "latest"'
+expect_environment_error "a build-tools pin that is not a version" 'release.yml env must be exactly ANDROID_BUILD_TOOLS_VERSION'
+mutate release.yml '.env.BASH_ENV = "/tmp/x"'
+expect_environment_error "a second workflow env key in release.yml" 'release.yml env must be exactly ANDROID_BUILD_TOOLS_VERSION'
+tools_step='(.jobs.publish.steps[] | select(.name == "Use the pinned Android build-tools"))'
+mutate release.yml "($tools_step | .run) = \"set -euo pipefail\nbuild_tools=\$(find \\\"\$ANDROID_HOME/build-tools\\\" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)\necho \\\"BUILD_TOOLS=\$build_tools\\\" >> \\\"\$GITHUB_ENV\\\"\""
+expect_environment_error "a publish step that takes the newest build-tools" 'it must use the pinned version, never the newest'
+mutate release.yml "($tools_step | .run) |= sub(\"exit 1\"; \"true\")"
+expect_environment_error "a publish step that goes on without the pinned build-tools" 'it must fail with an error that names'
+mutate release.yml "del($tools_step)"
+expect_environment_error "publish without the build-tools step" 'publish must have one step'
+ndk_step='(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.run != "bash scripts/ci/install-ndk.sh"))'
+mutate release.yml "$ndk_step"
+expect_environment_error "build and rebuild without the NDK install" 'release.yml build must run `bash scripts/ci/install-ndk.sh`'
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= (map(select(.run == "bash scripts/ci/install-ndk.sh")) as $n | map(select(.run != "bash scripts/ci/install-ndk.sh")) + $n)'
+expect_environment_error "build and rebuild that install the NDK after Gradle" 'release.yml build must run `bash scripts/ci/install-ndk.sh`'
+sed 's/^NDK_VERSION=.*/NDK_VERSION=30.0.16248370/' scripts/ci/install-ndk.sh >"$work/install-ndk.sh"
+if output=$(NDK_SCRIPT="$work/install-ndk.sh" "$guards" 2>&1); then fail "an NDK script whose version is not the apps' ndkVersion was accepted"
+elif ! grep -q 'pins ndkVersion' <<<"$output"; then fail "an NDK script with another version was rejected for another reason: $output"; fi
+mutate release.yml 'del(.jobs.publish.environment)'
+expect_environment_error "publish without the release environment" 'job publish can write the repository but has no environment: release'
+mutate release.yml '.jobs.notes = {"runs-on": "ubuntu-24.04", "permissions": {"contents": "write"}, "steps": [{"run": "true"}]}'
+expect_environment_error "another release.yml job that can write" 'job notes can write the repository but has no environment: release'
+mutate nightly.yml ".jobs.screenshots.if |= sub(\"github.ref == 'refs/heads/master' && \"; \"\")"
+expect_environment_error "a nightly screenshots job that runs on any branch" 'nightly.yml job screenshots has contents: write'
+mutate nightly.yml ".jobs.screenshots.if |= sub(\"github.ref == 'refs/heads/master'\"; \"(github.ref == 'refs/heads/master' || true)\")"
+expect_environment_error "a nightly screenshots job whose master condition has an ||" 'nightly.yml job screenshots has contents: write'
+mutate dependency-graph.yml ".jobs.submit.if |= sub(\"github.ref == 'refs/heads/master' && \"; \"\")"
+expect_environment_error "a dependency graph job that runs on any branch" 'dependency-graph.yml job submit has contents: write'
+mutate record-goldens.yml '.jobs.record.permissions = {"contents": "write"}'
+expect_environment_error "a manual workflow with a write job on any branch" 'record-goldens.yml job record has contents: write'
+mutate record-goldens.yml 'del(.permissions)'
+expect_environment_error "a manual workflow with the repository's default token permissions" 'record-goldens.yml job record has contents: write'
+
+# --- install-ndk.sh installs only an archive with the recorded SHA-256 and the recorded revision (#3826). The real archive is large, so a
+# copy of the script records the hash of a small fake archive; the real script must refuse that archive.
+ndir=$work/ndk
+rm -rf "$ndir"
+mkdir -p "$ndir/sdk" "$ndir/tmp"
+ndk_version=$(sed -n 's/^NDK_VERSION=//p' scripts/ci/install-ndk.sh)
+fake_ndk() {
+    # fake_ndk <revision>: a zip holding one NDK folder whose source.properties names that revision.
+    python3 -I -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("android-ndk-r29/source.properties", "Pkg.Desc = Android NDK\nPkg.Revision = %s\n" % sys.argv[2])' "$ndir/ndk.zip" "$1"
+    sed "s/^NDK_SHA256=.*/NDK_SHA256=$(sha256sum "$ndir/ndk.zip" | cut -d ' ' -f 1)/" scripts/ci/install-ndk.sh >"$ndir/install-ndk.sh"
+}
+ndk_with() { env ANDROID_HOME="$ndir/sdk" RUNNER_TEMP="$ndir/tmp" NDK_ZIP="$ndir/ndk.zip" bash "$1"; }
+fake_ndk "$ndk_version"
+if output=$(ndk_with scripts/ci/install-ndk.sh 2>&1); then fail "install-ndk.sh installed an archive with another SHA-256"
+elif ! grep -q 'not the [0-9a-f]* that scripts/ci/install-ndk.sh records' <<<"$output"; then fail "install-ndk.sh refused an archive with another SHA-256 for another reason: $output"; fi
+[ ! -e "$ndir/sdk/ndk/$ndk_version" ] || fail "install-ndk.sh left an NDK behind after refusing its archive"
+expect_pass "install-ndk.sh with the recorded SHA-256 and revision" ndk_with "$ndir/install-ndk.sh"
+[ -f "$ndir/sdk/ndk/$ndk_version/source.properties" ] || fail "install-ndk.sh did not install the NDK at sdk/ndk/$ndk_version"
+fake_ndk 30.0.16248370
+expect_fail "install-ndk.sh with an archive of another revision" ndk_with "$ndir/install-ndk.sh"
 
 # --- The required check pr-ok must never end as skipped: it runs with if: always(), needs both gate jobs and passes only when both
 # succeed, and no closed pull request type, which writes a skipped pr-ok onto the head commit of a closed or merged pull request (#1604).
@@ -1367,6 +1429,7 @@ expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/De
 expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
 expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
 expect_scope "the CMakeLists.txt whose flags the release rebuild needs selects the workflow guard (#1944)" 'guards=mnemonics brotli workflow-guards&selftest=false' app/src/main/cpp/CMakeLists.txt
+expect_scope "an app build file, whose ndkVersion install-ndk.sh records, selects the workflow guard (#3826)" 'guards=mnemonics chains-dependencies workflow-guards&selftest=false' lumio/build.gradle.kts
 expect_scope "the version catalog" 'gradle=full&manifest=true&fuzz=true&deps=true&selftest=false' gradle/libs.versions.toml
 expect_scope "the wrapper" 'gradle=full&wrapper=true' gradle/wrapper/gradle-wrapper.jar
 expect_scope "a licence file" 'gradle=full' licenses/THIRD-PARTY-NOTICES.txt
