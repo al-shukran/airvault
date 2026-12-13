@@ -352,6 +352,8 @@ class Vault constructor(
                 // A state that cannot be read is left for the next password try too, so the key file is checked without its digest.
                 val state = try {
                     store.load(clock)
+                } catch (e: VaultDeviceLockedException) {
+                    throw e
                 } catch (e: VaultException) {
                     null
                 } catch (e: IOException) {
@@ -391,6 +393,8 @@ class Vault constructor(
                 try {
                     val state = try {
                         failureStore().load(clock)
+                    } catch (e: VaultDeviceLockedException) {
+                        throw e
                     } catch (e: VaultException) {
                         null
                     } catch (e: IOException) {
@@ -399,6 +403,8 @@ class Vault constructor(
                     state?.let { recoverPromotionLocked(it.keyFileDigest) }
                     markerState(inPlaceDigest()) != PromotionMarker.NONE ||
                         keyFileTemps().any { markerState(VaultKeyFile.digestOf(it.readBytes())) != PromotionMarker.NONE }
+                } catch (e: VaultDeviceLockedException) {
+                    throw e
                 } catch (e: VaultException) {
                     true
                 } catch (e: IOException) {
@@ -449,7 +455,11 @@ class Vault constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (!layout.exists()) return@withLock null
-                FailureDelay.triesLeftToWarn(failureStore().load(clock))
+                try {
+                    FailureDelay.triesLeftToWarn(failureStore().load(clock))
+                } catch (e: VaultDeviceLockedException) {
+                    null
+                }
             }
         }
 
@@ -467,7 +477,11 @@ class Vault constructor(
                 } catch (e: VaultException) {
                     null
                 } ?: return@withLock 0L
-                failureStore().remainingWaitMs(clock, header.createdAtWallMs)
+                try {
+                    failureStore().remainingWaitMs(clock, header.createdAtWallMs)
+                } catch (e: VaultDeviceLockedException) {
+                    0L
+                }
             }
         }
 
@@ -499,7 +513,8 @@ class Vault constructor(
      * Duress Password opens nothing.
      *
      * A drop of a written decoy that fails erases the vault, and the result is then [DuressResult.Erased], never [DuressResult.Failed] or
-     * the exception.
+     * the exception. The one exception is a device that locks: a [VaultDeviceLockedException] reaches the caller and erases nothing, and
+     * a lock during such a drop leaves the written slot in place, as a killed process does (#3812).
      *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
@@ -758,6 +773,10 @@ class Vault constructor(
         } catch (e: PromotionUnfinishedException) {
             // The commit stands and the marker and the new file are kept: the next unlock puts the file in place.
             return false
+        } catch (e: VaultDeviceLockedException) {
+            // Nothing changed, and it is no wrong password, so it is not reported as one (#3812).
+            dropPromotionMarker()
+            throw e
         } catch (e: VaultException) {
             dropPromotionMarker()
             return false
@@ -808,6 +827,9 @@ class Vault constructor(
             true
         } catch (e: IOException) {
             false
+        } catch (e: VaultDeviceLockedException) {
+            // Not a mark that cannot be written: the caller must not erase.
+            throw e
         } catch (e: VaultException) {
             false
         }
@@ -920,6 +942,10 @@ class Vault constructor(
             promotionOf(session)
         } catch (e: IOException) {
             null
+        } catch (e: VaultDeviceLockedException) {
+            // Not a marker that cannot be read: nothing opens on a locked device.
+            session.close()
+            throw e
         } catch (e: VaultException) {
             null
         }
@@ -934,9 +960,19 @@ class Vault constructor(
             // A claim that throws at any step stays unmarked, because [bestEffort] swallows the throw before [markClaimed] runs.
             if (state == PromotionMarker.PENDING) {
                 unmarked = true
+                var locked: VaultDeviceLockedException? = null
                 bestEffort {
                     session.withKeyLocked { claimMissingRecords(it) }
-                    unmarked = !markClaimed()
+                    try {
+                        unmarked = !markClaimed()
+                    } catch (e: VaultDeviceLockedException) {
+                        locked = e
+                    }
+                }
+                // A lock here stops the unlock as a killed process would: the marker stays pending, and the next unlock claims again.
+                locked?.let {
+                    session.close()
+                    throw it
                 }
             }
         }
@@ -1388,6 +1424,9 @@ class Vault constructor(
         // threat 15). A count that cannot be saved gives no verdict: the password is not checked, and the try is refused (threat 11).
         val token = try {
             FailureChecked.count(header, contents, store, check.state, clock)
+        } catch (e: VaultDeviceLockedException) {
+            // Nothing is counted and no password is checked. A refusal would read as a wrong password.
+            throw e
         } catch (e: VaultException) {
             return FailureCheck.Refused(header)
         } catch (e: IOException) {
@@ -1516,6 +1555,9 @@ class Vault constructor(
                 } finally {
                     Arrays.fill(softKey, 0)
                 }
+            } catch (e: VaultDeviceLockedException) {
+                // Not [DuressResult.Failed]: a lock during the drop of a written decoy leaves its slot, as a killed process does.
+                throw e
             } catch (e: VaultException) {
                 return DuressResult.Failed
             } finally {
@@ -1713,6 +1755,8 @@ class Vault constructor(
     private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray, format: Byte): DuressResult {
         try {
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format) { true }
+        } catch (e: VaultDeviceLockedException) {
+            throw e
         } catch (e: Exception) {
             return if (eraseLocked()) DuressResult.Erased else DuressResult.Failed
         }
@@ -1916,6 +1960,11 @@ class Vault constructor(
         val nameOldFileAgain = { bestEffort { store.recordKeyFile(store.load(clock), previous.keyFileDigest, clock) } }
         try {
             store.recordKeyFile(previous, digest, clock)
+        } catch (e: VaultDeviceLockedException) {
+            // Passed on as it is: wrapped, it would read as a failed change, and a failed drop of a decoy erases (#3812).
+            temp.delete()
+            nameOldFileAgain()
+            throw e
         } catch (e: VaultException) {
             temp.delete()
             nameOldFileAgain()
@@ -2280,6 +2329,9 @@ class Vault constructor(
         val file = readVaultFile(layout.header)
         return try {
             VaultHeader.decodeFile(file, readsLumio110) { input -> headerMacForCheck(input) }
+        } catch (e: VaultDeviceLockedException) {
+            // Not a header that fails to verify: nothing is erased.
+            throw e
         } catch (e: VaultException) {
             null
         }
@@ -2338,6 +2390,8 @@ class Vault constructor(
     private fun createFailureState(keyFileDigest: String): Boolean = try {
         failureStore().initialize(clock, keyFileDigest)
         true
+    } catch (e: VaultDeviceLockedException) {
+        throw e
     } catch (e: VaultException) {
         false
     } catch (e: IOException) {

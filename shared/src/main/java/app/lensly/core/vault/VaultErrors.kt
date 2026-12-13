@@ -20,6 +20,13 @@ open class VaultException(message: String, cause: Throwable? = null) : IllegalSt
 class VaultAuthRequiredException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 /** Android deleted the hardware key, because the screen lock was removed or changed. The vault cannot be opened any more. */
 class VaultKeyInvalidatedException(message: String, cause: Throwable? = null) : VaultException(message, cause)
+
+/**
+ * The Keystore refused a key that works only while the device is unlocked (#3812). It says nothing about the password or the vault's
+ * files, so it never counts a try, erases, or turns biometric unlock off: every path that would do so on a [VaultException] rethrows it.
+ */
+class VaultDeviceLockedException(cause: Throwable? = null) :
+    VaultException("The device is locked, so the Keystore refused the vault's key.", cause)
 /** The error for a Keystore refusal: a missing device authentication, a lost key, or any other failure. Used by :vault. */
 fun keystoreFailure(message: String, e: GeneralSecurityException): VaultException = when (e) {
     is UserNotAuthenticatedException -> VaultAuthRequiredException(message, e)

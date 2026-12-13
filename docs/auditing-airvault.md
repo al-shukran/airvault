@@ -337,6 +337,7 @@ Write these numbers into the report.
 - Tries before erase: the owner's erase count (default 10, allowed 3 to 20). A right password resets the count; rolling the counter back is the attacker's route to more tries.
 - Expected time to find the password, starting from the policy floor of 40 estimated bits, for three cases: (a) an honest counter; (b) a counter rolled back after each try; (c) header KDF parameters lowered. The header MAC refuses that edit before a password check (#746), so case (c) must end in an erase, not in a cheaper search.
 - Name the assumption that each case depends on.
+- State the limit of the device binding. The slot key, header key and Delay State keys work only while the device is unlocked (`setUnlockedDeviceRequired`), so a locked phone gives no oracle. Root or code running as the app on an unlocked phone (or with the device credential) can still test guesses through the slot key with no count, delay or erase; a Lumio 1.1.0 slot key is not bound to the unlocked state at all. Give the guess rate for that case.
 
 ### 6.2 Cryptography Review, Line by Line
 

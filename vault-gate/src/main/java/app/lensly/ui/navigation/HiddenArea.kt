@@ -37,6 +37,7 @@ import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.VAULT_DAMAGED
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeystore
@@ -65,12 +66,17 @@ object GateRoutes {
     const val UNLOCK = "unlock"
     const val UNAVAILABLE = "unavailable"
 
+    /** The Keystore refuses the vault's keys until the phone is unlocked with its PIN, pattern or password. */
+    const val DEVICE_LOCKED = "device-locked"
+
     /** Vault files without a whole vault. Nothing is created over them, so the owner clears the app's data. */
     const val DAMAGED = "damaged"
 
     /** The device has no screen lock, and the vault key needs one. Nothing is created until the owner sets one. */
     const val NO_SCREEN_LOCK = "no-screen-lock"
 }
+
+internal const val DEVICE_LOCKED_DETAIL = "Lock the phone, unlock it with its PIN, pattern or password, then try again."
 
 private const val NO_SCREEN_LOCK_DETAIL =
     "Set a screen lock first. The vault is tied to it, so the vault cannot be created without one."
@@ -152,6 +158,11 @@ fun NavGraphBuilder.hiddenArea(
                 gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
             }
         }
+        composable(GateRoutes.DEVICE_LOCKED) {
+            HiddenBackdrop {
+                gateLook.Unavailable(detail = DEVICE_LOCKED_DETAIL, onClose = { leaveHidden(navController, gate) })
+            }
+        }
         composable(GateRoutes.DAMAGED) {
             HiddenBackdrop {
                 gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
@@ -206,7 +217,7 @@ fun NavHostController.openHidden(route: String) {
  * The outcome of creating or unlocking the vault from a screen. [Cancelled] is a device check the owner did not pass; nothing
  * is opened or changed, and the owner can try again.
  */
-enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled }
+enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, DeviceLocked }
 
 @Composable
 private fun GateRoute(navController: NavHostController, gate: VaultGate, home: String, newVault: String) {
@@ -408,6 +419,7 @@ private fun UnlockRoute(
             // The last allowed try erased the vault, so the owner leaves as after any wipe.
             GateOutcome.Erased -> leaveHidden(navController, gate)
             GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
+            GateOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
         }
         work.routed()
     }
@@ -429,6 +441,7 @@ private fun UnlockRoute(
                     }
                     BiometricOutcome.Declined -> {}
                     BiometricOutcome.TurnedOff -> biometricOff = true
+                    BiometricOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
                 }
             } finally {
                 asking = false
@@ -517,6 +530,8 @@ internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutco
         }
     } catch (e: VaultAuthRequiredException) {
         GateOutcome.Cancelled
+    } catch (e: VaultDeviceLockedException) {
+        GateOutcome.DeviceLocked
     } catch (e: VaultException) {
         GateOutcome.Unavailable
     }

@@ -94,6 +94,9 @@ inline fun <T> keystoreCall(block: () -> T): T = try {
 /** Runs a Keystore call on a path that must not fail: a Keystore error gives null. Used by :vault. */
 inline fun <T> keystoreOrNull(block: () -> T): T? = try {
     block()
+} catch (e: VaultDeviceLockedException) {
+    // Not a key or a copy that cannot be read: a locked device is no verdict, so it reaches the caller.
+    throw e
 } catch (e: GeneralSecurityException) {
     null
 } catch (e: ProviderException) {

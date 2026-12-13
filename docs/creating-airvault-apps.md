@@ -873,6 +873,13 @@ The rule from the project's design rules applies to every chain app: nothing rea
 - The parser runs in the sandbox process with `ParserLimits`. An app parser that throws is reported as a refusal, not a crash.
 - Off-chain metadata never reaches Lensly (5.3).
 
+### 8.8 Password guesses and a locked phone
+
+- The Keystore keys of a password check (the slot key, the header key and the Delay State keys) are made with `setUnlockedDeviceRequired(true)`. Android refuses them while the device is locked, so a locked, seized phone gives no way to test an App Password or Duress Password guess outside the failure count.
+- Remaining limit: an attacker with root, or with code running as the app, on an unlocked phone (or with the device credential to unlock it) can still test guesses through these keys with no count, delay or erase. Each guess still costs one Argon2id derivation and one Keystore operation on that phone. Opening the vault also needs the hardware key and the device credential.
+- A vault made by Lumio 1.1.0 keeps its slot key and header key without this rule. Its Delay State keys get it at the next save.
+- On Android 12 to 14 a non-strong biometric, such as face unlock on many phones, does not give access to these keys again. The vault then refuses, counting nothing and erasing nothing, until the phone is locked and unlocked with its PIN, pattern or password.
+
 ---
 
 ## 9. Testing requirements
