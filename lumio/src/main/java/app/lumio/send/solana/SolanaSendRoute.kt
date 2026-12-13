@@ -936,7 +936,6 @@ internal fun SolanaSendRoute(
                     confirms = listOfNotNull(bookRow),
                     canShow = canShow,
                     onShow = { if (canShow) confirm(current.plan, cancel = shownCancel) },
-                    alsoSigned = alsoSigned,
                     onExplorer = { txid -> openExplorer(SolanaSend.explorerTxUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,

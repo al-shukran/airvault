@@ -17,14 +17,16 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.printToString
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.bitcoin.signer.BtcCancelShape
+import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
@@ -54,12 +56,12 @@ import app.lumio.btc.btcText
 import app.lumio.btc.outpointOf
 import app.lumio.btc.scriptOf
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.net.Networks
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
-import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
@@ -92,6 +94,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The Bitcoin Amount page and its Use Max work from the newest read of the coins: the one made when the page opened, or the one a review made. */
 @RunWith(RobolectricTestRunner::class)
@@ -459,20 +463,38 @@ class BtcSendRouteTest {
     }
 
     /** #3810: the review names the cancel the request carries, and prices it from the rate the review shows: the Fast stop of the fallback 2 sat/vB. */
+    @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun theReviewShowsTheCancelThatTheRequestCarries() {
         openReviewWithCancel()
 
         assertTrue(shownPart(cancelRow(4)), "The review does not show the cancel: ${compose.onRoot(useUnmergedTree = true).printToString()}")
         assertTrue(shown("Also signed: a cancel back to this wallet's own address"), "The cancel row does not say where the cancel goes.")
+        assertEquals(4 * CANCEL_VSIZE, shownCancelFee(), "The request does not carry the cancel of the row.")
     }
 
     /** #3810: after a fee edit, the cancel is priced from the edited rate: the Fast stop of 10 sat/vB. */
+    @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun afterAFeeEditTheCancelRowFollowsTheEditedRate() {
         openReviewWithCancel(rate = "10")
 
         assertTrue(shownPart(cancelRow(20)), "The cancel row does not follow the edited rate: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertEquals(20 * CANCEL_VSIZE, shownCancelFee(), "The request does not carry the cancel of the row.")
+    }
+
+    /** Presses Show to Lensly and reads the fee of the request's cancel from the QR code: the coin it spends less its one output. */
+    private fun shownCancelFee(): Long {
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        // The crypto-psbt's payload is one CBOR byte string: the PSBT follows its head.
+        val payload = compose.shownRequest().cborBytes
+        val info = payload[0].toInt() and 0x1f
+        val psbt = BtcPsbt.parse(payload.copyOfRange(1 + if (info < 24) 0 else 1 shl (info - 24), payload.size))
+        val bytes = psbt.global.unknown.single { it.key == BtcCancelShape.KEY }.value.toByteArray()
+        return BtcPsbt.spentOutputs(psbt).sumOf { checkNotNull(it).amount.sat } - Transaction.read(bytes).txOut.sumOf { it.amount.sat }
     }
 
     @Test

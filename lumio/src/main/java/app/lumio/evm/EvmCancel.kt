@@ -86,7 +86,8 @@ object EvmCancel {
 
     /**
      * The cancel that Lensly signs together with [send] (#2806), or null when [signsCancel] is false: the paired Lensly did not announce in its
-     * pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one, so the request stays as it was. The cancel is taken at send
+     * pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one, so the request stays as it was. The send route asks for none for a
+     * send that takes a pending send's slot, whose cancel Cancel would never use ([stored]). The cancel is taken at send
      * time: 0 to the sending account with no data, in the send's nonce, at the Fast stop of [shown], the fee the send's review shows (#3810),
      * raised to the replacement minimum over the send itself ([ReplacementFee.evmCancelFee]), with the gas of a plain transfer.
      */

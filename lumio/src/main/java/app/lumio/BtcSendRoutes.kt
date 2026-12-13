@@ -881,7 +881,6 @@ internal fun BtcSendRoute(
                     confirms = listOfNotNull(bookRow, coins),
                     canShow = canShow,
                     onShow = { if (canShow) confirm(current.plan, shownCancel) },
-                    alsoSigned = alsoSigned,
                     onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,

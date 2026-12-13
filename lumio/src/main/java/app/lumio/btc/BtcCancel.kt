@@ -289,8 +289,8 @@ object BtcCancel {
      * never be used: Cancel uses the stored cancel only for a send with one attempt), or no cancel can be built. It is the cancel flow A builds
      * ([plan]), taken at send time: every coin of [send], in its order, to one output, the account's change address [changeIndex], for the coins'
      * total less the fee; its fee is the Fast stop of [shownRate], the rate the send's review shows (#3810), raised to the replacement minimum over the send
-     * itself ([ReplacementFee.bitcoinCancelRate]). A cancel whose rate would pass the fee field's range, or whose output would be below the dust limit,
-     * is not built, and the send goes out without one.
+     * itself ([ReplacementFee.bitcoinCancelRate]). When that fee would leave less than the dust limit, the cancel pays what leaves the dust limit. A cancel whose
+     * replacement minimum is above the fee field's range, or cannot be paid above the dust limit, is not built, and the send goes out without one.
      */
     fun presigned(send: BtcSendPlan, changeIndex: Int, shownRate: Double, signsCancel: Boolean): BtcSendPlan? {
         if (!signsCancel || send.replacing != null) return null
@@ -308,16 +308,19 @@ object BtcCancel {
         val total = send.inputSats
         val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(send.coins, listOf(TxOut(Satoshi(total), script))), account.scriptType)
         val rate = ReplacementFee.bitcoinCancelRate(stopRate(shownRate, FeeStop.Fast), attempts, vsize) ?: return null
-        val fee = maxOf(feeFor(vsize, rate), ReplacementFee.bitcoinMinimumFee(attempts, vsize))
+        val least = ReplacementFee.bitcoinMinimumFee(attempts, vsize)
+        val wanted = maxOf(feeFor(vsize, rate), least)
+        // Coins that cannot pay that fee pay what leaves the dust limit, while it still replaces the send: a fee edit never takes the cancel away (#3810).
+        val fee = minOf(wanted, total - DUST_SATS)
+        if (fee < least) return null
         val amount = total - fee
-        if (amount < DUST_SATS) return null
         val psbt = BtcUnsignedPsbt.build(account, send.coins, listOf(TxOut(Satoshi(amount), script)))
         return BtcSendPlan(
             network = send.network,
             account = account,
             recipient = address,
             amountSats = amount,
-            feeRateSatPerVb = rate,
+            feeRateSatPerVb = if (fee < wanted) fee.toDouble() / vsize else rate,
             coins = send.coins,
             changeIndex = null,
             changeSats = 0L,

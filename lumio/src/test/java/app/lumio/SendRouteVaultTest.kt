@@ -5,6 +5,11 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -16,26 +21,26 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmSigned
+import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.signer.signedFields
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
 import app.lensly.app.VaultGate
-import app.lensly.app.export.partsOf
 import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.partsOf
 import app.lensly.app.testVaultGate
+import app.lensly.core.evm.EvmFixtures
+import app.lensly.core.evm.TxSigner
+import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -44,9 +49,6 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
-import app.lensly.core.evm.EvmFixtures
-import app.lensly.core.evm.TxSigner
-import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
@@ -58,20 +60,20 @@ import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
-import app.lumio.send.cancel.EvmFee
 import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmSend
-import app.lumio.evm.PreparedSend
-import app.lumio.evm.SendPreparation
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.evm.PreparedSend
+import app.lumio.evm.SendPreparation
 import app.lumio.evm.rpcInUse
 import app.lumio.network.NetworkMode
-import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairAddressBooks
+import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
+import app.lumio.send.cancel.EvmFee
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
@@ -83,6 +85,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -99,6 +102,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The EVM send route and the vault its gate holds (#3226): a send is prepared only while the gate holds this session's LumioVault, the store its
@@ -421,6 +425,7 @@ class SendRouteVaultTest {
     }
 
     /** #3810: the review names the cancel the request carries, with the most its fee can be, and only for a Lensly that signs one. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun theReviewShowsTheCancelThatTheRequestCarries() {
         val wallet = openVaultWithEthereumWallet(attached = true, signsCancel = true)
@@ -434,6 +439,7 @@ class SendRouteVaultTest {
         val cancel = checkNotNull(EvmCancel.presigned(send, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), true))
         assertTrue(shown(cancelRow(cancel.maxFeeWei)), "The review does not show the cancel. ${compose.onRoot(useUnmergedTree = true).printToString()}")
         assertTrue(shown("Also signed: a cancel back to this wallet's own address"), "The cancel row does not say where the cancel goes.")
+        assertEquals(cancel.maxFeeWei, shownCancelFee(), "The request does not carry the cancel of the row.")
     }
 
     @Test
@@ -448,6 +454,7 @@ class SendRouteVaultTest {
     }
 
     /** #3810: after a fee edit, the cancel is priced from the edited fee: the Fast stop of 10 gwei with a 5 gwei tip is 15 gwei on 21,000 gas. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun afterAFeeEditTheCancelRowFollowsTheEditedFee() {
         val wallet = openVaultWithEthereumWallet(attached = true, signsCancel = true)
@@ -471,6 +478,31 @@ class SendRouteVaultTest {
 
         val fifteen = BigInteger.valueOf(15_000_000_000L * 21_000)
         assertTrue(shown(cancelRow(fifteen)), "The cancel row does not follow the edited fee. ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertEquals(fifteen, shownCancelFee(), "The request does not carry the cancel of the row.")
+    }
+
+    /** Presses Show to Lensly and reads the request's cancel from the QR code: the most its fee can be, its gas limit times its fee cap. */
+    private fun shownCancelFee(): BigInteger {
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        val request = assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(compose.shownRequest())).request
+        val cancel = assertNotNull(request.cancelSignData, "The request carries no cancel.")
+        val tx = assertIs<UnsignedTx.Result.Ok>(UnsignedTx.decode(cancel, request.dataType)).tx
+        return tx.gasLimit * assertNotNull(tx.maxFeePerGas)
+    }
+
+    /** #3810: a send in a pending send's nonce is stored as that send's replacement, whose cancel Cancel would never use, so none is asked for. */
+    @Test
+    fun aSendInAPendingSendsNonceAsksForNoCancel() {
+        val wallet = openVaultWithEthereumWallet(attached = true, signsCancel = true)
+        val pending = preparedSend(wallet)
+        val vault = assertIs<LumioVault>(wallet.gate.sessionAttachment())
+        runBlocking { vault.attempts.recordEvmBroadcast(pending, "0x" + "ab".repeat(32)) }
+        showSend(wallet)
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") && !shown("Cancel Fee") }
     }
 
     private fun cancelRow(maxFeeWei: BigInteger) = "up to ${EvmFormat.amount(maxFeeWei, 18, "ETH")}"

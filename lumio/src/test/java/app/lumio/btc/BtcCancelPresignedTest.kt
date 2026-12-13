@@ -126,6 +126,20 @@ class BtcCancelPresignedTest {
         assertEquals(5_000L, BtcCancel.presignedCancelOf(signed).signedAtMs)
     }
 
+    /** #3810: the cancel is priced from the rate the review shows, so a high rate must not take it away from a send whose coins cannot pay its Fast stop. */
+    @Test
+    fun coinsThatCannotPayTheFastStopStillGetACancelThatReplacesTheSend() {
+        val small = BtcCoin(BtcFixtures.funding(account, 0, 0, 20_000, 3), 0, 0, 0)
+        val dear = BtcSend.plan(watch, BtcSpendable(listOf(small), nextChangeIndex = 0), other, 5_000, 100.0)
+
+        val cancel = assertNotNull(BtcCancel.presigned(dear, 0, dear.feeRateSatPerVb, signsCancel = true))
+
+        assertEquals(546L, cancel.amountSats, "the dust limit is left")
+        assertEquals(dear.inputSats - 546L, cancel.feeSats)
+        assertTrue(cancel.feeSats < 200 * cancel.vsize, "under the Fast stop of 100 sat/vB, which the coins cannot pay")
+        assertTrue(cancel.feeSats >= dear.feeSats + cancel.vsize, "it still replaces the send")
+    }
+
     @Test
     fun aReplyWithoutTheSignedCancelStoresNoCancelAndTheSendStillGoesOut() {
         val cancel = checkNotNull(BtcCancel.presigned(send, 0, 11.0, signsCancel = true))

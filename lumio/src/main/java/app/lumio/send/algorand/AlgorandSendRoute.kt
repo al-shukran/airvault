@@ -786,7 +786,7 @@ internal fun AlgorandSendRoute(
     // The review's row and the request take this one object (#3810).
     val reviewed = (step as? AlgorandSendStep.Review)?.plan
     val shownCancel = remember(reviewed, loaded, wallet.signsCancel, slotSendId) {
-        reviewed?.let { algorandRequestCancel(it, loaded, wallet.signsCancel, replaces = it.sendId == slotSendId) }
+        reviewed?.let { algorandRequestCancel(it, loaded, wallet.signsCancel, replaces = replaceSendId != null || it.sendId == slotSendId) }
     }
     val alsoSigned = shownCancel?.let { alsoSignedRow(AlgorandFormat.amount(it.fee)) }
     when (val current = step) {
@@ -1019,7 +1019,6 @@ internal fun AlgorandSendRoute(
                     confirms = listOfNotNull(bookRow, feeRow),
                     canShow = canShow,
                     onShow = { if (canShow) confirm(current.plan, shownCancel) },
-                    alsoSigned = alsoSigned,
                     onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,

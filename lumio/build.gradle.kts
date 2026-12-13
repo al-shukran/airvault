@@ -205,6 +205,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.compose.ui.test.junit4)
     // The goldens of the screens: Roborazzi captures from the same Robolectric compose rule as the behaviour tests.
+    testImplementation(libs.zxing.core)
     testImplementation(libs.roborazzi.core)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.robolectric)

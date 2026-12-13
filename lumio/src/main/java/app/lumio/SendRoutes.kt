@@ -418,8 +418,11 @@ internal fun SendRoute(
     }
 
     /** The cancel the request of [send] carries, or null for none (#2806). It is priced from the fee the review shows (#3810). */
-    fun cancelOf(send: PreparedSend): PreparedSend? =
-        EvmCancel.presigned(send, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), ready.wallet.signsCancel)
+    fun cancelOf(send: PreparedSend): PreparedSend? {
+        // A send that takes a pending send's slot gets none: Cancel uses a stored cancel only for a send with one attempt (#3810).
+        if (kind != AttemptKind.SEND || slotSendIdOf(attempts, send) != null) return null
+        return EvmCancel.presigned(send, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), ready.wallet.signsCancel)
+    }
 
     fun confirm(send: PreparedSend, cancel: PreparedSend?) {
         val requestId = newRequestId()
@@ -767,7 +770,6 @@ internal fun SendRoute(
                 confirms = listOfNotNull(bookRow, feeRow),
                 canShow = canShow,
                 onShow = { if (canShow) confirm(now.send, shownCancel) },
-                alsoSigned = alsoSigned,
                 onExplorer = explorerOf(selectedChain, ::openExplorer),
                 backLabel = backLabel,
                 offline = offline,

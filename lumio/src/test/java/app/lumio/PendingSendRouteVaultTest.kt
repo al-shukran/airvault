@@ -1,28 +1,26 @@
 package app.lumio
 
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performScrollTo
-import app.lumio.pair.PairAddressBooks
-import kotlin.test.assertFalse
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
-import app.lumio.transactions.EvmReplace
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToString
-import androidx.compose.material3.Text
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.core.model.AccountId
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
@@ -32,25 +30,24 @@ import app.lensly.app.export.PairingCodec
 import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.vault.FakeClock
-import app.lensly.core.wallet.toHex
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.wallet.Mnemonic
+import app.lensly.core.wallet.toHex
 import app.lensly.ui.navigation.GateOutcome
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
-import app.lumio.data.net.NetworkId
 import app.lumio.data.tx.txIdOf
-import kotlin.test.assertNull
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
 import app.lumio.evm.EvmReads
@@ -60,14 +57,20 @@ import app.lumio.evm.PreparedSend
 import app.lumio.evm.rpcInUse
 import app.lumio.evm.testReads
 import app.lumio.network.NetworkMode
+import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
+import app.lumio.transactions.EvmReplace
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -81,6 +84,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Pending Send of an EVM send against a local RPC and a real open vault (#2764 T1): it reads the send's attempts from the vault, leads with Cancel This
@@ -300,19 +304,22 @@ class PendingSendRouteVaultTest {
         compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    /** #3810: the replacement's request carries a cancel too, so its review names it. */
+    /** #3810: Cancel uses a stored cancel only for a send with one attempt, so a replacement's request carries none and its review names none. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
-    fun aReplacementReviewShowsTheCancelThatTheRequestCarries() {
+    fun aReplacementAsksForNoCancel() {
         val opened = openVaultWithPendingSend(signsCancel = true)
         goOnline()
         showReplaceRoute(opened)
         awaitText("Review Replacement")
         compose.onNodeWithText("Review Replacement").performClick()
         awaitText("Show to Lensly")
+        assertTrue(compose.onAllNodesWithText("Cancel Fee").fetchSemanticsNodes().isEmpty(), "A replacement's review shows a cancel row.")
 
-        // The replacement pays the Fast stop, 4 gwei with a 2 gwei tip; its cancel pays the Fast stop of that, 6 gwei on 21,000 gas.
-        awaitText("up to ${EvmFormat.amount(BigInteger.valueOf(6_000_000_000L * 21_000), 18, "ETH")}")
-        awaitText("Also signed: a cancel back to this wallet's own address")
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        val request = assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(compose.shownRequest())).request
+        assertNull(request.cancelSignData, "A replacement's request carries a cancel.")
     }
 
     /** #2805: in Replace Send the way out of the scan of Lensly's reply is Go Back, to the review, never "Cancel Send". */
