@@ -241,10 +241,10 @@ PIN_RUN = [
 SIGN_RUN = "bash scripts/ci/sign-release.sh"
 # The SHA-256 of scripts/ci/sign-release.sh (#1581). The script runs with the keystore and its password, so its bytes are as much part
 # of the trust boundary as the workflow. After a deliberate edit of the script, replace this with `shasum -a 256 scripts/ci/sign-release.sh`.
-SIGN_SCRIPT_SHA256 = "42b3599188ad65a4fed0f0f4e7eebca67b968547bdc343ceab963dd40a7bd302"
+SIGN_SCRIPT_SHA256 = "25c4b4f7f18e4ca9f4d2bf396e5b145bffad38b1c3649d37c6b099c59a545555"
 # Hashes the base branch accepts on top of SIGN_SCRIPT_SHA256 (#3651). The bash base-branch check reads this line. A deliberate change adds its
 # new hash here in one pull request, with the script unchanged, and changes the script in a second one.
-SIGN_SCRIPT_ACCEPTED = "25c4b4f7f18e4ca9f4d2bf396e5b145bffad38b1c3649d37c6b099c59a545555"
+SIGN_SCRIPT_ACCEPTED = ""
 SIGN_ENV = {"APP", "EXPECTED_SHA256", "KEYSTORE_B64", "KEYSTORE_PASS"}
 # A sign job runs on the GitHub-hosted runner image and needs build, rebuild and verify_rebuild, as release.yml does today; a
 # self-hosted runner would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.

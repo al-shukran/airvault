@@ -44,10 +44,9 @@ The release notes come from `.github/release-notes/lensly.md` and `.github/relea
 ## Pinned Build Tools
 
 - **Android build-tools.** `ANDROID_BUILD_TOOLS_VERSION`, the one `env` key of `release.yml`, names the build-tools version
-  whose `zipalign`, `apksigner` and `aapt2` check the release in `publish`. When the runner image does not install that
-  version, the step fails and names it. A new version is a reviewed change of that line. `scripts/ci/sign-release.sh` still
-  takes the newest installed version until its change lands (#3826), which takes two pull requests and a maintainer update of
-  `SIGN_SCRIPT_SHA256` (`scripts/ci/README.md`).
+  whose `zipalign`, `apksigner` and `aapt2` sign the APK (`scripts/ci/sign-release.sh`) and check it in `publish`. When
+  the runner image does not install that version, the sign job or `publish` fails and names it. A new version is a reviewed
+  change of that line.
 - **NDK.** `scripts/ci/install-ndk.sh` records the NDK version, its linux archive and the archive's SHA-256. The build and
   rebuild jobs download that archive from `dl.google.com`, refuse any other hash and replace the runner image's copy with it.
   `scripts/ci/check-workflow-guards.sh` fails a pull request whose `ndkVersion` in `app/build.gradle.kts` or
