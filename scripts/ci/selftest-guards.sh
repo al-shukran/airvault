@@ -15,6 +15,7 @@
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok and the nightly reproducible-build job (#1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
+#   check-touches-lensly.py      a pull request that changes code shipped in Lensly without the label touches-lensly fails; an unreadable diff or label list fails; a push is not checked
 #   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
 #   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, islands-needed.sh or ci.yml, a diff that fails or an empty base, and is skipped otherwise
 #   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits (#2596), free memory below 2 GB warns, and a gate over its time budget fails
@@ -1244,6 +1245,72 @@ for mode in ok drop lost; do
 done
 RUN_URL= expect_fail "an empty RUN_URL" env PATH="$bin:$PATH" "$root/scripts/ci/close-refresh-pr.sh" 7
 
+# --- check-touches-lensly.py: a pull request that changes code shipped in Lensly needs the label touches-lensly; a failed diff or label read fails it.
+touches=$root/scripts/ci/check-touches-lensly.py
+tl=$work/touches
+mkdir -p "$tl/bin"
+cat >"$tl/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+# The labels of the pull request (STUB_LABELS, space separated), for the labels call of owner/repo pull request 7 only; TL_STUB_FAIL=1 fails the call.
+[ "${TL_STUB_FAIL:-0}" = 1 ] && exit 1
+case "$*" in
+    "api --paginate repos/owner/repo/issues/7/labels --jq .[].name") ;;
+    *) exit 1 ;;
+esac
+printf '%s\n' ${STUB_LABELS:-}
+STUB
+chmod +x "$tl/bin/gh"
+touches_n=0
+touches_case() {
+    # touches_case <name> <0 or 1: the exit status the check must give> <labels> <change>...: one commit on top of a base that holds
+    # shared/src/main/kotlin/p/Money.kt. A change is a path (created or changed) or old>new (git mv).
+    local name=$1 want=$2 labels=$3 repo base out code spec
+    shift 3
+    repo=$tl/case-$((++touches_n))
+    git init -q "$repo"
+    mkdir -p "$repo/shared/src/main/kotlin/p"
+    echo base >"$repo/shared/src/main/kotlin/p/Money.kt"
+    git -C "$repo" add -A
+    git -C "$repo" -c user.name=selftest -c user.email=selftest@example.com -c commit.gpgsign=false commit -q -m base
+    base=$(git -C "$repo" rev-parse HEAD)
+    for spec in "$@"; do
+        case "$spec" in
+            *'>'*)
+                mkdir -p "$repo/$(dirname "${spec#*>}")"
+                git -C "$repo" mv "${spec%%>*}" "${spec#*>}" ;;
+            *)
+                mkdir -p "$repo/$(dirname "$spec")"
+                echo change >"$repo/$spec"
+                git -C "$repo" add -- "$spec" ;;
+        esac
+    done
+    git -C "$repo" -c user.name=selftest -c user.email=selftest@example.com -c commit.gpgsign=false commit -q -m change
+    out=$(env PATH="$tl/bin:$PATH" GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=owner/repo PR_NUMBER=7 GH_TOKEN=test \
+        STUB_LABELS="$labels" TL_STUB_FAIL="${TL_STUB_FAIL:-0}" python3 -I "$touches" --base "$base" --root "$repo" 2>&1) && code=0 || code=$?
+    if [ "$want" = 0 ]; then
+        [ "$code" = 0 ] || fail "check-touches-lensly.py rejected $name: $out"
+    else
+        { [ "$code" = 1 ] && grep -q 'error:' <<<"$out"; } || fail "check-touches-lensly.py accepted $name (exit $code): $out"
+    fi
+}
+touches_case "a shared source with no label" 1 "" shared/src/main/kotlin/p/Codec.kt
+touches_case "a shared source with the label" 0 "area:ci touches-lensly" shared/src/main/kotlin/p/Codec.kt
+for path in app/build.gradle.kts app/src/main/AndroidManifest.xml vault/src/main/kotlin/V.kt vault-gate/src/main/kotlin/G.kt \
+    abi/src/main/kotlin/A.kt core/model/src/main/kotlin/M.kt core/model/build.gradle.kts chains/evm/common/src/main/kotlin/C.kt \
+    chains/solana/signer/build.gradle.kts islands/src/fee.rs islands/Cargo.toml islands/Cargo.lock; do
+    touches_case "the protected $path" 1 "" "$path"
+done
+touches_case "lumio, wallet, template, test and other files" 0 "" lumio/src/main/kotlin/L.kt lumio-gate/src/main/kotlin/G.kt \
+    chains/bitcoin/wallet/src/main/kotlin/W.kt chains/_template/common/src/main/kotlin/T.kt chains/_template/signer/build.gradle.kts \
+    shared/src/test/kotlin/p/MoneyTest.kt vault/src/androidTest/kotlin/V.kt core/model/src/testFixtures/kotlin/F.kt \
+    chains/evm/common/src/test/kotlin/C.kt app/proguard-rules.pro islands/lean/Alone.lean islands/build.gradle.kts \
+    docs/a.md scripts/ci/x.sh README.md
+touches_case "a rename out of shared/src" 1 "" "shared/src/main/kotlin/p/Money.kt>lumio/src/main/kotlin/p/Money.kt"
+TL_STUB_FAIL=1 touches_case "a protected source with unreadable labels" 1 "touches-lensly" shared/src/main/kotlin/p/Codec.kt
+TL_STUB_FAIL=1 touches_case "a lumio source with unreadable labels" 1 "touches-lensly" lumio/src/main/kotlin/L.kt
+expect_fail "an unreadable diff" env PATH="$tl/bin:$PATH" GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=owner/repo PR_NUMBER=7 GH_TOKEN=test \
+    python3 -I "$touches" --base 0000000000000000000000000000000000000001 --root "$tl/case-1"
+expect_pass "a push is not checked" env GITHUB_EVENT_NAME=push python3 -I "$touches" --base 0000000000000000000000000000000000000001 --root "$tl/case-1"
 # --- scope.py: a pull request runs only what its changed files select, and everything when the answer cannot be trusted.
 scope=$root/scripts/ci/scope.py
 tree=$work/scope-tree

@@ -239,6 +239,10 @@ Known limits: a version-catalog entry is checked by name, so a catalog change th
 and reviewing `gradle/libs.versions.toml` covers that. A `project(...)` built at run time is not read. Adding a chain dependency is a
 review (FS-657 property 3), and its line in the list carries the reason.
 
+## Touches-Lensly label — `check-touches-lensly.py`
+
+The `checks` job of a pull request runs the step "Touches-Lensly label" on every pull request, whatever the change selects. The step fails when a changed file is code that ships in Lensly (under `app/`, `shared/`, `vault/`, `vault-gate/`, `abi/`, `core/<module>/` and `chains/<chain>/common/` or `chains/<chain>/signer/`: their `src/` and the module's `build.gradle.kts`; under `islands/`: `src/` and the Cargo files) and the pull request lacks the label `touches-lensly`. Test source sets, `chains/<chain>/wallet/`, `lumio/`, `lumio-gate/` and `chains/_template/` are free. A rename or delete out of a protected path counts. The labels are read through the API with the job's `pull-requests: read` permission, so adding the label and re-running the failed job passes. An unreadable diff or unreadable labels fail the step. A push or a scheduled run skips it. Its cases are in `selftest-guards.sh`.
+
 ## Extended kinds — `run-extended.sh <kind>`
 
 `instrumented`, `e2e`, `screenshot-testing`, `perf`, `security`, `fuzz`. Layers that have not landed yet print "not configured yet"
