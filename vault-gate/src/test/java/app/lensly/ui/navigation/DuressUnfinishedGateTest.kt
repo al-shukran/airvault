@@ -20,6 +20,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultDeviceLockedException
+import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
@@ -31,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -54,6 +56,10 @@ class DuressUnfinishedGateTest {
 
     @Volatile
     private var deviceLocked = false
+    /** Saves of the failure state still allowed before the Keystore refuses one. Null refuses none. */
+    private var savesAllowed: Int? = null
+    private var deleteKeysFails = false
+    private val clock = FakeClock()
     private lateinit var vault: Vault
     private lateinit var gate: VaultGate
     private lateinit var nav: NavHostController
@@ -64,8 +70,21 @@ class DuressUnfinishedGateTest {
         val keys = object : VaultKeys by memory {
             override fun failureMacKey(seq: Long): SecretKey? =
                 if (deviceLocked) throw VaultDeviceLockedException() else memory.failureMacKey(seq)
+
+            override fun createFailureMacKey(seq: Long): SecretKey {
+                savesAllowed?.let {
+                    if (it <= 0) throw VaultException("The Keystore refused the key.")
+                    savesAllowed = it - 1
+                }
+                return memory.createFailureMacKey(seq)
+            }
+
+            override fun deleteAll() {
+                if (deleteKeysFails) throw VaultException("The keys could not be deleted.")
+                memory.deleteAll()
+            }
         }
-        vault = Vault(VaultLayout(File(tmp.root, "vault")), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        vault = Vault(VaultLayout(File(tmp.root, "vault")), keys, clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         gate = testVaultGate(vault)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
@@ -110,6 +129,107 @@ class DuressUnfinishedGateTest {
         }
     }
 
+    @Test
+    fun theDuressPasswordAtTheUnlockPageShowsNoNotice() {
+        cutSetupShort()
+
+        showUnlockPage()
+        unlock(DURESS)
+
+        waitFor { route() == HOME }
+        compose.onNodeWithText(DURESS_UNFINISHED_MESSAGE).assertDoesNotExist()
+        assertFalse(gate.duressUnfinished)
+    }
+
+    @Test
+    fun aGateEntryWithAnOpenSessionShowsTheNotice() {
+        cutSetupShort()
+        openIntoTheGate()
+
+        showHiddenArea()
+
+        waitFor { route() == GateRoutes.DURESS_UNFINISHED }
+    }
+
+    @Test
+    fun systemBackOnTheNoticeLocksAndKeepsIt() {
+        cutSetupShort()
+        openIntoTheGate()
+        showHiddenArea()
+        waitFor { route() == GateRoutes.DURESS_UNFINISHED }
+
+        systemBack()
+
+        waitFor { route() == LenslyRoute.CAMERA }
+        assertNull(gate.openSession())
+        assertTrue(gate.duressUnfinished)
+    }
+
+    @Test
+    fun systemBackOnAnUnavailablePageLocks() {
+        openIntoTheGate()
+        showHiddenArea()
+        waitFor { route() == HOME }
+        compose.runOnUiThread { nav.openHidden(GateRoutes.UNAVAILABLE) }
+        waitFor { route() == GateRoutes.UNAVAILABLE }
+
+        systemBack()
+
+        waitFor { route() == LenslyRoute.CAMERA }
+        assertNull(gate.openSession())
+    }
+
+    /** A check of the App Password refuses the Duress Password, and a promotion that commits nothing opens nothing: both keep the fact. */
+    @Test
+    fun aDuressPasswordThatOpensNothingKeepsIt() {
+        cutSetupShort()
+
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.verify(DURESS.toCharArray()) })
+        assertTrue(gate.duressUnfinished)
+
+        // Past the Failure Delay, the counted try is saved; the save that names the promoted key file is refused.
+        clock.advance(24 * 60 * 60 * 1000L)
+        savesAllowed = 1
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(DURESS.toCharArray()) })
+        assertTrue(gate.duressUnfinished)
+    }
+
+    @Test
+    fun anEraseThatThrowsClearsIt() {
+        cutSetupShort()
+        deleteKeysFails = true
+
+        assertFailsWith<VaultException> { vault.wipe() }
+
+        assertFalse(vault.exists())
+        assertFalse(gate.duressUnfinished)
+    }
+
+    /** A lock before the decoy's commit, or one whose drop still succeeds, reads as a lock and leaves no notice. */
+    @Test
+    fun aLockDuringASetupThatLeavesNoSlotReadsAsALock() {
+        val session = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session
+        val lock: (VaultSession) -> Unit = { throw VaultDeviceLockedException() }
+
+        assertFailsWith<VaultDeviceLockedException> {
+            runBlocking { vault.setDuress(session, DURESS.toCharArray(), lock) }
+        }
+        assertFailsWith<VaultDeviceLockedException> {
+            runBlocking { vault.setDuress(session, DURESS.toCharArray(), { it.createWallet() }, lock) }
+        }
+
+        session.close()
+        assertFalse(gate.duressUnfinished)
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(DURESS.toCharArray()) })
+    }
+
+    private fun openIntoTheGate() {
+        val session = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session
+        gate.adopt(session, gate.unlockEpoch())
+    }
+
+    private fun systemBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
     private fun cutSetupShort() {
         val session = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session
         assertFailsWith<VaultDeviceLockedException> {
@@ -126,6 +246,11 @@ class DuressUnfinishedGateTest {
     }
 
     private fun showUnlockPage() {
+        showHiddenArea()
+        waitFor { route() == GateRoutes.UNLOCK }
+    }
+
+    private fun showHiddenArea() {
         compose.setContent {
             nav = rememberNavController()
             NavHost(navController = nav, startDestination = LenslyRoute.CAMERA) {
@@ -134,7 +259,6 @@ class DuressUnfinishedGateTest {
             }
         }
         compose.runOnUiThread { nav.navigate(LenslyRoute.HIDDEN) }
-        waitFor { route() == GateRoutes.UNLOCK }
     }
 
     private fun unlock(password: String) {

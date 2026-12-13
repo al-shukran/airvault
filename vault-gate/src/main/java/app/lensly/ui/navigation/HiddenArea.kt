@@ -165,37 +165,35 @@ fun NavGraphBuilder.hiddenArea(
         composable(GateRoutes.GATE) { HiddenBackdrop { GateRoute(navController, gate, home, newVault) } }
         composable(GateRoutes.CREATE_PASSWORD) { HiddenBackdrop { CreatePasswordRoute(navController, gate, home) } }
         composable(GateRoutes.UNLOCK) { HiddenBackdrop { UnlockRoute(navController, gate, home, warmUp, biometric, gateLook) } }
-        composable(GateRoutes.UNAVAILABLE) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.UNAVAILABLE, navController, gate) {
+            gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
         }
-        composable(GateRoutes.DEVICE_LOCKED) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = DEVICE_LOCKED_DETAIL, onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.DEVICE_LOCKED, navController, gate) {
+            gateLook.Unavailable(detail = DEVICE_LOCKED_DETAIL, onClose = { leaveHidden(navController, gate) })
         }
-        composable(GateRoutes.DAMAGED) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.DAMAGED, navController, gate) {
+            gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
         }
-        composable(GateRoutes.NO_SCREEN_LOCK) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = NO_SCREEN_LOCK_DETAIL, onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.NO_SCREEN_LOCK, navController, gate) {
+            gateLook.Unavailable(detail = NO_SCREEN_LOCK_DETAIL, onClose = { leaveHidden(navController, gate) })
         }
-        composable(GateRoutes.DURESS_UNFINISHED) {
-            HiddenBackdrop {
-                gateLook.DuressUnfinished(
-                    onClose = {
-                        gate.dismissDuressUnfinished()
-                        navController.openHidden(home)
-                    },
-                )
-            }
+        notice(GateRoutes.DURESS_UNFINISHED, navController, gate) {
+            gateLook.DuressUnfinished(
+                onClose = {
+                    gate.dismissDuressUnfinished()
+                    navController.openHidden(home)
+                },
+            )
         }
         content()
+    }
+}
+
+/** A gate page that only states something. A vault can be open behind it, so system Back locks, as leaving any other way does. */
+private fun NavGraphBuilder.notice(route: String, navController: NavHostController, gate: VaultGate, page: @Composable () -> Unit) {
+    composable(route) {
+        BackHandler { leaveHidden(navController, gate) }
+        HiddenBackdrop { page() }
     }
 }
 

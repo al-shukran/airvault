@@ -553,10 +553,11 @@ class Vault constructor(
      * erase at the next gate.
      */
     fun wipe() {
+        // First: a wipe that throws after the files are gone must not leave the notice for the next vault (#3820).
+        duressUnfinished = false
         wipeVault(layout) { keys.deleteAll() }
         // Nothing is left on disk, so no erase is owed.
         eraseOwed = false
-        duressUnfinished = false
     }
 
     /**
@@ -751,9 +752,12 @@ class Vault constructor(
             }
             try {
                 // Only [promote] lets a decoy slot through the check. Its vault becomes the vault, on the side it already has.
-                // Whoever typed the Duress Password knows that it is set, and the vault that opens now must say nothing of it.
-                if (VaultRole.isDecoy(opened.role)) duressUnfinished = false
-                if (VaultRole.isDecoy(opened.role) && !promoteLocked(opened)) return UnlockResult.Rejected
+                if (VaultRole.isDecoy(opened.role)) {
+                    // A promotion that commits nothing leaves [duressUnfinished] as it was (#3820).
+                    if (!promoteLocked(opened)) return UnlockResult.Rejected
+                    // Whoever typed the Duress Password knows that it is set, and the vault that opens now must say nothing of it.
+                    duressUnfinished = false
+                }
                 // A null session is an erase (see [openSessionLocked]): it is reported only once it is recorded.
                 val session = openSessionLocked(OpenGate.Password(opened), finishPromotion = promote)
                     ?: return if (eraseOwed) UnlockResult.Rejected else UnlockResult.Erased
@@ -788,7 +792,9 @@ class Vault constructor(
                 unwrapsTo(opened.softKey, hardwareKey, slot, opened.vaultKey, role, opened.format)
             }
         } catch (e: PromotionUnfinishedException) {
-            // The commit stands and the marker and the new file are kept: the next unlock puts the file in place.
+            // The commit stands and the marker and the new file are kept: the next unlock puts the file in place. That unlock opens the
+            // promoted vault as the real one, so the notice of an unfinished setup goes now (#3820).
+            duressUnfinished = false
             return false
         } catch (e: VaultDeviceLockedException) {
             // Nothing changed, and it is no wrong password, so it is not reported as one (#3812).
@@ -1612,6 +1618,10 @@ class Vault constructor(
                 withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
                 return DuressResult.DecoyEmpty
             }
+        } catch (e: VaultDeviceLockedException) {
+            // A lock is no failed setup: the caller leaves as for any lock (#3820).
+            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
+            throw e
         } catch (e: Exception) {
             withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
             return DuressResult.Failed
@@ -1628,6 +1638,9 @@ class Vault constructor(
                 unwrapsTo(softKey, hardwareKey, decoySlot, decoyKey, VaultRole.decoy(decoySide), contents.format)
             }
             true
+        } catch (e: VaultDeviceLockedException) {
+            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
+            throw e
         } catch (e: VaultException) {
             false
         } catch (e: IOException) {
@@ -1653,6 +1666,9 @@ class Vault constructor(
                 } finally {
                     filling.close()
                 }
+            } catch (e: VaultDeviceLockedException) {
+                // The catch below drops the decoy and passes the lock on (#3820).
+                throw e
             } catch (e: Exception) {
                 return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
             }

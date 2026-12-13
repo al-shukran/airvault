@@ -15,6 +15,9 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultRecordNames
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.photoMarkHookForTesting
+import app.lensly.ui.flow.PasswordAccepted
+import app.lensly.ui.flow.RemoveDuressPorts
+import app.lensly.ui.flow.ShredOutcome
 import app.lensly.ui.settings.ChangeOutcome
 import java.io.File
 import javax.crypto.SecretKey
@@ -83,6 +86,24 @@ class DuressSetEraseTest {
         assertTrue(vault.exists())
         assertEquals(0, erasedCalls)
         assertTrue(gate.duressUnfinished)
+    }
+
+    /** #3820: a lock at the decoy's own commit reads as a lock, for the set and for the removal. */
+    @Test
+    fun aLockAtTheKeyFileCommitReadsAsALock() {
+        open()
+        refusal = { VaultDeviceLockedException() }
+        armed = true
+
+        assertEquals(ChangeOutcome.Locked, runBlocking { setDuressWith(gate, DURESS.toCharArray()) })
+        assertFalse(gate.duressUnfinished)
+
+        armed = false
+        val ports = RemoveDuressPorts(gate)
+        val accepted = assertIs<PasswordAccepted>(runBlocking { ports.checkPassword(APP.toCharArray()) })
+        armed = true
+        assertEquals(ShredOutcome.LOCKED, runBlocking { ports.erase(accepted) })
+        assertEquals(0, erasedCalls)
     }
 
     @Test
