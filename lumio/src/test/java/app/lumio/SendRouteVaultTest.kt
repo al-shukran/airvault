@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +54,11 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.Networks
+import app.lumio.evm.EvmAdvanced
+import app.lumio.evm.EvmCancel
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmFormat
+import app.lumio.send.cancel.EvmFee
 import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmSend
 import app.lumio.evm.PreparedSend
@@ -415,6 +420,61 @@ class SendRouteVaultTest {
         DebugBtcFixture.take()
     }
 
+    /** #3810: the review names the cancel the request carries, with the most its fee can be, and only for a Lensly that signs one. */
+    @Test
+    fun theReviewShowsTheCancelThatTheRequestCarries() {
+        val wallet = openVaultWithEthereumWallet(attached = true, signsCancel = true)
+        showSend(wallet)
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+
+        val send = preparedSend(wallet)
+        val cancel = checkNotNull(EvmCancel.presigned(send, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), true))
+        assertTrue(shown(cancelRow(cancel.maxFeeWei)), "The review does not show the cancel. ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertTrue(shown("Also signed: a cancel back to this wallet's own address"), "The cancel row does not say where the cancel goes.")
+    }
+
+    @Test
+    fun aReviewForALenslyThatSignsNoCancelShowsNoCancelRow() {
+        showSend(openVaultWithEthereumWallet(attached = true))
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+
+        assertFalse(shown("Cancel Fee"), "A request with no cancel shows a cancel row.")
+    }
+
+    /** #3810: after a fee edit, the cancel is priced from the edited fee: the Fast stop of 10 gwei with a 5 gwei tip is 15 gwei on 21,000 gas. */
+    @Test
+    fun afterAFeeEditTheCancelRowFollowsTheEditedFee() {
+        val wallet = openVaultWithEthereumWallet(attached = true, signsCancel = true)
+        val fields = EvmAdvanced.fieldsOf(preparedSend(wallet))
+        showSend(wallet)
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onAllNodesWithText("Network Fee")[0].performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Advanced") }
+        compose.onNodeWithText("Advanced").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasText(fields.maxFeeGwei)).performTextReplacement("10")
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasText(fields.maxPriorityGwei)).performTextReplacement("5")
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        Snapshot.sendApplyNotifications()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { !shown("Changes apply when you close this sheet.") && reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Show to Lensly") }
+
+        val fifteen = BigInteger.valueOf(15_000_000_000L * 21_000)
+        assertTrue(shown(cancelRow(fifteen)), "The cancel row does not follow the edited fee. ${compose.onRoot(useUnmergedTree = true).printToString()}")
+    }
+
+    private fun cancelRow(maxFeeWei: BigInteger) = "up to ${EvmFormat.amount(maxFeeWei, 18, "ETH")}"
+
     /** The send the route prepares for the amount typed in the test: the same network answers give the same transaction. */
     private fun preparedSend(wallet: OpenWallet): PreparedSend = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>().applicationContext as LumioApp
@@ -429,7 +489,7 @@ class SendRouteVaultTest {
     private class OpenWallet(val gate: VaultGate, val session: VaultSession, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
-    private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false, seed: ByteArray = PairFixtures.seed): OpenWallet = runBlocking {
+    private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false, seed: ByteArray = PairFixtures.seed, signsCancel: Boolean = false): OpenWallet = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
@@ -438,7 +498,7 @@ class SendRouteVaultTest {
         val session = unlocked.session
         gate.adopt(session, gate.unlockEpoch())
         val account = PairFixtures.ethereumAccount(0, "Main", seed = seed)
-        PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))), nowMs = 100L)
+        PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))).copy(signsCancel = signsCancel), nowMs = 100L)
         // A books record that does not parse: its version byte is one no Lumio writes.
         if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
         val wallet = PairedWallets.list(session).single()

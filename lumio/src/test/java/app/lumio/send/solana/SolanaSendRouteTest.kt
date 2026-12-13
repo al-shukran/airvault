@@ -52,6 +52,7 @@ import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.io.File
 import java.math.BigInteger
+import app.lensly.core.solana.SolanaPriorityFee
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -394,6 +395,38 @@ class SolanaSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size)
     }
 
+    /** #3810: the review names the cancel the request carries, with the most its fee can be: the base fee and the Priority Fee, which a cancel always has on. */
+    @Test
+    fun theReviewShowsTheCancelThatTheRequestCarries() {
+        openSendReview(signsCancel = true)
+
+        val fee = SOLANA_FEE_LAMPORTS + SolanaCancel.priorityFee(SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT)
+        val row = "up to ${SolanaSendInput.format(BigInteger.valueOf(fee))} SOL"
+        assertEquals(1, compose.onAllNodesWithText(row, substring = true).fetchSemanticsNodes().size, "The review does not show the cancel.")
+        assertEquals(1, compose.onAllNodesWithText("Also signed: a cancel back to this wallet's own address").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aReviewForALenslyThatSignsNoCancelShowsNoCancelRow() {
+        openSendReview(signsCancel = false)
+
+        assertEquals(0, compose.onAllNodesWithText("Cancel Fee").fetchSemanticsNodes().size)
+    }
+
+    private fun openSendReview(signsCancel: Boolean) {
+        val wallet = openVaultWithSolanaWallet(signsCancel = signsCancel)
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        typeIntoFirstField(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        typeIntoFirstField("0.1")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private fun maxText(balance: Long): String = SolanaSendInput.format(BigInteger.valueOf(checkNotNull(SolanaSend.maxLamports(BigInteger.valueOf(balance)))))
 
     private fun showSend(wallet: OpenWallet, startKey: String) = compose.setContent {
@@ -430,7 +463,7 @@ class SolanaSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId, val key: ByteArray)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
-    private fun openVaultWithSolanaWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
+    private fun openVaultWithSolanaWallet(attached: Boolean = true, bookUnread: Boolean = false, signsCancel: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -438,7 +471,7 @@ class SolanaSendRouteTest {
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))
-            PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            PairedWallets.save(session, roundTrip(payload).copy(signsCancel = signsCancel), nowMs = 100L)
             // A books record that does not parse: its version byte is one no Lumio writes.
             if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = PairedWallets.list(session).single()

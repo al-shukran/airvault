@@ -313,6 +313,32 @@ class AlgorandSendRouteTest {
         compose.onAllNodes(hasSetTextAction())[0].performTextInput(AlgoAddress.encode(recipient))
     }
 
+    /** #3810: the review names the cancel the request carries, with its fee: ten times the minimum fee of 1,000 microAlgos. */
+    @Test
+    fun theReviewShowsTheCancelThatTheRequestCarries() {
+        openSendReview(signsCancel = true)
+
+        val row = "up to ${AlgorandFormat.amount(BigInteger.valueOf(10_000L))}"
+        assertEquals(1, compose.onAllNodesWithText(row, substring = true).fetchSemanticsNodes().size, "The review does not show the cancel.")
+        assertEquals(1, compose.onAllNodesWithText("Also signed: a cancel back to this wallet's own address").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aReviewForALenslyThatSignsNoCancelShowsNoCancelRow() {
+        openSendReview(signsCancel = false)
+
+        assertEquals(0, compose.onAllNodesWithText("Cancel Fee").fetchSemanticsNodes().size)
+    }
+
+    private fun openSendReview(signsCancel: Boolean) {
+        showSend(openVaultWithAlgorandWallet(signsCancel = signsCancel))
+        openAmountPage()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("1")
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        awaitText("Show to Lensly")
+    }
+
     private fun openAmountPage() {
         typeRecipient()
         compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -402,7 +428,7 @@ class AlgorandSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has Algorand account 0. */
-    private fun openVaultWithAlgorandWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
+    private fun openVaultWithAlgorandWallet(attached: Boolean = true, bookUnread: Boolean = false, signsCancel: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -412,7 +438,7 @@ class AlgorandSendRouteTest {
             val session: VaultSession = result.session
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.algorandAccount(0, "Algorand 0")))
-            PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            PairedWallets.save(session, roundTrip(payload).copy(signsCancel = signsCancel), nowMs = 100L)
             // A books record that does not parse: its version byte is one no Lumio writes.
             if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = assertNotNull(PairedWallets.list(session).singleOrNull())

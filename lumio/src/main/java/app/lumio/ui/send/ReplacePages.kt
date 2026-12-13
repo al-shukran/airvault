@@ -107,6 +107,7 @@ internal fun ReplaceReviewPage(
     onLock: () -> Unit,
     notice: String? = null,
     next: String = EvmReplace.NEXT,
+    alsoSigned: SummaryRow? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val waitsFor = confirms.firstOrNull { !it.ticked }
@@ -146,7 +147,8 @@ internal fun ReplaceReviewPage(
         view.baseUnits?.let { CancelFact(label = EvmReplace.BASE_UNITS, value = it, detail = null) }
         CancelFact(label = EvmReplace.FEE, value = view.fee, detail = view.feeDetail)
         CancelFact(label = view.slotLabel, value = view.nonce, detail = view.nonceDetail)
-        CancelFact(label = EvmReplace.NETWORK, value = view.network.orEmpty(), detail = null, last = true, mono = false)
+        CancelFact(label = EvmReplace.NETWORK, value = view.network.orEmpty(), detail = null, last = alsoSigned == null, mono = false)
+        alsoSigned?.let { CancelFact(label = it.label, value = it.value, detail = it.detail, last = true) }
         view.note?.let { OutcomeNote(note = PendingNote(PendingNoteMark.INFO, it), recipient = view.noteAddress.orEmpty()) }
         warnings.forEach { warning ->
             Spacer(Modifier.size(ClearAirSpacing.xs))

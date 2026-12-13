@@ -87,13 +87,13 @@ object EvmCancel {
     /**
      * The cancel that Lensly signs together with [send] (#2806), or null when [signsCancel] is false: the paired Lensly did not announce in its
      * pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one, so the request stays as it was. The cancel is taken at send
-     * time: 0 to the sending account with no data, in the send's nonce, at the Fast stop of [suggested], the network's suggested fee for the send,
+     * time: 0 to the sending account with no data, in the send's nonce, at the Fast stop of [shown], the fee the send's review shows (#3810),
      * raised to the replacement minimum over the send itself ([ReplacementFee.evmCancelFee]), with the gas of a plain transfer.
      */
-    fun presigned(send: PreparedSend, suggested: EvmFee, signsCancel: Boolean): PreparedSend? {
+    fun presigned(send: PreparedSend, shown: EvmFee, signsCancel: Boolean): PreparedSend? {
         if (!signsCancel) return null
         val least = EvmFee(ReplacementFee.evmMinimum(send.maxFeePerGas), ReplacementFee.evmMinimum(send.maxPriorityFeePerGas))
-        val fee = ReplacementFee.evmCancelFee(ReplacementFee.evmFast(suggested), least)
+        val fee = ReplacementFee.evmCancelFee(ReplacementFee.evmFast(shown), least)
         return PreparedSend(
             chain = send.chain,
             index = send.index,

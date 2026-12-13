@@ -52,6 +52,7 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.tx.txIdOf
 import kotlin.test.assertNull
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmFormat
 import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
@@ -297,6 +298,21 @@ class PendingSendRouteVaultTest {
         assertFalse(compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty(), "Show to Lensly is on before the tick.")
         compose.onNodeWithText(tick).performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** #3810: the replacement's request carries a cancel too, so its review names it. */
+    @Test
+    fun aReplacementReviewShowsTheCancelThatTheRequestCarries() {
+        val opened = openVaultWithPendingSend(signsCancel = true)
+        goOnline()
+        showReplaceRoute(opened)
+        awaitText("Review Replacement")
+        compose.onNodeWithText("Review Replacement").performClick()
+        awaitText("Show to Lensly")
+
+        // The replacement pays the Fast stop, 4 gwei with a 2 gwei tip; its cancel pays the Fast stop of that, 6 gwei on 21,000 gas.
+        awaitText("up to ${EvmFormat.amount(BigInteger.valueOf(6_000_000_000L * 21_000), 18, "ETH")}")
+        awaitText("Also signed: a cancel back to this wallet's own address")
     }
 
     /** #2805: in Replace Send the way out of the scan of Lensly's reply is Go Back, to the review, never "Cancel Send". */
@@ -714,11 +730,11 @@ class PendingSendRouteVaultTest {
     private class Opened(val vault: LumioVault, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with the test key's first [accounts] Ethereum accounts, holding the pending [pending] (0.25 ETH) of account 0 as its first attempt. */
-    private fun openVaultWithPendingSend(pending: PreparedSend = send, accounts: Int = 1, raw: ByteArray? = null): Opened = runBlocking {
+    private fun openVaultWithPendingSend(pending: PreparedSend = send, accounts: Int = 1, raw: ByteArray? = null, signsCancel: Boolean = false): Opened = runBlocking {
         assertEquals(GateOutcome.Opened, createFirstVault(gate, OPENER.toCharArray()))
         val vault = checkNotNull(gate.sessionAttachment() as? LumioVault)
         val paired = (0 until accounts).map { PairFixtures.ethereumAccount(it, "Art $it", seed = signerSeed) }
-        PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(paired), null))), nowMs = 100L)
+        PairedWallets.save(vault.session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(paired), null))).copy(signsCancel = signsCancel), nowMs = 100L)
         val wallet = assertNotNull(PairedWallets.list(vault.session).singleOrNull())
         EvmSettingsStore.write(vault.session, settings())
         vault.attempts.recordEvmBroadcast(pending, sendTxid, raw = raw)
