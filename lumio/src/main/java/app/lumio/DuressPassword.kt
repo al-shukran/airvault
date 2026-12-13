@@ -3,6 +3,7 @@ package app.lumio
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.PolicyReason
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.flow.PasswordCheck
@@ -52,6 +53,9 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: CharArray?, passwor
                 DuressResult.DecoyEmpty, DuressResult.Failed -> PasswordChange.Unavailable
                 DuressResult.Erased -> PasswordChange.Erased
             }
+        } catch (e: VaultDeviceLockedException) {
+            // A decoy that could not be dropped is stated at the next unlock (#3820).
+            PasswordChange.Locked
         } catch (e: VaultException) {
             PasswordChange.Unavailable
         } catch (e: IllegalStateException) {

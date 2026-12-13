@@ -33,6 +33,7 @@ fun UnavailableScreen(
     /** A reason the build itself refuses, such as a backup-enabled build. Null for a device that cannot hold a vault. */
     detail: String? = null,
     message: String = UNAVAILABLE_MESSAGE,
+    title: String = "Not Available",
 ) {
     GatePage {
         Column(
@@ -49,7 +50,7 @@ fun UnavailableScreen(
             ) {
                 Spacer(Modifier.height(LenslySpacing.lg))
                 Text(
-                    text = "Not Available",
+                    text = title,
                     style = MaterialTheme.typography.headlineLarge.fullLine(),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -80,6 +81,10 @@ fun UnavailableScreen(
         }
     }
 }
+
+/** The title and line of the notice after a lock cut a Duress setup short (#3820). Lensly and Lumio both show them. */
+const val DURESS_UNFINISHED_TITLE = "Duress Password"
+const val DURESS_UNFINISHED_MESSAGE = "Setup did not finish. The Duress Password may be set. Set up the Duress Password again."
 
 /** The line under the title when the vault cannot open on this device. */
 const val UNAVAILABLE_MESSAGE = "Lensly cannot open on this device."

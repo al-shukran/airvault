@@ -29,7 +29,12 @@ import app.lumio.ui.theme.LumioGutter
  * secret and names no factor. Close leaves the gate, as the top bar's close does.
  */
 @Composable
-fun LumioUnavailableScreen(detail: String?, onClose: () -> Unit) {
+fun LumioUnavailableScreen(
+    detail: String?,
+    onClose: () -> Unit,
+    title: String = "Not Available",
+    message: String = "Lumio can’t open on this device.",
+) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = Modifier
@@ -44,9 +49,9 @@ fun LumioUnavailableScreen(detail: String?, onClose: () -> Unit) {
             ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Close", onClick = onClose)
         }
         Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = LumioGutter)) {
-            Text(text = "Not Available", style = ClearAirType.titleXL, color = palette.ink)
+            Text(text = title, style = ClearAirType.titleXL, color = palette.ink)
             Spacer(Modifier.height(ClearAirSpacing.sm))
-            Text(text = "Lumio can’t open on this device.", style = ClearAirType.body, color = palette.ink)
+            Text(text = message, style = ClearAirType.body, color = palette.ink)
             if (detail != null) {
                 Spacer(Modifier.height(ClearAirSpacing.sm))
                 Text(text = detail, style = ClearAirType.label, color = palette.ink2)

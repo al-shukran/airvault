@@ -514,7 +514,7 @@ class Vault constructor(
      *
      * A drop of a written decoy that fails erases the vault, and the result is then [DuressResult.Erased], never [DuressResult.Failed] or
      * the exception. The one exception is a device that locks: a [VaultDeviceLockedException] reaches the caller and erases nothing, and
-     * a lock during such a drop leaves the written slot in place, as a killed process does (#3812).
+     * a lock during such a drop leaves the written slot in place, as a killed process does (#3812). [duressUnfinished] is then true (#3820).
      *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
@@ -556,6 +556,7 @@ class Vault constructor(
         wipeVault(layout) { keys.deleteAll() }
         // Nothing is left on disk, so no erase is owed.
         eraseOwed = false
+        duressUnfinished = false
     }
 
     /**
@@ -564,6 +565,20 @@ class Vault constructor(
      * finishes and a [create] clear it, since neither leaves anything that owes an erase. A new process reads the owed count instead.
      */
     private var eraseOwed = false
+
+    /**
+     * True when a locked device refused the drop of a half-made decoy, so its slot is still in the key file and the Duress Password may be set
+     * (#3820). Held in this process only: a saved mark would show that a Duress setup happened. Cleared once the slot is replaced, by a Duress
+     * Password unlock, by an erase, or by [dismissDuressUnfinished].
+     */
+    @Volatile
+    var duressUnfinished = false
+        private set
+
+    /** The owner has read what [duressUnfinished] says. */
+    fun dismissDuressUnfinished() {
+        duressUnfinished = false
+    }
 
     /**
      * Finishes an erase that stopped half way, which [wipeVault] left a marker for, and erases vault files that are left without a whole
@@ -736,6 +751,8 @@ class Vault constructor(
             }
             try {
                 // Only [promote] lets a decoy slot through the check. Its vault becomes the vault, on the side it already has.
+                // Whoever typed the Duress Password knows that it is set, and the vault that opens now must say nothing of it.
+                if (VaultRole.isDecoy(opened.role)) duressUnfinished = false
                 if (VaultRole.isDecoy(opened.role) && !promoteLocked(opened)) return UnlockResult.Rejected
                 // A null session is an erase (see [openSessionLocked]): it is reported only once it is recorded.
                 val session = openSessionLocked(OpenGate.Password(opened), finishPromotion = promote)
@@ -1717,6 +1734,7 @@ class Vault constructor(
             throw e
         }
         if (setupFails) return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+        duressUnfinished = false
         return DuressResult.Enabled
     }
 
@@ -1756,10 +1774,12 @@ class Vault constructor(
         try {
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format) { true }
         } catch (e: VaultDeviceLockedException) {
+            duressUnfinished = true
             throw e
         } catch (e: Exception) {
             return if (eraseLocked()) DuressResult.Erased else DuressResult.Failed
         }
+        duressUnfinished = false
         if (!clearPhotoCopiesMark(vaultKey, side)) clearPhotoCopiesMark(vaultKey, side)
         bestEffort { purgeUnowned(listOf(vaultKey), side) }
         return DuressResult.Failed
@@ -1791,6 +1811,7 @@ class Vault constructor(
             } catch (e: IOException) {
                 throw VaultException("The vault key file could not be changed.", e)
             }
+            duressUnfinished = false
             // The slot is already replaced, so a purge that fails leaves the old decoy's files for a later purge.
             // No copy is pending for a decoy that is gone.
             bestEffort { session.setPhotoCopiesPending(null) }
