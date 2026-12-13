@@ -16,7 +16,7 @@ enum class ProxyPolicy(val code: Int) {
     ;
 
     companion object {
-        val DEFAULT: ProxyPolicy = BIND_TO_IMPLEMENTATION
+        val DEFAULT: ProxyPolicy = WARN_AND_CONFIRM
 
         /** The policy stored as [code], or null when no policy has that code. */
         fun ofCode(code: Int): ProxyPolicy? = entries.firstOrNull { it.code == code }

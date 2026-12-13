@@ -393,7 +393,7 @@ class SignPipelineTest {
 
     @Test
     fun aWhitelistedProxyIsRefusedUnderBindToImplementationAndNamesTheImplementation() {
-        val refused = assertIs<Prepared.Refused>(guarded(requestCbor(stakeTx(), chainId = ETHEREUM)))
+        val refused = assertIs<Prepared.Refused>(guarded(requestCbor(stakeTx(), chainId = ETHEREUM), ProxyPolicy.BIND_TO_IMPLEMENTATION))
 
         assertEquals(BOUND_PROXY_REASON, refused.reason)
         assertEquals("0x$STAKE_SELECTOR", shown(refused, "Selector"))
