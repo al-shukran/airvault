@@ -22,11 +22,13 @@ laptop, and the signing keys never enter the repository.
    - `verify_rebuild` fails unless `build` and `rebuild` reported the same SHA-256. Nothing is signed after it fails.
    - `sign_lensly` or `sign_lumio` (the one for the tag) needs `build`, `rebuild` and `verify_rebuild`, and runs no Gradle. It checks the APK against that SHA-256, refuses version
      code 1, then aligns and signs it with the keystore of the `release` environment, using `scripts/ci/sign-release.sh`.
-   - `publish` reads no secret, but it is the one job that writes a release, so it has `environment: release` and waits for
-     its own approval after the sign job's (#3827). It verifies the signed APK and creates a GitHub release with the APK,
+   - `approve_publish` waits for the approval of the `release` environment after the sign job's, and does nothing else: it has
+     no permissions and runs no code (#3827).
+   - `publish` runs only after `approve_publish`. It is the one job that writes a release. It reads no secret and has no
+     environment, so the keystore secrets never reach it. It verifies the signed APK and creates a GitHub release with the APK,
      `SHA256SUMS`, a build provenance attestation, the SBOM `<tag>-sbom.json`, and the APK and signing-certificate SHA-256 digests
-     in the notes. `gh release create` makes a draft, attaches every asset to it, then publishes it. The last step fails when the
-     published release is not immutable.
+     in the notes. `gh release create` makes a draft, attaches every asset to it, then publishes it. The last step,
+     `scripts/ci/check-published-release.sh`, checks the published release (see Release Immutability).
 
 The SBOM lists the libraries of the app's `releaseRuntimeClasspath`, as CycloneDX 1.5 JSON, written by
 `scripts/ci/release-sbom.py` from Gradle's dependency report. Its `metadata.properties` records the commit the tag points at under
@@ -57,15 +59,20 @@ The release notes come from `.github/release-notes/lensly.md` and `.github/relea
 
 ## Release Immutability
 
-Release immutability is a repository setting (Settings > General > Releases). `publish` checks it after the release is
-published and fails when the release is not immutable. GitHub documents what it locks and what it leaves open:
+Release immutability is a repository setting (Settings > General > Releases). No workflow token can read that setting (the API
+needs admin access), so `publish` cannot refuse before it publishes. Its last step reads the published release instead. A
+release that is not immutable, or whose assets are not exactly the verified files with the same SHA-256, is deleted again and the
+job fails. The tag stays, so once immutability is on, a new run of `publish` can create the release. A release that cannot be
+read, a draft, or an asset with no digest fails the job without deleting anything. GitHub documents what immutability locks and
+what it leaves open:
 
 - Locked once the release is published: every attached asset (no change, no deletion) and the tag (no move, no deletion while
   the release exists). A deleted immutable release's tag name cannot be used again.
 - Not locked: the title, the release notes (which state the APK and certificate SHA-256), and the prerelease and latest marks.
   A token with `contents: write` can still edit those or delete the whole release.
 - Not locked: a draft. Between the draft and the publication, inside `gh release create`, a token with `contents: write`
-  can change the draft's assets.
+  can change the draft's assets. The last step of `publish` compares the published assets with the verified files, so such a
+  change fails the job and the release is deleted (an immutable release's tag name cannot be used again).
 
 Every job outside `release.yml` that has `contents: write` in a workflow with `workflow_dispatch` runs only for master
 (`nightly.yml` `screenshots`, `dependency-graph.yml` `submit`), and the guard requires that. These conditions sit in the

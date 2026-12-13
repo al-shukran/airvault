@@ -7,9 +7,11 @@ name: release
 #   sign_*   the job of the tagged app only (sign_lensly or sign_lumio), after verify_rebuild. It runs no Gradle, checks the APK
 #            against the hash the build job reported, and signs it with that app's keystore from the `release` environment. Only a lensly-v* or
 #            lumio-v* tag may read the environment's secrets, and each job reads one app's two secrets, never both apps'.
-#   publish  reads no secret but waits for the `release` environment approval, because it is the one job that writes a release. It
-#            verifies the signed APK, attests its build provenance and creates the GitHub release with every asset attached before
-#            it is published, so an immutable release is never published without its assets (#3827).
+#   approve_publish  waits for the `release` environment approval and does nothing else: no permissions, no code (#3827).
+#   publish  the one job that writes a release, after approve_publish. It reads no secret and has no environment, so the keystore
+#            secrets of `release` never reach it. It verifies the signed APK, attests its build provenance, creates the GitHub release
+#            with every asset attached before it is published, then checks the published release with
+#            scripts/ci/check-published-release.sh: immutable, with exactly the verified files, or it is deleted again (#3827).
 # No other event runs this workflow, and no release is built or uploaded from a laptop. docs/releasing.md has the steps.
 #
 # lensly-v<versionName> builds :app (package app.lensly). lumio-v<versionName> builds :lumio (package app.lumio).
@@ -402,16 +404,26 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  publish:
-    name: publish ${{ github.ref_name }}
+  approve_publish:
+    name: approve publish ${{ github.ref_name }}
     needs: [sign_lensly, sign_lumio]
     # One sign job runs and the other is skipped, so a plain `needs` would skip this job too.
     if: ${{ !cancelled() && (needs.sign_lensly.result == 'success' || needs.sign_lumio.result == 'success') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # The only job that writes a release, so it waits for the approval of the `release` environment as the sign jobs do (#3827). It
-    # reads none of the environment's secrets.
+    timeout-minutes: 5
+    # The approval of the `release` environment before publish writes a release (#3827). This job has no permissions and runs no code,
+    # so publish needs no environment and the keystore secrets of `release` never reach the job that writes.
     environment: release
+    permissions: {}
+    steps:
+      - run: exit 0
+
+  publish:
+    name: publish ${{ github.ref_name }}
+    # No if: publish runs only when approve_publish succeeded.
+    needs: approve_publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
@@ -575,16 +587,13 @@ jobs:
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
           gh release create "$TAG" "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json" "${args[@]}"
 
-      # A release published while release immutability is off keeps assets that any token with contents: write can replace (#3827).
-      - name: Check that the release is immutable
+      # No workflow token can read the immutability setting before publishing, so the published release is checked: it must be
+      # immutable and hold exactly the files verified above, or it is deleted again and the job fails (#3827). The guard requires this
+      # step, unchanged, as the last one.
+      - name: Check the published release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          immutable=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .immutable)
-          if [ "$immutable" != true ]; then
-            echo "::error::Release $TAG was published as mutable (immutable: $immutable). Turn on release immutability (Settings > General > Releases) before the next release; docs/releasing.md says what it locks."
-            exit 1
-          fi
+          APK: ${{ steps.tag.outputs.apk }}
+        run: bash scripts/ci/check-published-release.sh "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json"
