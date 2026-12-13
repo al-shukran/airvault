@@ -8,6 +8,7 @@ import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeys
@@ -33,6 +34,7 @@ class UnlockOutcomeTest {
 
     private val keys = MemoryKeystore()
     private var hardwareFails = false
+    private var deviceLocked = false
     private var lockTheHolderOnTheNextKey = false
     private lateinit var vault: Vault
     private lateinit var gate: VaultGate
@@ -40,6 +42,9 @@ class UnlockOutcomeTest {
     @Before
     fun setUp() {
         val failing = object : VaultKeys by keys {
+            override fun headerMac(message: ByteArray): ByteArray =
+                if (deviceLocked) throw VaultDeviceLockedException() else keys.headerMac(message)
+
             override fun hardwareKey(): SecretKey {
                 if (hardwareFails) throw VaultException("The Keystore refused the hardware key.")
                 // The vault is locked while the unlock runs, as a lock after the session went to the background does.
@@ -57,6 +62,14 @@ class UnlockOutcomeTest {
         hardwareFails = true
 
         assertEquals(GateOutcome.Unavailable, runBlocking { unlockWith(gate, APP.toCharArray()) })
+    }
+
+    /** #3812: the page that names the way out, and no wrong password. */
+    @Test
+    fun aKeyALockedDeviceRefusesShowsTheDeviceLockedPage() {
+        deviceLocked = true
+
+        assertEquals(GateOutcome.DeviceLocked, runBlocking { unlockWith(gate, APP.toCharArray()) })
     }
 
     @Test

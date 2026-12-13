@@ -513,7 +513,8 @@ class Vault constructor(
      * Duress Password opens nothing.
      *
      * A drop of a written decoy that fails erases the vault, and the result is then [DuressResult.Erased], never [DuressResult.Failed] or
-     * the exception.
+     * the exception. The one exception is a device that locks: a [VaultDeviceLockedException] reaches the caller and erases nothing, and
+     * a lock during such a drop leaves the written slot in place, as a killed process does (#3812).
      *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
@@ -772,6 +773,10 @@ class Vault constructor(
         } catch (e: PromotionUnfinishedException) {
             // The commit stands and the marker and the new file are kept: the next unlock puts the file in place.
             return false
+        } catch (e: VaultDeviceLockedException) {
+            // Nothing changed, and it is no wrong password, so it is not reported as one (#3812).
+            dropPromotionMarker()
+            throw e
         } catch (e: VaultException) {
             dropPromotionMarker()
             return false
@@ -937,6 +942,10 @@ class Vault constructor(
             promotionOf(session)
         } catch (e: IOException) {
             null
+        } catch (e: VaultDeviceLockedException) {
+            // Not a marker that cannot be read: nothing opens on a locked device.
+            session.close()
+            throw e
         } catch (e: VaultException) {
             null
         }
@@ -1546,6 +1555,9 @@ class Vault constructor(
                 } finally {
                     Arrays.fill(softKey, 0)
                 }
+            } catch (e: VaultDeviceLockedException) {
+                // Not [DuressResult.Failed]: a lock during the drop of a written decoy leaves its slot, as a killed process does.
+                throw e
             } catch (e: VaultException) {
                 return DuressResult.Failed
             } finally {
@@ -1948,6 +1960,11 @@ class Vault constructor(
         val nameOldFileAgain = { bestEffort { store.recordKeyFile(store.load(clock), previous.keyFileDigest, clock) } }
         try {
             store.recordKeyFile(previous, digest, clock)
+        } catch (e: VaultDeviceLockedException) {
+            // Passed on as it is: wrapped, it would read as a failed change, and a failed drop of a decoy erases (#3812).
+            temp.delete()
+            nameOldFileAgain()
+            throw e
         } catch (e: VaultException) {
             temp.delete()
             nameOldFileAgain()

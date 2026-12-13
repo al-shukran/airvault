@@ -26,6 +26,9 @@ sealed interface BiometricOutcome {
 
     /** Biometric unlock failed, so it is now off and its key and sealed Vault Key are deleted. The password is the way in. */
     data object TurnedOff : BiometricOutcome
+
+    /** The Keystore refused a key because the device counts as locked. Nothing changed, and biometric unlock stays on. */
+    data object DeviceLocked : BiometricOutcome
 }
 
 /** The Vault Key sealed under the biometric key: the IV (empty for RSA, the GCM IV for the Lumio 1.1.0 form), then the ciphertext. */
@@ -163,7 +166,8 @@ class BiometricUnlock internal constructor(
     }
 
     /**
-     * Opens the real vault with the owner's biometric, when biometric unlock is on. A cancel is [BiometricOutcome.Declined]. A failure,
+     * Opens the real vault with the owner's biometric, when biometric unlock is on. A cancel is [BiometricOutcome.Declined]. A Keystore key that a locked device refuses is
+     * [BiometricOutcome.DeviceLocked], and biometric unlock stays on. A failure,
      * such as a key that Android invalidated after a new enrollment, or a sealed key that does not name this vault, turns biometric unlock
      * off and is [BiometricOutcome.TurnedOff]. So does a promotion marker that a stop left (see [Vault.promotionMarkerPresent]): the sealed key
      * may be the one of the vault from before the promotion, so it is deleted without being opened, and the password is the way in.
@@ -177,7 +181,7 @@ class BiometricUnlock internal constructor(
             throw e
         } catch (e: VaultDeviceLockedException) {
             // A locked device says nothing about the sealed key, so biometric unlock stays on.
-            return BiometricOutcome.Declined
+            return BiometricOutcome.DeviceLocked
         } catch (e: Exception) {
             true
         }
@@ -207,7 +211,7 @@ class BiometricUnlock internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: VaultDeviceLockedException) {
-                return BiometricOutcome.Declined
+                return BiometricOutcome.DeviceLocked
             } catch (e: Exception) {
                 null
             }
