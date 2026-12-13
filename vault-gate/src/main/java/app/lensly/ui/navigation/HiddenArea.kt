@@ -189,8 +189,14 @@ fun leaveHidden(navController: NavHostController, gate: VaultGate) {
     }
 }
 
-/** Moves within the hidden graph. The gate and password screens behind the new screen are removed. */
+/**
+ * Moves within the hidden graph. The gate and password screens behind the new screen are removed.
+ *
+ * From the camera cover this does nothing: a lock has already left the hidden area, and the screen it left, still composed while it
+ * animates out, must not bring the gate back (#3813). Only the Hidden Entry Gesture enters the hidden area from the cover.
+ */
 fun NavHostController.openHidden(route: String) {
+    if (currentBackStackEntry?.destination?.route == LenslyRoute.CAMERA) return
     navigate(route) {
         popUpTo(LenslyRoute.HIDDEN) { inclusive = false }
     }
@@ -226,9 +232,7 @@ private fun GateRoute(navController: NavHostController, gate: VaultGate, home: S
         // The IO hops above may resume this coroutine off Main, and navigation must run on Main. Immediate runs inline on Main, so an
         // open session still navigates within the first pass.
         withContext(Dispatchers.Main.immediate) {
-            navController.navigate(next) {
-                popUpTo(GateRoutes.GATE) { inclusive = true }
-            }
+            navController.openHidden(next)
         }
     }
 }
