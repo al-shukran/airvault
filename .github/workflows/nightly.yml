@@ -586,6 +586,11 @@ jobs:
         run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
 
       # The script gives each build its own empty Gradle home and turns the build cache off, so no setup-gradle cache is needed.
+      # The NDK compiles the native libraries in both APKs. It is installed from the archive that scripts/ci/install-ndk.sh records, as
+      # release.yml installs it (#3837), so the check compares builds made with the NDK that the release uses.
+      - name: Install the pinned NDK
+        run: bash scripts/ci/install-ndk.sh
+
       - name: Build both release APKs twice and compare them
         run: scripts/ci/check-reproducible-build.sh
 

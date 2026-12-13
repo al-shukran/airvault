@@ -843,6 +843,11 @@ def check_reproducible(doc):
             errors.append("nightly.yml %s runs %s without if: github.event_name != 'push': two cold release builds run on the schedule only" % (name, REPRODUCIBLE))
         if name not in report_needs:
             errors.append("nightly.yml report does not need %s, so a failed %s opens no issue" % (name, REPRODUCIBLE))
+        steps = [s for s in jobs[name].get("steps") or [] if isinstance(s, dict)]
+        call = next((i for i, s in enumerate(steps) if any(line.strip().startswith(REPRODUCIBLE) for line in str(s.get("run", "")).split("\n"))), None)
+        ndk = next((i for i, s in enumerate(steps) if s.get("run") == NDK_RUN), None)
+        if call is None or ndk is None or ndk > call:
+            errors.append("nightly.yml %s must run `%s` before %s, so the check compares builds made with the NDK that release.yml installs (#3837)" % (name, NDK_RUN, REPRODUCIBLE))
 
 
 for path in files:
