@@ -247,6 +247,115 @@ class SchedulerTest {
         assertEquals(100L, fresh.run(TipHeight(ETH)))
     }
 
+    /**
+     * A scheduler whose configs throw [VaultSessionClosed] once [locked] returns true. Its wake timers run on a scope that records in [raised] each
+     * failure that escapes it.
+     */
+    private fun TestScope.lockableScheduler(raised: MutableList<Throwable>, locked: () -> Boolean, vararg providers: Provider): Scheduler {
+        val timers = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, e -> raised.add(e) })
+        return Scheduler(
+            providers = providers.toList(),
+            configs = { if (locked()) throw VaultSessionClosed() else emptyMap() },
+            http = Http(OkHttpClient()),
+            clock = Clock { testScheduler.currentTime },
+            random = Random(7),
+            scope = timers,
+        )
+    }
+
+    /**
+     * #3815: a call that finishes after the vault locks settles its slot through the same pump as every other call. The pump reads the closed
+     * session while another call waits, and the finishing call keeps its own answer.
+     */
+    @Test
+    fun aCallThatFinishesAfterTheLockReturnsItsAnswer() = runTest {
+        val a = provider("a", limits = Limits(rps = 1_000.0, burst = 1_000, maxConcurrent = 1), latencyMs = 100L)
+        var locked = false
+        val raised = ArrayList<Throwable>()
+        val s = lockableScheduler(raised, { locked }, a)
+
+        val finishing = async { s.run(TipHeight(ETH)) }
+        advanceTimeBy(10)
+        async { failureOf { s.run(TipHeight(ETH)) } }
+        advanceTimeBy(10)
+        locked = true
+        advanceUntilIdle()
+
+        assertTrue("No failure escapes the scheduler: $raised", raised.isEmpty())
+        assertEquals(100L, finishing.await())
+    }
+
+    /**
+     * #3815: a call that waits for the slot of a call that finishes after the lock is refused as a send that never left. It does not wait for a
+     * grant that never comes.
+     */
+    @Test
+    fun aCallQueuedWhenTheVaultLocksIsRefusedAsNotSent() = runTest {
+        val a = provider("a", limits = Limits(rps = 1_000.0, burst = 1_000, maxConcurrent = 1), latencyMs = 100L)
+        var locked = false
+        val raised = ArrayList<Throwable>()
+        val s = lockableScheduler(raised, { locked }, a)
+
+        val finishing = async { s.run(TipHeight(ETH)) }
+        advanceTimeBy(10)
+        val queued = async { failureOf { s.run(TipHeight(ETH)) } }
+        advanceTimeBy(10)
+        locked = true
+        advanceUntilIdle()
+
+        assertTrue("The queued call ends.", queued.isCompleted)
+        val refusal = queued.await()
+        assertTrue("The queued call is refused as a send that never left: $refusal", refusal is ProviderError.Transient && refusal.neverSent)
+        assertEquals(100L, finishing.await())
+        assertTrue("No failure escapes the scheduler: $raised", raised.isEmpty())
+    }
+
+    /**
+     * #3815: a call cancelled while it waits after the lock ends as cancelled, and the call queued behind it is refused as a send that never left.
+     */
+    @Test
+    fun aCallCancelledAfterTheLockEndsAndTheCallBehindItIsRefused() = runTest {
+        val a = provider("a", limits = Limits(rps = 1_000.0, burst = 1_000, maxConcurrent = 1), latencyMs = 100L)
+        var locked = false
+        val raised = ArrayList<Throwable>()
+        val s = lockableScheduler(raised, { locked }, a)
+
+        val finishing = async { s.run(TipHeight(ETH)) }
+        advanceTimeBy(10)
+        val cancelled = launch { s.run(TipHeight(ETH)) }
+        val behind = async { failureOf { s.run(TipHeight(ETH)) } }
+        advanceTimeBy(10)
+        locked = true
+        cancelled.cancelAndJoin()
+        advanceUntilIdle()
+
+        assertTrue("No failure escapes the scheduler: $raised", raised.isEmpty())
+        assertTrue("The call behind the cancelled one ends.", behind.isCompleted)
+        val refusal = behind.await()
+        assertTrue("The call behind it is refused as a send that never left: $refusal", refusal is ProviderError.Transient && refusal.neverSent)
+        assertEquals(100L, finishing.await())
+    }
+
+    /**
+     * #3815: a call that fails transiently after the vault locks ends with its own failure. Its retry is refused, and the closed session is not raised.
+     */
+    @Test
+    fun aTransientFailureAfterTheLockEndsTheCallWithoutVaultSessionClosed() = runTest {
+        val a = provider("a", latencyMs = 100L).apply { outcomes.add(ProviderError.Transient()) }
+        var locked = false
+        val raised = ArrayList<Throwable>()
+        val s = lockableScheduler(raised, { locked }, a)
+
+        val call = async { failureOf { s.run(TipHeight(ETH)) } }
+        advanceTimeBy(50)
+        locked = true
+        advanceUntilIdle()
+
+        assertTrue("No failure escapes the scheduler: $raised", raised.isEmpty())
+        val failure = call.await()
+        assertTrue("The call ends as a transient failure: $failure", failure is ProviderError.Transient)
+    }
+
     @Test
     fun aTransientFailureMovesTheCallToTheNextCandidate() = runTest {
         val a = provider("a").apply { outcomes.add(ProviderError.Transient()) }
