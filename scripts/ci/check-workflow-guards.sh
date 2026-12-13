@@ -28,12 +28,21 @@
 # Each sign job also refuses to run it unless it hashes to the variable SIGN_SCRIPT_SHA256 of the release environment, which a pull
 # request cannot change (#3651). How a deliberate script change lands: scripts/ci/README.md.
 #
+# release.yml pins one Android build-tools version in its only env key, and publish runs exactly that version (check_build_tools, #3826);
+# build and rebuild install the NDK with scripts/ci/install-ndk.sh before Gradle, and that script's NDK version is the ndkVersion of
+# both apps (check_ndk, #3826). Every release.yml job with a write permission (or the default ones) runs only after approve_publish,
+# the job that waits for the release environment approval and holds nothing, and has no environment itself, so the keystore secrets
+# never reach it; publish ends with scripts/ci/check-published-release.sh, unchanged (check_writers, check_published, #3827). In a
+# workflow with workflow_dispatch every job with contents: write runs for master only (check_writers, #3827). These are checks of the files in the
+# pull request: a branch that edits a workflow runs its own copy, so they keep master's files right and stop nothing on that branch.
+#
 # comment-run.yml: /run-perf runs on the reference device only for a merged pull request (#3647). Every setup-gradle step is
 # cache-disabled or cache-read-only (#3650). The signing script must hash to the pin on the base branch as well, and CODEOWNERS names
 # the signing script and this guard (#3651).
 #
 # Usage: scripts/ci/check-workflow-guards.sh   (the static step: scripts/ci/run-step.sh static, in ci.yml)
-# WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script and CMAKE_LISTS another CMakeLists.txt; scripts/ci/selftest-guards.sh uses them to
+# WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script, NDK_SCRIPT another NDK install script and CMAKE_LISTS
+# another CMakeLists.txt; scripts/ci/selftest-guards.sh uses them to
 # check the guard against broken copies.
 
 set -euo pipefail
@@ -42,6 +51,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root"
 workflows=${WORKFLOWS_DIR:-.github/workflows}
 sign_script=${SIGN_SCRIPT:-scripts/ci/sign-release.sh}
+ndk_script=${NDK_SCRIPT:-scripts/ci/install-ndk.sh}
 
 failed=0
 fail() {
@@ -172,13 +182,14 @@ release.yml secrets.LUMIO_KEYSTORE_PASS
 #  - Every step after the refusal has only the keys name, id, run, env, uses and with, so no if (in any letter case), continue-on-error
 #    or timeout-minutes can make a step run, or keep running, after the refusal failed. The one exception is the keystore cleanup
 #    step: name "Delete the decoded keystore", only name, if and run, with if exactly "always()", which reads no secret.
-SECRET_ALLOW=$secret_allow BASE_SIGN_PINS=$base_pins python3 -I - "$workflows" "$sign_script" <<'PY' || failed=1
+SECRET_ALLOW=$secret_allow BASE_SIGN_PINS=$base_pins python3 -I - "$workflows" "$sign_script" "$ndk_script" <<'PY' || failed=1
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -199,12 +210,28 @@ ERROR = re.compile(r"echo \"::error::(?:[^\"$`\\!]|\$GITHUB_REF_NAME|\$GITHUB_SH
 TAIL = ["exit 1", "fi"]
 CHECKOUT = re.compile(r"actions/checkout@[0-9a-f]{40}")
 WORKFLOW_KEYS = {"name", "on", "permissions", "concurrency", "jobs"}
+# The one workflow env key release.yml may have (#3826): the build-tools version, a plain version number, which no shell reads as code.
+BUILD_TOOLS_ENV = "ANDROID_BUILD_TOOLS_VERSION"
+BUILD_TOOLS_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+BUILD_TOOLS_STEP = "Use the pinned Android build-tools"
+NDK_RUN = "bash scripts/ci/install-ndk.sh"
+# The job that waits for the release environment approval before any job that can write runs (#3827). It has no permissions and no
+# code, so the environment's keystore secrets reach no job that writes.
+APPROVE_JOB = "approve_publish"
+PUBLISH_IF = "${{ !cancelled() && (needs.sign_lensly.result == 'success' || needs.sign_lumio.result == 'success') }}"
+APPROVE = {"needs": ["sign_lensly", "sign_lumio"], "if": PUBLISH_IF, "environment": "release", "permissions": {}, "steps": [{"run": "exit 0"}]}
+# publish's last step (#3827): the published release must be immutable and hold exactly the verified files, or it is deleted again.
+CHECK_STEP = {
+    "name": "Check the published release",
+    "env": {"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "TAG": "${{ github.ref_name }}", "APK": "${{ steps.tag.outputs.apk }}"},
+    "run": 'bash scripts/ci/check-published-release.sh "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json"',
+}
 JOB_KEYS = {"name", "needs", "if", "runs-on", "timeout-minutes", "environment", "permissions", "outputs", "steps"}
-# The only job-level if expressions: the sign job of the tagged app, and publish once one of them succeeded.
+# The only job-level if expressions: the sign job of the tagged app, and approve_publish once one of them succeeded.
 JOB_IF = {
     "startsWith(github.ref_name, 'lensly-v')",
     "startsWith(github.ref_name, 'lumio-v')",
-    "${{ !cancelled() && (needs.sign_lensly.result == 'success' || needs.sign_lumio.result == 'success') }}",
+    PUBLISH_IF,
 }
 SECRET_OF_APP = re.compile(r"secrets\.([a-z]+)_")
 STEP_KEYS = {"name", "id", "run", "env", "uses", "with"}
@@ -230,7 +257,7 @@ SIGN_RUN = "bash scripts/ci/sign-release.sh"
 SIGN_SCRIPT_SHA256 = "42b3599188ad65a4fed0f0f4e7eebca67b968547bdc343ceab963dd40a7bd302"
 # Hashes the base branch accepts on top of SIGN_SCRIPT_SHA256 (#3651). The bash base-branch check reads this line. A deliberate change adds its
 # new hash here in one pull request, with the script unchanged, and changes the script in a second one.
-SIGN_SCRIPT_ACCEPTED = ""
+SIGN_SCRIPT_ACCEPTED = "25c4b4f7f18e4ca9f4d2bf396e5b145bffad38b1c3649d37c6b099c59a545555"
 SIGN_ENV = {"APP", "EXPECTED_SHA256", "KEYSTORE_B64", "KEYSTORE_PASS"}
 # A sign job runs on the GitHub-hosted runner image and needs build, rebuild and verify_rebuild, as release.yml does today; a
 # self-hosted runner would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.
@@ -396,9 +423,119 @@ def step_kind(step):
     return "other"
 
 
+def check_build_tools(jobs, version):
+    # publish's build-tools step runs against two fake SDKs (#3826): with the pinned version and a newer one it must choose the pinned
+    # one, and without the pinned version it must fail and name it. So no step can pick the newest version the runner image installs.
+    publish = jobs.get("publish") if isinstance(jobs.get("publish"), dict) else {}
+    found = [s for s in publish.get("steps") or [] if isinstance(s, dict) and s.get("name") == BUILD_TOOLS_STEP]
+    if len(found) != 1 or set(found[0]) != {"name", "run"} or not isinstance(found[0]["run"], str):
+        errors.append("release.yml publish must have one step %r with only name and run, which sets BUILD_TOOLS to the pinned build-tools (#3826)" % BUILD_TOOLS_STEP)
+        return
+    newer = "%d.0.0" % (int(version.split(".")[0]) + 1)
+    for installed, expect_ok in (([version, newer], True), ([newer], False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            for v in installed:
+                tools = Path(tmp, "sdk", "build-tools", v)
+                tools.mkdir(parents=True)
+                for tool in ("zipalign", "apksigner", "aapt2"):
+                    Path(tools, tool).write_text("#!/bin/sh\n")
+                    Path(tools, tool).chmod(0o755)
+            env_file = Path(tmp, "github_env")
+            env_file.write_text("")
+            run_env = {"PATH": os.environ.get("PATH", ""), "ANDROID_HOME": str(Path(tmp, "sdk")), BUILD_TOOLS_ENV: version, "GITHUB_ENV": str(env_file)}
+            try:
+                proc = subprocess.run(["bash", "-e", "-c", found[0]["run"]], env=run_env, cwd=tmp, capture_output=True, text=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                errors.append("release.yml publish step %r did not end within 30 s" % BUILD_TOOLS_STEP)
+                return
+            chosen = env_file.read_text().strip()
+            pinned = "BUILD_TOOLS=%s" % Path(tmp, "sdk", "build-tools", version)
+            if expect_ok and (proc.returncode != 0 or chosen != pinned):
+                errors.append("release.yml publish step %r with build-tools %s installed exits %d and writes %r to GITHUB_ENV, not exactly %r: it must use the pinned version, never the newest (#3826)" % (BUILD_TOOLS_STEP, " and ".join(installed), proc.returncode, chosen, pinned))
+            if not expect_ok and (proc.returncode == 0 or version not in proc.stdout + proc.stderr):
+                errors.append("release.yml publish step %r without build-tools %s installed exits %d: it must fail with an error that names %s (#3826)" % (BUILD_TOOLS_STEP, version, proc.returncode, version))
+    # No other step may set BUILD_TOOLS (its env, or BUILD_TOOLS= in its run text, quotes and backslashes removed), so the tools the
+    # later steps run are the ones the step above chose.
+    for i, step in enumerate(publish.get("steps") or []):
+        if step is found[0] or not isinstance(step, dict):
+            continue
+        plain = "".join(c for c in fold(str(step.get("run", ""))) if c not in "\"'`\\")
+        if (isinstance(step.get("env"), dict) and "BUILD_TOOLS" in step["env"]) or "build_tools=" in plain:
+            errors.append("release.yml publish step %d sets BUILD_TOOLS; only the step %r may (#3826)" % (i, BUILD_TOOLS_STEP))
+
+
+def check_ndk(jobs):
+    # build and rebuild install the pinned NDK before their first Gradle step (#3826).
+    for name in ("build", "rebuild"):
+        job = jobs.get(name) if isinstance(jobs.get(name), dict) else {}
+        steps = [s for s in job.get("steps") or [] if isinstance(s, dict)]
+        ndk = next((i for i, s in enumerate(steps) if s.get("run") == NDK_RUN), None)
+        gradle = next((i for i, s in enumerate(steps) if "gradlew" in str(s.get("run", ""))), None)
+        if ndk is None or gradle is None or ndk > gradle or set(steps[ndk]) != {"name", "run"}:
+            errors.append("release.yml %s must run `%s` (a step with only name and run) before its first Gradle step, so the native libraries are built with the NDK of the recorded archive hash (#3826)" % (name, NDK_RUN))
+
+
+def check_ndk_script(path):
+    # The NDK version install-ndk.sh records is the ndkVersion of both apps, so a bump of the pin cannot skip the archive hash (#3826).
+    try:
+        recorded = re.findall(r"^NDK_VERSION=([0-9.]+)$", Path(path).read_text(), re.M)
+    except OSError as e:
+        errors.append("%s cannot be read: %s" % (path, e))
+        return
+    for module in ("app", "lumio"):
+        pins = re.findall(r'^\s*ndkVersion = "([^"]*)"\s*$', Path(module, "build.gradle.kts").read_text(), re.M)
+        if len(recorded) != 1 or pins != recorded:
+            errors.append("%s/build.gradle.kts pins ndkVersion %s, but %s records NDK_VERSION %s: record the archive and SHA-256 of the new NDK there (#3826)" % (module, pins, path, recorded))
+
+
+def can_write_contents(job, doc):
+    # No permissions key at all leaves the repository default, which can be write.
+    perms = job["permissions"] if "permissions" in job else doc.get("permissions")
+    return perms is None or perms == "write-all" or (isinstance(perms, dict) and perms.get("contents") == "write")
+
+
+def check_writers(name, doc, release=False):
+    # release.yml: a job with a write permission, or the default ones, runs only after approve_publish, which waits for the release
+    # environment approval, and has no environment itself, so the keystore secrets never reach it. Elsewhere: in a workflow that a
+    # manual run can start on any branch, a job with contents: write runs for master only (#3827).
+    on = doc.get("on")
+    dispatch = "workflow_dispatch" in (on if isinstance(on, (dict, list)) else [on])
+    jobs = doc.get("jobs") if isinstance(doc.get("jobs"), dict) else {}
+    approve = jobs.get(APPROVE_JOB)
+    if release and not (isinstance(approve, dict) and {k: approve.get(k) for k in APPROVE} == APPROVE):
+        errors.append("release.yml job %s must have exactly %r, so the release environment approval comes before any write and that job holds nothing (#3827)" % (APPROVE_JOB, APPROVE))
+    for job_name, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        perms = job["permissions"] if "permissions" in job else doc.get("permissions")
+        writes = perms is None or perms == "write-all" or (isinstance(perms, dict) and "write" in perms.values())
+        if release and writes and (job.get("needs") not in (APPROVE_JOB, [APPROVE_JOB]) or "if" in job or "environment" in job):
+            errors.append("release.yml job %s can write (permissions %r) but its needs are not exactly %s with no if and no environment, so it can run without the release approval or next to the keystore secrets (#3827)" % (job_name, perms, APPROVE_JOB))
+        if dispatch and can_write_contents(job, doc):
+            terms = [t.strip() for t in str(job.get("if") or "").replace("${{", "").replace("}}", "").split("&&")]
+            if "||" in str(job.get("if") or "") or "github.ref == 'refs/heads/master'" not in terms:
+                errors.append("%s job %s has contents: write and the workflow has workflow_dispatch, so its if must hold github.ref == 'refs/heads/master' as one && term (no ||): a manual run on a branch would get a token that can replace a release asset (#3827)" % (name, job_name))
+
+
+def check_published(jobs):
+    # publish ends with the check of the published release, unchanged: no if, no continue-on-error, no step after it (#3827).
+    publish = jobs.get("publish") if isinstance(jobs.get("publish"), dict) else {}
+    steps = publish.get("steps") if isinstance(publish.get("steps"), list) else []
+    if not steps or steps[-1] != CHECK_STEP:
+        errors.append("release.yml publish must end with exactly the step %r, so a release that is not immutable or holds other files than the verified ones is deleted again and fails the job (#3827)" % (CHECK_STEP,))
+
+
 def check_release(doc):
-    if set(doc) - WORKFLOW_KEYS:
-        errors.append("release.yml has workflow keys outside %s (defaults and env change how the refusal step runs): %s" % (sorted(WORKFLOW_KEYS), sorted(set(doc) - WORKFLOW_KEYS)))
+    if set(doc) - WORKFLOW_KEYS - {"env"}:
+        errors.append("release.yml has workflow keys outside %s (defaults change how the refusal step runs; env is checked below): %s" % (sorted(WORKFLOW_KEYS | {"env"}), sorted(set(doc) - WORKFLOW_KEYS - {"env"})))
+    env = doc.get("env")
+    if not (isinstance(env, dict) and set(env) == {BUILD_TOOLS_ENV} and isinstance(env[BUILD_TOOLS_ENV], str) and BUILD_TOOLS_VERSION.fullmatch(env[BUILD_TOOLS_ENV])):
+        errors.append("release.yml env must be exactly %s with one build-tools version such as '37.0.0' (#3826; any other env key changes how the refusal step runs): it is %r" % (BUILD_TOOLS_ENV, env))
+    else:
+        check_build_tools(doc.get("jobs", {}), env[BUILD_TOOLS_ENV])
+    check_ndk(doc.get("jobs", {}))
+    check_writers("release.yml", doc, release=True)
+    check_published(doc.get("jobs", {}))
     if doc.get("on") != TRIGGER:
         errors.append("release.yml on: is not exactly a push of the tags %s (any other trigger, a branch or a second event could run the release from a master commit)" % TRIGGER["push"]["tags"])
     if reads_secret({k: v for k, v in doc.items() if k != "jobs"}):
@@ -728,6 +865,8 @@ for path in files:
             check_release(docs[0])
         else:
             errors.append("release.yml is not a single YAML mapping")
+    if path.name != "release.yml" and len(docs) == 1 and isinstance(docs[0], dict):
+        check_writers(path.name, docs[0])
     if path.name == "nightly.yml" and len(docs) == 1:
         check_prune(docs[0])
         check_screenshots(docs[0])
@@ -735,6 +874,7 @@ for path in files:
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
         check_wrapper(docs[0] if len(docs) == 1 else None)
+check_ndk_script(sys.argv[3])
 try:
     sign_hash = hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
 except OSError as e:
@@ -771,4 +911,4 @@ grep -q 'id("org.owasp.dependencycheck")' lumio/build.gradle.kts || fail "lumio/
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the reproducible native build flags and the OWASP scan of :app and :lumio"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools and NDK, the release and branch writers, the reproducible native build flags and the OWASP scan of :app and :lumio"
