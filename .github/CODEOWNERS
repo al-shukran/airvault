@@ -1,5 +1,13 @@
-# Changes to the pull request gate and its guards need the owner's review.
-/.github/ @heyaibi
-/scripts/ci/ @heyaibi
-/scripts/ci/sign-release.sh @heyaibi
-/scripts/ci/check-workflow-guards.sh @heyaibi
+# Changes to the pull request gate, its guards and the build inputs need a code owner's review.
+/.github/ @heyaibi @rudolfnep
+/scripts/ci/ @heyaibi @rudolfnep
+/scripts/ci/sign-release.sh @heyaibi @rudolfnep
+/scripts/ci/check-workflow-guards.sh @heyaibi @rudolfnep
+/gradle/ @heyaibi @rudolfnep
+/gradlew @heyaibi @rudolfnep
+/gradlew.bat @heyaibi @rudolfnep
+/gradle.properties @heyaibi @rudolfnep
+/settings.gradle.kts @heyaibi @rudolfnep
+/build.gradle.kts @heyaibi @rudolfnep
+/app/build.gradle.kts @heyaibi @rudolfnep
+/lumio/build.gradle.kts @heyaibi @rudolfnep
