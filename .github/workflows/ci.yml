@@ -101,6 +101,17 @@ jobs:
           git show "origin/${BASE_REF}:scripts/dco_check.py" > "$RUNNER_TEMP/dco_check.py"
           python3 -I "$RUNNER_TEMP/dco_check.py"
 
+      # A pull request that changes code shipped in Lensly needs the label touches-lensly (scripts/ci/check-touches-lensly.py), so Lumio
+      # work cannot reach that code unnoticed. The labels are read now, through the API, so re-running this job after the label is added
+      # passes. Only a pull request runs it; a failed diff or a failed label read fails it.
+      - name: Touches-Lensly label
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 -I scripts/ci/check-touches-lensly.py --base "$BASE_SHA"
+
       # A reminder, not a gate: a master push that changed product code without a changelog fragment gets a warning.
       - name: Changelog fragments reminder
         if: github.event_name == 'push'
