@@ -10,14 +10,18 @@ When Lensly signs a send, it also signs a cancel for the same slot (the part of 
 
 The user signs once in Lensly. A single "Hold to Sign Both" signs the send and its cancel together. There is no second signing step and no second QR round trip.
 
+Lumio's send review shows the cancel that the request carries, with the most its fee can be. The cancel is priced from the fee the review shows, so its fee can be higher than the send's. A Solana cancel always has the priority fee on, and an Algorand cancel pays ten times the minimum fee, or more when the send's fee or the fee per byte needs it.
+
 If the user panics after a send, Cancel is one tap in Lumio: there is no trip to Lensly, and the cancel is broadcast at once.
+
+A replacement carries no pre-signed cancel on any chain: Cancel uses a stored cancel only for a send with one attempt.
 
 A cancel must reuse the send's slot, and keys stay offline, so a cancel made only after the mistake would need Lensly. The pre-signed cancel removes that trip.
 
 What the pre-signed cancel is on each chain:
 
 - **EVM:** a transfer of zero to the sender's own address, at the same nonce.
-- **Bitcoin:** the coins that the send's pending attempt spends, sent to one change address of the sending account (`BtcCancel`). Lensly signs only that shape (`BtcCancelShape`).
+- **Bitcoin:** the coins that the send's pending attempt spends, sent to one change address of the sending account (`BtcCancel`). Lensly signs only that shape (`BtcCancelShape`). Coins that cannot pay the Fast fee pay what leaves the dust limit, while that still replaces the send.
 - **Solana:** the send's durable nonce advanced, then 0 SOL from the account to itself (`SolanaCancel`).
 - **Algorand:** a payment of 0 ALGO to the sender's own address in the send's lease and rounds (`AlgorandCancel`). It needs the send's lease, and Lumio sets one on every send (`AlgorandSend.newLease()`).
 

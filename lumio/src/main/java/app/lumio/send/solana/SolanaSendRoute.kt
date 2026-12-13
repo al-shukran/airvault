@@ -119,6 +119,7 @@ import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.PendingNonceRow
 import app.lumio.ui.send.SolanaFeeSheet
 import app.lumio.ui.send.SummaryRow
+import app.lumio.ui.send.alsoSignedRow
 import app.lumio.ui.send.rememberSendOffline
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
@@ -474,11 +475,7 @@ internal fun SolanaSendRoute(
         }
     }
 
-    fun confirm(plan: SolanaSendPlan, setup: Boolean = false) {
-        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. A send placed
-        // in a pending send's nonce takes that send's place, so it gets none.
-        val replacing = replaceSendId != null || reused?.let { (it.slot as? AttemptSlot.Solana)?.nonceValue == plan.blockhash.toHex() } == true
-        val cancel = if (setup) null else SolanaCancel.presigned(plan, paired?.signsCancel == true, replacing)
+    fun confirm(plan: SolanaSendPlan, setup: Boolean = false, cancel: SolanaSendPlan? = null) {
         runCatching { SolanaSend.requestParts(plan, cancel) }
             .onSuccess { parts ->
                 notice = null
@@ -697,6 +694,14 @@ internal fun SolanaSendRoute(
     val accountName = paired?.let { sendAccountNameOf(it, it.solanaNames, from.index) } ?: return
     val fromName = accountName.label
     val backLabel = navController.backLabel()
+    // The cancel the request carries, only when the paired Lensly announced that it signs one (#2806); a send placed in a pending send's nonce takes
+    // that send's place, so it gets none. The review's row and the request take this one object (#3810).
+    val reviewed = (step as? SolanaSendStep.Review)?.plan
+    val replacing = replaceSendId != null || reused?.let { (it.slot as? AttemptSlot.Solana)?.nonceValue == reviewed?.blockhash?.toHex() } == true
+    val shownCancel = remember(reviewed, paired?.signsCancel, replacing) {
+        reviewed?.let { SolanaCancel.presigned(it, paired?.signsCancel == true, replacing) }
+    }
+    val alsoSigned = shownCancel?.let { alsoSignedRow("${SolanaSendInput.format(BigInteger.valueOf(it.feeLamports + it.priorityFeeLamports))} SOL") }
     when (val current = step) {
         SolanaSendStep.Recipient -> {
             // The error waits until the owner pauses, so it never shows while the first characters are typed.
@@ -930,7 +935,7 @@ internal fun SolanaSendRoute(
                     warnings = firstTime + lookalikeWarnings(notes) + tokenAccountWarnings(current.newTokenAccountRent),
                     confirms = listOfNotNull(bookRow),
                     canShow = canShow,
-                    onShow = { if (canShow) confirm(current.plan) },
+                    onShow = { if (canShow) confirm(current.plan, cancel = shownCancel) },
                     onExplorer = { txid -> openExplorer(SolanaSend.explorerTxUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,
@@ -959,10 +964,10 @@ internal fun SolanaSendRoute(
                 toAddress = current.plan.recipientAddress,
                 validLine = "Address is valid on $networkLabel",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
-                rows = solanaRows(current.plan, selected.symbol),
+                rows = solanaRows(current.plan, selected.symbol) + listOfNotNull(alsoSigned),
                 warnings = lookalikeWarnings(notes) + tokenAccountWarnings(current.newTokenAccountRent),
                 notice = notice,
-                onShow = { if (bookRow?.ticked != false) confirm(current.plan) },
+                onShow = { if (bookRow?.ticked != false) confirm(current.plan, cancel = shownCancel) },
                 confirms = listOfNotNull(bookRow),
                 onEdit = {
                     notice = null

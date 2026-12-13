@@ -631,7 +631,19 @@ internal fun SendConfirmRow(confirm: SendConfirm) {
 private val TEXT_ROWS = setOf("Network", "From", "Asset")
 
 /** The facts of a review that are amounts: each moves whole to a line of its own when it does not fit beside its label (#2287). */
-private val AMOUNT_ROWS = setOf("Amount", "Change", "Fee", "Max Fee", "Network Fee", "Priority Fee", "Rent", "Total at Most")
+private val AMOUNT_ROWS = setOf("Amount", "Change", "Fee", "Max Fee", "Network Fee", "Priority Fee", "Rent", "Total at Most", CANCEL_FEE_LABEL)
+
+/** The label of [alsoSignedRow]. */
+internal const val CANCEL_FEE_LABEL = "Cancel Fee"
+
+/** The line of [alsoSignedRow] that says what is signed, after Lensly's "Also Signed: Its Cancel". */
+internal const val ALSO_SIGNED_DETAIL = "Also signed: a cancel back to this wallet's own address"
+
+/**
+ * The review row of the cancel that the request carries for Lensly to sign with the send (#2806, #3810): the most that cancel can pay in fee,
+ * [maxFee], which can be more than the send's, and where it goes.
+ */
+internal fun alsoSignedRow(maxFee: String) = SummaryRow(CANCEL_FEE_LABEL, "up to $maxFee", detail = ALSO_SIGNED_DETAIL)
 
 /**
  * An address in the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places. Rows of five groups, as the

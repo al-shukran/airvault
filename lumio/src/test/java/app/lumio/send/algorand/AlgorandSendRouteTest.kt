@@ -1,5 +1,8 @@
 package app.lumio.send.algorand
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
@@ -10,17 +13,16 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.navigation.compose.rememberNavController
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.chains.algorand.AlgoAddress
+import app.airvault.chains.algorand.AlgoSignRequest
+import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
@@ -53,6 +55,7 @@ import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
+import app.lumio.shownRequest
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
@@ -82,6 +85,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The Amount page of an Algorand send works from the newest read of the balance and the network parameters (#2284): it reads them again when it opens,
@@ -313,6 +317,40 @@ class AlgorandSendRouteTest {
         compose.onAllNodes(hasSetTextAction())[0].performTextInput(AlgoAddress.encode(recipient))
     }
 
+    /** #3810: the review names the cancel the request carries, with its fee: ten times the minimum fee of 1,000 microAlgos. */
+    @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun theReviewShowsTheCancelThatTheRequestCarries() {
+        openSendReview(signsCancel = true)
+
+        val row = "up to ${AlgorandFormat.amount(BigInteger.valueOf(10_000L))}"
+        assertEquals(1, compose.onAllNodesWithText(row, substring = true).fetchSemanticsNodes().size, "The review does not show the cancel.")
+        assertEquals(1, compose.onAllNodesWithText("Also signed: a cancel back to this wallet's own address").fetchSemanticsNodes().size)
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        val request = assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(compose.shownRequest())).request
+        val cancel = assertNotNull(request.cancelSignData, "The request carries no cancel.")
+        assertEquals(10_000L, AlgoTxnDecoder.decode(cancel).fee.toLong(), "The request does not carry the cancel of the row.")
+    }
+
+    @Test
+    fun aReviewForALenslyThatSignsNoCancelShowsNoCancelRow() {
+        openSendReview(signsCancel = false)
+
+        assertEquals(0, compose.onAllNodesWithText("Cancel Fee").fetchSemanticsNodes().size)
+    }
+
+    private fun openSendReview(signsCancel: Boolean) {
+        showSend(openVaultWithAlgorandWallet(signsCancel = signsCancel))
+        openAmountPage()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("1")
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Review").performClick()
+        awaitText("Show to Lensly")
+    }
+
     private fun openAmountPage() {
         typeRecipient()
         compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -402,7 +440,7 @@ class AlgorandSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has Algorand account 0. */
-    private fun openVaultWithAlgorandWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
+    private fun openVaultWithAlgorandWallet(attached: Boolean = true, bookUnread: Boolean = false, signsCancel: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -412,7 +450,7 @@ class AlgorandSendRouteTest {
             val session: VaultSession = result.session
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.algorandAccount(0, "Algorand 0")))
-            PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            PairedWallets.save(session, roundTrip(payload).copy(signsCancel = signsCancel), nowMs = 100L)
             // A books record that does not parse: its version byte is one no Lumio writes.
             if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = assertNotNull(PairedWallets.list(session).singleOrNull())

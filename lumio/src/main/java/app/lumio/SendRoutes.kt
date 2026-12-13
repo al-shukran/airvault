@@ -143,6 +143,7 @@ import app.lumio.ui.send.SendOptionSheet
 import app.lumio.ui.send.SendOutcomePage
 import app.lumio.ui.send.SendRecipientPage
 import app.lumio.ui.send.SendReviewPage
+import app.lumio.ui.send.alsoSignedRow
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
@@ -416,11 +417,15 @@ internal fun SendRoute(
             .onFailure { error -> recipientScanStatus = ownerWords(error, RECIPIENT_SCAN_HINT) }
     }
 
-    fun confirm(send: PreparedSend) {
+    /** The cancel the request of [send] carries, or null for none (#2806). It is priced from the fee the review shows (#3810). */
+    fun cancelOf(send: PreparedSend): PreparedSend? {
+        // A send that takes a pending send's slot gets none: Cancel uses a stored cancel only for a send with one attempt (#3810).
+        if (kind != AttemptKind.SEND || slotSendIdOf(attempts, send) != null) return null
+        return EvmCancel.presigned(send, EvmFee(send.maxFeePerGas, send.maxPriorityFeePerGas), ready.wallet.signsCancel)
+    }
+
+    fun confirm(send: PreparedSend, cancel: PreparedSend?) {
         val requestId = newRequestId()
-        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before.
-        val suggested = fee.suggested ?: send
-        val cancel = EvmCancel.presigned(send, EvmFee(suggested.maxFeePerGas, suggested.maxPriorityFeePerGas), ready.wallet.signsCancel)
         runCatching { partsOf(EthSignRequestEncoder.encode(EvmSend.request(send, ready.wallet.fingerprint, requestId, cancel))) }
             .onSuccess { parts ->
                 notice = null
@@ -543,7 +548,7 @@ internal fun SendRoute(
                 else -> step = SendStep.Review(send)
             }
             now is SendStep.Review -> when (demoStage) {
-                "show", "scan", "declined", "mismatch" -> confirm(now.send)
+                "show", "scan", "declined", "mismatch" -> confirm(now.send, cancelOf(now.send))
                 "signed", "sent", "failed" -> step = SendStep.Signed(now.send, DebugDemoData.signedMachine(failed = demoStage == "failed"))
             }
             now is SendStep.Show -> if (demoStage != "show") startScan(now.send, now.requestId, now.parts, now.cancel)
@@ -586,6 +591,9 @@ internal fun SendRoute(
         }
     }
 
+    // The review's row and the request take this one object (#3810).
+    val shownCancel = (step as? SendStep.Review)?.send?.let(::cancelOf)
+    val alsoSigned = shownCancel?.let { alsoSignedRow(EvmFormat.amount(it.maxFeeWei, it.chain.decimals, it.chain.symbol)) }
     when (val now = step) {
         SendStep.Recipient -> {
             val chain = selectedChain
@@ -761,7 +769,7 @@ internal fun SendRoute(
                 warnings = firstTime + lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
                 confirms = listOfNotNull(bookRow, feeRow),
                 canShow = canShow,
-                onShow = { if (canShow) confirm(now.send) },
+                onShow = { if (canShow) confirm(now.send, shownCancel) },
                 onExplorer = explorerOf(selectedChain, ::openExplorer),
                 backLabel = backLabel,
                 offline = offline,
@@ -798,10 +806,10 @@ internal fun SendRoute(
                     fromName,
                     fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name),
                     bundled = app.defaultTokens,
-                ),
+                ) + listOfNotNull(alsoSigned),
                 warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
                 notice = notice,
-                onShow = { if (canShow) confirm(now.send) },
+                onShow = { if (canShow) confirm(now.send, shownCancel) },
                 onEdit = {
                     notice = null
                     step = SendStep.Amount
