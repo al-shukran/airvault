@@ -2,7 +2,7 @@
 
 A send that has not confirmed yet can be cancelled or replaced. The pre-signed cancel is the main protection: Lensly signs it together with the send, so Lumio can cancel at once without a trip to Lensly.
 
-This page explains the pre-signed cancel, its limits, and each chain. Lensly is the offline signer app. Lumio is the companion app: it builds and broadcasts transactions and holds no key.
+This page explains the pre-signed cancel, its limits, and each chain. Lensly is the offline signer app. Lumio is the companion app: it builds and broadcasts transactions and holds no wallet key.
 
 ## The pre-signed cancel
 
