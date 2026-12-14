@@ -20,6 +20,7 @@ import app.lumio.market.positions.tokens.TokenPositions
 import app.lumio.portfolio.ChainFamily
 import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -206,12 +207,26 @@ class TokenPositionReadTest {
             }
         }
         var solana = 0
-        val readers = TokenPositions.readers(reads, { EvmSettings(enabled = emptySet()) }, { solana++; emptyList() }, { emptyMap() })
+        // The same readers throughout: the switch is asked on each read, not once when they are made.
+        var settings = ON
+        val readers = TokenPositions.readers(reads, { settings }, { solana++; emptyList() }, { emptyMap() })
         val (ethereum, others) = readers.partition { it.family == ChainFamily.EVM }
         val account = listOf(PositionAccount("Account 0", recorded("lido").owner))
         assertEquals(listOf("Lido", "ether.fi", "Rocket Pool", "Ethena", "Ondo"), ethereum.map { it.app })
-        ethereum.forEach { assertEquals(PositionRead.NotSupported, runBlocking { it.read(account) }, it.app) }
-        assertEquals(0, requests)
+        fun switchedOff() {
+            settings = EvmSettings(enabled = emptySet())
+            val before = requests
+            ethereum.forEach { assertEquals(PositionRead.NotSupported, runBlocking { it.read(account) }, it.app) }
+            assertEquals(before, requests)
+        }
+        switchedOff()
+        settings = ON
+        ethereum.forEach {
+            val before = requests
+            runBlocking { it.read(account) }
+            assertTrue(requests > before, it.app)
+        }
+        switchedOff()
         // Solana has its own network, which the Ethereum switch does not touch.
         others.forEach { runBlocking { it.read(listOf(PositionAccount("Account 0", JITO_OWNER))) } }
         assertEquals(2, solana)
