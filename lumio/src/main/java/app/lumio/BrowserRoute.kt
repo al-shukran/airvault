@@ -1,5 +1,6 @@
 package app.lumio
 
+import android.view.View
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation.NavController
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
@@ -29,17 +31,13 @@ import kotlinx.coroutines.withContext
  * gone, so while that is not certain the page stays empty.
  */
 @Composable
-internal fun BrowserRoute(url: String, onClose: () -> Unit, onLock: () -> Unit) {
+internal fun BrowserRoute(url: String, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
     val app = LocalContext.current.applicationContext as LumioApp
     if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
     val visit = remember(url) { BrowserVisit(url) { appAt(it) != null } }
-    val vault = app.lumioVault()
-    val ready by produceState(initialValue = false, vault) {
-        if (vault != null) value = withContext(Dispatchers.IO) { app.openWebsiteData(vault) }
-    }
     var web by remember { mutableStateOf<WebView?>(null) }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
@@ -66,6 +64,8 @@ internal fun BrowserRoute(url: String, onClose: () -> Unit, onLock: () -> Unit) 
                     }
                 },
                 modifier = modifier,
+                // The engine's own error page is neither shown nor read out under Lumio's.
+                update = { it.visibility = if (visit.failed == null) View.VISIBLE else View.INVISIBLE },
                 onRelease = {
                     web = null
                     it.destroy()
@@ -81,3 +81,19 @@ private fun appAt(host: String) = ListedOrigins.appOf("https://$host")
 
 /** The chain ids of the listed apps' EVM networks other than Ethereum. */
 private val EVM_CHAIN_IDS = mapOf("Polygon" to 137L, "Avalanche" to 43114L)
+
+/** True once the website data of an earlier vault is gone, so a web view may open over what is left. */
+@Composable
+private fun websiteDataReady(): Boolean {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val vault = app.lumioVault()
+    val ready by produceState(initialValue = false, vault) {
+        if (vault != null) value = withContext(Dispatchers.IO) { app.openWebsiteData(vault) }
+    }
+    return ready
+}
+
+/** Closes the browser onto the screen it was opened from, as that screen was left. A second tap while it leaves does not close that screen too. */
+internal fun NavController.closeBrowser() {
+    popBackStack(LumioRoute.BROWSER, inclusive = true)
+}

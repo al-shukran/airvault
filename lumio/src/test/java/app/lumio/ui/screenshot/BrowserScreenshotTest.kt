@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The browser's frames at 100% and 200% font: Jupiter, an unlisted site, the Leave sheet and the other site. The web area is the site's own. */
+/** The browser's frames at 100% and 200% font: Jupiter, an unlisted site, the Leave sheet, the other site and a failed load. The web area is the site's own. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,6 +38,10 @@ class BrowserScreenshotTest {
     @Test fun otherSite() = compose.browserFrame("browser_other_site", otherFrame())
 
     @Test fun otherSiteLarge() = compose.browserFrame("browser_other_site_large", otherFrame(), large = true)
+
+    @Test fun failed() = compose.browserFrame("browser_failed", failedFrame())
+
+    @Test fun failedLarge() = compose.browserFrame("browser_failed_large", failedFrame(), large = true)
 }
 
 /** The frames of [BrowserScreenshotTest] on the light page. */
@@ -63,6 +67,10 @@ class BrowserLightScreenshotTest {
     @Test fun otherSite() = compose.browserFrame("browser_other_site_light", otherFrame())
 
     @Test fun otherSiteLarge() = compose.browserFrame("browser_other_site_large_light", otherFrame(), large = true)
+
+    @Test fun failed() = compose.browserFrame("browser_failed_light", failedFrame())
+
+    @Test fun failedLarge() = compose.browserFrame("browser_failed_large_light", failedFrame(), large = true)
 }
 
 private class Frame(val visit: BrowserVisit, val network: String, val icon: AssetIconSpec, val account: String? = null)
@@ -79,6 +87,12 @@ private fun leavingJupiterFrame() = Frame(
 )
 
 private fun otherFrame() = Frame(BrowserVisit("https://x.com/") { false }, "Ethereum", AssetIconSpec.Chain(null))
+
+private fun failedFrame() = Frame(
+    BrowserVisit("https://app.aave.com/") { true }.apply { fail(startUrl) },
+    "Ethereum",
+    AssetIconSpec.Chain(null),
+)
 
 private fun ComposeContentTestRule.browserFrame(name: String, frame: Frame, large: Boolean = false) =
     lumioSnapshot(name = name, frame = if (large) DpSize(360.dp, 600.dp) else DpSize(360.dp, 740.dp), fontScale = if (large) 2f else 1f) {

@@ -106,7 +106,8 @@ fun ExploreMarketScreen(
 ) {
     var typed by rememberSaveable { mutableStateOf(initialText) }
     val input = remember(typed, apps) { FieldInput.parse(typed, apps) }
-    var chip by remember { mutableStateOf(MarketChip.ALL) }
+    // Saved with the screen's back stack entry, so a screen pushed over this one, such as the browser, leaves the filter as it was.
+    var chip by rememberSaveable { mutableStateOf(MarketChip.ALL) }
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
     val shown = recent.shownUnder(chip)
