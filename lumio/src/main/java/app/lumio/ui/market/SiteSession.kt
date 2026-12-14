@@ -49,7 +49,7 @@ internal class SiteSession(
     var wallet: SiteWallet? by mutableStateOf(null)
         private set
 
-    /** The host of a connected page, the name of its account, and the network the site was switched to, if it was. */
+    /** The host of a connected page, the name of its account, and the chain an Ethereum site is on. */
     private var connected by mutableStateOf<Connected?>(null)
 
     private data class Connected(val host: String, val account: String, val network: SiteNetwork?)
@@ -94,7 +94,7 @@ internal class SiteSession(
     /** The name of the account that the site on [host], as the browser's bar writes it, is connected to, or null. */
     fun accountOn(host: String): String? = connected?.takeIf { it.host == host }?.account
 
-    /** The network that the connected site on [host] was switched to, or null while it is on the one every site starts on. */
+    /** The chain that the connected Ethereum site on [host] is on, or null for a site that is not connected and for Solana. */
     fun networkOn(host: String): SiteNetwork? = connected?.takeIf { it.host == host }?.network
 
     private suspend fun readConnected() {
@@ -102,7 +102,7 @@ internal class SiteSession(
         // On a failed read the bar says the site is not connected. The provider reads the permission again on every request.
         connected = attempt {
             val account = provider.connectedAccount(origin) ?: return@attempt null
-            val chainId = provider.switchedChain(origin)
+            val chainId = if (family == MarketChainFamily.ETHEREUM) provider.switchedChain(origin) ?: FIRST_CHAIN_ID else null
             Connected(origin.shown, account.name, chainId?.let { SiteNetwork(it, networkName(it) ?: "chain $it") })
         }
     }
