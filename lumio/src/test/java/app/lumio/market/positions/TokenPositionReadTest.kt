@@ -13,13 +13,19 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.RpcFailure
 import app.lumio.market.positions.tokens.PositionTokens
 import app.lumio.market.positions.tokens.TokenPositions
+import app.lumio.portfolio.ChainFamily
 import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
@@ -77,7 +83,7 @@ class TokenPositionReadTest {
         reads: ContractReads = reads(),
         prices: suspend (Collection<AssetId>) -> Map<AssetId, Price> = { emptyMap() },
     ): PositionRead = runBlocking {
-        val reader = TokenPositions.readers(reads, ::splBalances, prices, nowMs = { NOW }).single { it.app == app }
+        val reader = TokenPositions.readers(reads, { ON }, ::splBalances, prices, nowMs = { NOW }).single { it.app == app }
         reader.read(owners.mapIndexed { index, address -> PositionAccount("Account $index", address) })
     }
 
@@ -123,6 +129,32 @@ class TokenPositionReadTest {
     }
 
     @Test
+    fun twoTokenAccountsOfOneMintAreSummed() {
+        server.enqueue(MockResponse.Builder().body(jitoAccountTwice()).build())
+        serve("jito-token2022.json")
+        assertEquals(listOf("Staked 428.681817098 JitoSOL"), figures(read("Jito", listOf(JITO_OWNER))))
+    }
+
+    /** The recorded token accounts with the JitoSOL one listed a second time. */
+    private fun jitoAccountTwice(): String {
+        val reply = Json.parseToJsonElement(text("jito-token.json")).jsonObject
+        val result = reply.getValue("result").jsonObject
+        val accounts = result.getValue("value").jsonArray
+        val jito = accounts.single { PositionTokens.JITO.single().id in it.toString() }
+        return JsonObject(reply + ("result" to JsonObject(result + ("value" to JsonArray(accounts + jito))))).toString()
+    }
+
+    @Test
+    fun aToken2022AccountIsDecodedAndItsDecimalsAreChecked() {
+        // The recorded accounts, given as the answer of the second request, which asks for the Token-2022 program.
+        serve("jito-token2022.json", "jito-token.json")
+        assertEquals(listOf("Staked 214.340908549 JitoSOL"), figures(read("Jito", listOf(JITO_OWNER))))
+        serve("jito-token2022.json")
+        server.enqueue(MockResponse.Builder().body(text("jito-token.json").replace("\"decimals\":9", "\"decimals\":6")).build())
+        assertEquals(PositionRead.Failed, read("Jito", listOf(JITO_OWNER)))
+    }
+
+    @Test
     fun anEndpointThatDoesNotAnswerIsAFailureNeverNothing() {
         assertEquals(PositionRead.Failed, read("Lido", listOf(recorded("lido").owner)))
         server.enqueue(MockResponse.Builder().code(500).build())
@@ -163,6 +195,41 @@ class TokenPositionReadTest {
     @Test
     fun noAccountIsNotReadRatherThanNothingHeld() {
         assertEquals(PositionRead.NotSupported, read("Lido", emptyList()))
+    }
+
+    @Test
+    fun withEthereumSwitchedOffItsAppsAreNotReadAndNothingIsAsked() {
+        var requests = 0
+        val reads = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String {
+                requests++
+                return "0x"
+            }
+        }
+        var solana = 0
+        // The same readers throughout: the switch is asked on each read, not once when they are made.
+        var settings = ON
+        val readers = TokenPositions.readers(reads, { settings }, { solana++; emptyList() }, { emptyMap() })
+        val (ethereum, others) = readers.partition { it.family == ChainFamily.EVM }
+        val account = listOf(PositionAccount("Account 0", recorded("lido").owner))
+        assertEquals(listOf("Lido", "ether.fi", "Rocket Pool", "Ethena", "Ondo"), ethereum.map { it.app })
+        fun switchedOff() {
+            settings = EvmSettings(enabled = emptySet())
+            val before = requests
+            ethereum.forEach { assertEquals(PositionRead.NotSupported, runBlocking { it.read(account) }, it.app) }
+            assertEquals(before, requests)
+        }
+        switchedOff()
+        settings = ON
+        ethereum.forEach {
+            val before = requests
+            runBlocking { it.read(account) }
+            assertTrue(requests > before, it.app)
+        }
+        switchedOff()
+        // Solana has its own network, which the Ethereum switch does not touch.
+        others.forEach { runBlocking { it.read(listOf(PositionAccount("Account 0", JITO_OWNER))) } }
+        assertEquals(2, solana)
     }
 
     @Test
@@ -210,6 +277,7 @@ class TokenPositionReadTest {
         val asked = mutableListOf<String>()
         val reader = TokenPositions.readers(
             reads(),
+            { ON },
             { owner ->
                 asked += owner
                 emptyList()
@@ -221,6 +289,7 @@ class TokenPositionReadTest {
     }
 
     private companion object {
+        val ON = EvmSettings(enabled = setOf(1L))
         const val NOW = 1_797_250_000_000L
         const val JITO_OWNER = "4MKCGZ9X9VYcFqkTTJhWBEVScw1EVPcW1SUrHx5TrPzK"
         const val MARINADE_OWNER = "GNfeVT5vSWgLYtzveexZJ2Ki9NBtTTzoHAd9oGvoJKW8"

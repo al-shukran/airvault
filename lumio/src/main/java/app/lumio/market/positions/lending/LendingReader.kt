@@ -7,6 +7,7 @@ import app.lumio.data.net.Networks
 import app.lumio.data.price.Price
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.RpcFailure
 import app.lumio.home.HomeAssets
 import app.lumio.market.positions.Position
@@ -14,7 +15,6 @@ import app.lumio.market.positions.PositionAccount
 import app.lumio.market.positions.PositionRead
 import app.lumio.market.positions.PositionReader
 import app.lumio.portfolio.ChainFamily
-import app.lumio.portfolio.PortfolioFormat
 import app.lumio.tokens.Abi
 import app.lumio.tokens.AbiException
 import app.lumio.tokens.Erc20
@@ -32,16 +32,18 @@ import kotlinx.coroutines.withContext
  * Reads the lending positions of one app on Ethereum mainnet, the only network the readers cover.
  *
  * A read is all or nothing: a call that fails, reverts or answers with another length than its layout makes the whole read
- * [PositionRead.Failed], so a partial answer never shows as a complete figure or as nothing held. An amount too small for Lumio to show as
- * anything but zero is left out.
+ * [PositionRead.Failed], so a partial answer never shows as a complete figure or as nothing held.
  */
 sealed class LendingReader(
     private val reads: ContractReads,
+    private val settings: () -> EvmSettings,
     private val prices: suspend (Set<AssetId>) -> Map<AssetId, Price>,
 ) : PositionReader {
     override val family = ChainFamily.EVM
 
     override suspend fun read(accounts: List<PositionAccount>): PositionRead = withContext(Dispatchers.Default) {
+        // No address leaves the phone for a network that is switched off.
+        if (ETHEREUM.chainId !in settings().enabled) return@withContext PositionRead.NotSupported
         try {
             PositionRead.Read(priced(holdings(accounts)), WallClock.nowMs())
         } catch (e: RpcFailure) {
@@ -86,16 +88,12 @@ sealed class LendingReader(
         val assets = holdings.filterIsInstance<Holding.Amount>().map { it.token?.let { t -> known.getValue(t.lowercase()).asset } ?: AssetId.Native(MAINNET) }
         val quotes = quotesOf(assets.toSet())
         fun tokenOf(holding: Holding.Amount) = holding.token?.let { known.getValue(it.lowercase()) } ?: Token("ETH", WAD, AssetId.Native(MAINNET))
-        fun shownAmount(holding: Holding.Amount): BigDecimal? =
-            BigDecimal(holding.units, tokenOf(holding).decimals).takeIf { PortfolioFormat.coins(it) != "0" }
-        return holdings.mapNotNull { holding ->
+        return holdings.map { holding ->
             when (holding) {
-                // A loan whose every debt is left out shows no debt, so it shows no health factor either.
-                is Holding.Health ->
-                    if (holding.debts.all { shownAmount(it) == null }) null else Position.HealthFactor(holding.account, BigDecimal(holding.wad, WAD))
+                is Holding.Health -> Position.HealthFactor(holding.account, holding.market, BigDecimal(holding.wad, WAD))
                 is Holding.Amount -> {
                     val token = tokenOf(holding)
-                    val amount = shownAmount(holding) ?: return@mapNotNull null
+                    val amount = BigDecimal(holding.units, token.decimals)
                     val usd = quotes[token.asset]?.let { amount.toDouble() * it.usd }
                     when (holding.kind) {
                         Kind.SUPPLIED -> Position.Supplied(holding.account, token.symbol, amount, usd)
@@ -128,8 +126,8 @@ sealed class LendingReader(
         /** [units] of [token], or of ETH when [token] is null. */
         class Amount(val account: PositionAccount, val kind: Kind, val token: String?, val units: BigInteger) : Holding
 
-        /** The health factor of the loan that owes [debts]. */
-        class Health(val account: PositionAccount, val wad: BigInteger, val debts: List<Amount>) : Holding
+        /** The health factor of an account's loan in [market]. */
+        class Health(val account: PositionAccount, val market: String, val wad: BigInteger) : Holding
     }
 
     /** One call of a batch: [data] to [to], answered with [words] 32-byte words. */

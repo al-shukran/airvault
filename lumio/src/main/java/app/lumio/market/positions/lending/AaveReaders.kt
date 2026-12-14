@@ -3,6 +3,7 @@ package app.lumio.market.positions.lending
 import app.lumio.data.asset.AssetId
 import app.lumio.data.price.Price
 import app.lumio.evm.ContractReads
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.PositionAccount
 import app.lumio.tokens.Abi
 import app.lumio.tokens.AbiException
@@ -16,7 +17,8 @@ import kotlinx.coroutines.coroutineScope
  * Addresses are those of github.com/bgd-labs/aave-address-book at commit c0c9dade: `AaveV2Ethereum*.sol`, `AaveV3Ethereum*.sol`,
  * `AaveV4Ethereum.sol` and `AaveV4EthereumSentoraCurated.sol`. A market or spoke deployed later is not read until it is listed here.
  */
-class AaveReader(reads: ContractReads, prices: suspend (Set<AssetId>) -> Map<AssetId, Price>) : LendingReader(reads, prices) {
+class AaveReader(reads: ContractReads, settings: () -> EvmSettings, prices: suspend (Set<AssetId>) -> Map<AssetId, Price>) :
+    LendingReader(reads, settings, prices) {
     override val app = "Aave"
 
     override suspend fun holdings(accounts: List<PositionAccount>): List<Holding> = coroutineScope {
@@ -28,34 +30,34 @@ class AaveReader(reads: ContractReads, prices: suspend (Set<AssetId>) -> Map<Ass
     private companion object {
         val MARKETS = listOf(
             // V3: core, Lido, EtherFi, Horizon.
-            PoolMarket.V3("0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2", "0x2f39d218133AFaB8F2B819B1066c7E434Ad94E9e"),
-            PoolMarket.V3("0x4e033931ad43597d96D6bcc25c280717730B58B1", "0xcfBf336fe147D643B9Cb705648500e101504B16d"),
-            PoolMarket.V3("0x0AA97c284e98396202b6A04024F5E2c65026F3c0", "0xeBa440B438Ad808101d1c451C1C5322c90BEFCdA"),
-            PoolMarket.V3("0xAe05Cd22df81871bc7cC2a04BeCfb516bFe332C8", "0x5D39E06b825C1F2B80bf2756a73e28eFAA128ba0"),
+            PoolMarket.V3("V3 Core", "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2", "0x2f39d218133AFaB8F2B819B1066c7E434Ad94E9e"),
+            PoolMarket.V3("V3 Lido", "0x4e033931ad43597d96D6bcc25c280717730B58B1", "0xcfBf336fe147D643B9Cb705648500e101504B16d"),
+            PoolMarket.V3("V3 EtherFi", "0x0AA97c284e98396202b6A04024F5E2c65026F3c0", "0xeBa440B438Ad808101d1c451C1C5322c90BEFCdA"),
+            PoolMarket.V3("V3 Horizon", "0xAe05Cd22df81871bc7cC2a04BeCfb516bFe332C8", "0x5D39E06b825C1F2B80bf2756a73e28eFAA128ba0"),
             // V2: main, AMM, Arc. Their data providers do not change.
-            PoolMarket.V2("0x7d2768dE32b0b80b7a3454c06BdAc94A69DDc7A9", "0x057835Ad21a177dbdd3090bB1CAE03EaCF78Fc6d"),
-            PoolMarket.V2("0x7937D4799803FbBe595ed57278Bc4cA21f3bFfCB", "0xc443AD9DDE3cecfB9dfC5736578f447aFE3590ba"),
-            PoolMarket.V2("0x37D7306019a38Af123e4b245Eb6C28AF552e0bB0", "0x71B53fC437cCD988b1b89B1D4605c3c3d0C810ea"),
+            PoolMarket.V2("V2", "0x7d2768dE32b0b80b7a3454c06BdAc94A69DDc7A9", "0x057835Ad21a177dbdd3090bB1CAE03EaCF78Fc6d"),
+            PoolMarket.V2("V2 AMM", "0x7937D4799803FbBe595ed57278Bc4cA21f3bFfCB", "0xc443AD9DDE3cecfB9dfC5736578f447aFE3590ba"),
+            PoolMarket.V2("V2 Arc", "0x37D7306019a38Af123e4b245Eb6C28AF552e0bB0", "0x71B53fC437cCD988b1b89B1D4605c3c3d0C810ea"),
         )
 
-        val SPOKES = listOf(
-        "0x973a023A77420ba610f06b3858aD991Df6d85A08", // BLUECHIP_SPOKE
-        "0x58131E79531caB1d52301228d1f7b842F26B9649", // ETHENA_CORRELATED_SPOKE
-        "0xba1B3D55D249692b669A164024A838309B7508AF", // ETHENA_ECOSYSTEM_SPOKE
-        "0xD8B93635b8C6d0fF98CbE90b5988E3F2d1Cd9da1", // FOREX_SPOKE
-        "0x65407b940966954b23dfA3caA5C0702bB42984DC", // GOLD_SPOKE
-        "0x7EC68b5695e803e98a21a9A05d744F28b0a7753D", // LOMBARD_BTC_SPOKE
-        "0x94e7A5dCbE816e498b89aB752661904E2F56c485", // MAIN_SPOKE
-        "0xAD75cE6354f87F3135cE10621d385d8D1e2562C2", // PAXG_GOLD_SPOKE
-        "0x956d8e0A89cfa3744428C4641b5a53B56167a7f9", // USDG_PENDLE_SPOKE
-        "0xbF10BDfE177dE0336aFD7fcCF80A904E15386219", // ETHERFI_ESPOKE
-        "0x3131FE68C4722e726fe6B2819ED68e514395B9a4", // KELP_ESPOKE
-        "0xe1900480ac69f0B296841Cd01cC37546d92F35Cd", // LIDO_ESPOKE
-        "0x115aF1C2db26cD8ECa3f29055E4E424AF4edF616", // PAXG_PAXOS_ESPOKE
-        "0x774b9655413c34809c1f1b16b654465A89EBE989", // USDG_MAPLE_ESPOKE
-        "0x9EbF0C19BF7dFE859820Cc09E846114b53814e52", // Sentora RLUSD_YIELD_SPOKE
-        "0xbb97b61Ad6747D337E5805F2d159d275BB1f0828", // Sentora OUSD_YIELD_SPOKE
-        "0xA37e7cdC557f3C7f745FB3F337b6439979662c46", // Sentora BLUECHIP_SPOKE
+        val SPOKES = mapOf(
+        "0x973a023A77420ba610f06b3858aD991Df6d85A08" to "V4 Bluechip",
+        "0x58131E79531caB1d52301228d1f7b842F26B9649" to "V4 Ethena Correlated",
+        "0xba1B3D55D249692b669A164024A838309B7508AF" to "V4 Ethena Ecosystem",
+        "0xD8B93635b8C6d0fF98CbE90b5988E3F2d1Cd9da1" to "V4 Forex",
+        "0x65407b940966954b23dfA3caA5C0702bB42984DC" to "V4 Gold",
+        "0x7EC68b5695e803e98a21a9A05d744F28b0a7753D" to "V4 Lombard BTC",
+        "0x94e7A5dCbE816e498b89aB752661904E2F56c485" to "V4 Main",
+        "0xAD75cE6354f87F3135cE10621d385d8D1e2562C2" to "V4 PAXG Gold",
+        "0x956d8e0A89cfa3744428C4641b5a53B56167a7f9" to "V4 USDG Pendle",
+        "0xbF10BDfE177dE0336aFD7fcCF80A904E15386219" to "V4 EtherFi",
+        "0x3131FE68C4722e726fe6B2819ED68e514395B9a4" to "V4 Kelp",
+        "0xe1900480ac69f0B296841Cd01cC37546d92F35Cd" to "V4 Lido",
+        "0x115aF1C2db26cD8ECa3f29055E4E424AF4edF616" to "V4 PAXG Paxos",
+        "0x774b9655413c34809c1f1b16b654465A89EBE989" to "V4 USDG Maple",
+        "0x9EbF0C19BF7dFE859820Cc09E846114b53814e52" to "V4 Sentora RLUSD Yield",
+        "0xbb97b61Ad6747D337E5805F2d159d275BB1f0828" to "V4 Sentora OUSD Yield",
+        "0xA37e7cdC557f3C7f745FB3F337b6439979662c46" to "V4 Sentora Bluechip",
         )
     }
 }
@@ -64,14 +66,15 @@ class AaveReader(reads: ContractReads, prices: suspend (Set<AssetId>) -> Map<Ass
  * SparkLend, an Aave V3 pool, and Spark's Savings V2 vaults, whose share token is the position. Addresses are those of
  * github.com/sparkdotfi/spark-address-registry at commit 494f592c, `src/SparkLend.sol` and `src/Ethereum.sol`.
  */
-class SparkReader(reads: ContractReads, prices: suspend (Set<AssetId>) -> Map<AssetId, Price>) : LendingReader(reads, prices) {
+class SparkReader(reads: ContractReads, settings: () -> EvmSettings, prices: suspend (Set<AssetId>) -> Map<AssetId, Price>) :
+    LendingReader(reads, settings, prices) {
     override val app = "Spark"
 
     override suspend fun holdings(accounts: List<PositionAccount>): List<Holding> =
         poolHoldings(accounts, listOf(MARKET)) + savings(accounts, VAULTS)
 
     private companion object {
-        val MARKET = PoolMarket.V3("0xC13e21B648A5Ee794902342038FF3aDAB66BE987", "0x02C3eA4e34C0cBd694D2adFa2c690EECbC1793eE")
+        val MARKET = PoolMarket.V3("SparkLend", "0xC13e21B648A5Ee794902342038FF3aDAB66BE987", "0x02C3eA4e34C0cBd694D2adFa2c690EECbC1793eE")
         val VAULTS = listOf(
             "0xfE6eb3b609a7C8352A241f7F3A21CEA4e9209B8f", // spETH
             "0x80128DbB9f07b93DDE62A6daeadb69ED14a7D354", // spPYUSD
@@ -82,11 +85,11 @@ class SparkReader(reads: ContractReads, prices: suspend (Set<AssetId>) -> Map<As
 }
 
 /** A pool with a data provider that answers an account's balance of each reserve: Aave V2 and V3, and SparkLend. */
-private sealed class PoolMarket(val pool: String) {
+private sealed class PoolMarket(val name: String, val pool: String) {
     /** A V3 market: its addresses provider names the data provider in use, which an upgrade replaces. */
-    class V3(pool: String, val addressesProvider: String) : PoolMarket(pool)
+    class V3(name: String, pool: String, val addressesProvider: String) : PoolMarket(name, pool)
 
-    class V2(pool: String, val dataProvider: String) : PoolMarket(pool)
+    class V2(name: String, pool: String, val dataProvider: String) : PoolMarket(name, pool)
 }
 
 private const val RESERVES_LIST = "0xd1946dbc" // getReservesList()
@@ -122,7 +125,7 @@ private suspend fun LendingReader.poolHoldings(accounts: List<PositionAccount>, 
     }
     val answers = batch(calls).iterator()
     return accounts.flatMap { account ->
-        listed.flatMap { (_, _, reserves) ->
+        listed.flatMap { (market, _, reserves) ->
             val totals = answers.next()
             val balances = reserves.flatMap { asset ->
                 // currentATokenBalance, currentStableDebt, currentVariableDebt, and six words Lumio does not use.
@@ -133,7 +136,7 @@ private suspend fun LendingReader.poolHoldings(accounts: List<PositionAccount>, 
                 )
             }
             // totalCollateralBase, totalDebtBase, ..., healthFactor.
-            loan(account, balances, totals.uintAt(0), totals.uintAt(1), healthFactor = totals.uintAt(5))
+            loan(account, market.name, balances, totals.uintAt(0), totals.uintAt(1), healthFactor = totals.uintAt(5))
         }
     }
 }
@@ -144,7 +147,8 @@ private const val USER_SUPPLIED = "0xf1568a89" // getUserSuppliedAssets(uint256 
 private const val USER_DEBT = "0x9b7172a6" // getUserTotalDebt(uint256 reserveId, address user)
 
 /** A V4 spoke holds its reserves itself (github.com/aave/aave-v4, `src/spoke/interfaces/ISpoke.sol`). */
-private suspend fun LendingReader.spokeHoldings(accounts: List<PositionAccount>, spokes: List<String>): List<LendingReader.Holding> {
+private suspend fun LendingReader.spokeHoldings(accounts: List<PositionAccount>, names: Map<String, String>): List<LendingReader.Holding> {
+    val spokes = names.keys.toList()
     val counts = batch(spokes.map { LendingReader.Call(it, RESERVE_COUNT, words = 1) }).map { answer ->
         val count = answer.uintAt(0)
         if (count > BigInteger.valueOf(MAX_RESERVES)) throw AbiException("A spoke lists too many reserves.")
@@ -179,7 +183,13 @@ private suspend fun LendingReader.spokeHoldings(accounts: List<PositionAccount>,
                     LendingReader.Holding.Amount(account, LendingReader.Kind.BORROWED, asset, answers.next().uintAt(0)),
                 )
             }
-            loan(account, balances, totals.uintAt(3), totals.uintAt(4), healthFactor = totals.uintAt(2))
+            // The spoke counts each reserve with a debt, and each supply in use as collateral, so a reserve missed beside another one shows.
+            val supplies = balances.count { it.kind == LendingReader.Kind.SUPPLIED && it.units.signum() > 0 }
+            val debts = balances.count { it.kind == LendingReader.Kind.BORROWED && it.units.signum() > 0 }
+            if (totals.uintAt(5) > supplies.toBigInteger() || totals.uintAt(6) != debts.toBigInteger()) {
+                throw AbiException("A spoke's counts do not match its balances.")
+            }
+            loan(account, names.getValue(spoke), balances, totals.uintAt(3), totals.uintAt(4), healthFactor = totals.uintAt(2))
         }
     }
 }
@@ -192,18 +202,18 @@ private const val MAX_RESERVES = 512L
  */
 private fun loan(
     account: PositionAccount,
+    market: String,
     balances: List<LendingReader.Holding.Amount>,
     collateral: BigInteger,
     debt: BigInteger,
     healthFactor: BigInteger,
 ): List<LendingReader.Holding> {
     val held = balances.filter { it.units.signum() > 0 }
-    val debts = held.filter { it.kind == LendingReader.Kind.BORROWED }
-    val owes = debts.isNotEmpty()
+    val owes = held.any { it.kind == LendingReader.Kind.BORROWED }
     val supplies = held.any { it.kind == LendingReader.Kind.SUPPLIED }
     if ((debt.signum() > 0 && !owes) || (collateral.signum() > 0 && !supplies)) {
         throw AbiException("A market's totals do not match its balances.")
     }
     // With a debt total of 0 the health factor is the largest number, not a figure.
-    return if (owes && debt.signum() > 0) held + LendingReader.Holding.Health(account, healthFactor, debts) else held
+    return if (owes && debt.signum() > 0) held + LendingReader.Holding.Health(account, market, healthFactor) else held
 }
