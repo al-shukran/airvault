@@ -108,6 +108,19 @@ class JsonRpcTest {
     }
 
     @Test
+    fun onlyARevertSaysThatTheContractFailedTheCall() {
+        fun reverted(code: Int, message: String): Boolean {
+            val body = """{"jsonrpc":"2.0","id":1,"error":{"code":$code,"message":"$message"}}"""
+            return (refusal(MockResponse.Builder().body(body).build()) as ProviderError.JsonRpcError).reverted
+        }
+        assertTrue(reverted(3, "no words"))
+        for (message in listOf("execution reverted", "VM Exception: revert", "invalid opcode: INVALID", "invalid jump destination", "VM execution error.")) {
+            assertTrue(message, reverted(-32000, message))
+        }
+        for (message in listOf("missing trie node", "header not found", "internal error")) assertFalse(message, reverted(-32000, message))
+    }
+
+    @Test
     fun aRefusalForTheBalanceSaysSo() {
         for (message in listOf("insufficient funds for gas * price + value: balance 0", "Signer had insufficient balance")) {
             val failure = refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"$message"}}""").build())
