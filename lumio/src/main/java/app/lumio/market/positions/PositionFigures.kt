@@ -4,8 +4,10 @@ import app.lumio.data.config.Fiat
 import app.lumio.home.Masking
 import app.lumio.portfolio.PortfolioFormat
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.ZoneId
+import kotlin.math.pow
 
 /** One line of a row with a position: what it is, and its figure when there is one. */
 data class PositionLine(val label: String, val value: String?)
@@ -212,7 +214,7 @@ object PositionFigures {
                             if (hidden) null else trade.notionalUsd?.let(fiat::amount),
                         ),
                         trade.pnlUsd?.let { DetailLine("Profit or loss", Masking.amount(signed(it, fiat), hidden)) },
-                        trade.liquidationUsd?.let { DetailLine("Liquidation price", fiat.amount(it)) },
+                        trade.liquidationUsd?.let { DetailLine("Liquidation price", unitPrice(it, fiat)) },
                     ),
                 )
             }
@@ -263,6 +265,14 @@ object PositionFigures {
         val text = PortfolioFormat.coins(amount)
         val shown = if (amount.signum() != 0 && text == "0") "< ${PortfolioFormat.coins(SMALLEST_SHOWN)}" else text
         return "$shown $symbol"
+    }
+
+    // A low price keeps four digits, so the price of a cheap asset does not read as zero or as another price.
+    private fun unitPrice(usd: Double, fiat: Fiat): String {
+        val shown = fiat.convert(usd)
+        if (shown <= 0.0 || shown >= 10.0.pow(2 - fiat.currency.digits)) return fiat.amount(usd)
+        val exact = BigDecimal.valueOf(shown).round(MathContext(4)).stripTrailingZeros()
+        return fiat.currency.prefix + exact.setScale(maxOf(exact.scale(), fiat.currency.digits)).toPlainString()
     }
 
     // Both round towards the riskier figure. A dust debt gives a health factor of many digits, which is cut at a large font.

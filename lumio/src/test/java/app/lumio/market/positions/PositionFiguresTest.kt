@@ -1,6 +1,8 @@
 package app.lumio.market.positions
 
 import app.lumio.data.config.Fiat
+import app.lumio.data.config.FiatCurrency
+import app.lumio.data.config.FiatRate
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSettings
@@ -49,6 +51,23 @@ class PositionFiguresTest {
         )
         val used = listOf("none", "failed", "small", "unpriced", "unread", "large", "perps")
         assertEquals(listOf("large", "perps", "small", "unpriced", "failed", "none", "unread"), PositionFigures.sorted(used, positions) { it })
+    }
+
+    @Test
+    fun aLiquidationPriceOfACheapAssetKeepsItsDigits() {
+        fun liquidation(usd: Double, fiat: Fiat = Fiat.USD) =
+            PositionFigures.detail(listOf(Position.Perp(one, "kPEPE", true, BigDecimal.ONE, null, null, usd)), false, fiat)
+                .single().blocks.single().lines.single { it.label == "Liquidation price" }.value
+
+        assertEquals("$0.004123", liquidation(0.0041234))
+        assertEquals("$0.1836", liquidation(0.18364))
+        assertEquals("$0.50", liquidation(0.5))
+        assertEquals("$1.00", liquidation(0.99996))
+        assertEquals("$231.50", liquidation(231.5))
+        assertEquals("$3,410.00", liquidation(3410.0))
+        val yen = Fiat.of(FiatCurrency.JPY, FiatRate(FiatCurrency.JPY, 150.0))
+        assertEquals("¥45.68", liquidation(0.304521, yen))
+        assertEquals("¥1,500", liquidation(10.0, yen))
     }
 
     @Test

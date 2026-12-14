@@ -13,9 +13,14 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -329,6 +334,17 @@ class PositionDetailTest {
         assertEquals(listOf("Aave"), details)
     }
 
+    /** TalkBack says a labelled node in place of what it holds, so a label above texts would leave the figures of a row unsaid. */
+    @Test
+    fun aScreenReaderHearsTheNetworkAfterTheNameAndKeepsTheFigures() {
+        showCategory()
+        val label = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
+        val text = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+
+        compose.onAllNodes(label and hasAnyDescendant(text), useUnmergedTree = true).assertCountEquals(0)
+        compose.onNode(hasText("Aave") and hasContentDescription("Aave, Ethereum"), useUnmergedTree = true).fetchSemanticsNode()
+    }
+
     @Test
     fun aRowWithoutAPositionHasNoOptions() {
         showCategory()
@@ -440,6 +456,20 @@ class PositionDetailTest {
 
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Supplied 2,500 USDC", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(2, reads)
+    }
+
+    @Test
+    fun retryOnPositionDetailsReadsAgain() {
+        var reads = 0
+        showRoutes { accounts -> if (reads++ == 1) PositionRead.Failed else PositionRead.Read(listOf(supplied(accounts)), System.currentTimeMillis()) }
+        holdAave()
+        compose.onNodeWithText("Position Details").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().isEmpty() }
+        assertEquals(3, reads)
     }
 
     @Test

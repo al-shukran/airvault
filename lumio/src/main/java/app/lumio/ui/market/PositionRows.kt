@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.liveRegion
@@ -101,7 +100,7 @@ fun PositionAppRow(
     }
     val below: (@Composable RowScope.() -> Unit)? = when (state) {
         is PositionState.Has -> { {
-            Column(Modifier.weight(1f).then(network?.let { spoken -> Modifier.semantics { contentDescription = spoken } } ?: Modifier)) {
+            Column(Modifier.weight(1f)) {
                 PositionLines(state, hidden, earlier = reading || state.readAgainFailed)
                 if (state.readAgainFailed) {
                     val time = PortfolioFormat.asOf(state.atMs, nowMs, zone).replaceFirstChar { it.uppercase() }
@@ -128,6 +127,8 @@ fun PositionAppRow(
     val held = options?.takeIf { state is PositionState.Has && onOpen != null }
     ClearAirRow(
         title = name,
+        // Said by the name, as a label on the figures would be said in their place.
+        titleSpoken = network?.takeIf { state is PositionState.Has }?.let { "$name, $it" },
         modifier = if (held != null && onOpen != null) modifier.rowOptions(name, held, onOpen) else modifier,
         description = description,
         descriptionLine = below,
