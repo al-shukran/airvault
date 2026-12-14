@@ -65,12 +65,25 @@ abstract class PageProvider(
         if (shows(origin)) channel.post(reply)
     }
 
-    /** The account [origin] is connected to in the current wallet, or null. An account that left the wallet is not connected. */
-    suspend fun connectedAccount(origin: SiteOrigin): SiteAccount? {
+    /** What [origin] may see in wallet [walletId]: [account], and the chain the site was switched to, null while it never was. */
+    protected class Permission(val walletId: String, val account: SiteAccount, val chainId: Long?)
+
+    /** The permission of [origin] in the current wallet, or null. An account that left the wallet holds none. */
+    protected suspend fun permission(origin: SiteOrigin): Permission? {
         val open = wallet() ?: return null
         val connected = connections.get(open.id, origin) ?: return null
-        return open.accounts.firstOrNull { sameAddress(it.address, connected.address) }
+        val account = open.accounts.firstOrNull { sameAddress(it.address, connected.address) } ?: return null
+        return Permission(open.id, account, connected.chainId)
     }
+
+    /** The account [origin] is connected to in the current wallet, or null. */
+    suspend fun connectedAccount(origin: SiteOrigin): SiteAccount? = permission(origin)?.account
+
+    /** The chain that the site on [origin] was switched to, or null while it never was. */
+    suspend fun switchedChain(origin: SiteOrigin): Long? = permission(origin)?.chainId
+
+    /** Tells the open page what changed since it was last told: after a disconnect, a wallet switch or a network switch. */
+    abstract suspend fun refresh()
 
     /** Asks the owner to connect an account to [origin] and stores the permission. [chainId] is null for a chain that has no id. */
     protected suspend fun askToConnect(origin: SiteOrigin, chainId: Long?): SiteAccount {

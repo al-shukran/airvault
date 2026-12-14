@@ -129,6 +129,19 @@ class SolanaProviderTest {
     }
 
     @Test
+    fun aDisconnectIsToldToTheOpenPage() = runBlocking<Unit> {
+        send("connect")
+        sent.clear()
+        provider.refresh()
+        assertEquals(emptyList(), sent)
+
+        connections.disconnect("w1", origin)
+        provider.refresh()
+
+        assertEquals(listOf("disconnect"), sent.map { it["event"]!!.jsonPrimitive.content })
+    }
+
+    @Test
     fun aPermissionDoesNotCarryToAnotherOrigin() = runBlocking<Unit> {
         send("connect")
         url = "https://raydium.io/"

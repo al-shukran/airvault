@@ -20,13 +20,18 @@ data class SettingsFacts(
     val wallets: Int,
     val addresses: Int,
     val finish: FinishSetup,
+    /** The connected sites of each paired wallet, by wallet ID in the wallets' order, or null where the marketplace is not reachable. */
+    val connectedSites: Map<String, Int>? = null,
 )
 
 /** The summary of the Token Approvals row (frame t-settings, #2762): what the page lists, with no count, since the list is read when it opens. */
 internal const val APPROVALS_SUMMARY = "What apps can spend from your addresses"
 
-/** The rows of the top-level list, in order, each with the summary of [facts]. [gesture] and [version] complete the Security and About rows. */
-fun settingsRows(facts: SettingsFacts, gesture: EntryGesture, version: String): List<SettingsRowState> = listOf(
+/**
+ * The rows of the top-level list, in order, each with the summary of [facts]. [gesture] and [version] complete the Security and About rows.
+ * [connectedSites] is the count of the current wallet, and the Connected Sites row is listed only when it is given.
+ */
+fun settingsRows(facts: SettingsFacts, gesture: EntryGesture, version: String, connectedSites: Int? = null): List<SettingsRowState> = listOfNotNull(
     SettingsRowState(SettingsPage.DISPLAY, displaySummary(facts.display)),
     SettingsRowState(SettingsPage.TRANSACTIONS, transactionsSummary(facts.transactions)),
     SettingsRowState(SettingsPage.WALLETS, walletsSummary(facts.wallets)),
@@ -34,6 +39,7 @@ fun settingsRows(facts: SettingsFacts, gesture: EntryGesture, version: String): 
     SettingsRowState(SettingsPage.PROVIDERS, providersSummary(facts.providersOn, facts.providersTotal)),
     SettingsRowState(SettingsPage.ADDRESS_BOOK, addressBookSummary(facts.wallets, facts.addresses)),
     SettingsRowState(SettingsPage.APPROVALS, APPROVALS_SUMMARY),
+    connectedSites?.let { SettingsRowState(SettingsPage.CONNECTED_SITES, connectedSitesSummary(it)) },
     SettingsRowState(SettingsPage.SECURITY, securitySummary(gesture)),
     SettingsRowState(SettingsPage.ABOUT, aboutSummary(version)),
 )
