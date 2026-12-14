@@ -10,6 +10,9 @@ interface PositionReader {
     /** The family whose accounts [read] is given. */
     val family: ChainFamily
 
+    /** The networks this reader needs that are switched off now, named as a person reads them. */
+    fun switchedOff(): List<String> = emptyList()
+
     /**
      * The positions of [accounts] in [app]. [PositionRead.Read] means that every account was read on every network the reader covers: a read that
      * misses any of them is [PositionRead.Failed], so a partial answer never shows as a complete one. An empty list means that no position was found.
@@ -25,6 +28,9 @@ sealed interface PositionRead {
 
     data object Failed : PositionRead
 
-    /** These accounts cannot be read by this reader, or its network is switched off, so its app shows as not read. */
+    /** These accounts cannot be read by this reader, so its app shows as not read. */
     data object NotSupported : PositionRead
+
+    /** Nothing was asked, because [networks], named as a person reads them, are switched off. */
+    data class NetworkOff(val networks: List<String>) : PositionRead
 }

@@ -1,5 +1,8 @@
 package app.lumio.ui.market
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,9 +30,31 @@ import org.junit.rules.TemporaryFolder
 import org.robolectric.RuntimeEnvironment
 import app.lumio.market.MarketApps
 import app.lumio.market.MarketCategory
+import app.lumio.CategoryRoute
+import app.lumio.market.MarketChip
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.MarketApp
 import app.lumio.market.RecentSite
+import app.lumio.home.Masking
+import androidx.compose.ui.test.ComposeTimeoutException
+import app.lumio.data.config.DisplaySettings
+import app.lumio.data.config.DisplaySettingsStore
+import app.lumio.network.NetworkMode
+import app.lumio.network.NetworkModeStore
+import app.lumio.market.positions.positionAccounts
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.Assert.assertThrows
+import app.lumio.market.positions.Position
+import app.lumio.market.positions.PositionAccount
+import app.lumio.market.positions.PositionRead
+import app.lumio.market.positions.PositionReader
+import app.lumio.market.positions.PositionState
+import app.lumio.market.positions.Positions
+import app.lumio.market.positions.positionReaders
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairedWallets
+import app.lumio.portfolio.ChainFamily
+import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,13 +82,165 @@ class ExploreMarketScreenTest {
         app.vaultGate.lock()
     }
 
-    private fun show(apps: List<MarketApp> = MarketApps.ALL, recent: List<RecentSite> = emptyList(), onClear: () -> Unit = {}) {
+    private fun show(
+        apps: List<MarketApp> = MarketApps.ALL,
+        recent: List<RecentSite> = emptyList(),
+        onClear: () -> Unit = {},
+        positions: Positions = Positions(),
+        hidden: Boolean = false,
+    ) {
         compose.setContent {
             ClearAirTheme {
-                ExploreMarketScreen(apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {})
+                ExploreMarketScreen(
+                    apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {}, onCategory = { _, _ -> }, onMore = {},
+                    readerApps = READ, positions = positions, hidden = hidden,
+                )
             }
         }
     }
+
+    @Test
+    fun aTaskRowShowsTheFiguresOfItsAppsAndTheNoteCountsTheAppsNotRead() {
+        show(positions = Positions(mapOf("Aave" to aave(), "Lido" to PositionState.None)))
+
+        compose.onNodeWithText("In Aave", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("Lido, ether.fi, Rocket Pool and 4 more").fetchSemanticsNode()
+        compose.onNodeWithText("Lumio cannot read positions on 22 listed apps. Each is marked in its category list.").fetchSemanticsNode()
+    }
+
+    @Test
+    fun hiddenBalancesMaskTheFigures() {
+        show(positions = Positions(mapOf("Aave" to aave())), hidden = true)
+
+        compose.onNodeWithText(Masking.MASK, useUnmergedTree = true).fetchSemanticsNode()
+        compose.onAllNodesWithText("$2,500.00", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aFailedReadSaysSoAndNeverThatNothingWasFound() {
+        show(positions = Positions(mapOf("Aave" to PositionState.Failed, "Lido" to PositionState.None)))
+
+        compose.onNodeWithText("◆ Positions could not be read", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("Some positions could not be read.", substring = true).fetchSemanticsNode()
+        compose.onAllNodesWithText("No position found", substring = true).assertCountEquals(0)
+    }
+
+    /** The route: the current wallet's accounts are read by the app's readers, and the result reaches its row. */
+    @Test
+    fun theRouteReadsEveryAccountOfTheCurrentWallet() {
+        val asked = fakeAave()
+        openVault(wallet = true)
+        goOnline()
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("In Aave", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("Lumio cannot read positions on 36 listed apps.", substring = true).fetchSemanticsNode()
+        assertEquals(PairFixtures.evmAccounts(2).map { it.address }, asked)
+        // The figures are on the vault's board, which keeps them for a later read that fails.
+        val wallet = PairedWallets.list(checkNotNull(app.vaultGate.openSession())).single()
+        val kept = checkNotNull(app.lumioVault()).positionBoard(positionAccounts(wallet), emptyList())
+        assertTrue(kept.positions.value.of("Aave") is PositionState.Has)
+    }
+
+    @Test
+    fun theRouteMasksTheFiguresWhileBalancesAreHidden() {
+        val asked = fakeAave()
+        openVault(wallet = true, display = DisplaySettings(showAssets = false))
+        goOnline()
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("In Aave", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText(Masking.MASK, useUnmergedTree = true).fetchSemanticsNode()
+        compose.onAllNodesWithText("$2,500.00", useUnmergedTree = true).assertCountEquals(0)
+        assertTrue(asked.isNotEmpty())
+    }
+
+    @Test
+    fun theRouteAsksNothingOfflineAndSaysThatPositionsWereNotRead() {
+        val asked = fakeAave()
+        openVault(wallet = true)
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Some positions could not be read.", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test
+    fun theTestnetSideAsksNothingAndShowsNoPositionNote() {
+        val asked = fakeAave()
+        openVault(wallet = true, side = NetworkMode.TESTNET)
+        goOnline()
+        showRoute(market = true)
+
+        assertThrows(ComposeTimeoutException::class.java) { compose.waitUntil(timeoutMillis = 3_000) { asked.isNotEmpty() } }
+
+        compose.onAllNodesWithText("positions", substring = true).assertCountEquals(0)
+    }
+
+    /** The note on Explore says that each app not read is marked in its category list. */
+    @Test
+    fun theCategoryRouteMarksTheAppsThatTheNoteCounts() {
+        fakeAave()
+        openVault()
+        compose.setContent {
+            ClearAirTheme {
+                CategoryRoute(navController = rememberNavController(), category = MarketCategory.LEND_AND_BORROW, chip = MarketChip.ALL, onLock = {})
+            }
+        }
+
+        compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
+        compose.onNodeWithText("app.aave.com").fetchSemanticsNode()
+    }
+
+    /** A reader that exists but is not built here would leave its app "Positions not read". */
+    @Test
+    fun everyReaderIsBuiltForASessionAndNoneWithTheMarketplaceOff() {
+        openVault()
+        val session = checkNotNull(app.vaultGate.openSession())
+
+        assertEquals(READ, positionReaders(app, session, marketplaceOn = true).map { it.app }.toSet())
+        assertTrue(positionReaders(app, session, marketplaceOn = false).isEmpty())
+    }
+
+    /** Makes a reader of 2,500 USDC supplied to Aave the only one, and returns the addresses it was asked for. */
+    private fun fakeAave(): List<String> {
+        val asked = CopyOnWriteArrayList<String>()
+        app.positionReadersOf = {
+            listOf(
+                object : PositionReader {
+                    override val app = "Aave"
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        asked += accounts.map { it.address }
+                        return PositionRead.Read(listOf(Position.Supplied(accounts.first(), "USDC", BigDecimal("2500"), 2500.0)), 1L)
+                    }
+                },
+            )
+        }
+        return asked
+    }
+
+    /** Robolectric starts with no network, and offline nothing is read. */
+    private fun goOnline() {
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        shadowOf(manager).setDefaultNetworkActive(true)
+        val internet = NetworkCapabilities()
+        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType).invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(checkNotNull(manager.activeNetwork), internet)
+    }
+
+    private fun aave() = PositionState.Has(
+        listOf(Position.Supplied(PositionAccount("Main", "0x1"), "USDC", BigDecimal("2500"), 2500.0)),
+        atMs = 1L,
+    )
 
     @Test
     fun aTaskNamesItsFirstThreeAppsAndCountsTheRest() {
@@ -189,15 +366,25 @@ class ExploreMarketScreenTest {
         }
     }
 
-    /** Opens a vault with no wallet paired. */
-    private fun openVault() = runBlocking {
+    /** Opens a vault, with a wallet of two Ethereum accounts paired when [wallet]. */
+    private fun openVault(wallet: Boolean = false, side: NetworkMode? = null, display: DisplaySettings? = null) = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         val opened = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
+        if (wallet) {
+            val accounts = listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.ethereumAccount(1, "Spare"))
+            PairedWallets.save(opened.session, PairFixtures.payloadOf(accounts), nowMs = 100L)
+        }
+        side?.let { NetworkModeStore.write(opened.session, it) }
+        display?.let { DisplaySettingsStore.write(opened.session, it) }
         assertTrue(app.vaultGate.adopt(opened.session, app.vaultGate.unlockEpoch()))
     }
 
     private companion object {
+        /** The apps Lumio has a reader for. */
+        val READ = setOf(
+            "Hyperliquid", "Lighter", "GMX", "Aave", "Spark", "Compound", "Sky", "Kamino", "Lido", "ether.fi", "Rocket Pool", "Ethena", "Ondo", "Jito", "Marinade",
+        )
         const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
     }
 }

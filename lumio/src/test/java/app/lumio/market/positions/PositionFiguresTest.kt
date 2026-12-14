@@ -1,8 +1,19 @@
 package app.lumio.market.positions
 
 import app.lumio.data.config.Fiat
+import app.lumio.evm.ContractReads
+import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
+import app.lumio.market.positions.lending.AaveReader
+import app.lumio.market.positions.lending.CompoundReader
+import app.lumio.market.positions.lending.KaminoReader
+import app.lumio.market.positions.lending.SkyReader
+import app.lumio.market.positions.lending.SparkReader
+import app.lumio.market.positions.perps.perpsReaders
+import app.lumio.market.positions.tokens.TokenPositions
 import java.math.BigDecimal
 import java.time.ZoneId
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -135,14 +146,14 @@ class PositionFiguresTest {
             supplied(200.0, amount = "2", account = two),
             borrowed(4000.0),
             Position.HealthFactor(one, "V3 Core", BigDecimal("2.679")),
-            Position.LoanToValue(one, BigDecimal("26.2")),
+            Position.LoanToValue(one, "Main Market", BigDecimal("26.2")),
         )
         assertEquals(
             listOf(
                 PositionLine("Supplied 3 WETH", "$300.00"),
                 PositionLine("Borrowed 4,000 USDC", "$4,000.00"),
-                PositionLine("Health factor · V3 Core · ${one.name}", "2.67"),
-                PositionLine("Loan to value", "27%"),
+                PositionLine("Health factor", "2.67"),
+                PositionLine("Loan to value · Main Market · ${one.name}", "27%"),
             ),
             PositionFigures.lines(positions, hidden = false, Fiat.USD),
         )
@@ -150,11 +161,45 @@ class PositionFiguresTest {
             listOf(
                 PositionLine("Supplied", "••••••"),
                 PositionLine("Borrowed", "••••••"),
-                PositionLine("Health factor · V3 Core · ${one.name}", "2.67"),
-                PositionLine("Loan to value", "27%"),
+                PositionLine("Health factor", "2.67"),
+                PositionLine("Loan to value · Main Market · ${one.name}", "27%"),
             ),
             PositionFigures.lines(positions, hidden = true, Fiat.USD),
         )
+    }
+
+    @Test
+    fun aHealthFactorNamesItsMarketAndAccountOnlyWhenTheRowHasMoreThanOne() {
+        fun health(account: PositionAccount, market: String) = Position.HealthFactor(account, market, BigDecimal("2"))
+        fun labels(vararg positions: Position) = PositionFigures.lines(positions.toList(), hidden = false, Fiat.USD).map { it.label }
+        assertEquals(listOf("Health factor"), labels(health(two, "V3 Core")))
+        assertEquals(listOf("Health factor · V3 Core", "Health factor · V2"), labels(health(one, "V3 Core"), health(one, "V2")))
+        assertEquals(listOf("Health factor · Demo 0", "Health factor · Demo 1"), labels(health(one, "V3 Core"), health(two, "V3 Core")))
+        assertEquals(listOf("Health factor · V3 Core · Demo 0", "Health factor · V2 · Demo 1"), labels(health(one, "V3 Core"), health(two, "V2")))
+    }
+
+    @Test
+    fun aHealthFactorOverOneHundredIsNotPrintedInFull() {
+        fun value(health: String) = PositionFigures.lines(listOf(Position.HealthFactor(one, "V3 Core", BigDecimal(health))), false, Fiat.USD).single().value
+        assertEquals("100.00", value("100"))
+        assertEquals("> 100", value("100.000000000000000001"))
+        assertEquals("> 100", value("12345678901234567890.5"))
+    }
+
+    @Test
+    fun theNoteSaysThatPositionsAreBeingReadAgain() {
+        val states = mapOf("a" to has(supplied(1.0), failed = true), "b" to PositionState.Failed)
+        assertEquals("Reading positions…", PositionFigures.note(Positions(states, reading = true), 0))
+    }
+
+    @Test
+    fun theNoteSaysThatASwitchedOffNetworkIsNotReadBeforeTheRest() {
+        val off = PositionState.NetworkOff(listOf("Ethereum"))
+        val unread = "Lumio cannot read positions on 2 listed apps. Each is marked in its category list."
+        val sentence = "Positions on a switched-off network are not read."
+        assertEquals("$sentence $unread", PositionFigures.note(Positions(mapOf("a" to off)), 2))
+        assertEquals("$sentence Some positions could not be read.", PositionFigures.note(Positions(mapOf("a" to off, "b" to PositionState.Failed)), 0))
+        assertEquals(listOf("b", "a", "c"), PositionFigures.sorted(listOf("a", "b", "c"), Positions(mapOf("a" to off, "b" to has(supplied(1.0))))) { it })
     }
 
     @Test
@@ -174,7 +219,43 @@ class PositionFiguresTest {
         assertEquals("Reading positions… $unread", note(PositionState.Loading, PositionState.Failed))
         assertEquals("Some positions could not be read. $unread", note(PositionState.Failed, has(failed = true)))
         assertEquals("Some positions could not be read again. They show earlier figures. $unread", note(has(failed = true)))
-        assertEquals("No position found in the apps Lumio reads. $unread", note(PositionState.None, PositionState.NotRead))
+        // No reader covers the whole of its app, so the note claims no more than what was read.
+        assertEquals("No position found in what Lumio reads. $unread", note(PositionState.None, PositionState.NotRead))
         assertEquals(unread, note(has(), PositionState.None))
+    }
+
+    @Test
+    fun everyAppWithAReaderNamesWhatWasRead() {
+        val texts = mapOf(
+            "Aave" to "No position found in the Ethereum lending markets Lumio reads",
+            "Compound" to "No position found in the Ethereum lending markets Lumio reads",
+            "Spark" to "No position found in SparkLend or the savings vaults Lumio reads on Ethereum",
+            "Sky" to "No sUSDS or sDAI found on Ethereum",
+            "Kamino" to "No position found in lending markets. Earn vaults and liquidity strategies are not read",
+            "Lido" to "No stETH or wstETH found on Ethereum",
+            "ether.fi" to "No eETH or weETH found on Ethereum",
+            "Rocket Pool" to "No rETH found on Ethereum",
+            "Ethena" to "No sUSDe found on Ethereum",
+            "Ondo" to "No USDY or OUSG found on Ethereum",
+            "Jito" to "No JitoSOL found on Solana",
+            "Marinade" to "No mSOL found on Solana",
+            "Hyperliquid" to "No open perpetual trade found outside vaults",
+            "Lighter" to "No open perpetual trade found outside public pools",
+            "GMX" to "No open trade found in GMX V2 on Arbitrum, Avalanche or MegaETH",
+        )
+        val reads = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String = error("Asked.")
+        }
+        val settings = { EvmSettings(enabled = setOf(1L)) }
+        val readers = listOf(
+            AaveReader(reads, settings) { emptyMap() },
+            CompoundReader(reads, settings) { emptyMap() },
+            SparkReader(reads, settings) { emptyMap() },
+            SkyReader(reads, settings) { emptyMap() },
+            KaminoReader({ emptyList() }, { emptyList() }, { emptyMap() }),
+        ) + TokenPositions.readers(reads, settings, { emptyList() }, { emptyMap() }) + perpsReaders(true, OkHttpClient(), reads, settings)
+        assertEquals(texts.keys, readers.map { it.app }.toSet())
+        assertEquals(texts, texts.mapValues { (app, _) -> PositionFigures.nothingFound(app) })
+        assertEquals("No position found in what Lumio reads", PositionFigures.nothingFound("An app added later"))
     }
 }

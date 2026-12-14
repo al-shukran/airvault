@@ -104,7 +104,7 @@ class EvmLendingReadTest {
         }
         var settings = EvmSettings(enabled = emptySet())
         val reader = app.reader(reads, { settings }) { emptyMap() }
-        assertEquals(PositionRead.NotSupported, runBlocking { reader.read(app.accounts) }, app.name)
+        assertEquals(PositionRead.NetworkOff(listOf("Ethereum")), runBlocking { reader.read(app.accounts) }, app.name)
         assertEquals(0, requests, app.name)
         // The switch is asked on each read.
         settings = ON

@@ -60,6 +60,7 @@ object Ops {
     val SOL_BLOCKHASH = OpKey("sol.blockhash")
     val SOL_BLOCK_HEIGHT = OpKey("sol.blockHeight")
     val SOL_ACCOUNT_INFO = OpKey("sol.accountInfo")
+    val SOL_PROGRAM_ACCOUNTS = OpKey("sol.programAccounts")
     val SOL_RENT_EXEMPT = OpKey("sol.rentExempt")
     val SOL_TX = OpKey("sol.tx")
     val SOL_TX_HISTORY = OpKey("sol.txHistory")
