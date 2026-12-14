@@ -130,6 +130,14 @@ class ExploreMarketScreenTest {
     }
 
     @Test
+    fun aListedSiteInRecentIsItsAppWithOrWithoutWww() {
+        show(recent = listOf(RecentSite("www.app.uniswap.org", 1L)))
+
+        compose.onNodeWithText("app.uniswap.org").fetchSemanticsNode()
+        compose.onAllNodesWithText("Not in Lumio's list").assertCountEquals(0)
+    }
+
+    @Test
     fun recentIsNotShownWhenItIsEmpty() {
         show(recent = emptyList())
 

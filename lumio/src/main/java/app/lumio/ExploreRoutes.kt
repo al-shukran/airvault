@@ -139,6 +139,8 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
             onCategory = { category, chip -> navController.navigate(LumioRoute.category(category, chip)) },
             onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
+            // The in-app browser is not built yet, so opening an address does nothing.
+            onOpen = {},
         )
     }
 }
