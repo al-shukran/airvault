@@ -238,7 +238,7 @@ private fun Initials(name: String) {
 
 /** The whole address in groups of four, the first and last group heavy. A screen reader spells it by group. */
 @Composable
-private fun GroupedAddress(address: String, modifier: Modifier) {
+internal fun GroupedAddress(address: String, modifier: Modifier) {
     val palette = LocalClearAirPalette.current
     val groups = AddressGroups.group(canonicalAddress(address)).split(' ')
     val text = buildAnnotatedString {
