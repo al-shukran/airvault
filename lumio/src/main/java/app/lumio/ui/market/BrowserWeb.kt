@@ -36,10 +36,11 @@ internal fun WebView.back(visit: BrowserVisit): Boolean {
 /**
  * The settings and rules of the in-app browser's web view: https only, no file or content access, no mixed content, no JavaScript bridge but the one
  * [provide] adds, and a pop-up opens in the same view under the same rules. The view has no chrome client, so it grants no permission, opens no
- * file and shows no dialog. [onShown] runs when the view shows a page.
+ * file and shows no dialog. [onShown] runs when the view shows a page, and [onLeft] when it starts to load another document, which drops what the
+ * old one asked.
  */
 @SuppressLint("SetJavaScriptEnabled")
-internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit, onShown: () -> Unit = {}) {
+internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit, onShown: () -> Unit = {}, onLeft: () -> Unit = {}) {
     settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -64,7 +65,10 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit, onShown: ()
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            if (visit.started(url)) view.stopLoading() else loading = url
+            if (visit.started(url)) view.stopLoading() else {
+                loading = url
+                onLeft()
+            }
         }
 
         // A network failure of the page itself. A frame or a file inside the page is the site's own matter, and so is an HTTP error page.

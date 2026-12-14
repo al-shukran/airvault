@@ -96,6 +96,7 @@ class SiteSessionTest {
                 pageUrl = { url },
                 reads = SiteReads { _, _, _ -> JsonPrimitive("0x0") },
                 scope = scope,
+                blockhashValid = { true },
                 networkName = { mapOf(1L to "Ethereum", 8453L to "Base")[it] },
             )
         }

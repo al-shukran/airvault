@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -58,6 +60,7 @@ import app.lumio.market.BrowserVisit
 import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.kit.ClearAirGlyph
+import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.breakableHost
@@ -76,7 +79,8 @@ private const val OFFLINE = "M3 3l18 18M8.5 8.7C6.7 9.3 5.1 10.3 4 11.5M2 8.6a15
 
 /**
  * The frame of the in-app browser: the bar with the site's host, the strip of a site that is not in Lumio's list, the site's own page in [web], and
- * the Leave sheet. There is no tab bar. [account] is null while the site is not connected.
+ * the Leave sheet. There is no tab bar. [account] is null while the site is not connected. [signed] says that the site was given a signature, until
+ * [onDismissSigned].
  */
 @Composable
 internal fun BrowserScreen(
@@ -88,6 +92,8 @@ internal fun BrowserScreen(
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
     account: String? = null,
+    signed: Boolean = false,
+    onDismissSigned: () -> Unit = {},
     sheet: @Composable () -> Unit = {},
     web: @Composable (Modifier) -> Unit,
 ) {
@@ -96,6 +102,7 @@ internal fun BrowserScreen(
         Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
             BrowserBar(visit.host, visit.unlisted, network, networkIcon, account, onClose, onLock)
             if (visit.unlisted) UnlistedStrip()
+            if (signed) SignedStrip(visit.host, onDismissSigned)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 web(Modifier.fillMaxSize())
                 if (visit.failed != null) DidNotLoad(visit.host, onTryAgain = { visit.retry()?.let(onOpenLink) }, onClose = onClose)
@@ -162,6 +169,23 @@ private fun UnlistedStrip() {
             Text(text = "Not in Lumio's List", style = ClearAirType.rowTitle, color = palette.ink)
             Text(text = "Lumio does not know this site.", style = ClearAirType.caption, color = palette.ink2)
         }
+    }
+}
+
+/** The line under the bar after the site was given a signature. It states no result, which only the site knows. */
+@Composable
+private fun SignedStrip(host: String, onDismiss: () -> Unit) {
+    val palette = LocalClearAirPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth().background(palette.raised).padding(start = 20.dp, top = 4.dp, end = 7.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, modifier = Modifier.padding(top = 7.dp), size = 18.dp)
+        Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            Text(text = "Signature Given to $host", style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = "Check the result on the site.", style = ClearAirType.caption, color = palette.ink2)
+        }
+        ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Dismiss", onClick = onDismiss)
     }
 }
 

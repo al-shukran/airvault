@@ -21,6 +21,7 @@ import app.lumio.data.provider.SolanaAddressHistory
 import app.lumio.data.provider.SolanaBalances
 import app.lumio.data.provider.SolanaBlockHeight
 import app.lumio.data.provider.SolanaBlockhash
+import app.lumio.data.provider.SolanaBlockhashValid
 import app.lumio.data.provider.SolanaSignatureStatus
 import app.lumio.data.provider.SolanaStatus
 import app.lumio.data.provider.SolanaTx
@@ -136,6 +137,17 @@ class SolanaProviderTest {
         val body = server.takeRequest().body?.utf8().orEmpty()
         assertTrue(body.contains("\"method\":\"getLatestBlockhash\""))
         assertTrue(body.contains("[{\"commitment\":\"confirmed\"}]"))
+    }
+
+    /** A blockhash can be younger than a confirmed block, so its validity is read at "processed". */
+    @Test
+    fun aBlockhashIsCheckedAtProcessed() {
+        server.enqueue(answer("""{"context":{"slot":1},"value":false}"""))
+
+        assertEquals(false, call(SolanaBlockhashValid(devnet, blockhash)))
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertTrue(body.contains("\"method\":\"isBlockhashValid\""))
+        assertTrue(body.contains("[\"$blockhash\",{\"commitment\":\"processed\"}]"))
     }
 
     @Test

@@ -6,7 +6,7 @@ import kotlin.test.assertTrue
 import org.junit.Test
 
 /**
- * Every route with a signature scan (send, cancel and revoke on each chain) says when the camera read a code that is not part of the reply being read,
+ * Every route with a signature scan (send, cancel and revoke on each chain, and a site's request) says when the camera read a code that is not part of the reply being read,
  * with Start Scan Again (#3695). The route tests drive this on the EVM send, EVM cancel, revoke, Solana cancel and Algorand cancel routes
  * (`NotPartScan`). This check covers the rest, whose tests do not reach the scan: each route sets the line from the scan's step, hands Start Scan Again
  * to its scan page, and Start Scan Again starts a new scan with the line cleared.
@@ -30,7 +30,7 @@ class SignatureScanRoutesNotPartTest {
         const val SHOWS_BUTTON = "onStartAgain = if (scanNotPart) ({ scanAgain() }) else null,"
         val ROUTES = setOf(
             "SendRoutes.kt", "CancelRoutes.kt", "RevokeRoute.kt", "BtcSendRoutes.kt", "BtcCancelRoutes.kt",
-            "SolanaSendRoute.kt", "SolanaCancelRoute.kt", "AlgorandSendRoute.kt", "AlgorandCancelRoute.kt",
+            "SolanaSendRoute.kt", "SolanaCancelRoute.kt", "AlgorandSendRoute.kt", "AlgorandCancelRoute.kt", "SiteSignPages.kt",
         )
     }
 }

@@ -21,6 +21,9 @@ import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
+import app.lumio.data.provider.SolanaBlockhashValid
+import app.lumio.data.provider.solana.SOLANA_MAINNET
+import app.lumio.data.sched.Priority
 import app.lumio.market.hostOf
 import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.siteWallet
@@ -32,11 +35,13 @@ import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
 import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteSession
+import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import app.lumio.ui.market.provide
 import app.lumio.ui.market.siteNetwork
 import app.lumio.ui.market.siteReads
+import fr.acinq.bitcoin.Base58
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -73,6 +78,9 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
             pageUrl = { web?.url },
             reads = siteReads(app, vault),
             scope = scope,
+            blockhashValid = { blockhash ->
+                app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
+            },
             networkName = networkName,
         )
     }
@@ -92,10 +100,13 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
         account = account,
+        signed = site?.signing?.signedFor == visit.host,
+        onDismissSigned = { site?.signing?.closeSigned() },
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
                 SiteNetworkSheet(site, visit, iconOf)
+                SiteSignOverlay(site.signing, visit, onLock)
             }
         },
     ) { modifier ->
@@ -103,7 +114,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
-                        browse(visit, onGone = onClose, onShown = { site?.pageShown() })
+                        browse(visit, onGone = onClose, onShown = { site?.pageShown() }, onLeft = { site?.signing?.cancel() })
                         site?.let { provide(it) }
                         web = this
                         loadUrl(visit.startUrl)

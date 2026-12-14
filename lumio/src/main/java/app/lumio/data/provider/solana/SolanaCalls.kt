@@ -16,6 +16,7 @@ import app.lumio.data.provider.SolanaAddressHistory
 import app.lumio.data.provider.SolanaBalances
 import app.lumio.data.provider.SolanaBlockHeight
 import app.lumio.data.provider.SolanaBlockhash
+import app.lumio.data.provider.SolanaBlockhashValid
 import app.lumio.data.provider.SolanaProgramAccount
 import app.lumio.data.provider.SolanaProgramAccounts
 import app.lumio.data.provider.SolanaSignatureStatus
@@ -39,6 +40,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /** The most times a call is sent again after a 429. One call makes at most this many requests after its first. */
 internal const val MAX_RETRIES = 3
@@ -91,6 +93,7 @@ internal class SolanaCalls(
             is NativeBalance -> lamports(address(req.address))
             is SolanaBalances -> balances(req.addresses)
             is RecentBlockhash -> blockhash()
+            is SolanaBlockhashValid -> blockhashValid(req.blockhash)
             is SolanaBlockHeight -> blockHeight()
             is Broadcast -> broadcast(req.raw)
             is SolanaAddressHistory -> history(req)
@@ -128,6 +131,16 @@ internal class SolanaCalls(
             blockhash = value["blockhash"].matching(PUBLIC_KEY),
             lastValidBlockHeight = value["lastValidBlockHeight"].whole(0, Long.MAX_VALUE),
         )
+    }
+
+    /**
+     * `isBlockhashValid` at "processed", the newest block of the node: a site's blockhash can be younger than a confirmed one, and an answer at an older
+     * block would call it run out.
+     */
+    private suspend fun blockhashValid(blockhash: String): Boolean {
+        val params = JsonArray(listOf(JsonPrimitive(blockhash), options("commitment" to JsonPrimitive("processed"))))
+        val value = call("isBlockhashValid", params).asObject()["value"] as? JsonPrimitive
+        return value?.takeUnless { it.isString }?.booleanOrNull ?: throw ProviderError.Unreadable(NOT_A_SOLANA_VALUE)
     }
 
     /** `getBlockHeight` at [CONFIRMED]: the height that a blockhash's last valid height is compared with. */

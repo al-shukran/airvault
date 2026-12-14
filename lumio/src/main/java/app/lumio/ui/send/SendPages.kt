@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -711,6 +712,7 @@ private const val GRID_COLUMNS = 5
  * The Show to Lensly page, step 4 of 5: the request as an animated code on a white card, so it reads in either theme, with the words that say the
  * code moves and the brightness rises. [parts] are the frames of the request. Next moves on to the scan of Lensly's reply, and [leaveLabel] ends it.
  * A cancel (#2805) passes its own [heading], its [steps] with the [step] it is on, the line [shows] naming what Lensly shows, and "Go Back" as [leaveLabel].
+ * A request that runs out of time passes [timeLimit], the warning that says so; at a large font it comes first, so the code never pushes it out of sight.
  */
 @Composable
 fun SendShowPage(
@@ -726,6 +728,8 @@ fun SendShowPage(
     steps: Int = SEND_STEPS,
     shows: String? = null,
     leaveLabel: String = "Cancel Send",
+    timeLimit: String? = null,
+    wrapAction: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -735,11 +739,13 @@ fun SendShowPage(
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
-            ClearAirPrimaryButton(text = "Next: Scan Lensly's Reply", onClick = onNext)
+            ClearAirPrimaryButton(text = "Next: Scan Lensly's Reply", onClick = onNext, wraps = wrapAction)
             ClearAirTextAction(text = leaveLabel, onClick = onCancel, labelLift = 6.dp)
         },
     ) {
         SendStepper(current = step, steps = steps)
+        val large = LocalDensity.current.fontScale >= LARGE_FONT
+        if (large) timeLimit?.let { TimeLimitWarning(it) }
         CrossingLine()
         SendHeading(text = heading, top = 14.dp, bottom = 15.dp)
         Box(
@@ -768,6 +774,7 @@ fun SendShowPage(
             ClearAirIcon(glyph = ClearAirGlyph.SUN, color = palette.ink2, size = 15.dp)
             Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink2)
         }
+        if (!large) timeLimit?.let { TimeLimitWarning(it) }
         shows?.let {
             Text(
                 text = it,
@@ -779,6 +786,21 @@ fun SendShowPage(
         }
     }
 }
+
+/** The warning under the code that the reply must come back in time. */
+@Composable
+private fun TimeLimitWarning(text: String) {
+    val color = LocalClearAirPalette.current.sparkText
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Text(text = "!", style = ClearAirType.label, color = color)
+        Text(text = text, style = ClearAirType.label, color = color, modifier = Modifier.weight(1f, fill = false))
+    }
+}
+
+private const val LARGE_FONT = 1.5f
 
 /** The crossing: Lumio on one side, Lensly on the other, and the spark between them, as the handoff is light that crosses the gap. */
 @Composable
