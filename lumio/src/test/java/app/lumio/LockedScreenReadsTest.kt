@@ -1,0 +1,181 @@
+package app.lumio
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import app.airvault.core.model.AccountId
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.BtcWatchOnly
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
+import app.lumio.data.tx.LumioTx
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxDirection
+import app.lumio.data.tx.TxStatus
+import app.lumio.network.NetworkMode
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairedWallets
+import app.lumio.ui.kit.LumioTab
+import app.lumio.wallets.AccountReads
+import app.lumio.wallets.WalletAccount
+import app.lumio.wallets.WalletsLoader
+import java.io.File
+import java.math.BigInteger
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** A screen read that the app's lock overtakes reaches a closed session. It ends quietly: nothing fails. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LumioApp::class, qualifiers = "w360dp-h1400dp-xhdpi")
+class LockedScreenReadsTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @After
+    fun lock() {
+        app.vaultGate.lock()
+    }
+
+    @Test
+    fun providerPage() {
+        openVault()
+        showOverClosedSession { ProviderRoute(it, app.vaultGate, "coingecko", onLock = {}) }
+    }
+
+    @Test
+    fun dataProvidersPage() {
+        openVault()
+        showOverClosedSession { DataProvidersRoute(it, app.vaultGate, onLock = {}) }
+    }
+
+    @Test
+    fun ethereumAccountActivity() = accountActivity(Networks.EIP155)
+
+    @Test
+    fun bitcoinAccountActivity() = accountActivity(Networks.BIP122)
+
+    @Test
+    fun tabRoot() {
+        openVault()
+        showOverClosedSession { TabRoute(LumioTab.HOME, it, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) {} }
+    }
+
+    @Test
+    fun activityPage() {
+        openVault()
+        showOverClosedSession { ActivityRoute(it, app.vaultGate, NetworkSelection(), listVersion = 0, coin = null, onLock = {}) }
+    }
+
+    @Test
+    fun transactionPage() {
+        val wallet = openVault()
+        // A stored row, so the read gets as far as the wallets it names the row's parties from.
+        runBlocking { checkNotNull(app.lumioVault()).txs.put(listOf(row(wallet.ethereum))) }
+        showOverClosedSession { TransactionDetailRoute(it, app.vaultGate, wallet.id, wallet.ethereum, TX_ID, onLock = {}) }
+    }
+
+    @Test
+    fun btcSendPage() {
+        val wallet = openVault()
+        showOverClosedSession {
+            BtcSendRoute(it, app.vaultGate, wallet.id, AccountId.of(Networks.BTC_MAINNET, wallet.bitcoin), NetworkMode.MAINNET, onLock = {})
+        }
+    }
+
+    @Test
+    fun portfolioTab() {
+        openVault()
+        showOverClosedSession { PortfolioTab(it, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) }
+    }
+
+    private fun row(account: String) = LumioTx(
+        id = TX_ID, network = NetworkId(Networks.evm(1), testnet = false), account = account, hash = TX_ID, timestampMs = 0L,
+        asset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18), amount = BigInteger.ONE, direction = TxDirection.OUT,
+        fee = null, counterparty = null, status = TxStatus.CONFIRMED, confirmations = 1L, inputData = null, memo = null,
+    )
+
+    private fun accountActivity(namespace: String) {
+        val wallet = openVault()
+        val session = checkNotNull(app.vaultGate.openSession())
+        val account = runBlocking { WalletsLoader.read(app, session, NetworkMode.MAINNET) }.accountsOf(wallet.id)
+            .first { it.namespace == namespace }
+        val reads = AccountReads(namespace)
+        showOverClosedSession { rememberAccountActivity(app, session, NetworkMode.MAINNET, account, reads) }
+    }
+
+    /**
+     * Composes [screen] over a session that has closed under it, as the reads of a screen find it when the app locks while they are in flight. Every read
+     * then reaches a closed session, whatever thread gets there first.
+     */
+    private fun showOverClosedSession(screen: @Composable (NavHostController) -> Unit) {
+        // A lock cancels the vault's own work and then closes the session. The reads of the screen are not part of that work.
+        checkNotNull(app.lumioVault()).scans.cancel()
+        checkNotNull(app.vaultGate.openSession()).close()
+        compose.setContent {
+            ClearAirTheme {
+                val nav = rememberNavController()
+                NavHost(navController = nav, startDestination = START) {
+                    composable(START) { screen(nav) }
+                    composable(GateRoutes.GATE) {}
+                }
+            }
+        }
+
+        try {
+            compose.waitUntil(timeoutMillis = 2_000) { false }
+        } catch (expected: ComposeTimeoutException) {
+            // The reads had their time and nothing failed.
+        }
+    }
+
+    private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
+
+    private class Paired(val id: String, val ethereum: String, val bitcoin: String)
+
+    /** Opens a vault with a wallet that has one Ethereum account and one Bitcoin account. */
+    private fun openVault(): Paired = runBlocking {
+        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val opened = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
+        val bitcoin = BtcWatchOnly.accounts(PairFixtures.seed, BtcNetwork.MAINNET).first()
+        val accounts = listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.bitcoinAccount(bitcoin, "Bitcoin"))
+        PairedWallets.save(opened.session, PairFixtures.payloadOf(accounts), nowMs = 100L)
+        val wallet = PairedWallets.list(opened.session).single()
+        assertTrue(app.vaultGate.adopt(opened.session, app.vaultGate.unlockEpoch()))
+        Paired(wallet.id, wallet.evmAddresses.first(), bitcoin.receiveAddress(0))
+    }
+
+    private companion object {
+        const val START = "start"
+        val TX_ID = "0x" + "a".repeat(64)
+        const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+    }
+}
