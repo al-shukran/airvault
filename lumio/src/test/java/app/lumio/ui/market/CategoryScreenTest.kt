@@ -181,6 +181,7 @@ class CategoryScreenTest {
                             onArticle = {},
                             onCategory = { category, chip -> controller.navigate(LumioRoute.category(category, chip)) },
                             onMore = { chip -> controller.navigate(LumioRoute.more(chip)) },
+                            readerApps = emptySet(),
                         )
                     }
                     marketRoutes(navController = controller, selection = NetworkSelection(), onLock = {})

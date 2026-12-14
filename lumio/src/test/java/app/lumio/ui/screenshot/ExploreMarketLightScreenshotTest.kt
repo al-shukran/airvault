@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.lumio.market.MarketApps
 import app.lumio.market.RecentSite
+import app.lumio.market.positions.Positions
 import app.lumio.network.NetworkMode
 import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.market.ExploreMarketScreen
@@ -79,9 +80,49 @@ class ExploreMarketLightScreenshotTest {
         Page(recent = emptyList())
     }
 
+    @Test
+    fun explorePositionsLight() = compose.lumioSnapshot("explore_market_light_positions", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.HELD) }
+
+    @Test
+    fun explorePositionsAtFontTwoLight() = compose.lumioSnapshot("explore_market_light_positions_font_2", frame = FRAME_TWO, fontScale = 2f) {
+        Page(recent = RECENT, positions = ExplorePositions.HELD)
+    }
+
+    @Test
+    fun explorePositionsLoadingLight() = compose.lumioSnapshot("explore_market_light_positions_loading", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.LOADING) }
+
+    @Test
+    fun explorePositionsLoadingAtFontTwoLight() = compose.lumioSnapshot("explore_market_light_positions_loading_font_2", frame = FRAME_TWO, fontScale = 2f) {
+        Page(recent = RECENT, positions = ExplorePositions.LOADING)
+    }
+
+    @Test
+    fun explorePositionsFailedLight() = compose.lumioSnapshot("explore_market_light_positions_failed", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.FAILED) }
+
+    @Test
+    fun explorePositionsFailedAtFontTwoLight() = compose.lumioSnapshot("explore_market_light_positions_failed_font_2", frame = FRAME_TWO, fontScale = 2f) {
+        Page(recent = RECENT, positions = ExplorePositions.FAILED)
+    }
+
+    @Test
+    fun explorePositionsNoneLight() = compose.lumioSnapshot("explore_market_light_positions_none", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.NONE) }
+
+    @Test
+    fun explorePositionsNoneAtFontTwoLight() = compose.lumioSnapshot("explore_market_light_positions_none_font_2", frame = FRAME_TWO, fontScale = 2f) {
+        Page(recent = RECENT, positions = ExplorePositions.NONE)
+    }
+
+    @Test
+    fun explorePositionsHiddenLight() = compose.lumioSnapshot("explore_market_light_positions_hidden", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.HELD, hidden = true) }
+
+    @Test
+    fun explorePositionsHiddenAtFontTwoLight() = compose.lumioSnapshot("explore_market_light_positions_hidden_font_2", frame = FRAME_TWO, fontScale = 2f) {
+        Page(recent = RECENT, positions = ExplorePositions.HELD, hidden = true)
+    }
+
     /** The Explore tab in its shell, as the mock draws it: the root top bar with the title, the tab bar under the content. */
     @Composable
-    private fun Page(recent: List<RecentSite>) {
+    private fun Page(recent: List<RecentSite>, positions: Positions = Positions(), hidden: Boolean = false) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f)) {
                 Shell {
@@ -91,6 +132,9 @@ class ExploreMarketLightScreenshotTest {
                         onClear = {},
                         onNetwork = {},
                         onArticle = {},
+                        readerApps = ExplorePositions.READERS,
+                        positions = positions,
+                        hidden = hidden,
                         onCategory = { _, _ -> },
                         onMore = {},
                     )

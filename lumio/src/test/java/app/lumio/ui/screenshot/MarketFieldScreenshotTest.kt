@@ -118,6 +118,7 @@ private fun FieldPage(typed: String) {
                     onCategory = { _, _ -> },
                     onMore = {},
                     initialText = typed,
+                    readerApps = ExplorePositions.READERS,
                 )
             }
         }

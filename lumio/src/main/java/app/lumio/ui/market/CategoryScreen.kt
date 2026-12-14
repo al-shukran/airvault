@@ -55,10 +55,17 @@ private val GROUPED = setOf(
 /**
  * The body of a category page: the chips, then every app of [category] that shows under the chosen chip, once, in the order of [apps]. The page opens on
  * [initialChip] and keeps the chosen chip while it is on the back stack. A chain with no listed app says so and offers Show All Chains. A row opens
- * nothing yet, so it takes no tap, but it draws its chevron. The page header is drawn by the route.
+ * nothing yet, so it takes no tap, but it draws its chevron. On a category with positions, an app that is not among [readerApps] says that its
+ * positions are not read, as the note on Explore says of it; with no [readerApps], no row says so. The page header is drawn by the route.
  */
 @Composable
-fun CategoryScreen(apps: List<MarketApp>, category: MarketCategory, initialChip: MarketChip, registry: Registry) {
+fun CategoryScreen(
+    apps: List<MarketApp>,
+    category: MarketCategory,
+    initialChip: MarketChip,
+    registry: Registry,
+    readerApps: Set<String>? = null,
+) {
     var chip by rememberSaveable { mutableStateOf(initialChip) }
     val listed = appsUnder(apps, category, chip)
     Gap(CHIPS_TOP)
@@ -79,7 +86,8 @@ fun CategoryScreen(apps: List<MarketApp>, category: MarketCategory, initialChip:
     } else {
         Gap(LIST_TOP)
         listed.forEachIndexed { index, app ->
-            AppRow(app = app, divider = index > 0, mark = if (chip == MarketChip.ALL) chainMark(registry, app.network) else null)
+            val notRead = readerApps != null && category in WITH_POSITIONS && app.name !in readerApps
+            AppRow(app = app, divider = index > 0, mark = if (chip == MarketChip.ALL) chainMark(registry, app.network) else null, notRead = notRead)
         }
     }
     MarketNote(
@@ -87,12 +95,17 @@ fun CategoryScreen(apps: List<MarketApp>, category: MarketCategory, initialChip:
     )
 }
 
-/** One app: its logo, its name, and its domain with its note and, off Ethereum and Solana, its network. A [mark] is its chain's, on the logo. */
+/** One app: its logo, its name, and its domain with its note and, off Ethereum and Solana, its network, then that its positions are [notRead]. A [mark] is its chain's, on the logo. */
 @Composable
-private fun AppRow(app: MarketApp, divider: Boolean, mark: AssetIconSpec?) {
+private fun AppRow(app: MarketApp, divider: Boolean, mark: AssetIconSpec?, notRead: Boolean = false) {
     ClearAirRow(
         title = app.name,
-        description = listOfNotNull(app.domain, app.note, app.network.takeUnless { it == "Ethereum" || it == "Solana" }).joinToString(" · "),
+        description = listOfNotNull(
+            app.domain,
+            app.note,
+            app.network.takeUnless { it == "Ethereum" || it == "Solana" },
+            "Positions not read".takeIf { notRead },
+        ).joinToString(" · "),
         leading = {
             Box {
                 MarketLogoDisc(name = app.name, logo = app.logo)

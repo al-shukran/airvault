@@ -125,12 +125,13 @@ fun PositionTaskRow(
     summary: AreaSummary,
     hidden: Boolean,
     nowMs: Long,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
     leading: (@Composable () -> Unit)? = null,
     divider: Boolean = false,
     reading: Boolean = false,
+    lineBox: Boolean = false,
 ) {
     val held = summary as? AreaSummary.Held
     val figures = held?.let { PositionFigures.figures(area, it, hidden, LocalFiat.current) }
@@ -169,6 +170,9 @@ fun PositionTaskRow(
         trailing = if (figures != null && !stacked) values else null,
         onClick = onClick,
         divider = divider,
+        // A figure stands where the chevron would.
+        chevron = figures == null,
+        lineBox = lineBox,
     )
 }
 
