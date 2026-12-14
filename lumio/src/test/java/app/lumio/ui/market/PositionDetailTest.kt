@@ -44,6 +44,10 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.NetworkSelection
+import app.lumio.data.config.DisplaySettings
+import app.lumio.data.config.DisplaySettingsStore
+import app.lumio.network.NetworkMode
+import app.lumio.network.NetworkModeStore
 import app.lumio.home.Masking
 import app.lumio.market.MarketApp
 import app.lumio.market.MarketApps
@@ -357,6 +361,8 @@ class PositionDetailTest {
     /** The category route with a vault, a paired wallet and a reader of Aave alone. */
     private fun showRoutes(
         waitFor: String = "Supplied 2,500 USDC",
+        side: NetworkMode? = null,
+        display: DisplaySettings? = null,
         answer: (List<PositionAccount>) -> PositionRead = { PositionRead.Read(listOf(supplied(it)), System.currentTimeMillis()) },
     ) {
         app.positionReadersOf = {
@@ -369,7 +375,7 @@ class PositionDetailTest {
                 },
             )
         }
-        openVault()
+        openVault(side, display)
         goOnline()
         compose.setContent {
             ClearAirTheme {
@@ -436,6 +442,31 @@ class PositionDetailTest {
         assertEquals(2, reads)
     }
 
+    @Test
+    fun hiddenBalancesMaskTheCategoryPageAndPositionDetails() {
+        showRoutes(waitFor = Masking.MASK, display = DisplaySettings(showAssets = false))
+        says("2,500", times = 0)
+
+        holdAave()
+        compose.onNodeWithText("Position Details").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onAllNodesWithText("2,500", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun theTestnetSideReadsNothingAndShowsNoFigure() {
+        var reads = 0
+        showRoutes(waitFor = "Positions not read", side = NetworkMode.TESTNET) { accounts ->
+            reads++
+            PositionRead.Read(listOf(supplied(accounts)), System.currentTimeMillis())
+        }
+        compose.waitForIdle()
+
+        assertEquals(0, reads)
+        compose.onAllNodesWithText("Supplied", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
     /** The names of apps with a space or a dot reach Position Details whole. */
     @Test
     fun theRouteOfPositionDetailsKeepsTheNameOfItsApp() {
@@ -458,11 +489,13 @@ class PositionDetailTest {
         shadowOf(manager).setNetworkCapabilities(checkNotNull(manager.activeNetwork), internet)
     }
 
-    private fun openVault() = runBlocking {
+    private fun openVault(side: NetworkMode?, display: DisplaySettings?) = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         val opened = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
         PairedWallets.save(opened.session, PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"))), nowMs = 100L)
+        side?.let { NetworkModeStore.write(opened.session, it) }
+        display?.let { DisplaySettingsStore.write(opened.session, it) }
         assertTrue(app.vaultGate.adopt(opened.session, app.vaultGate.unlockEpoch()))
     }
 
