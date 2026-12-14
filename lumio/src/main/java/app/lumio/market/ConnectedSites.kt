@@ -22,7 +22,7 @@ fun connectedSites(connections: List<Connection>, ethereum: SiteWallet, solana: 
         ConnectedSite(
             origin = origin,
             family = family,
-            app = MarketApps.ALL.firstOrNull { it.domain == origin.shown && it.chainFamily == family }?.name,
+            app = ListedOrigins.appOf(origin.value)?.takeIf { it.chainFamily == family }?.name,
             network = if (isEthereum) networkName(chainId) ?: "chain $chainId" else "Solana",
             account = account?.name ?: connection.address,
         )

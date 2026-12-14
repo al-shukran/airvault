@@ -233,6 +233,21 @@ class NetworkSwitchTest {
     }
 
     @Test
+    fun nothingIsStoredWhenTheSitesAccountChangedWhileTheOwnerDecided() = runBlocking {
+        val other = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        wallet = SiteWallet("w1", listOf(SiteAccount("Demo 0", address), SiteAccount("Demo 1", other)))
+        connect()
+        answer = {
+            connections.connect("w1", origin, other)
+            SiteAnswer.Switched
+        }
+
+        assertEquals(4001, switch("0x2105").code())
+
+        assertNull(stored()?.chainId)
+    }
+
+    @Test
     fun disconnectingTellsThePageItIsBackOnEthereum() = runBlocking {
         connect()
         switch("0x2105")

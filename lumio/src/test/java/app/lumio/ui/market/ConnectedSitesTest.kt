@@ -21,6 +21,7 @@ import app.lumio.data.config.TransactionSettings
 import app.lumio.data.db.LumioDatabase
 import app.lumio.market.ConnectedSite
 import app.lumio.market.ConnectionStore
+import app.lumio.market.MarketChainFamily
 import app.lumio.market.connectedSites
 import app.lumio.market.provider.EvmProvider
 import app.lumio.market.provider.PageChannel
@@ -35,6 +36,7 @@ import app.lumio.ui.settings.SettingsPage
 import app.lumio.ui.settings.settingsRows
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -132,6 +134,20 @@ class ConnectedSitesTest {
         assertEquals(listOf("Aave", "Jupiter", null), listed.map { it.app })
         assertEquals(listOf("Base", "Solana", "Ethereum"), listed.map { it.network })
         assertEquals(listOf("Demo 0", "Demo 0", "Demo 0"), listed.map { it.account })
+    }
+
+    @Test
+    fun aListedSiteKeepsItsNameAndLogoWithOrWithoutWww() = runBlocking<Unit> {
+        connections.connect("w1", SiteOrigin.of("https://asterdex.com")!!, address)
+        connections.connect("w1", SiteOrigin.of("https://www.app.aave.com")!!, address)
+        connections.connect("w1", SiteOrigin.of("https://www.jup.ag")!!, solana)
+        connections.connect("w1", SiteOrigin.of("https://app.aave.com:8443")!!, address)
+
+        assertEquals(listOf(null, "Jupiter", "Aave", "Aster"), read().map { it.app })
+        assertNotNull(markOf("asterdex.com"))
+        assertNotNull(markOf("www.app.aave.com"))
+        assertNotNull(markOf("www.jup.ag", MarketChainFamily.SOLANA))
+        assertNull(markOf("app.aave.com:8443"))
     }
 
     @Test
