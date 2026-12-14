@@ -51,7 +51,7 @@ internal fun SolanaTimingRoute(selection: NetworkSelection, backLabel: String, o
         result = null
         scope.launch {
             val started = SystemClock.elapsedRealtime()
-            if (flow.sign(SiteSignJob(TIMING, request, answer = { SiteAnswer.Signed(JsonNull) })) is SiteAnswer.Signed) {
+            if (flow.handOff(SiteSignJob(TIMING, request, answer = { SiteAnswer.Signed(JsonNull) })) is SiteAnswer.Signed) {
                 val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
                 result = String.format(Locale.US, "Reply checked %.1f s after the code was shown.", seconds)
             }

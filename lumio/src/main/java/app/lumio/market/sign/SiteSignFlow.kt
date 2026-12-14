@@ -66,7 +66,7 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
      * Asks for the signature of [job] and returns the site's answer: rejected when the person refuses or cancels, and when the request is dropped, as
      * the app lock does. @throws ProviderFailure when a request is already open or the time limit ran out.
      */
-    suspend fun sign(job: SiteSignJob): SiteAnswer {
+    suspend fun handOff(job: SiteSignJob): SiteAnswer {
         if (open != null) throw ProviderFailure(PageProvider.PENDING, "A request is already open.")
         val requestId = ByteArray(REQUEST_ID_BYTES).also(SecureRandom()::nextBytes)
         val request = Open(job, requestId, job.request.parts(requestId))

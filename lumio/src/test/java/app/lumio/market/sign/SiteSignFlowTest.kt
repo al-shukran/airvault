@@ -135,7 +135,7 @@ class SiteSignFlowTest {
 
     /** Opens [job] and walks to the scan, as the two buttons do. */
     private fun CoroutineScope.scanning(job: SiteSignJob): Deferred<Result<SiteAnswer>> {
-        val answer = async(start = CoroutineStart.UNDISPATCHED) { runCatching { flow.sign(job) } }
+        val answer = async(start = CoroutineStart.UNDISPATCHED) { runCatching { flow.handOff(job) } }
         flow.show()
         flow.scan()
         assertEquals(SignPage.SCAN, flow.page)
@@ -265,7 +265,7 @@ class SiteSignFlowTest {
     fun aSecondRequestIsRefusedWhileOneIsOpen() = runBlocking {
         val answer = scanning(job(solana()))
 
-        val failure = assertFailsWith<ProviderFailure> { flow.sign(job(solana())) }
+        val failure = assertFailsWith<ProviderFailure> { flow.handOff(job(solana())) }
 
         assertEquals(PageProvider.PENDING, failure.code)
         flow.cancel()
@@ -292,7 +292,7 @@ class SiteSignFlowTest {
 
     @Test
     fun aRequestWithoutASheetStartsAtTheCodeAndBackCancelsIt() = runBlocking {
-        val answer = async(start = CoroutineStart.UNDISPATCHED) { flow.sign(job(solana(), sheet = false)) }
+        val answer = async(start = CoroutineStart.UNDISPATCHED) { flow.handOff(job(solana(), sheet = false)) }
         assertEquals(SignPage.SHOW, flow.page)
 
         flow.back()

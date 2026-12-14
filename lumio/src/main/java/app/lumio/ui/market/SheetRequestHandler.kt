@@ -27,7 +27,7 @@ class SheetRequestHandler(
 
     override suspend fun handle(request: SiteRequest): SiteAnswer = when (request) {
         is SiteRequest.Connect -> connect(request)
-        is SiteRequest.Signing -> job(request)?.let { signing.sign(it) } ?: SiteAnswer.Unsupported
+        is SiteRequest.Signing -> job(request)?.let { signing.handOff(it) } ?: SiteAnswer.Unsupported
     }
 
     private suspend fun connect(request: SiteRequest.Connect): SiteAnswer {

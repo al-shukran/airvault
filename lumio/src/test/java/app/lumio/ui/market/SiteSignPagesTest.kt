@@ -66,7 +66,7 @@ class SiteSignPagesTest {
                 }
             },
         )
-        return compose.runOnIdle { scope.async { flow.sign(job) } }
+        return compose.runOnIdle { scope.async { flow.handOff(job) } }
     }
 
     private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
