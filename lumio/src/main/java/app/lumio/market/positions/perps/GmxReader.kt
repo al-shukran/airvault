@@ -2,6 +2,7 @@ package app.lumio.market.positions.perps
 
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
 import app.lumio.market.positions.PositionRead
@@ -68,19 +69,24 @@ private class Token(val symbol: String, val decimals: Int)
  * The open positions of each account on every network of GMX V2, read from GMX's Reader contract through the EVM provider set in Lumio. The size in
  * tokens and in dollars and the side are as the contract holds them. The contract states no profit or loss and no liquidation price (both depend on
  * prices of the moment, which it is not given), so neither is shown. A token's symbol and decimals come from GMX's token list, which is asked only
- * when a position is found and is sent no address.
+ * when a position is found and is sent no address. With any of [networks] switched off in [settings], asked on each read, GMX is not read: a read
+ * of the others alone would not say what the account holds in GMX.
  */
 internal class GmxReader(
     private val client: OkHttpClient,
     private val contracts: ContractReads,
+    private val settings: () -> EvmSettings,
     private val nowMs: () -> Long,
     private val networks: List<GmxNetwork> = GMX_NETWORKS,
 ) : PositionReader {
     override val app = "GMX"
     override val family = ChainFamily.EVM
 
-    override suspend fun read(accounts: List<PositionAccount>): PositionRead = wholeRead(nowMs) {
-        coroutineScope { networks.map { async { on(it, accounts) } }.awaitAll().flatten() }
+    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+        // No address leaves the phone for a network that is switched off.
+        val enabled = settings().enabled
+        if (networks.any { it.chain.chainId !in enabled }) return PositionRead.NotSupported
+        return wholeRead(nowMs) { coroutineScope { networks.map { async { on(it, accounts) } }.awaitAll().flatten() } }
     }
 
     private suspend fun on(network: GmxNetwork, accounts: List<PositionAccount>): List<Position> {
