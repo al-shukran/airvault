@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -23,9 +24,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.ui.kit.ROW_CHEVRON_TAG
 import app.lumio.market.positions.AreaSummary
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
@@ -256,6 +259,46 @@ class PositionRowsTest {
         }
         positions = Positions(mapOf("Aave" to PositionState.Loading))
         text("Reading positions…").assertIsDisplayed()
+    }
+
+    @Test
+    fun theFirstFigureLeadsAndTheNextIsSecondary() {
+        var ink = Color.Unspecified
+        var ink2 = Color.Unspecified
+        compose.setContent {
+            ClearAirTheme {
+                ink = LocalClearAirPalette.current.ink
+                ink2 = LocalClearAirPalette.current.ink2
+                val owed = Position.Borrowed(PositionAccount("Demo 0", "0x1020"), "USDC", BigDecimal("4000"), 4000.0)
+                val summary = AreaSummary.Held(listOf("Aave"), emptyList(), emptyList(), held.positions + owed)
+                PositionTaskRow("Lend and Borrow", "Aave", PositionArea.LEND, summary, false, at, {})
+            }
+        }
+        assertEquals(ink, colorOf("$12,857.10"))
+        assertEquals(ink2, colorOf("$4,000.00 owed"))
+    }
+
+    @Test
+    fun atTwiceTheFontSizeTheFiguresShareALine() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
+                ClearAirTheme {
+                    val trade = Position.Perp(PositionAccount("Demo 0", "0x1020"), "ETH", true, BigDecimal("2"), 177.5, null, null)
+                    val summary = AreaSummary.Held(listOf("Hyperliquid"), emptyList(), emptyList(), listOf(trade, trade.copy(pnlUsd = 0.0)))
+                    PositionTaskRow("Trade Perps", "Hyperliquid", PositionArea.PERPS, summary, false, at, {}, Modifier.requiredWidth(360.dp))
+                }
+            }
+        }
+        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        assertEquals(top("+$177.50"), top("2 open"))
+    }
+
+    @Test
+    fun aRowBeingReadHasBarsForItsFigures() {
+        taskRow(AreaSummary.Loading)
+        compose.onNodeWithTag(POSITION_LOADING_TAG, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ROW_CHEVRON_TAG, useUnmergedTree = true).assertDoesNotExist()
+        text("Aave, Spark, Sky and 10 more").assertIsDisplayed()
     }
 
     @Test

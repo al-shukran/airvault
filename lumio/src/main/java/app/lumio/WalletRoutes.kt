@@ -475,7 +475,7 @@ private fun rememberAssetRows(app: LumioApp, account: WalletAccount, reads: Acco
  * The activity of an account: its rows ([items], null until the first page is read), whether its network reads are still running ([reading]), whether an
  * Algorand history read [failed], and a [retry] that reads again.
  */
-private class AccountActivityState(val items: List<TxFeedItem>?, val reading: Boolean, val failed: Boolean, val retry: () -> Unit)
+internal class AccountActivityState(val items: List<TxFeedItem>?, val reading: Boolean, val failed: Boolean, val retry: () -> Unit)
 
 /**
  * The newest rows of [account] on [mode]'s side, from [reads] and then as they land. The board reads the rows as the vault opens, so they show on the first
@@ -484,7 +484,7 @@ private class AccountActivityState(val items: List<TxFeedItem>?, val reading: Bo
  * history provider yet, so it shows none. An Algorand read that fails is reported, so the tab says so rather than that there is no activity.
  */
 @Composable
-private fun rememberAccountActivity(
+internal fun rememberAccountActivity(
     app: LumioApp,
     session: VaultSession,
     mode: NetworkMode,
@@ -493,7 +493,7 @@ private fun rememberAccountActivity(
 ): AccountActivityState {
     val vault = app.lumioVault()
     val plan by produceState<TxSyncPlan?>(null, session, mode, account.walletId, account.id) {
-        value = withContext(Dispatchers.IO) { AccountReadsLoader.planOf(app, session, mode, account) }
+        value = screenRead { AccountReadsLoader.planOf(app, session, mode, account) }
     }
     // A count of the reads that have landed. Each read adds the Bitcoin addresses it turns up to the reads, which the board keeps for the next visit.
     val landed = remember(session, mode, account.walletId, account.id) { MutableStateFlow(0) }
@@ -506,9 +506,9 @@ private fun rememberAccountActivity(
         val current = plan ?: return@LaunchedEffect
         val open = vault ?: return@LaunchedEffect
         reading = true
-        val failedNets = withContext(Dispatchers.IO) {
+        val failedNets = screenRead {
             TxSync.run(app, open, current, onStored = { landed.update { it + 1 } }, onAddress = { address -> reads.addresses.update { it + address } })
-        }
+        } ?: return@LaunchedEffect
         failed = AccountActivity.failed(failedNets)
         reading = false
     }
@@ -522,7 +522,7 @@ private fun rememberAccountActivity(
         val open = vault ?: return@produceState
         // A Bitcoin account with no address known yet has no rows to show: its rows wait for its scan, rather than show none.
         if (addresses.isEmpty()) return@produceState
-        val page = withContext(Dispatchers.IO) { AccountReadsLoader.activityOf(app, open, addresses, current.networks) }
+        val page = screenRead { AccountReadsLoader.activityOf(app, open, addresses, current.networks) } ?: return@produceState
         reads.activity = page
         value = page
     }

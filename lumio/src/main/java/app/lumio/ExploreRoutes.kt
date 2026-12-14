@@ -16,6 +16,7 @@ import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.data.WallClock
+import app.lumio.market.FieldInput
 import app.lumio.market.MarketApps
 import app.lumio.market.hostOf
 import app.lumio.market.MarketCategory
@@ -46,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import app.lumio.network.NetworkMode
 import app.lumio.ui.explore.ChainRow
@@ -176,17 +178,28 @@ private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, 
     val vault = app.lumioVault()
     val session = gate.openSession()
     val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<Job?>(null) }
     return open@{ url ->
         val host = hostOf(url)
         if (host == null || vault == null || session == null) return@open
-        scope.launch {
+        // The page beneath can still be tapped while the browser slides in. A second navigation would name its site in the bar over the first one's page.
+        if (opening?.isActive == true || navController.currentDestination?.route == LumioRoute.BROWSER) return@open
+        opening = scope.launch {
+            // Null only when a lock ends the read: with no paired wallet there is no list, and the site still opens.
             screenRead {
                 PairedWallets.list(session).active(selection) { it.id }?.let { RecentSites.record(vault.cache, it.id, host, WallClock.nowMs()) }
+                Unit
             } ?: return@launch
-            // A second tap before the browser shows does not stack another one.
-            navController.navigate(LumioRoute.browser(url)) { launchSingleTop = true }
+            navController.navigate(LumioRoute.browser(url))
         }
     }
+}
+
+/** Opens a listed app's website, as [rememberOpenSite] opens an address. */
+@Composable
+private fun rememberOpenApp(navController: NavHostController, gate: VaultGate, selection: NetworkSelection): (MarketApp) -> Unit {
+    val openSite = rememberOpenSite(navController, gate, selection)
+    return { openSite(FieldInput.addressOf(it)) }
 }
 
 /** The one thread that a position board is called from. It is not the main thread, since its readers read the vault's settings. */
@@ -217,8 +230,9 @@ private fun rememberPositions(
     LaunchedEffect(board, online, attempt) {
         if (board != null && accounts != null) screenRead(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
     }
-    // Keyed, so the first frame of another board does not show the last one's figures.
-    return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()
+    // Keyed, so the first frame of another board does not show the last one's figures. The key is never null: a null key here makes the page
+    // lose its saved state, such as the chip and the typed text, when a screen pushed over it closes.
+    return if (board == null) Positions() else key(board) { board.positions.collectAsState().value }
 }
 
 /** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
@@ -293,8 +307,7 @@ internal fun CategoryRoute(
     category: MarketCategory,
     chip: MarketChip,
     onLock: () -> Unit,
-    // The in-app browser is not built yet, so opening an app does nothing.
-    onOpen: (MarketApp) -> Unit = {},
+    onOpen: (MarketApp) -> Unit = rememberOpenApp(navController, gate, selection),
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
@@ -354,8 +367,7 @@ internal fun PositionRoute(
     listVersion: Int,
     name: String,
     onLock: () -> Unit,
-    // The in-app browser is not built yet, so opening an app does nothing.
-    onOpen: (MarketApp) -> Unit = {},
+    onOpen: (MarketApp) -> Unit = rememberOpenApp(navController, gate, selection),
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val listed = MarketApps.listed(BuildConfig.DEBUG).firstOrNull { it.name == name }

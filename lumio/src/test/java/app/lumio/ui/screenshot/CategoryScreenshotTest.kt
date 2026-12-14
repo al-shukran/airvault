@@ -59,6 +59,10 @@ class CategoryScreenshotTest {
     @Test
     fun restakingSolanaAtFontTwo() = category("market_restaking_solana_font_2", MarketCategory.RESTAKING, MarketChip.SOLANA, fontScale = 2f)
 
+    /** Snapshot's white mark on its dark disc, beside Safe. */
+    @Test
+    fun voting() = category("market_voting", MarketCategory.MULTISIG_AND_VOTING, MarketChip.ALL)
+
     @Test
     fun more() = page("market_more", "More") { More() }
 

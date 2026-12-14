@@ -20,6 +20,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.TextLayoutResult
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.market.MarketApps
+import app.lumio.ui.kit.breakableHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,11 +68,11 @@ class MarketFieldTest {
     }
 
     private fun assertWhole(layout: TextLayoutResult, text: String) {
-        assertEquals(text, layout.layoutInput.text.text)
-        assertTrue("wraps", layout.lineCount > 1)
+        assertEquals(text.breakableHost(), layout.layoutInput.text.text)
+        assertBreaksOnlyAfterHostMarks(layout)
         assertFalse("cut", layout.didOverflowHeight)
         repeat(layout.lineCount) { assertFalse("ellipsis", layout.isLineEllipsized(it)) }
-        assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        assertEquals(text.breakableHost().length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
     }
 
     @Test
@@ -83,6 +84,18 @@ class MarketFieldTest {
 
         assertWhole(layoutOf(field()), domain)
         assertWhole(layoutOf(compose.onNodeWithText("Open $domain", useUnmergedTree = true)), "Open $domain")
+    }
+
+    @Test
+    fun aTypedHostWithBreakOpportunitiesOpensAsTyped() {
+        show()
+
+        field().performTextInput("very-long.beefy.finance")
+        field().performTextInput("x")
+        field().performImeAction()
+        compose.waitForIdle()
+
+        assertEquals(listOf("https://very-long.beefy.financex"), opened)
     }
 
     @Test

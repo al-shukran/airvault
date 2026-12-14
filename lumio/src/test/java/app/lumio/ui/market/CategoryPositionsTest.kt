@@ -47,6 +47,7 @@ class CategoryPositionsTest {
     private val at = 49_320_000L // 13:42 UTC
     private val demo = PositionAccount("Demo 0", "0x1")
     private var retried = 0
+    private val opened = mutableListOf<String>()
 
     private fun supplied(usd: Double, asset: String = "USDC", amount: String = "2500") =
         PositionState.Has(listOf(Position.Supplied(demo, asset, BigDecimal(amount), usd)), at)
@@ -72,6 +73,7 @@ class CategoryPositionsTest {
                         positions = shown,
                         hidden = hidden,
                         onRetry = { retried++ },
+                        onOpen = { opened += it.name },
                         nowMs = at + 120_000L,
                         zone = ZoneId.of("UTC"),
                     )
@@ -89,7 +91,7 @@ class CategoryPositionsTest {
     fun appsWithAPositionLeadByValueThenTheFailedThenTheRest() {
         show(Positions(mapOf("Aave" to PositionState.Failed, "Spark" to PositionState.None, "Compound" to supplied(10.0), "Kamino" to supplied(900.0))))
 
-        val order = listOf("Kamino", "Compound", "Aave", "Spark", "Morpho")
+        val order = listOf("Kamino", "Compound", "Aave", "Morpho", "Spark")
         assertEquals(order, order.sortedBy(::topOf))
         says("Supplied 2500 USDC", times = 0)
         says("Supplied 2,500 USDC", times = 2)
@@ -117,6 +119,17 @@ class CategoryPositionsTest {
         says("No position found", times = 0)
         compose.onNodeWithText("Retry").performClick()
         assertEquals(1, retried)
+        // Retry is its own press: the row it sits in does not open the app.
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    /** The testnet side reads nothing, so a row of an app with a reader has no state, and it still opens. */
+    @Test
+    fun aRowOfAnAppWithNoStateOpensIt() {
+        show(Positions())
+
+        compose.onNodeWithText("Aave").performClick()
+        assertEquals(listOf("Aave"), opened)
     }
 
     @Test

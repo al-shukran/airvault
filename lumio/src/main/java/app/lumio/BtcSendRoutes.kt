@@ -228,7 +228,7 @@ internal fun BtcSendRoute(
     val scope = rememberCoroutineScope()
     // The account [account] of the wallet, on the side the owner chose: a mainnet send never opens a testnet account, and a testnet send never a mainnet one.
     val load by produceState<BtcSendLoad?>(initialValue = null, session, walletId, account, mode) {
-        value = withContext(io) {
+        value = screenRead(io) {
             bitcoinSendAccount(session, walletId, account, mode)?.let { BtcSendLoad.Ready(it) } ?: BtcSendLoad.Missing
         }
     }

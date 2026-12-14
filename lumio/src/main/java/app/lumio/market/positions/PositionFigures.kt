@@ -17,8 +17,11 @@ data class AreaFigures(val lines: List<String>, val incomplete: Boolean)
 
 /** What an Explore task row says about its apps' positions. */
 sealed interface AreaSummary {
-    /** No figure and no failure: the row names its apps, as while they are first read or when nothing is held. */
+    /** No figure and no failure: the row names its apps, as when nothing is held. */
     data object Apps : AreaSummary
+
+    /** At least one app is being read for the first time: the row names its apps, with bars where its figures will stand. */
+    data object Loading : AreaSummary
 
     /** Nothing to show and at least one app was not read. */
     data object Unread : AreaSummary
@@ -67,7 +70,7 @@ object PositionFigures {
     fun summary(apps: List<String>, positions: Positions): AreaSummary {
         val states = apps.map { it to positions.of(it) }
         // A total without an app that is still being read would read as complete.
-        if (states.any { it.second == PositionState.Loading }) return AreaSummary.Apps
+        if (states.any { it.second == PositionState.Loading }) return AreaSummary.Loading
         val held = states.mapNotNull { (app, state) -> (state as? PositionState.Has)?.let { app to it } }
         val failed = states.filter { it.second == PositionState.Failed }.map { it.first }
         if (held.isEmpty()) return if (failed.isEmpty()) AreaSummary.Apps else AreaSummary.Unread

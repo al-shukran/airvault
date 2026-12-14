@@ -67,7 +67,7 @@ internal fun ProviderRoute(navController: NavHostController, gate: VaultGate, id
     var version by remember { mutableIntStateOf(0) }
     val vault = app.lumioVault() ?: return
     val state by produceState<ProviderState?>(initialValue = null, vault, version) {
-        value = withContext(Dispatchers.IO) { readProvider(app, vault, id) }
+        value = screenRead { readProvider(app, vault, id) }
     }
     val current = state ?: return
     var keyError by remember { mutableStateOf<String?>(null) }

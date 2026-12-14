@@ -82,7 +82,7 @@ internal fun SearchRoute(
     val watched = board.watchlist?.assets.orEmpty()
     val vault = app.lumioVault()
     val providers by produceState<ProviderLists?>(initialValue = null, vault, tab) {
-        if (vault != null && tab == SearchTab.PROVIDERS) value = withContext(Dispatchers.IO) { readLists(app, vault) }
+        if (vault != null && tab == SearchTab.PROVIDERS) screenRead { readLists(app, vault) }?.let { value = it }
     }
     fun openRoute(route: String) {
         onClose()

@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
@@ -60,6 +63,8 @@ import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
 import app.lumio.ui.kit.ClearAirSheet
+import app.lumio.ui.kit.breakableHost
+import app.lumio.ui.kit.saysWhole
 
 /** The sheet's offset from the top, and the one it has at a large font, where the sheet needs the room. */
 private val SHEET_TOP = 64.dp
@@ -93,7 +98,8 @@ internal fun BrowserScreen(
     web: @Composable (Modifier) -> Unit,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // The page and the footer of a page that did not load end above the navigation bar.
+        Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
             BrowserBar(visit.host, visit.unlisted, network, networkIcon, account, onClose, onLock)
             if (visit.unlisted) UnlistedStrip()
             if (signed) SignedStrip(visit.host, onDismissSigned)
@@ -126,8 +132,9 @@ private fun BrowserBar(
         Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // The host is never cut: it wraps over as many lines as it needs.
             Text(
-                text = host,
-                modifier = if (unlisted) Modifier.semantics { contentDescription = "$host, not in Lumio's list" } else Modifier,
+                text = host.breakableHost(),
+                modifier = Modifier.saysWhole(host)
+                    .then(if (unlisted) Modifier.semantics { contentDescription = "$host, not in Lumio's list" } else Modifier),
                 style = ClearAirType.rowTitle.copy(textDirection = TextDirection.Ltr),
                 color = palette.ink,
                 textAlign = TextAlign.Center,

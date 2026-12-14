@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -22,11 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,8 @@ import app.lumio.ui.kit.ClearAirGlyphDisc
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RowStack
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Whether Explore shows the marketplace: in debug builds only, until the switch-on issue merges. */
 internal fun exploreShowsMarket(debug: Boolean): Boolean = debug
@@ -122,7 +127,7 @@ internal const val APP_NOTE = "Each app is another company's website. A listing 
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
- * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]; with [positionsRead]
+ * while [hidden], and the note above the app note says what is being read and how many listed apps under the chip are not among [readerApps]; with [positionsRead]
  * false, as on the testnet side, no position is read and there is no such note. A task row opens its category with [onCategory] and the More row opens
  * with [onMore], both with the chosen chip, which is kept while the page is on the back stack. While the field holds text, what it asks for takes the
  * page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and [onOpen] gets the https address that the field,
@@ -152,7 +157,9 @@ fun ExploreMarketScreen(
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
     val shown = recent.shownUnder(chip)
-    RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    RestoreScroll(scroll)
+    RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(scroll)) {
         Gap(FIELD_TOP)
         MarketField(text = typed, onTextChange = { typed = it }, onEnter = { input.address?.let(onOpen) })
         if (input != FieldInput.Empty) {
@@ -194,7 +201,8 @@ fun ExploreMarketScreen(
                 lineBox = true,
             )
         }
-        val unread = apps.filter { it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
+        // The count is of the apps under the chip, which are the ones a category page opened from here lists.
+        val unread = apps.filter { chip.holds(it.chainFamily) && it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
         val note = if (positionsRead) PositionFigures.note(positions, unread) else ""
         if (note.isNotEmpty()) {
             Gap(APP_NOTE_TOP)
@@ -247,6 +255,24 @@ fun ExploreMarketScreen(
                 divider = index > 0,
                 lineBox = true,
             )
+        }
+    }
+}
+
+/**
+ * Returns [scroll] to where the page was left. The page comes back before Recent and the positions are read, so it is shorter then and the first
+ * layout cuts the saved position. It is set again once the page is tall enough. A scroll by the person, or [RESTORE_MS] without that height, ends it.
+ */
+@Composable
+private fun RestoreScroll(scroll: ScrollState) {
+    // Read in the first composition, before any layout.
+    val left = remember { scroll.value }
+    LaunchedEffect(scroll) {
+        withTimeoutOrNull(RESTORE_MS) {
+            val (moved, _) = snapshotFlow { scroll.isScrollInProgress to scroll.maxValue }
+                // The maximum is Int.MAX_VALUE until the first layout.
+                .first { (moved, max) -> moved || (max != Int.MAX_VALUE && max >= left) }
+            if (!moved) scroll.scrollTo(left)
         }
     }
 }
@@ -333,10 +359,10 @@ internal fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
 @Composable
 internal fun MarketLogoDisc(name: String, logo: Int?) {
     val palette = LocalClearAirPalette.current
-    // The marks of Aave and Hyperliquid vanish on the raised disc, so each keeps the same disc in both themes.
+    // The marks of Aave, Hyperliquid and Snapshot vanish on the raised disc, so each keeps the same disc in both themes.
     val disc = when (logo) {
-        R.drawable.market_aave -> AAVE_DISC
-        R.drawable.market_hyperliquid -> HYPERLIQUID_DISC
+        R.drawable.market_aave -> LIGHT_DISC
+        R.drawable.market_hyperliquid, R.drawable.market_snapshot -> DARK_DISC
         else -> palette.raised
     }
     Box(
@@ -356,6 +382,7 @@ private fun Hairline() {
     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).height(1.dp).background(LocalClearAirPalette.current.hairline))
 }
 
+private const val RESTORE_MS = 2_000L
 private val FIELD_TOP = 4.dp
 internal val CHIPS_TOP = 10.dp
 private val CHIP_HEIGHT = 32.dp
@@ -370,5 +397,5 @@ internal val TASK_GLYPH: Dp = 20.dp
 private val LEARN_GLYPH: Dp = 19.dp
 private val LOGO_DISC: Dp = 36.dp
 private val LOGO: Dp = 22.dp
-private val AAVE_DISC = Color(0xFFFBF6EC)
-private val HYPERLIQUID_DISC = Color(0xFF151317)
+private val LIGHT_DISC = Color(0xFFFBF6EC)
+private val DARK_DISC = Color(0xFF151317)

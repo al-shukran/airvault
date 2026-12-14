@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -183,9 +184,10 @@ private fun Modifier.rowOptions(name: String, options: RowOptions, onOpen: () ->
 }
 
 /**
- * An Explore task row. With no figure to show, it says [apps], the names of the apps listed under it. While [reading], its figures are shown as
- * earlier ones.
+ * An Explore task row. With no figure to show, it says [apps], the names of the apps listed under it, and while its figures are first read it has bars
+ * where they will stand. While [reading], its figures are shown as earlier ones. At a large font the figures, or the bars, sit under the text.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PositionTaskRow(
     title: String,
@@ -204,28 +206,46 @@ fun PositionTaskRow(
 ) {
     val held = summary as? AreaSummary.Held
     val figures = held?.let { PositionFigures.figures(area, it, hidden, LocalFiat.current) }
+    val loading = summary == AreaSummary.Loading
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val values: @Composable () -> Unit = {
-        figures?.let {
-            Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
+        if (loading) {
+            LoadingFigures(if (stacked) Alignment.Start else Alignment.End)
+        } else {
+            figures?.let {
                 val align = if (stacked) TextAlign.Start else TextAlign.End
                 val palette = LocalClearAirPalette.current
-                it.lines.forEach { line -> Text(line, style = ClearAirType.rowValue, color = if (reading) palette.ink2 else palette.ink, textAlign = align) }
-                if (it.incomplete) ClearAirIncomplete(textAlign = align)
+                // The first figure leads. The ones after it are in the secondary colour.
+                val lines: @Composable () -> Unit = {
+                    it.lines.forEachIndexed { index, line ->
+                        val color = if (reading || index > 0) palette.ink2 else palette.ink
+                        Text(line, style = ClearAirType.rowValue, color = color, textAlign = align)
+                    }
+                }
+                Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
+                    // Stacked under the text, the figures share a line while they fit on it.
+                    if (stacked) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { lines() } else lines()
+                    if (it.incomplete) ClearAirIncomplete(textAlign = align)
+                }
             }
         }
     }
-    val below: (@Composable RowScope.() -> Unit)? = if (summary == AreaSummary.Apps) {
+    val below: (@Composable RowScope.() -> Unit)? = if (summary == AreaSummary.Apps || loading && !stacked) {
         null
     } else {
         {
             Column(Modifier.weight(1f)) {
-                if (held == null) {
-                    Warning("Positions could not be read")
-                } else {
-                    val marked = held.failed.isNotEmpty() || held.stale.isNotEmpty()
-                    PositionFigures.sourceLines(held, nowMs, zone).forEach { if (marked) Warning(it) else Detail(it) }
-                    if (stacked) values()
+                when {
+                    loading -> {
+                        Detail(apps)
+                        values()
+                    }
+                    held == null -> Warning("Positions could not be read")
+                    else -> {
+                        val marked = held.failed.isNotEmpty() || held.stale.isNotEmpty()
+                        PositionFigures.sourceLines(held, nowMs, zone).forEach { if (marked) Warning(it) else Detail(it) }
+                        if (stacked) values()
+                    }
                 }
             }
         }
@@ -236,14 +256,30 @@ fun PositionTaskRow(
         description = apps,
         descriptionLine = below,
         leading = leading,
-        trailing = if (figures != null && !stacked) values else null,
+        trailing = if ((figures != null || loading) && !stacked) values else null,
         onClick = onClick,
         divider = divider,
-        // A figure stands where the chevron would.
-        chevron = figures == null,
+        // A figure, or the bar for one, stands where the chevron would.
+        chevron = figures == null && !loading,
         lineBox = lineBox,
     )
 }
+
+/** The two bars that stand for a task row's figures while they are first read. */
+@Composable
+private fun LoadingFigures(alignment: Alignment.Horizontal) {
+    Column(
+        modifier = Modifier.padding(vertical = LOADING_GAP).testTag(POSITION_LOADING_TAG),
+        verticalArrangement = Arrangement.spacedBy(LOADING_GAP),
+        horizontalAlignment = alignment,
+    ) {
+        ClearAirSkeleton(Modifier.size(width = 84.dp, height = LOADING_BAR))
+        ClearAirSkeleton(Modifier.size(width = 58.dp, height = LOADING_BAR))
+    }
+}
+
+private val LOADING_BAR = 11.dp
+private val LOADING_GAP = 5.dp
 
 /** The line above a category's list while its apps are being read and no row of them says so. */
 @Composable

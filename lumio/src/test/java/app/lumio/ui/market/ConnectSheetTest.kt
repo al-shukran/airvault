@@ -2,12 +2,15 @@ package app.lumio.ui.market
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalReducedMotion
@@ -88,6 +91,18 @@ class ConnectSheetTest {
         // The bounds are clipped to what the sheet shows, so the whole warning is on screen only when they are as tall as it is.
         val warning = compose.onNodeWithTag(CONNECT_WARNING_TAG).fetchSemanticsNode()
         assertEquals(warning.size.height.toFloat(), warning.boundsInRoot.height, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h600dp-xhdpi")
+    fun atLargeTextTheQuestionBreaksAfterADotAndKeepsItsMarkWithTheHost() {
+        show(listed = true, fontScale = 2f)
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Connect to app.aave.com?").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertBreaksOnlyAfterHostMarks(layout)
+        assertTrue(layout.layoutInput.text.text.substring(layout.getLineStart(layout.lineCount - 1)).endsWith("com?"))
     }
 
     @Test

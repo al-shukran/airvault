@@ -75,7 +75,7 @@ internal fun DataProvidersRoute(navController: NavHostController, gate: VaultGat
             return@produceState
         }
         while (true) {
-            value = withContext(Dispatchers.IO) { readLists(app, vault) }
+            value = screenRead { readLists(app, vault) } ?: return@produceState
             delay(STATUS_POLL_MS)
         }
     }
