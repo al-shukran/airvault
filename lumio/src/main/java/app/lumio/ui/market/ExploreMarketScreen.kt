@@ -112,7 +112,8 @@ private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
- * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]. While the field
+ * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]; with
+ * [positionsRead] false, as on the testnet side, no position is read and there is no such note. While the field
  * holds text, what it asks for takes the page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and
  * [onOpen] gets the https address the field or a result opens. Opening a task, the More row or a site is not built yet, so those rows take no tap,
  * but each draws its chevron.
@@ -127,6 +128,7 @@ fun ExploreMarketScreen(
     readerApps: Set<String>,
     positions: Positions = Positions(),
     hidden: Boolean = false,
+    positionsRead: Boolean = true,
     onOpen: (String) -> Unit = {},
     initialText: String = "",
 ) {
@@ -179,7 +181,7 @@ fun ExploreMarketScreen(
             )
         }
         val unread = apps.filter { it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
-        val note = PositionFigures.note(positions, unread)
+        val note = if (positionsRead) PositionFigures.note(positions, unread) else ""
         if (note.isNotEmpty()) {
             Gap(APP_NOTE_TOP)
             Text(

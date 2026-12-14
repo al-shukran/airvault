@@ -34,6 +34,14 @@ import app.lumio.market.MarketChainFamily
 import app.lumio.market.MarketApp
 import app.lumio.market.RecentSite
 import app.lumio.home.Masking
+import androidx.compose.ui.test.ComposeTimeoutException
+import app.lumio.data.config.DisplaySettings
+import app.lumio.data.config.DisplaySettingsStore
+import app.lumio.network.NetworkMode
+import app.lumio.network.NetworkModeStore
+import app.lumio.market.positions.positionAccounts
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.Assert.assertThrows
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
 import app.lumio.market.positions.PositionRead
@@ -118,7 +126,74 @@ class ExploreMarketScreenTest {
     /** The route: the current wallet's accounts are read by the app's readers, and the result reaches its row. */
     @Test
     fun theRouteReadsEveryAccountOfTheCurrentWallet() {
-        val asked = mutableListOf<String>()
+        val asked = fakeAave()
+        openVault(wallet = true)
+        goOnline()
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("In Aave", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("Lumio cannot read positions on 36 listed apps.", substring = true).fetchSemanticsNode()
+        assertEquals(PairFixtures.evmAccounts(2).map { it.address }, asked)
+        // The figures are on the vault's board, which keeps them for a later read that fails.
+        val wallet = PairedWallets.list(checkNotNull(app.vaultGate.openSession())).single()
+        val kept = checkNotNull(app.lumioVault()).positionBoard(positionAccounts(wallet), emptyList())
+        assertTrue(kept.positions.value.of("Aave") is PositionState.Has)
+    }
+
+    @Test
+    fun theRouteMasksTheFiguresWhileBalancesAreHidden() {
+        val asked = fakeAave()
+        openVault(wallet = true, display = DisplaySettings(showAssets = false))
+        goOnline()
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("In Aave", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText(Masking.MASK, useUnmergedTree = true).fetchSemanticsNode()
+        compose.onAllNodesWithText("$2,500.00", useUnmergedTree = true).assertCountEquals(0)
+        assertTrue(asked.isNotEmpty())
+    }
+
+    @Test
+    fun theRouteAsksNothingOfflineAndSaysThatPositionsWereNotRead() {
+        val asked = fakeAave()
+        openVault(wallet = true)
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Some positions could not be read.", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test
+    fun theTestnetSideAsksNothingAndShowsNoPositionNote() {
+        val asked = fakeAave()
+        openVault(wallet = true, side = NetworkMode.TESTNET)
+        goOnline()
+        showRoute(market = true)
+
+        assertThrows(ComposeTimeoutException::class.java) { compose.waitUntil(timeoutMillis = 3_000) { asked.isNotEmpty() } }
+
+        compose.onAllNodesWithText("positions", substring = true).assertCountEquals(0)
+    }
+
+    /** A reader that exists but is not built here would leave its app "Positions not read". */
+    @Test
+    fun everyReaderIsBuiltForASessionAndNoneWithTheMarketplaceOff() {
+        openVault()
+        val session = checkNotNull(app.vaultGate.openSession())
+
+        assertEquals(READ, positionReaders(app, session, marketplaceOn = true).map { it.app }.toSet())
+        assertTrue(positionReaders(app, session, marketplaceOn = false).isEmpty())
+    }
+
+    /** Makes a reader of 2,500 USDC supplied to Aave the only one, and returns the addresses it was asked for. */
+    private fun fakeAave(): List<String> {
+        val asked = CopyOnWriteArrayList<String>()
         app.positionReadersOf = {
             listOf(
                 object : PositionReader {
@@ -132,24 +207,7 @@ class ExploreMarketScreenTest {
                 },
             )
         }
-        openVault(wallet = true)
-        goOnline()
-        showRoute(market = true)
-
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("In Aave", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-
-        compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
-        assertEquals(PairFixtures.evmAccounts(2).map { it.address }, asked)
-    }
-
-    /** A reader that exists but is not built here would leave its app "Positions not read". */
-    @Test
-    fun everyReaderIsBuiltForASessionAndNoneWithTheMarketplaceOff() {
-        openVault()
-        val session = checkNotNull(app.vaultGate.openSession())
-
-        assertEquals(READ, positionReaders(app, session, marketplaceOn = true).map { it.app }.toSet())
-        assertTrue(positionReaders(app, session, marketplaceOn = false).isEmpty())
+        return asked
     }
 
     /** Robolectric starts with no network, and offline nothing is read. */
@@ -291,7 +349,7 @@ class ExploreMarketScreenTest {
     }
 
     /** Opens a vault, with a wallet of two Ethereum accounts paired when [wallet]. */
-    private fun openVault(wallet: Boolean = false) = runBlocking {
+    private fun openVault(wallet: Boolean = false, side: NetworkMode? = null, display: DisplaySettings? = null) = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         val opened = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
@@ -299,6 +357,8 @@ class ExploreMarketScreenTest {
             val accounts = listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.ethereumAccount(1, "Spare"))
             PairedWallets.save(opened.session, PairFixtures.payloadOf(accounts), nowMs = 100L)
         }
+        side?.let { NetworkModeStore.write(opened.session, it) }
+        display?.let { DisplaySettingsStore.write(opened.session, it) }
         assertTrue(app.vaultGate.adopt(opened.session, app.vaultGate.unlockEpoch()))
     }
 
