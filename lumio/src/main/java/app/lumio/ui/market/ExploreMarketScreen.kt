@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +98,8 @@ fun ExploreMarketScreen(
     onNetwork: () -> Unit,
     onArticle: (String) -> Unit,
 ) {
-    var chip by remember { mutableStateOf(MarketChip.ALL) }
+    // Saved with the screen's back stack entry, so a screen pushed over this one, such as the browser, leaves the filter as it was.
+    var chip by rememberSaveable { mutableStateOf(MarketChip.ALL) }
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
     val shown = recent.shownUnder(chip)
