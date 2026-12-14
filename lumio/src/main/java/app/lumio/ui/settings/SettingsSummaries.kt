@@ -44,6 +44,13 @@ fun addressBookSummary(wallets: Int, addresses: Int): String {
     return "$walletWord · $addressWord"
 }
 
+/** The one-line state under the Connected Sites row: how many sites hold a permission in the current wallet. */
+fun connectedSitesSummary(sites: Int): String = when (sites) {
+    0 -> "No site is connected"
+    1 -> "1 site can ask you to sign"
+    else -> "$sites sites can ask you to sign"
+}
+
 /** The one-line state under the Security row: the gesture that opens the Hidden Area. */
 fun securitySummary(gesture: EntryGesture): String = "Entry gesture: ${shortGestureName(gesture)}"
 

@@ -14,15 +14,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import app.lumio.market.BrowserVisit
+import app.lumio.evm.EvmCatalog
+import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.hostOf
+import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.siteWallet
 import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.home.chainIconOf
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
+import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
@@ -53,6 +58,10 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
     val scope = rememberCoroutineScope()
     val site = remember(url, vault) {
         if (vault == null) return@remember null
+        // Built-in and custom networks, on or off: a site may be switched to any network Lumio has.
+        val networkName: suspend (Long) -> String? = { chainId ->
+            withContext(Dispatchers.IO) { EvmCatalog.chains(app.registry, EvmSettingsStore.read(vault.session)).firstOrNull { it.chainId == chainId }?.name }
+        }
         SiteSession(
             connections = ConnectionStore(vault.cache),
             readWallet = {
@@ -63,19 +72,27 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
             reads = siteReads(app, vault),
             scope = scope,
             family = if (solana) MarketChainFamily.SOLANA else MarketChainFamily.ETHEREUM,
+            networkName = networkName,
         )
     }
+    val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }
+    val switched = site?.networkOn(visit.host)
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
     BrowserScreen(
         visit = visit,
-        network = if (solana) "Solana" else "Ethereum",
-        networkIcon = if (solana) AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(1L)),
+        network = switched?.name ?: if (solana) "Solana" else "Ethereum",
+        networkIcon = switched?.let(iconOf) ?: if (solana) AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(1L)),
         onClose = onClose,
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
         account = site?.accountOn(visit.host),
-        sheet = { if (site != null) SiteConnectSheet(site, visit) },
+        sheet = {
+            if (site != null) {
+                SiteConnectSheet(site, visit)
+                SiteNetworkSheet(site, visit, iconOf)
+            }
+        },
     ) { modifier ->
         if (ready) {
             AndroidView(

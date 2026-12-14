@@ -18,7 +18,9 @@ object SolanaProviderScript {
           var listeners = [];
 
           bridge.onmessage = function (event) {
-            settle(JSON.parse(event.data));
+            var message = JSON.parse(event.data);
+            if (message.event === 'disconnect') hold([]);
+            else settle(message);
           };
 
           function hold(found) {

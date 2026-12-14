@@ -30,6 +30,7 @@ enum class SettingsPage(val title: String) {
     WALLETS("Wallets"),
     ADDRESS_BOOK("Address Book"),
     APPROVALS("Token Approvals"),
+    CONNECTED_SITES("Connected Sites"),
     SECURITY("Security"),
     ABOUT("About Lumio"),
 }
@@ -44,6 +45,7 @@ private val SettingsPage.glyph: ClearAirGlyph
         SettingsPage.WALLETS -> ClearAirGlyph.SCAN
         SettingsPage.ADDRESS_BOOK -> ClearAirGlyph.ACCOUNTS
         SettingsPage.APPROVALS -> ClearAirGlyph.SHIELD
+        SettingsPage.CONNECTED_SITES -> ClearAirGlyph.GLOBE
         SettingsPage.SECURITY -> ClearAirGlyph.LOCK
         SettingsPage.ABOUT -> ClearAirGlyph.INFO
     }

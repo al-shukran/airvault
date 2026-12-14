@@ -8,6 +8,7 @@ import app.lumio.LumioVault
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
+import app.lumio.market.FIRST_CHAIN_ID
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.provider.EvmProvider
 import app.lumio.market.provider.EvmSiteReads
@@ -15,6 +16,7 @@ import app.lumio.market.provider.PageChannel
 import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.ProviderScript
+import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteReads
 import app.lumio.market.provider.SolanaProvider
@@ -23,11 +25,9 @@ import app.lumio.market.provider.SiteWallet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** The one chain an Ethereum site is on, until the network of a site can be switched. */
-private const val SITE_CHAIN_ID = 1L
 
 /**
  * The provider of one visit of the in-app browser, for the site's chain [family], with what the browser shows of it: the open Connect request and
@@ -41,6 +41,7 @@ internal class SiteSession(
     reads: SiteReads,
     private val scope: CoroutineScope,
     val family: MarketChainFamily = MarketChainFamily.ETHEREUM,
+    private val networkName: suspend (Long) -> String? = { null },
 ) {
     val requests = SheetRequestHandler()
 
@@ -48,14 +49,26 @@ internal class SiteSession(
     var wallet: SiteWallet? by mutableStateOf(null)
         private set
 
-    /** The host of a connected page and the name of its account. */
-    private var connected by mutableStateOf<Pair<String, String>?>(null)
+    /** The host of a connected page, the name of its account, and the network the site was switched to, if it was. */
+    private var connected by mutableStateOf<Connected?>(null)
+
+    private data class Connected(val host: String, val account: String, val network: SiteNetwork?)
 
     private val provider: PageProvider = run {
         val current: suspend () -> SiteWallet? = { readWallet().also { wallet = it } }
         when (family) {
-            MarketChainFamily.ETHEREUM -> EvmProvider(connections, current, { SITE_CHAIN_ID }, pageUrl, reads, requests)
+            MarketChainFamily.ETHEREUM -> EvmProvider(connections, current, { FIRST_CHAIN_ID }, pageUrl, reads, networkName, requests)
             MarketChainFamily.SOLANA -> SolanaProvider(connections, current, pageUrl, requests)
+        }
+    }
+
+    init {
+        // A permission removed while the page is open is told to the page.
+        scope.launch {
+            ConnectionStore.removals.drop(1).collect {
+                attempt { provider.refresh() }
+                readConnected()
+            }
         }
     }
 
@@ -79,18 +92,28 @@ internal class SiteSession(
     }
 
     /** The name of the account that the site on [host], as the browser's bar writes it, is connected to, or null. */
-    fun accountOn(host: String): String? = connected?.takeIf { it.first == host }?.second
+    fun accountOn(host: String): String? = connected?.takeIf { it.host == host }?.account
+
+    /** The network that the connected site on [host] was switched to, or null while it is on the one every site starts on. */
+    fun networkOn(host: String): SiteNetwork? = connected?.takeIf { it.host == host }?.network
 
     private suspend fun readConnected() {
         val origin = SiteOrigin.of(pageUrl()) ?: return
-        connected = try {
-            provider.connectedAccount(origin)?.let { origin.shown to it.name }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // The bar then says the site is not connected. The provider reads the permission again on every request.
-            null
+        // On a failed read the bar says the site is not connected. The provider reads the permission again on every request.
+        connected = attempt {
+            val account = provider.connectedAccount(origin) ?: return@attempt null
+            val chainId = provider.switchedChain(origin)
+            Connected(origin.shown, account.name, chainId?.let { SiteNetwork(it, networkName(it) ?: "chain $it") })
         }
+    }
+
+    /** The result of [read], or null when it fails. */
+    private suspend fun <T> attempt(read: suspend () -> T): T? = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }
 

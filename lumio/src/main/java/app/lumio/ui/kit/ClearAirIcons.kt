@@ -72,6 +72,7 @@ enum class ClearAirGlyph(private val data: List<String>) {
             "M7.5 8h.5M7.5 16h.5",
         ),
     ),
+    GLOBE(listOf(circle(12f, 12f, 8.5f), "M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z")),
     TREND(listOf("M4 18l5-6 4 3 7-9M15 6h5v5")),
     SWAP(listOf("M5 8h13l-3-3M19 16H6l3 3")),
     BANK(listOf("M4 10l8-6 8 6M6 10v8M10 10v8M14 10v8M18 10v8M4 20h16")),
