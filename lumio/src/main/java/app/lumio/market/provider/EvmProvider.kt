@@ -52,6 +52,8 @@ class EvmProvider(
         if (!message.isMainFrame) return
         val origin = SiteOrigin.of(message.sourceOrigin) ?: return
         if (SiteOrigin.of(pageUrl()) != origin) return
+        // Events follow the newest message's channel, also when that message is not served.
+        page?.takeIf { it.origin == origin }?.channel = channel
         if (message.data.length > MAX_MESSAGE_CHARS) {
             // The script writes the id first, so it is read without reading the rest.
             val id = LEADING_ID.matchAt(message.data, 0)?.groupValues?.get(1) ?: return
@@ -100,7 +102,7 @@ class EvmProvider(
 
     private suspend fun answer(origin: SiteOrigin, method: String, params: JsonElement?, channel: PageChannel): JsonElement {
         val accounts = accountsOf(origin)
-        val current = page?.takeIf { it.origin == origin }?.also { it.channel = channel }
+        val current = page?.takeIf { it.origin == origin }
             ?: Page(origin, channel, accounts, chainId()).also { page = it }
         return when (method) {
             "eth_chainId" -> JsonPrimitive(hex(chainId()))

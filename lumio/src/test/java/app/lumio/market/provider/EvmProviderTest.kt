@@ -123,6 +123,22 @@ class EvmProviderTest {
     }
 
     @Test
+    fun aMessageThatIsNotServedStillMovesEventsToItsChannel() = runBlocking {
+        call("eth_requestAccounts")
+        val later = mutableListOf<String>()
+        val data = "0".repeat(512 * 1024)
+        provider.onMessage(PageMessage("{\"id\":\"x\",\"params\":\"$data\"}", site, true), PageChannel { later.add(it) })
+        sent.clear()
+        later.clear()
+
+        connections.disconnect("w1", SiteOrigin.of(site)!!)
+        provider.refresh()
+
+        assertEquals(emptyList(), sent)
+        assertTrue("accountsChanged" in later.single())
+    }
+
+    @Test
     fun aCancelledRequestIsStillAnswered() = runBlocking {
         answer = { awaitCancellation() }
         val open = launch(start = CoroutineStart.UNDISPATCHED) { provider.onMessage(message("eth_requestAccounts"), channel) }
@@ -175,6 +191,8 @@ class EvmProviderTest {
             "eth_sendTransaction" to "[{\"from\":1}]",
             "personal_sign" to "[\"0x00\",\"$second\"]",
             "eth_signTypedData_v4" to "[\"$second\",\"{}\"]",
+            // Swapped params: the second one is the message, even when the first is the connected account.
+            "personal_sign" to "[\"$first\",\"0x00\"]",
         ).forEach { (method, params) -> assertEquals(4100, call(method, params).code(), "$method $params") }
         assertEquals(emptyList(), asked)
 
