@@ -91,6 +91,8 @@ class ExploreMarketLightScreenshotTest {
                         onClear = {},
                         onNetwork = {},
                         onArticle = {},
+                        onCategory = { _, _ -> },
+                        onMore = {},
                     )
                 }
             }

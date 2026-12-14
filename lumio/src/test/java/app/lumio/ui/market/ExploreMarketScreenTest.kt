@@ -60,7 +60,7 @@ class ExploreMarketScreenTest {
     private fun show(apps: List<MarketApp> = MarketApps.ALL, recent: List<RecentSite> = emptyList(), onClear: () -> Unit = {}) {
         compose.setContent {
             ClearAirTheme {
-                ExploreMarketScreen(apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {})
+                ExploreMarketScreen(apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {}, onCategory = { _, _ -> }, onMore = {})
             }
         }
     }
