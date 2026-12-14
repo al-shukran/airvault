@@ -41,14 +41,14 @@ internal fun ConnectedSitesRoute(navController: NavHostController, gate: VaultGa
     val connections = remember(vault) { ConnectionStore(vault.cache) }
     val removals by ConnectionStore.removals.collectAsState()
     val read by produceState<WalletSites?>(initialValue = null, vault, selection.walletId, removals) {
-        value = withContext(Dispatchers.IO) {
-            val wallet = PairedWallets.list(vault.session).active(selection) { it.id } ?: return@withContext WalletSites(null, emptyList())
+        screenRead {
+            val wallet = PairedWallets.list(vault.session).active(selection) { it.id } ?: return@screenRead WalletSites(null, emptyList())
             val chains = EvmCatalog.chains(app.registry, EvmSettingsStore.read(vault.session))
             val sites = connectedSites(connections.list(wallet.id), wallet.siteWallet(), wallet.solanaSiteWallet()) { chainId ->
                 chains.firstOrNull { it.chainId == chainId }?.name
             }
             WalletSites(wallet.id, sites)
-        }
+        }?.let { value = it }
     }
     val scope = rememberCoroutineScope()
     ConnectedSitesPage(
