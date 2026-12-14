@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lumio.market.RecentSites
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -610,6 +611,7 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
     vault.attempts.removeAccounts(sending)
     ApprovalCache(vault.cache).removeOwners(wallet.evmAddresses)
     ConnectionStore(vault.cache).removeWallet(wallet.id)
+    RecentSites.drop(vault.cache, wallet.id)
 }
 
 /**
