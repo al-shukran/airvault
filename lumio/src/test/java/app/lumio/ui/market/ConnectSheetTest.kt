@@ -1,12 +1,14 @@
 package app.lumio.ui.market
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalReducedMotion
 import app.lumio.market.provider.EvmProvider
@@ -48,12 +50,12 @@ class ConnectSheetTest {
     private val connected = mutableListOf<String>()
     private var declined = 0
 
-    private fun show(listed: Boolean) = compose.setContent {
-        CompositionLocalProvider(LocalReducedMotion provides true) {
+    private fun show(listed: Boolean, host: String = "app.aave.com", fontScale: Float = 1f) = compose.setContent {
+        CompositionLocalProvider(LocalReducedMotion provides true, LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
             ClearAirTheme {
                 ConnectSheet(
                     visible = true,
-                    host = "app.aave.com",
+                    host = host,
                     network = "Ethereum",
                     accounts = accounts,
                     listed = listed,
@@ -76,6 +78,16 @@ class ConnectSheetTest {
         assertTrue(warning < top("Network"))
         compose.onNodeWithText("app.aave.com can see this address and its public balances, and can ask you to sign.").assertDoesNotExist()
         compose.onNodeWithText("Connecting alone cannot move funds. Signing happens on Lensly.").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h600dp-xhdpi")
+    fun atLargeTextALongHostNeverPushesTheWarningOffTheSheet() {
+        show(listed = false, host = "app.governance-and-rewards-portal-for-long-term-holders.example-of-a-very-long-domain-name.finance", fontScale = 2f)
+
+        // The bounds are clipped to what the sheet shows, so the whole warning is on screen only when they are as tall as it is.
+        val warning = compose.onNodeWithTag(CONNECT_WARNING_TAG).fetchSemanticsNode()
+        assertEquals(warning.size.height.toFloat(), warning.boundsInRoot.height, 1f)
     }
 
     @Test
