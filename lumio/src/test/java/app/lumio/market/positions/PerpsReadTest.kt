@@ -413,9 +413,34 @@ class PerpsReadTest {
         }
         assertEquals(0, calls)
         assertEquals(emptyList<String>(), asked)
-        // The switches are asked on each read.
+        // The switches are asked on each read, also after one that was allowed.
         settings = ON
         assertEquals(2, perps(read(reader, account)).size)
+        val callsBefore = calls
+        val askedBefore = asked.size
+        settings = EvmSettings(enabled = ON.enabled - 4_326L)
+        assertEquals(PositionRead.NotSupported, read(reader, account))
+        assertEquals(callsBefore, calls)
+        assertEquals(askedBefore, asked.size)
+    }
+
+    @Test
+    fun perpsReadersGiveGmxTheSwitches() {
+        var calls = 0
+        val refusing = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String {
+                calls++
+                error("Refused.")
+            }
+        }
+        var settings = EvmSettings(enabled = ON.enabled - 42_161L)
+        val none = client { _, _ -> error("Asked.") }
+        val wired = perpsReaders(true, none, refusing, { settings }).single { it.app == "GMX" }
+        assertEquals(PositionRead.NotSupported, read(wired, holder(42_161)))
+        assertEquals(0, calls)
+        settings = ON
+        assertEquals(PositionRead.Failed, read(wired, holder(42_161)))
+        assertTrue(calls > 0)
     }
 
     // The marketplace
