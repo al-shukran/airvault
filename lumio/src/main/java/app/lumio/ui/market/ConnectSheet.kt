@@ -55,8 +55,10 @@ import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.compactAddressText
+import app.lumio.ui.kit.saysWhole
 import app.lumio.ui.kit.spokenFullAddress
 import app.lumio.ui.transactions.monogramOf
 
@@ -125,7 +127,13 @@ private fun ConnectContent(
                     if (listed && mark != null) mark() else Text(text = if (listed) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink)
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(text = "Connect to $host?", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
+                val question = "Connect to $host?"
+                Text(
+                    text = question.breakableHost(),
+                    style = ClearAirType.titleL,
+                    color = palette.ink,
+                    modifier = Modifier.semantics { heading() }.saysWhole(question),
+                )
             }
             if (!listed && !large) UnlistedWarning()
             // At large text the label takes its own line, so the account name is not broken beside it and Change.

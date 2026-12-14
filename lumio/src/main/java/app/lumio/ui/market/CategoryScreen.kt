@@ -61,7 +61,25 @@ private val GROUPED = setOf(
 )
 
 /**
- * The body of a category page: the chips, then every app of [category] that shows under the chosen chip, once, in the order of [apps]. The page opens on
+ * The pages whose order in the approved design is not the order of [MarketApps]. The order there also names the apps of the Explore task rows, which
+ * the design draws as they are.
+ */
+private val PAGE_ORDER = mapOf(
+    MarketCategory.TRADE_PERPS to listOf("Hyperliquid", "Lighter", "Aster", "dYdX", "GMX", "Drift", "Pacifica", "Gains", "Phoenix"),
+    MarketCategory.LEND_AND_BORROW to listOf(
+        "Aave", "Morpho", "Spark", "Sky", "Kamino", "Compound", "Jupiter Lend", "Lista DAO", "Fluid", "Euler", "Venus", "BENQI", "Save",
+    ),
+    MarketCategory.STAKE to listOf("Lido", "ether.fi", "Jito", "Rocket Pool", "Marinade", "Sanctum", "Stader Labs"),
+)
+
+/** [apps] of [category] in its page's order. An app that the order does not name goes last. */
+private fun inPageOrder(category: MarketCategory, apps: List<MarketApp>): List<MarketApp> {
+    val order = PAGE_ORDER[category] ?: return apps
+    return apps.sortedBy { app -> order.indexOf(app.name).takeIf { it >= 0 } ?: order.size }
+}
+
+/**
+ * The body of a category page: the chips, then every app of [category] that shows under the chosen chip, once, in the page's order. The page opens on
  * [initialChip] and keeps the chosen chip while it is on the back stack. A chain with no listed app says so and offers Show All Chains. A row opens
  * without a position takes no tap, but it draws its chevron. On a category with positions, an app that is not among [readerApps] says that its
  * positions are not read, as the note on Explore says of it; with no [readerApps], no row says so. Every other app shows its state of [positions]:
@@ -85,7 +103,7 @@ fun CategoryScreen(
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
     var chip by rememberSaveable { mutableStateOf(initialChip) }
-    val listed = appsUnder(apps, category, chip)
+    val listed = inPageOrder(category, appsUnder(apps, category, chip))
     Gap(CHIPS_TOP)
     ChipRow(selected = chip, onSelect = { chip = it })
     Gap(CHIPS_BOTTOM)
