@@ -105,6 +105,9 @@ internal object LumioRoute {
     const val PORTFOLIO = "portfolio"
     const val EXPLORE = "explore"
 
+    /** The marketplace Network page, pushed from the Explore tab: its chains and its data providers. */
+    const val EXPLORE_NETWORK = "explore/network"
+
     /** The Add to Watchlist page, pushed from Home's "+ Add" and its dashed add row. */
     const val WATCHLIST_ADD = "watchlist/add"
 
@@ -671,6 +674,9 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     ExploreRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
+            }
+            lumioComposable(LumioRoute.EXPLORE_NETWORK) {
+                LumioBackdrop(selection) { NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() }) }
             }
             lumioComposable(
                 route = LumioRoute.WALLET,

@@ -12,11 +12,15 @@ import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.network.NetworkMode
+import app.lumio.ui.explore.ChainRow
 import app.lumio.ui.explore.ExploreScreen
 import app.lumio.ui.explore.LearnArticleScreen
 import app.lumio.ui.explore.LearnArticles
+import app.lumio.ui.explore.NetworkScreen
 import app.lumio.ui.explore.chainRows
 import app.lumio.ui.kit.LumioTab
+import app.lumio.ui.settings.ProviderRow
+import app.lumio.ui.settings.SettingsFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,8 +28,11 @@ import kotlinx.coroutines.withContext
  * The Explore tab: the chains the owner's accounts sit on, the networks on the side, the data providers, and the Learn AirVault articles, read the way the Data providers page reads
  * them. The providers are read once, when the tab opens.
  */
+/** What the Explore tab and the Network page show, read when they open; null until the owner's side and the provider lists are read. */
+internal class ExploreReads(val chains: List<ChainRow>, val networks: Int, val providers: List<ProviderRow>, val providerCount: Int)
+
 @Composable
-internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+internal fun rememberExploreReads(gate: VaultGate, selection: NetworkSelection, listVersion: Int): ExploreReads? {
     val app = LocalContext.current.applicationContext as LumioApp
     val vault = app.lumioVault()
     val session = gate.openSession()
@@ -37,20 +44,56 @@ internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, sel
     }
     val sideRead = rememberSideRead(session, selection)
     val view = rememberWalletsBoard(app, selection.mode, listVersion, ready = sideRead)?.view
+    // Nothing shows until the owner's side is read, so no chain row and no count of the default side appears first.
+    if (!sideRead) return null
+    val current = lists ?: return null
+    val settings = evmSettings ?: return null
+    return ExploreReads(
+        chains = view?.let { shown -> chainRows(app.registry, selection.mode, shown.wallets.flatMap { wallet -> shown.accountsOf(wallet.id) }) }.orEmpty(),
+        networks = networksOn(app.registry, settings, selection.mode),
+        providers = current.data + current.prices,
+        providerCount = current.listed,
+    )
+}
+
+@Composable
+internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+    val reads = rememberExploreReads(gate, selection, listVersion)
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
-        // Nothing shows until the owner's side is read, so no chain row and no count of the default side appears first.
-        if (!sideRead) return@TabRoute
-        val current = lists ?: return@TabRoute
-        val settings = evmSettings ?: return@TabRoute
+        val shown = reads ?: return@TabRoute
         ExploreScreen(
-            chains = view?.let { shown -> chainRows(app.registry, selection.mode, shown.wallets.flatMap { wallet -> shown.accountsOf(wallet.id) }) }.orEmpty(),
-            networks = networksOn(app.registry, settings, selection.mode),
-            providers = current.data + current.prices,
-            providerCount = current.listed,
+            chains = shown.chains,
+            networks = shown.networks,
+            providers = shown.providers,
+            providerCount = shown.providerCount,
             onChains = { navController.navigate(LumioRoute.SETTINGS_NETWORKS) },
             onProviders = { navController.navigate(LumioRoute.DATA_PROVIDERS) },
             onProvider = { id -> navController.navigate(LumioRoute.provider(id)) },
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
+        )
+    }
+}
+
+/** The Network page, pushed from the Explore tab: its chains and its data providers, under a page header and without the tab bar. */
+@Composable
+internal fun NetworkRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+    val reads = rememberExploreReads(gate, selection, listVersion)
+    SettingsFrame(
+        title = "Network",
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+    ) {
+        val shown = reads ?: return@SettingsFrame
+        NetworkScreen(
+            chains = shown.chains,
+            networks = shown.networks,
+            providers = shown.providers,
+            providerCount = shown.providerCount,
+            onChains = { navController.navigate(LumioRoute.SETTINGS_NETWORKS) },
+            onProviders = { navController.navigate(LumioRoute.DATA_PROVIDERS) },
+            onProvider = { id -> navController.navigate(LumioRoute.provider(id)) },
         )
     }
 }

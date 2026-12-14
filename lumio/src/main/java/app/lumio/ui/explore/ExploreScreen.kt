@@ -123,30 +123,8 @@ fun ExploreScreen(
     onArticle: (String) -> Unit,
 ) {
     RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        ExploreGroup(title = "Chains and L2s", top = FIRST_GROUP_TOP, action = "All $networks", onAction = onChains) {
-            chains.forEachIndexed { index, chain ->
-                ClearAirRow(
-                    title = chain.title,
-                    description = chain.description,
-                    leading = { AssetDisc(chain.icon) },
-                    onClick = onChains,
-                    divider = index > 0,
-                    lineBox = true,
-                )
-            }
-        }
-        ExploreGroup(title = "Data Providers", top = GROUP_TOP, action = "All $providerCount", onAction = onProviders) {
-            providers.forEachIndexed { index, row ->
-                ClearAirRow(
-                    title = providerName(row.id),
-                    descriptionLine = { ProviderLine(row) },
-                    leading = { ClearAirGlyphDisc(ClearAirGlyph.NODE, size = 19.dp) },
-                    onClick = { onProvider(row.id) },
-                    divider = index > 0,
-                    lineBox = true,
-                )
-            }
-        }
+        ExploreChainsGroup(chains = chains, networks = networks, onChains = onChains)
+        ExploreProvidersGroup(providers = providers, providerCount = providerCount, onProviders = onProviders, onProvider = onProvider)
         ExploreGroup(title = "Learn AirVault", top = LEARN_GROUP_TOP, action = null, onAction = {}) {
             LearnArticles.ALL.forEachIndexed { index, article ->
                 ClearAirRow(
@@ -158,6 +136,43 @@ fun ExploreScreen(
                     lineBox = true,
                 )
             }
+        }
+    }
+}
+
+/** The chains group of the Explore tab and of the Network page: each chain row, under "All" and the count of [networks] on the side. */
+@Composable
+internal fun ExploreChainsGroup(chains: List<ChainRow>, networks: Int, onChains: () -> Unit) {
+    ExploreGroup(title = "Chains and L2s", top = FIRST_GROUP_TOP, action = "All $networks", onAction = onChains) {
+        chains.forEachIndexed { index, chain ->
+            ClearAirRow(
+                title = chain.title,
+                description = chain.description,
+                leading = { AssetDisc(chain.icon) },
+                onClick = onChains,
+                divider = index > 0,
+                lineBox = true,
+            )
+        }
+    }
+}
+
+/**
+ * The data providers group of the Explore tab and of the Network page: each provider row, under "All" and the count of providers the Data providers page lists.
+ * Each row opens its Provider page through [onProvider].
+ */
+@Composable
+internal fun ExploreProvidersGroup(providers: List<ProviderRow>, providerCount: Int, onProviders: () -> Unit, onProvider: (String) -> Unit) {
+    ExploreGroup(title = "Data Providers", top = GROUP_TOP, action = "All $providerCount", onAction = onProviders) {
+        providers.forEachIndexed { index, row ->
+            ClearAirRow(
+                title = providerName(row.id),
+                descriptionLine = { ProviderLine(row) },
+                leading = { ClearAirGlyphDisc(ClearAirGlyph.NODE, size = 19.dp) },
+                onClick = { onProvider(row.id) },
+                divider = index > 0,
+                lineBox = true,
+            )
         }
     }
 }
