@@ -92,7 +92,10 @@ class KaminoReader(
 
             fun reserveOf(key: String) = reserves.getValue(key).also { if (it.market != one.obligation.market) throw KaminoLayoutException() }
 
-            /** The value of [amount] base units in the market's quote currency. A price that is missing or old leaves the loan to value out. */
+            /**
+             * The value of [amount] base units in the market's quote currency, times 2^60 as the price is held; the loan to value is a ratio
+             * of two of them. A price that is missing or old leaves the loan to value out.
+             */
             fun value(reserve: KaminoLayout.Reserve, amount: BigDecimal): BigDecimal {
                 if (reserve.priceSf.signum() == 0 || nowMs() / 1000 - reserve.pricedAtS > MAX_PRICE_AGE_S) priced = false
                 return amount.movePointLeft(reserve.decimals) * BigDecimal(reserve.priceSf)

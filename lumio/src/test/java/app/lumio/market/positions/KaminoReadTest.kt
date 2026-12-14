@@ -10,6 +10,7 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.market.positions.lending.KaminoReader
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 import java.util.Base64
 import kotlin.test.assertEquals
@@ -161,6 +162,50 @@ class KaminoReadTest {
             listOf("Supplied 0.79987598 SPYx", "Borrowed 407.553552 PYUSD"),
             figures(positions(read(nowMs = NOW + 2 * 24 * 3600 * 1000L))),
         )
+    }
+
+    private fun ByteArray.number(at: Int, length: Int, value: BigInteger) =
+        put(at, *IntArray(length) { value.shiftRight(8 * it).toInt() and 0xff })
+
+    // The recorded supply reserve exchanges one for one and the recorded debt has no interest yet, so both are changed here.
+    @Test
+    fun theReservesTotalsAndRateGiveTheAmounts() {
+        // Lent out: as much as is available. Fees: a quarter, an eighth and a sixteenth of it. So one share stands for 25/16 base units.
+        val supply = bytes(0) { data ->
+            val available = BigInteger(1, data.copyOfRange(224, 232).reversedArray()).shiftLeft(60)
+            data.number(232, 16, available)
+                .number(344, 16, available.shiftRight(2))
+                .number(360, 16, available.shiftRight(3))
+                .number(376, 16, available.shiftRight(4))
+        }
+        serve(obligations, supply)
+        assertEquals(
+            listOf("Supplied 1.24980621 SPYx", "Borrowed 407.553552 PYUSD", "LTV Sentora xStocks Market 45.64"),
+            figures(positions(read())),
+        )
+        // The borrow reserve's rate has doubled since the obligation's, so the debt has too.
+        serve(
+            obligations,
+            bytes(1) { data -> data.number(296, 32, BigInteger(1, data.copyOfRange(296, 328).reversedArray()).shiftLeft(1)) },
+        )
+        assertEquals(
+            listOf("Supplied 0.79987598 SPYx", "Borrowed 815.107104 PYUSD", "LTV Sentora xStocks Market 142.63"),
+            figures(positions(read())),
+        )
+    }
+
+    @Test
+    fun aReserveWithNoPriceLeavesTheLoanToValueOut() {
+        serve(obligations, bytes(1) { it.number(248, 16, BigInteger.ZERO) })
+        assertEquals(listOf("Supplied 0.79987598 SPYx", "Borrowed 407.553552 PYUSD"), figures(positions(read())))
+    }
+
+    @Test
+    fun anOldLumioPriceGivesNoDollars() {
+        serve(obligations, accounts)
+        val old = Price(700.0, null, NOW - 24 * 3600 * 1000L, stale = true)
+        val tokens = positions(read(prices = { assets -> assets.associateWith { old } })).filterIsInstance<Position.Tokens>()
+        assertEquals(listOf<Double?>(null, null), tokens.map { it.usd })
     }
 
     @Test
