@@ -54,7 +54,6 @@ internal object DebugDemoData {
     private const val EXTRA_PROFILE = "debugProfile"
     private const val EXTRA_TOKEN = "debugDemoToken"
     private const val EXTRA_BROWSER = "debugBrowser"
-    private const val EXTRA_BROWSER_LISTED = "debugBrowserListed"
     private const val EXTRA_BROWSER_SOLANA = "debugBrowserSolana"
 
     /** The in-app browser route that a launch asked for, until it opens. */
@@ -85,7 +84,7 @@ internal object DebugDemoData {
     fun offer(intent: Intent) {
         launchToken = UUID.randomUUID().toString()
         browser = intent.getStringExtra(EXTRA_BROWSER)?.let { url ->
-            LumioRoute.browser(url, intent.getBooleanExtra(EXTRA_BROWSER_LISTED, false), intent.getBooleanExtra(EXTRA_BROWSER_SOLANA, false))
+            LumioRoute.browser(url, intent.getBooleanExtra(EXTRA_BROWSER_SOLANA, false))
         }
         val id = intent.getStringExtra(EXTRA_SCREEN)
         if (!intent.getBooleanExtra(EXTRA_DATA, false) && id == null) return

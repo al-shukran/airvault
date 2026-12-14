@@ -11,7 +11,11 @@ import app.lensly.core.registry.Registry
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.data.WallClock
+import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketApps
+import app.lumio.market.MarketChainFamily
+import app.lumio.market.hostOf
 import app.lumio.market.RecentSite
 import app.lumio.market.RecentSites
 import app.lumio.pair.PairedWallets
@@ -112,6 +116,7 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
     val session = gate.openSession()
     val scope = rememberCoroutineScope()
     var reads by remember { mutableIntStateOf(0) }
+    val openSite = rememberOpenSite(navController, gate, selection)
     val recent by produceState(initialValue = emptyList<RecentSite>(), vault, session, listVersion, reads) {
         if (vault != null && session != null) value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
     }
@@ -129,9 +134,32 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             },
             onNetwork = { navController.navigate(LumioRoute.EXPLORE_NETWORK) },
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
-            // The in-app browser is not built yet, so opening an address does nothing.
-            onOpen = {},
+            onOpen = openSite,
         )
+    }
+}
+
+/**
+ * Opens an https address in the in-app browser, as the Solana side for a listed Solana app. Its host first becomes the newest site in the Recent list
+ * of the active wallet, so it is there however soon the browser closes. With no paired wallet there is no list to write.
+ */
+@Composable
+private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, selection: NetworkSelection): (String) -> Unit {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val vault = app.lumioVault()
+    val session = gate.openSession()
+    val scope = rememberCoroutineScope()
+    return open@{ url ->
+        val host = hostOf(url)
+        if (host == null || vault == null || session == null) return@open
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                PairedWallets.list(session).active(selection) { it.id }?.let { RecentSites.record(vault.cache, it.id, host, WallClock.nowMs()) }
+            }
+            val solana = ListedOrigins.appOf("https://$host")?.chainFamily == MarketChainFamily.SOLANA
+            // A second tap before the browser shows does not stack another one.
+            navController.navigate(LumioRoute.browser(url, solana)) { launchSingleTop = true }
+        }
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import app.lumio.market.BrowserVisit
+import app.lumio.market.ListedOrigins
 import app.lumio.market.hostOf
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
@@ -22,18 +23,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The in-app browser on [url]. [listed] says that its host is in Lumio's list. No other host counts as listed here. The web view is made only after
- * the website data of an earlier vault is gone, so while that is not certain the page stays empty.
+ * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. The web view is made only
+ * after the website data of an earlier vault is gone, so while that is not certain the page stays empty.
  */
 @Composable
-internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, onClose: () -> Unit, onLock: () -> Unit) {
+internal fun BrowserRoute(url: String, solana: Boolean, onClose: () -> Unit, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val start = hostOf(url)
-    if (start == null) {
+    if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    val visit = remember(url) { BrowserVisit(url) { listed && it == start } }
+    val visit = remember(url) { BrowserVisit(url) { ListedOrigins.appOf("https://$it") != null } }
     val vault = app.lumioVault()
     val ready by produceState(initialValue = false, vault) {
         if (vault != null) value = withContext(Dispatchers.IO) { app.openWebsiteData(vault) }

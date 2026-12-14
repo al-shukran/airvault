@@ -91,8 +91,8 @@ private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. Positions are not part of this page yet, so no figure or position
  * note appears. While the field holds text, what it asks for takes the page's place ([FieldResults]); the chips do not filter it. The field starts
- * with [initialText], and [onOpen] gets the https address the field or a result opens. Opening a task, the More row or a site is not built yet, so
- * those rows take no tap, but each draws its chevron.
+ * with [initialText], and [onOpen] gets the https address that the field, a result or a Recent row opens. Opening a task or the More row is not built
+ * yet, so those rows take no tap, but each draws its chevron.
  */
 @Composable
 fun ExploreMarketScreen(
@@ -165,6 +165,7 @@ fun ExploreMarketScreen(
                     title = app?.name ?: site.origin,
                     description = app?.domain ?: "Not in Lumio's list",
                     leading = { MarketLogoDisc(name = app?.name ?: site.origin, logo = app?.logo) },
+                    onClick = { onOpen("https://${site.origin}") },
                     divider = index > 0,
                     chevron = true,
                     lineBox = true,
