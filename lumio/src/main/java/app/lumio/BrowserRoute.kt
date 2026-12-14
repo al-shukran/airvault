@@ -40,9 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. The bar names the chain a
- * connected Ethereum site is on. For every other page it names the network of the app the shown host is, and Ethereum for a site that is not in the
- * list. The web view is made only after the website data of an earlier vault is
+ * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. Until a site is connected,
+ * the bar names the network of the app the shown host is, and Ethereum for a site that is not in the list; beside a connected account it names the
+ * chain that account's site is on. The web view is made only after the website data of an earlier vault is
  * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a visit that starts on a
  * Solana app gets the Solana provider and accounts, and every other visit gets Ethereum's.
  */
@@ -78,23 +78,21 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         )
     }
     val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }
-    // A connected Ethereum site is on a chain of its own, so the bar names that one and not the network its app is listed under.
-    val siteNetwork = site?.networkOn(visit.host)
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
-    val shown = appAt(visit.host)
+    val account = site?.accountOn(visit.host)
+    // A connected site is on its provider's chain, whatever network the app is listed under. An Ethereum site can be switched to another one.
+    val siteNetwork = site?.networkOn(visit.host)
+    val network = siteNetwork?.name ?: site?.takeIf { account != null }?.network ?: appAt(visit.host)?.network ?: "Ethereum"
     BrowserScreen(
         visit = visit,
-        network = siteNetwork?.name ?: shown?.network ?: "Ethereum",
-        networkIcon = siteNetwork?.let(iconOf) ?: if (shown?.chainFamily == MarketChainFamily.SOLANA) {
-            AssetIconSpec.Solana
-        } else {
-            AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[shown?.network] ?: 1L))
-        },
+        network = network,
+        networkIcon = siteNetwork?.let(iconOf)
+            ?: if (network == "Solana") AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[network] ?: 1L)),
         onClose = onClose,
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
-        account = site?.accountOn(visit.host),
+        account = account,
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
