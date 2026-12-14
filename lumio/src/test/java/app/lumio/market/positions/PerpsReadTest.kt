@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -65,12 +66,13 @@ class PerpsReadTest {
 
     private fun hyperliquid(
         subAccounts: JsonElement = recorded.getValue("subAccounts"),
+        perpDexs: JsonElement = recorded.getValue("perpDexs"),
         state: (user: String, dex: String) -> Reply = { _, dex -> Reply(recorded.getValue("states").jsonObject.getValue(dex).toString()) },
     ) = HyperliquidReader(
         client { _, sent ->
             val body = Json.parseToJsonElement(sent).jsonObject
             when (body.getValue("type").text()) {
-                "perpDexs" -> Reply(recorded.getValue("perpDexs").toString())
+                "perpDexs" -> Reply(perpDexs.toString())
                 "subAccounts" -> Reply(subAccounts.toString())
                 else -> state(body.getValue("user").text(), body.getValue("dex").text())
             }
@@ -136,12 +138,36 @@ class PerpsReadTest {
             changed("") { Reply(it.with("assetPositions", null).toString()) },
             changed("") { Reply(it.with("hedged", JsonPrimitive(true)).toString()) },
             position({ it.with("hedged", JsonPrimitive(true)) }),
-            position({ it.with("unrealizedPnl", null) }),
             position({ it.with("szi", JsonPrimitive("NaN")) }),
             position({ it }, { it.with("type", JsonPrimitive("twoWay")) }),
+            position({ it }, { it.with("type", null) }),
+            position({ it }, { it.with("hedged", JsonPrimitive(true)) }),
+            position({ it.with("szi", JsonPrimitive("1e3")) }),
             hyperliquid(JsonPrimitive("error")),
-        )
+            hyperliquid(Json.parseToJsonElement("""[{"subAccountUser":"0x1"}]""")),
+            // Without the first perpetuals, only the builder-deployed ones would be read.
+            hyperliquid(perpDexs = JsonArray(recorded.getValue("perpDexs").jsonArray.drop(1))),
+            changed("") { Reply(it.toString(), 500) },
+            // Longer than the longest answer read, and otherwise good.
+            changed("") { Reply(" ".repeat(4 * 1024 * 1024) + it) },
+        ) + listOf("coin", "szi", "positionValue", "unrealizedPnl", "liquidationPx").map { field -> position({ it.with(field, null) }) }
         failing.forEachIndexed { i, reader -> assertEquals("case $i", PositionRead.Failed, read(reader, trader)) }
+    }
+
+    @Test
+    fun hyperliquidLossIsBelowZeroAndAMissingLiquidationPriceIsNone() {
+        val states = recorded.getValue("states").jsonObject
+        val reader = hyperliquid { _, dex ->
+            val state = states.getValue(dex).jsonObject
+            val changed = state.getValue("assetPositions").jsonArray.map { it.jsonObject }.map { entry ->
+                val position = entry.getValue("position").jsonObject.with("unrealizedPnl", JsonPrimitive("-12.5")).with("liquidationPx", JsonNull)
+                entry.with("position", position)
+            }
+            Reply(state.with("assetPositions", JsonArray(changed)).toString())
+        }
+        val trades = perps(read(reader, trader))
+        assertEquals(3, trades.size)
+        assertTrue(trades.all { it.pnlUsd == -12.5 && it.liquidationUsd == null })
     }
 
     // Lighter
@@ -197,6 +223,12 @@ class PerpsReadTest {
     }
 
     @Test
+    fun lighterLossIsBelowZero() {
+        val loss = firstPosition { it.with("unrealized_pnl", JsonPrimitive("-12.5")) }
+        assertEquals(-12.5, perps(read(lighter(loss), lighterTrader)).first().pnlUsd)
+    }
+
+    @Test
     fun lighterFailureOnAnyPartFailsTheWholeRead() {
         val failing = listOf(
             lighter(Reply("", 500)),
@@ -210,9 +242,12 @@ class PerpsReadTest {
             lighter(firstAccount { it.with("l1_address", JsonPrimitive(other.address)) }),
             lighter(firstPosition { it.with("sign", JsonPrimitive(0)) }),
             lighter(firstPosition { it.with("position", JsonPrimitive("-1")) }),
-            lighter(firstPosition { it.with("unrealized_pnl", null) }),
             lighter(firstPosition { it.with("hedged", JsonPrimitive(true)) }),
-        )
+            lighter(Reply(accounts.toString(), 500)),
+            lighter(Reply(accounts.with("code", JsonPrimitive(20001)).toString())),
+        ) + listOf("symbol", "position", "sign", "position_value", "unrealized_pnl", "liquidation_price").map { field ->
+            lighter(firstPosition { it.with(field, null) })
+        }
         failing.forEachIndexed { i, reader -> assertEquals("case $i", PositionRead.Failed, read(reader, lighterTrader, other)) }
     }
 
@@ -284,7 +319,6 @@ class PerpsReadTest {
         fun positions(change: (String) -> String) = gmx(
             contracts { id, data, result -> if (id == 42_161L && data.startsWith("0x77cfb162")) change(result) else result },
         )
-        fun word(hex: String, at: Int, value: String) = hex.replaceRange(2 + at * 64, 2 + (at + 1) * 64, value.padStart(64, '0'))
         val failing = listOf(
             gmx(contracts { id, _, result -> if (id == 4_326L) throw IOException("down") else result }),
             positions { "0x" },
@@ -297,8 +331,32 @@ class PerpsReadTest {
             gmx(tokens = { Reply("", 500) }),
             gmx(tokens = { Reply("""{"tokens":[]}""") }),
             gmx(contracts { _, data, result -> if (data.startsWith("0x714af34b")) "0x" else result }),
-        )
+            // The answer for another market.
+            gmx(contracts { _, data, result -> if (data.startsWith("0x714af34b")) word(result, 0, "1") else result }),
+            positions { word(it, 0, "40") },
+            gmx(tokens = { Reply(tokenList(it).toString(), 500) }),
+        ) + listOf<Pair<String, JsonElement?>>(
+            "decimals" to JsonPrimitive(-1),
+            "decimals" to JsonPrimitive(31),
+            "decimals" to null,
+            "symbol" to null,
+        ).map { (field, value) -> gmx(tokens = { Reply(tokenList(it) { token -> token.with(field, value) }.toString()) }) }
         failing.forEachIndexed { i, reader -> assertEquals("case $i", PositionRead.Failed, read(reader, account)) }
+        assertEquals(PositionRead.Failed, read(gmx(), PositionAccount("Demo 0", "0x1")))
+    }
+
+    /** The word at [at] of the contract answer [hex] replaced by [value]. */
+    private fun word(hex: String, at: Int, value: String) = hex.replaceRange(2 + at * 64, 2 + (at + 1) * 64, value.padStart(64, '0'))
+
+    private fun tokenList(chain: JsonObject, change: (JsonObject) -> JsonObject = { it }) =
+        JsonObject(mapOf("tokens" to JsonArray(chain.getValue("tokens").jsonArray.map { change(it.jsonObject) })))
+
+    @Test
+    fun gmxClosedPositionIsNotAnOpenTrade() {
+        val account = holder(42_161)
+        // The first position's size in tokens.
+        val closed = contracts { id, data, result -> if (id == 42_161L && data.startsWith("0x77cfb162")) word(result, 2 + 4, "0") else result }
+        assertEquals(perps(read(gmx(), account)).drop(1), perps(read(gmx(closed), account)))
     }
 
     @Test
@@ -307,16 +365,26 @@ class PerpsReadTest {
         val one = chain(4_326).getValue("positions").jsonObject.getValue("result").text()
         val position = one.substring(2 + 2 * 64)
         fun list(count: Int) = "0x" + "20".padStart(64, '0') + count.toString(16).padStart(64, '0') + position.repeat(count)
-        var pages = 0
+        val ranges = mutableListOf<Pair<Int, Int>>()
         val contracts = contracts { id, data, result ->
             if (id != 4_326L || !data.startsWith("0x77cfb162")) return@contracts result
-            pages++
-            // The end of the range is the last word of the call.
-            if (data.takeLast(64).toInt(16) == 50) list(50) else list(1)
+            // The start and the end of the range are the last two words of the call.
+            val range = data.takeLast(128).chunked(64).map { it.toInt(16) }
+            ranges += range[0] to range[1]
+            if (range[0] == 0) list(50) else list(1)
         }
         val reader = gmx(contracts)
         assertEquals(51, perps(read(reader, account)).size)
-        assertEquals(2, pages)
+        assertEquals(listOf(0 to 50, 50 to 100), ranges)
+    }
+
+    @Test
+    fun gmxAccountWithMorePagesThanAreReadFails() {
+        val account = holder(4_326)
+        val one = chain(4_326).getValue("positions").jsonObject.getValue("result").text()
+        val full = "0x" + "20".padStart(64, '0') + 50.toString(16).padStart(64, '0') + one.substring(2 + 2 * 64).repeat(50)
+        val reader = gmx(contracts { id, data, result -> if (id == 4_326L && data.startsWith("0x77cfb162")) full else result })
+        assertEquals(PositionRead.Failed, read(reader, account))
     }
 
     // The marketplace
