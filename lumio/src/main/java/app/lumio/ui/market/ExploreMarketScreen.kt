@@ -1,0 +1,273 @@
+package app.lumio.ui.market
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.lumioPress
+import app.lensly.ui.theme.ClearAirMotion
+import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.BuildConfig
+import app.lumio.market.MarketApp
+import app.lumio.market.MarketCategory
+import app.lumio.market.MarketChip
+import app.lumio.market.RecentSite
+import app.lumio.market.appsUnder
+import app.lumio.market.namesLine
+import app.lumio.market.shownUnder
+import app.lumio.ui.explore.LearnArticles
+import app.lumio.ui.kit.ClearAirEyebrow
+import app.lumio.ui.kit.ClearAirGlyph
+import app.lumio.ui.kit.ClearAirGlyphDisc
+import app.lumio.ui.kit.ClearAirIcon
+import app.lumio.ui.kit.ClearAirRow
+import app.lumio.ui.kit.Gap
+import app.lumio.ui.kit.RowStack
+
+/** Whether Explore shows the marketplace: in debug builds only, until the switch-on issue merges. */
+internal fun exploreShowsMarket(debug: Boolean): Boolean = debug
+
+/** The categories of the four task rows, in the order the page lists them. */
+private val TASKS = listOf(MarketCategory.TRADE_PERPS, MarketCategory.SWAP, MarketCategory.LEND_AND_BORROW, MarketCategory.STAKE)
+
+/** The categories of the More row, in the order the page lists them. */
+private val MORE = listOf(
+    MarketCategory.YIELD,
+    MarketCategory.RESTAKING,
+    MarketCategory.BRIDGE,
+    MarketCategory.NFTS,
+    MarketCategory.NAMES,
+    MarketCategory.MULTISIG_AND_VOTING,
+    MarketCategory.REAL_WORLD_ASSETS,
+)
+
+/** The glyph of each task row, in its disc. */
+private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
+    MarketCategory.TRADE_PERPS -> ClearAirGlyph.PORTFOLIO
+    MarketCategory.SWAP -> ClearAirGlyph.SORT
+    MarketCategory.LEND_AND_BORROW -> ClearAirGlyph.ACCOUNTS
+    else -> ClearAirGlyph.SHIELD
+}
+
+/**
+ * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
+ * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. Positions are not part of this page yet, so no figure or position
+ * note appears. The field is drawn and does nothing yet. Opening a row is not built yet, so a row takes no tap.
+ */
+@Composable
+fun ExploreMarketScreen(
+    apps: List<MarketApp>,
+    recent: List<RecentSite>,
+    onClear: () -> Unit,
+    onNetwork: () -> Unit,
+    onArticle: (String) -> Unit,
+) {
+    var chip by remember { mutableStateOf(MarketChip.ALL) }
+    val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
+    val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
+    val shown = recent.shownUnder(chip)
+    RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Gap(FIELD_TOP)
+        MarketField()
+        Gap(CHIPS_TOP)
+        ChipRow(selected = chip, onSelect = { chip = it })
+        tasks.forEachIndexed { index, (category, listed) ->
+            ClearAirRow(
+                title = category.label,
+                description = namesLine(listed.map { it.name }),
+                leading = { ClearAirGlyphDisc(glyphOf(category), size = TASK_GLYPH) },
+                divider = index > 0,
+                lineBox = true,
+            )
+        }
+        if (more.isNotEmpty()) {
+            ClearAirRow(
+                title = "More",
+                description = more.joinToString(", ") { it.label },
+                leading = { ClearAirGlyphDisc(ClearAirGlyph.PLUS, size = TASK_GLYPH) },
+                divider = tasks.isNotEmpty(),
+                lineBox = true,
+            )
+        }
+        Gap(APP_NOTE_TOP)
+        Text(
+            text = "Each app is another company's website. A listing is not a safety check.",
+            style = ClearAirType.caption,
+            color = LocalClearAirPalette.current.ink2,
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+        )
+        Gap(NETWORK_TOP)
+        Hairline()
+        ClearAirRow(
+            title = "Network",
+            description = "Chains, L2s and data providers",
+            leading = { ClearAirGlyphDisc(ClearAirGlyph.NODE, size = TASK_GLYPH) },
+            onClick = onNetwork,
+            lineBox = true,
+        )
+        Hairline()
+        if (shown.isNotEmpty()) {
+            GroupHead(title = "Recent", action = "Clear", onAction = onClear)
+            shown.forEachIndexed { index, site ->
+                val app = apps.firstOrNull { it.domain == site.origin }
+                ClearAirRow(
+                    title = app?.name ?: site.origin,
+                    description = app?.domain ?: "Not in Lumio's list",
+                    leading = { MarketLogoDisc(name = app?.name ?: site.origin, logo = app?.logo) },
+                    divider = index > 0,
+                    lineBox = true,
+                )
+            }
+        }
+        GroupHead(title = "Learn AirVault", action = null, onAction = {})
+        LearnArticles.ALL.forEachIndexed { index, article ->
+            ClearAirRow(
+                title = article.title,
+                description = article.readTime,
+                leading = { ClearAirGlyphDisc(ClearAirGlyph.BOOK, size = LEARN_GLYPH) },
+                onClick = { onArticle(article.id) },
+                divider = index > 0,
+                lineBox = true,
+            )
+        }
+    }
+}
+
+/** The search field: drawn, and it takes no text yet. */
+@Composable
+private fun MarketField() {
+    val palette = LocalClearAirPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter)
+            .defaultMinSize(minHeight = FIELD_HEIGHT)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.raised)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2, size = 22.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(text = "Search or type a web address", style = ClearAirType.body, color = palette.ink2)
+    }
+}
+
+/** The chips All, Ethereum and Solana in a row. Each is a tab with a 48 dp touch target. */
+@Composable
+private fun ChipRow(selected: MarketChip, onSelect: (MarketChip) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MarketChip.entries.forEach { chip ->
+            ChipButton(label = chip.label, on = chip == selected, onClick = { onSelect(chip) })
+        }
+    }
+}
+
+@Composable
+private fun ChipButton(label: String, on: Boolean, onClick: () -> Unit) {
+    val palette = LocalClearAirPalette.current
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = ClearAirSpacing.touchTarget, minHeight = ClearAirSpacing.touchTarget)
+            .selectable(selected = on, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(CHIP_HEIGHT)
+                .clip(CircleShape)
+                .then(if (on) Modifier.background(palette.primary) else Modifier.border(1.dp, palette.hairline, CircleShape))
+                .padding(horizontal = 13.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = label, style = ClearAirType.label, color = if (on) palette.onPrimary else palette.ink2)
+        }
+    }
+}
+
+/** A group's eyebrow, with a text action on the right when it has one, pressed over a 48 dp box. */
+@Composable
+private fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClearAirEyebrow(text = title, modifier = Modifier.weight(1f), top = 0.dp, bottom = 0.dp)
+        if (action != null) {
+            Box(
+                modifier = Modifier
+                    .requiredHeight(ClearAirSpacing.touchTarget)
+                    .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onAction)
+                    .padding(start = ClearAirSpacing.gutter),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(text = action, style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.ink, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** An app's logo on the raised disc of a row, or its initial when no official logo is bundled. */
+@Composable
+internal fun MarketLogoDisc(name: String, logo: Int?) {
+    val palette = LocalClearAirPalette.current
+    Box(
+        modifier = Modifier.size(LOGO_DISC).clip(CircleShape).background(palette.raised),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (logo != null) {
+            Image(painter = painterResource(logo), contentDescription = null, modifier = Modifier.size(LOGO).clip(RoundedCornerShape(5.dp)))
+        } else {
+            Text(text = name.take(1).uppercase(), style = ClearAirType.rowTitle, color = palette.ink)
+        }
+    }
+}
+
+@Composable
+private fun Hairline() {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(LocalClearAirPalette.current.hairline))
+}
+
+private val FIELD_TOP = 4.dp
+private val FIELD_HEIGHT = 48.dp
+private val CHIPS_TOP = 10.dp
+private val CHIP_HEIGHT = 32.dp
+private val APP_NOTE_TOP = 8.dp
+private val NETWORK_TOP = 12.dp
+private val TASK_GLYPH: Dp = 20.dp
+private val LEARN_GLYPH: Dp = 19.dp
+private val LOGO_DISC: Dp = 36.dp
+private val LOGO: Dp = 22.dp
