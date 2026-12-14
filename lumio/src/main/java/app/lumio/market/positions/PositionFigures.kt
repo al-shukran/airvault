@@ -98,14 +98,15 @@ object PositionFigures {
                 listOfNotNull(pnl?.let { signed(it, fiat) }).map { Masking.amount(it, hidden) } + "${trades.size} open"
             }
             PositionArea.LEND -> {
-                val supplied = positions.filterIsInstance<Position.Supplied>()
+                // A token held for its yield is value supplied, as it is when the rows are sorted.
+                val supplied = positions.filterIsInstance<Position.Tokens>().filter { it is Position.Supplied || it is Position.Held }
                 val owed = positions.filterIsInstance<Position.Borrowed>()
                 val suppliedLines = total(supplied.map { it.usd })?.let { listOf(fiat.amount(it)) } ?: amounts(supplied)
                 val owedLines = total(owed.map { it.usd })?.let { listOf(fiat.amount(it)) } ?: amounts(owed)
                 suppliedLines.map { Masking.amount(it, hidden) } + owedLines.map { "${Masking.amount(it, hidden)} owed" }
             }
             PositionArea.STAKE -> {
-                val staked = positions.filterIsInstance<Position.Staked>()
+                val staked = positions.filterIsInstance<Position.Tokens>().filter { it is Position.Staked || it is Position.Held }
                 (listOfNotNull(total(staked.map { it.usd })?.let(fiat::amount)) + amounts(staked)).map { Masking.amount(it, hidden) }
             }
         }

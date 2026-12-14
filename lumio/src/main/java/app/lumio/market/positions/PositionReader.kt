@@ -13,7 +13,8 @@ interface PositionReader {
     /**
      * The positions of [accounts] in [app]. [PositionRead.Read] means that every account was read on every network the reader covers: a read that
      * misses any of them is [PositionRead.Failed], so a partial answer never shows as a complete one. An empty list means that no position was found.
-     * A reader ends on its own (its requests time out); an exception counts as a failure.
+     * An exception counts as a failure, and so does a read that the board gives up on after its time limit, which cancels it: a reader suspends and
+     * does not block its thread.
      */
     suspend fun read(accounts: List<PositionAccount>): PositionRead
 }

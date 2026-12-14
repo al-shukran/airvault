@@ -4,6 +4,7 @@ import app.lumio.portfolio.ChainFamily
 import java.math.BigDecimal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -72,6 +73,17 @@ class PositionBoardTest {
         board.read(accounts)
         assertEquals(PositionState.Has(listOf(supplied), 7, readAgainFailed = true), state("Aave"))
         assertEquals(PositionState.Failed, state("Lido"))
+    }
+
+    @Test
+    fun aReaderThatNeverReturnsDoesNotBlockThePage() = runTest {
+        aave.next = { awaitCancellation() }
+        lido.next = { PositionRead.Read(listOf(supplied), 7) }
+        val job = launch { board.read(accounts) }
+        testScheduler.advanceUntilIdle()
+        assertEquals(PositionState.Failed, state("Aave"))
+        assertEquals(PositionState.Has(listOf(supplied), 7), state("Lido"))
+        job.cancel()
     }
 
     @Test
