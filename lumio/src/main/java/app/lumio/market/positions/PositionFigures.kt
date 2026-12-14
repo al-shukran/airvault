@@ -151,6 +151,12 @@ object PositionFigures {
         return tokens + rest
     }
 
+    /** The apps whose reader covers only part of them, with what their row says when that part holds nothing. */
+    private val PARTLY_READ = mapOf("Kamino" to "No position found in lending markets")
+
+    /** What an app's row says when its reader found nothing. It claims no more than what was read. */
+    fun nothingFound(app: String): String = PARTLY_READ[app] ?: "No position found"
+
     /** The note under the Explore rows. [unreadApps] is the number of listed apps that Lumio has no reader for. */
     fun note(positions: Positions, unreadApps: Int): String {
         val states = positions.states.values
@@ -159,6 +165,7 @@ object PositionFigures {
             PositionState.Failed in states -> "Some positions could not be read."
             states.any { it is PositionState.Has && it.readAgainFailed } -> "Some positions could not be read again. They show earlier figures."
             states.any { it is PositionState.Has } -> null
+            positions.states.any { it.key in PARTLY_READ && it.value == PositionState.None } -> "No position found in what Lumio reads."
             PositionState.None in states -> "No position found in the apps Lumio reads."
             else -> null
         }

@@ -94,6 +94,14 @@ class PositionRowsTest {
     }
 
     @Test
+    fun kaminoNamesTheOnlyPartThatWasRead() {
+        compose.setContent {
+            ClearAirTheme { PositionAppRow("Kamino", "kamino.com", PositionState.None, false, false, at, {}, {}) }
+        }
+        text("kamino.com · No position found in lending markets").assertIsDisplayed()
+    }
+
+    @Test
     fun anAppWithNoReaderIsMarked() {
         row(PositionState.NotRead)
         text("app.aave.com · Positions not read").assertIsDisplayed()

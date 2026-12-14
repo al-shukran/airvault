@@ -65,7 +65,7 @@ fun PositionAppRow(
     divider: Boolean = false,
 ) {
     val description = when (state) {
-        PositionState.None -> "$detail · No position found"
+        PositionState.None -> "$detail · ${PositionFigures.nothingFound(name)}"
         PositionState.NotRead -> "$detail · Positions not read"
         else -> detail
     }

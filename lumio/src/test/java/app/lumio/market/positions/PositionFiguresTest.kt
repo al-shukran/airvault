@@ -176,5 +176,8 @@ class PositionFiguresTest {
         assertEquals("Some positions could not be read again. They show earlier figures. $unread", note(has(failed = true)))
         assertEquals("No position found in the apps Lumio reads. $unread", note(PositionState.None, PositionState.NotRead))
         assertEquals(unread, note(has(), PositionState.None))
+        // Kamino's earn vaults are not read, so the note claims no more than what was read.
+        val partly = PositionFigures.note(Positions(mapOf("Kamino" to PositionState.None, "Sky" to PositionState.None)), 22)
+        assertEquals("No position found in what Lumio reads. $unread", partly)
     }
 }
