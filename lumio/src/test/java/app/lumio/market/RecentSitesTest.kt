@@ -1,12 +1,28 @@
 package app.lumio.market
 
+import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.PairingPayload
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lumio.LumioVault
 import app.lumio.data.FakeClock
+import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CacheKeys
 import app.lumio.data.db.LumioDatabase
+import app.lumio.eraseLumioStores
+import app.lumio.gate.LumioGate
+import app.lumio.lumioDatabaseFile
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairImport
+import app.lumio.pair.PairedWallets
+import app.lumio.removeWalletHistory
+import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -30,6 +46,10 @@ class RecentSitesTest {
         VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + seed).toByte() })
 
     private fun cacheOf(database: LumioDatabase, seed: Int = 1): Cache = Cache(database.kv(), CacheKeys.from(session(seed)), FakeClock(1L))
+
+    private companion object {
+        const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+    }
 
     @Test
     fun aWalletKeepsTheFiveNewestSitesNewestFirst() = runBlocking {
@@ -104,6 +124,52 @@ class RecentSitesTest {
         assertEquals(emptyList<RecentSite>(), RecentSites.read(cache, "w1"))
         assertEquals(listOf("b.example"), RecentSites.read(cache, "w2").map { it.origin })
         database.close()
+    }
+
+    @Test
+    fun removingAWalletRemovesItsListAndKeepsTheOthers() = runBlocking {
+        val session = session(1)
+        val database = LumioDatabase.open(context, File(tmp.root, "remove.db"))
+        val vault = LumioVault(session, database)
+        val payload = PairingPayload(
+            fingerprint = PairFixtures.fingerprint(PairFixtures.seed).toLong() and 0xFFFFFFFFL,
+            name = "Demo",
+            autoNameBase = "Demo",
+            accounts = listOf(PairFixtures.ethereumAccount(0, "Main", seed = PairFixtures.seed)),
+        )
+        PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null))), nowMs = 1L)
+        val wallet = PairedWallets.list(session).single()
+        RecentSites.record(vault.cache, wallet.id, "a.example", 1L)
+        RecentSites.record(vault.cache, "other", "b.example", 2L)
+
+        removeWalletHistory(vault, wallet)
+
+        assertEquals(emptyList<RecentSite>(), RecentSites.read(vault.cache, wallet.id))
+        assertEquals(listOf("b.example"), RecentSites.read(vault.cache, "other").map { it.origin })
+        database.close()
+        session.close()
+    }
+
+    @Test
+    fun aLumioResetRemovesTheList() = runBlocking {
+        val layout = VaultLayout(File(tmp.root, "data"), File(tmp.root, "photos"))
+        val vault = Vault(layout, MemoryKeystore(), app.lensly.core.vault.FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val gate = LumioGate(vault)
+        val session = (vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked).session
+        gate.gate.adopt(session, gate.gate.unlockEpoch())
+        val databaseFile = lumioDatabaseFile(layout).apply { parentFile!!.mkdirs() }
+        val database = LumioDatabase.open(context, databaseFile)
+        val cache = Cache(database.kv(), CacheKeys.from(session), FakeClock(1L))
+        RecentSites.record(cache, "w1", "a.example", 1L)
+        assertEquals(1, RecentSites.read(cache, "w1").size)
+        database.close()
+
+        eraseLumioStores(gate, databaseFile, File(tmp.root, "receive"), LockSettingsStore.open(context))
+
+        val after = LumioDatabase.open(context, databaseFile.apply { parentFile!!.mkdirs() })
+        assertEquals(0, after.openHelper.readableDatabase.query("SELECT COUNT(*) FROM kv").use { it.moveToFirst(); it.getInt(0) })
+        after.close()
     }
 
     @Test
