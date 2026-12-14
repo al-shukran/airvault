@@ -612,6 +612,15 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
     ConnectionStore(vault.cache).removeWallet(wallet.id)
 }
 
+/**
+ * Removes the paired wallet [walletId]. The in-app browser has one store for all wallets, so its website data goes with any of them, first: a
+ * removal that stops half way leaves no site signed in to the wallet.
+ */
+internal fun removePairedWallet(session: VaultSession, walletId: String, clearWebsiteData: () -> Unit) {
+    clearWebsiteData()
+    PairedWallets.delete(session, walletId)
+}
+
 /** The Wallets page of Settings: the paired wallets, each opening its own settings, and the pairing of one more. [selection] says which wallet is the active one. */
 @Composable
 internal fun WalletsSettingsRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int) {
@@ -639,6 +648,7 @@ internal fun WalletSettingsRoute(
 ) {
     val session = gate.openSession()
     val scope = rememberCoroutineScope()
+    val websiteData = (LocalContext.current.applicationContext as LumioApp).websiteData
     val wallets = pairedWallets(navController = navController, gate = gate, listVersion = listVersion)
     val wallet = wallets.firstOrNull { it.id == walletId } ?: return
     WalletSettingsPage(
@@ -649,7 +659,7 @@ internal fun WalletSettingsRoute(
         onRemove = {
             if (session != null) {
                 scope.launch {
-                    onVault(Unit) { PairedWallets.delete(session, wallet.id) }
+                    onVault(Unit) { removePairedWallet(session, wallet.id, websiteData::clear) }
                     (gate.sessionAttachment() as? LumioVault)?.let { vault -> onVault(Unit) { removeWalletHistory(vault, wallet) } }
                     onChanged()
                     navController.popBackStack()

@@ -6,6 +6,8 @@ import java.util.UUID
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
@@ -51,6 +53,12 @@ internal object DebugDemoData {
     private const val EXTRA_SCREEN = "debugScreen"
     private const val EXTRA_PROFILE = "debugProfile"
     private const val EXTRA_TOKEN = "debugDemoToken"
+    private const val EXTRA_BROWSER = "debugBrowser"
+    private const val EXTRA_BROWSER_LISTED = "debugBrowserListed"
+    private const val EXTRA_BROWSER_SOLANA = "debugBrowserSolana"
+
+    /** The in-app browser route that a launch asked for, until it opens. */
+    private var browser by mutableStateOf<String?>(null)
 
     @Volatile
     private var enabled = false
@@ -76,6 +84,9 @@ internal object DebugDemoData {
     /** Reads the demo extras of [intent]. A launch with none leaves the mode as it was. */
     fun offer(intent: Intent) {
         launchToken = UUID.randomUUID().toString()
+        browser = intent.getStringExtra(EXTRA_BROWSER)?.let { url ->
+            LumioRoute.browser(url, intent.getBooleanExtra(EXTRA_BROWSER_LISTED, false), intent.getBooleanExtra(EXTRA_BROWSER_SOLANA, false))
+        }
         val id = intent.getStringExtra(EXTRA_SCREEN)
         if (!intent.getBooleanExtra(EXTRA_DATA, false) && id == null) return
         enabled = true
@@ -94,6 +105,7 @@ internal object DebugDemoData {
         if (token != null && intent.getStringExtra(EXTRA_TOKEN) == token) return
         enabled = false
         screen = null
+        browser = null
     }
 
     /** Puts the token of the shell's launch on [intent], so that the activity keeps the seeded demo for it. */
@@ -155,6 +167,7 @@ internal object DebugDemoData {
     /** Opens the frame's route over Home once the seed has finished, and selects its side. */
     @Composable
     fun Entry(controller: NavHostController, selection: NetworkSelection, request: Int) {
+        BrowserEntry(controller)
         val target = screen ?: return
         if (!enabled || request == 0) return
         val app = LocalContext.current.applicationContext as LumioApp
@@ -169,6 +182,18 @@ internal object DebugDemoData {
             val context = withContext(Dispatchers.IO) { contextOf(app, gate, target.mode) } ?: return@LaunchedEffect
             controller.navigate(target.route(context)) { launchSingleTop = true }
             Log.i(TAG, "opened ${target.id}")
+        }
+    }
+
+    /** Opens the in-app browser that a launch asked for, once the hidden area shows a tab. It needs no demo mode, so it works on a phone. */
+    @Composable
+    private fun BrowserEntry(controller: NavHostController) {
+        val route = browser ?: return
+        val entry by controller.currentBackStackEntryAsState()
+        if (entry?.destination?.route !in LumioRoute.TAB_ROOTS) return
+        LaunchedEffect(route) {
+            browser = null
+            controller.navigate(route) { launchSingleTop = true }
         }
     }
 

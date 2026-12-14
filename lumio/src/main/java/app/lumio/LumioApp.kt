@@ -24,6 +24,7 @@ import app.lumio.btc.scanJob
 import app.lumio.chains.NativeBalances
 import app.lumio.data.MonotonicClock
 import app.lumio.data.WallClock
+import app.lumio.market.WebsiteData
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.config.PreferRpcStore
 import app.lumio.data.db.LumioDatabase
@@ -328,9 +329,26 @@ class LumioApp : Application(), VaultApplication {
         // A video that an interrupted recording left in the cache is plain, so it goes at the start, as in Lensly. A large one takes
         // seconds, so it goes in the background.
         val layout = VaultLayout.of(this)
+        // Before any web view: website data that was marked for deletion goes.
+        websiteData.deletePending()
         startupShred = shredRecordingInBackground { layout.shredRecordingAtStartup() }
         // The chain registry parses its catalogs on the app scope, so no screen's first composition parses them on the main thread.
         runInAppScope { registry }
+    }
+
+    /** What the in-app browser keeps on this phone. */
+    internal val websiteData: WebsiteData by lazy { WebsiteData.of(this) }
+
+    /**
+     * Makes the website data safe for a web view under [vault]: the data of another vault goes, and the marker of this one is written. It returns true,
+     * and throws rather than let a web view open on data it could not check.
+     */
+    internal suspend fun openWebsiteData(vault: LumioVault): Boolean = purges.withLock {
+        check(websiteData.deletePending()) { "Website data marked for deletion is still on disk." }
+        websiteData.purge(vault.cache)
+        websiteData.mark(vault.cache)
+        websiteData.webViewMade()
+        true
     }
 
     /** Opens Lumio's state for an unlocked vault, runs [purgeGone] for it, and resumes the scan jobs that an earlier session left pending. */
@@ -370,12 +388,14 @@ class LumioApp : Application(), VaultApplication {
     private val purges = Mutex()
 
     /**
-     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and the shared
-     * receive code, which names an address of the vault that went. Every unlock runs it, kept by the gate or not.
+     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, the shared
+     * receive code, which names an address of the vault that went, and that vault's website data. Every unlock runs it, kept by the gate or not.
      */
     private suspend fun purgeGone(vault: LumioVault) = purges.withLock {
         // A code shared in an earlier session names an address, and the vault that owned it may be gone.
         receiveShareDir(this@LumioApp).deleteRecursively()
+        // Website data that no marker of this vault covers was written under another one.
+        websiteData.purge(vault.cache)
         vault.cache.purgeUnreadable()
         ScanQueue { vault.scanRows }.purgeUnreadable()
         vault.attempts.purgeUnreadable()
@@ -417,12 +437,12 @@ class LumioApp : Application(), VaultApplication {
     /** Reset Lumio: closes the database, then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
         closeDatabase()
-        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings)
+        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings, websiteData::clear)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */
     private fun onVaultErased() {
-        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder)
+        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder, websiteData::clear)
     }
 
     @Synchronized
