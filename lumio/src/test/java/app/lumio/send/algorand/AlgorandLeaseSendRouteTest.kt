@@ -170,7 +170,7 @@ class AlgorandLeaseSendRouteTest {
         showRoute(opened)
         openAmountPage()
 
-        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        openLeaseSheet()
         awaitText("Lease of Your Pending Send")
         compose.onNodeWithText("Lease of Your Pending Send").performClick()
         awaitText("Valid Rounds")
@@ -209,7 +209,7 @@ class AlgorandLeaseSendRouteTest {
         val opened = openVault(pending = true)
         showRoute(opened)
         openAmountPage()
-        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        openLeaseSheet()
         awaitText("Lease of Your Pending Send")
         compose.onNodeWithText("Lease of Your Pending Send").performClick()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -292,7 +292,7 @@ class AlgorandLeaseSendRouteTest {
         showRoute(opened)
         openAmountPage()
 
-        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        openLeaseSheet()
         awaitText("Lease of Your Pending Send")
         awaitText("3 ALGO to ${isolated("Bob")} · sent", substring = true)
         assertEquals(0, compose.onAllNodesWithText("to ${isolated("Lena")} · sent", substring = true).fetchSemanticsNodes().size)
@@ -405,7 +405,7 @@ class AlgorandLeaseSendRouteTest {
 
     /** Opens the Lease sheet from the opt-in review's Network Fee row, picks [choice] and closes the sheet, which plans the opt-in again. */
     private fun chooseOnTheReview(choice: String) {
-        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        openLeaseSheet()
         awaitText(choice)
         compose.onNodeWithText(choice).performClick()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -420,9 +420,18 @@ class AlgorandLeaseSendRouteTest {
         algorandOptInPlan(attempts, AlgorandSlot.Account(ALGORAND_TESTNET, address, signer, opened.fingerprint, 0), funds, ASSET_ID, landing)
     }
 
+    /**
+     * Opens the Lease sheet from the Network Fee row. The row takes a tap only once the pending sends are read: the Amount page reads them after its funds,
+     * so the tap waits for the row to be clickable.
+     */
+    private fun openLeaseSheet() {
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Network Fee") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     /** Opens the Lease sheet from the Network Fee row, picks the pending send's lease and closes the sheet, which applies the choice. */
     private fun chooseThePendingSendsLease() {
-        compose.onNode(hasText("Network Fee") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        openLeaseSheet()
         awaitText("Lease of Your Pending Send")
         compose.onNodeWithText("Lease of Your Pending Send").performClick()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
