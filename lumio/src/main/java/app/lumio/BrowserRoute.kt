@@ -31,11 +31,13 @@ import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.chainIconOf
+import app.lumio.data.provider.Broadcast
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
 import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.SiteSignOverlay
+import app.lumio.ui.market.SolanaSignOverlay
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import app.lumio.ui.market.provide
@@ -82,6 +84,10 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
                 app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
             },
             networkName = networkName,
+            solanaWallet = {
+                withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }.active(selection) { it.id }
+            },
+            broadcastSolana = { raw -> app.nativeSchedulerFor(vault.session).run(Broadcast(SOLANA_MAINNET, raw), Priority.FOREGROUND) },
         )
     }
     val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }
@@ -102,11 +108,14 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         account = account,
         signed = site?.signing?.signedFor == visit.host,
         onDismissSigned = { site?.signing?.closeSigned() },
+        sent = site?.solana?.sentFor == visit.host,
+        onDismissSent = { site?.solana?.closeSent() },
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
                 SiteNetworkSheet(site, visit, iconOf)
                 SiteSignOverlay(site.signing, visit, onLock)
+                SolanaSignOverlay(site.solana, visit, onLock)
             }
         },
     ) { modifier ->

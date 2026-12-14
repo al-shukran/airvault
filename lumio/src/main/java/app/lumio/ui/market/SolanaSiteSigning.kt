@@ -1,0 +1,183 @@
+package app.lumio.ui.market
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.lensly.core.solana.SolanaTransaction
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.rpc.JsonRpc
+import app.lumio.market.provider.PageProvider
+import app.lumio.market.provider.ProviderFailure
+import app.lumio.market.provider.SiteAnswer
+import app.lumio.market.provider.SiteOrigin
+import app.lumio.market.provider.SiteRequest
+import app.lumio.market.sign.SiteSignFlow
+import app.lumio.market.sign.SiteSignJob
+import app.lumio.market.sign.SolanaReading
+import app.lumio.market.sign.message.SignRefusal
+import app.lumio.market.sign.readSolanaTransaction
+import app.lumio.market.solanaSiteWallet
+import app.lumio.pair.PairedWallet
+import app.lumio.send.SubmitFailure
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import fr.acinq.bitcoin.Base58
+import java.util.Base64
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+
+/**
+ * A Solana transaction of a site: its refusal or its sheet, the hand-off to Lensly through [signing], and, when the site asked Lumio to send, the
+ * send of the signed bytes by [broadcast]. [wallet] is the current wallet. Call everything on one thread.
+ */
+internal class SolanaSiteSigning(
+    private val signing: SiteSignFlow,
+    private val scope: CoroutineScope,
+    private val wallet: suspend () -> PairedWallet?,
+    private val broadcast: suspend (ByteArray) -> String,
+) {
+    /** A transaction that did not reach Lensly, while its sheet is open. */
+    class Refusal(val origin: SiteOrigin, val refusal: SignRefusal) {
+        internal val closed = CompletableDeferred<Unit>()
+    }
+
+    /** The send of a signed transaction, while its page is open. A retry sends the same bytes. */
+    class Sending(val host: String, val machine: SubmitMachine<ByteArray, String>) {
+        internal val answer = CompletableDeferred<SiteAnswer>()
+    }
+
+    var refused: Refusal? by mutableStateOf(null)
+        private set
+
+    var sending: Sending? by mutableStateOf(null)
+        private set
+
+    /** The host whose transaction the network accepted, until the person closes that line. */
+    var sentFor: String? by mutableStateOf(null)
+        private set
+
+    private var handling = false
+
+    /** Whether a request or the page of its send is open. */
+    val busy: Boolean get() = handling || sending != null
+
+    suspend fun handle(request: SiteRequest.SignSolanaTransaction): SiteAnswer {
+        if (busy) throw PageProvider.alreadyOpen()
+        handling = true
+        try {
+            sentFor = null
+            val open = wallet()
+            val accounts = open?.solanaSiteWallet()?.accounts.orEmpty()
+            val index = accounts.indexOfFirst { it.address == request.account }
+            if (open == null || index < 0) throw ProviderFailure(PageProvider.UNAUTHORIZED, "The connected account is not in this wallet.")
+            val host = request.origin.shown
+            return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint)) {
+                is SolanaReading.Refused -> refuse(Refusal(request.origin, reading.refusal))
+                is SolanaReading.Ready -> sign(request, reading, accounts[index].name)
+            }
+        } finally {
+            handling = false
+        }
+    }
+
+    /** Shows why, and answers the site with an error once the person closed the sheet. */
+    private suspend fun refuse(refusal: Refusal): Nothing {
+        refused = refusal
+        try {
+            refusal.closed.await()
+        } finally {
+            refused = null
+        }
+        throw ProviderFailure(PageProvider.INVALID_PARAMS, "Lumio did not pass this transaction to Lensly.")
+    }
+
+    fun closeRefusal() {
+        refused?.closed?.complete(Unit)
+    }
+
+    private suspend fun sign(request: SiteRequest.SignSolanaTransaction, reading: SolanaReading.Ready, account: String): SiteAnswer {
+        val host = request.origin.shown
+        var signed: ByteArray? = null
+        val answer = signing.handOff(
+            SiteSignJob(
+                origin = request.origin,
+                request = reading.request,
+                answer = { signature ->
+                    val transaction = reading.signed(signature)
+                    signed = transaction
+                    output("signedTransaction", transaction)
+                },
+                sheet = { show, refuse -> SolanaSignSheet(host, account, reading.sheet, show, refuse) },
+            ),
+        )
+        val transaction = signed
+        if (!request.send || transaction == null) return answer
+        // The site asked Lumio to send, so the line says what became of the send and not that the site has a signature.
+        signing.closeSigned()
+        val open = Sending(host, SubmitMachine(transaction, ::send, ::failure))
+        sending = open
+        attempt(open)
+        return open.answer.await()
+    }
+
+    /** Sends the same signed bytes again. */
+    fun tryAgain() {
+        sending?.let(::attempt)
+    }
+
+    /** Back to the site. A send whose outcome is not known is answered as not confirmed. */
+    fun leaveSend() {
+        sending?.answer?.completeExceptionally(
+            ProviderFailure(PageProvider.INTERNAL, "Lumio could not confirm that the transaction was sent. It may have reached Solana."),
+        )
+        sending = null
+    }
+
+    fun closeSent() {
+        sentFor = null
+    }
+
+    private fun attempt(open: Sending) {
+        scope.launch {
+            open.machine.submit()
+            when (val state = open.machine.state.value) {
+                is SubmitState.Sent -> {
+                    sentFor = open.host
+                    if (sending === open) sending = null
+                    open.answer.complete(output("signature", SolanaTransaction.firstSignature(open.machine.signed)))
+                }
+                // The page says that the site was told, so it is told now. A send that may have left is answered when the person leaves.
+                is SubmitState.Failed -> if (!state.unknown) {
+                    open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, "Solana did not take the transaction."))
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private suspend fun send(transaction: ByteArray): String {
+        val reported = broadcast(transaction)
+        if (reported != Base58.encode(SolanaTransaction.firstSignature(transaction))) {
+            // The server took the bytes, so they may be on the network.
+            throw ProviderError.Unreadable("The server reported a different signature.")
+        }
+        return reported
+    }
+
+    /** The words of the node's answer, when it gave one. A blockhash it does not know will not be known later, so these bytes are not sent again. */
+    private fun failure(error: Throwable, unknown: Boolean): SubmitFailure {
+        val words = (error as? ProviderError.Fatal)?.message.orEmpty()
+        return SubmitFailure(words, retryable = words != JsonRpc.BLOCKHASH_REFUSED_MESSAGE)
+    }
+
+    private fun output(name: String, bytes: ByteArray) = SiteAnswer.Signed(
+        buildJsonObject {
+            putJsonArray("outputs") { addJsonObject { put(name, Base64.getEncoder().encodeToString(bytes)) } }
+        },
+    )
+}

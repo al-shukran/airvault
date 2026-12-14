@@ -17,10 +17,12 @@ class ProviderScriptsTest {
 
     @Test
     fun aListedSolanaAppGetsTheSolanaWalletAloneAndItAnswersThroughTheBridge() {
+        val inputs = """{\"inputs\":[{\"account\":\"abc\",\"chain\":\"solana:mainnet\",\"transaction\":\"AH+A/w==\"}]}"""
         for (host in listOf("jup.ag", "www.jup.ag", "orca.so")) {
             assertEquals(
                 """{"ethereum":false,"solana":true,"late":true,"connect":"connect true","account":"abc 1,2,3","changes":[1,0],"held":0,""" +
-                    """"versions":[["legacy",0],["legacy",0]],"codes":["signTransaction 4200","signAndSendTransaction 4200"]}""",
+                    """"versions":[["legacy",0],["legacy",0]],"codes":["signTransaction 4200","signAndSendTransaction 4200","no account -32602"],""" +
+                    """"signed":["signTransaction $inputs","0,127,128,255","signAndSendTransaction $inputs","0,127,128,255"]}""",
                 page(host),
                 host,
             )

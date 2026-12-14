@@ -13,11 +13,13 @@ import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
- * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A signing request goes through [signing]
- * when [job] reads it; one that gets no job is unsupported and never reaches Lensly. No signing request is read yet. One request is open at a time.
+ * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A Solana transaction goes to [solana].
+ * Another signing request goes through [signing] when [job] reads it; one that gets no job is unsupported and never reaches Lensly. One request is
+ * open at a time.
  */
-class SheetRequestHandler(
+internal class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
+    private val solana: SolanaSiteSigning? = null,
     private val job: (SiteRequest.Signing) -> SiteSignJob? = { null },
 ) : SiteRequestHandler {
     var pending: SiteRequest.Connect? by mutableStateOf(null)
@@ -28,6 +30,12 @@ class SheetRequestHandler(
     val networks = NetworkRequests()
 
     override suspend fun handle(request: SiteRequest): SiteAnswer {
+        if (request is SiteRequest.SignSolanaTransaction) {
+            if (answer != null || networks.pending != null || signing.open != null) throw PageProvider.alreadyOpen()
+            return solana?.handle(request) ?: SiteAnswer.Unsupported
+        }
+        // A Solana refusal and the page of a send are open requests too.
+        if (solana?.busy == true) throw PageProvider.alreadyOpen()
         if (request is SiteRequest.Signing) {
             val reading = job(request) ?: return SiteAnswer.Unsupported
             if (answer != null || networks.pending != null) throw PageProvider.alreadyOpen()

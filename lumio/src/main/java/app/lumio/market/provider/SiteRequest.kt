@@ -19,6 +19,9 @@ sealed interface SiteRequest {
     /** A site asks for a network with a chain ID that Lumio does not have. The owner is told; no answer of theirs adds it. */
     data class UnknownNetwork(override val origin: SiteOrigin, val chainId: Long) : SiteRequest
 
+    /** A site asks [account], the Solana account it is connected to, to sign the serialized [transaction] it built, and with [send] to send it too. */
+    class SignSolanaTransaction(override val origin: SiteOrigin, val account: String, val transaction: ByteArray, val send: Boolean) : SiteRequest
+
     /** A request that needs a signature from [account], the account the origin is connected to. [params] are the site's own, unchecked. */
     sealed interface Signing : SiteRequest {
         val chainId: Long

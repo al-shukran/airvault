@@ -23,6 +23,7 @@ import app.lumio.market.provider.SiteReads
 import app.lumio.market.provider.SolanaProvider
 import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SiteSignFlow
+import app.lumio.pair.PairedWallet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,11 +47,16 @@ internal class SiteSession(
     private val scope: CoroutineScope,
     blockhashValid: suspend (ByteArray) -> Boolean,
     private val networkName: suspend (Long) -> String? = { null },
+    solanaWallet: suspend () -> PairedWallet? = { null },
+    broadcastSolana: suspend (ByteArray) -> String = { error("This visit sends nothing.") },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
-    val requests = SheetRequestHandler(signing)
+    /** This visit's Solana transactions. */
+    val solana = SolanaSiteSigning(signing, scope, solanaWallet, broadcastSolana)
+
+    val requests = SheetRequestHandler(signing, solana)
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 

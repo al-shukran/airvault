@@ -14,10 +14,11 @@ const window = {
 window.top = window;
 let wallet = null;
 events.addEventListener('wallet-standard:register-wallet', (event) => event.detail({ register: (found) => { wallet = found; } }));
-const context = vm.createContext({ window, location: { protocol: 'https:', host }, crypto, CustomEvent, Uint8Array, setTimeout });
+const context = vm.createContext({ window, location: { protocol: 'https:', host }, crypto, CustomEvent, Uint8Array, setTimeout, atob, btoa });
 files.forEach((file) => vm.runInContext(fs.readFileSync(file, 'utf8'), context));
 const reply = (body) => bridge.onmessage({ data: JSON.stringify({ id: posted[posted.length - 1].id, ...body }) });
 const unsupported = { error: { code: 4200, message: 'Lumio does not support this method.' } };
+const input = { account: { address: 'abc' }, chain: 'solana:mainnet', transaction: new Uint8Array([0, 127, 128, 255]) };
 
 async function main() {
   const seen = { ethereum: !!window.ethereum, solana: !!wallet };
@@ -33,12 +34,21 @@ async function main() {
     bridge.onmessage({ data: JSON.stringify({ event: 'disconnect' }) });
     off();
     const codes = [];
-    for (const [feature, method] of [['solana:signTransaction', 'signTransaction'], ['solana:signAndSendTransaction', 'signAndSendTransaction']]) {
-      const signing = wallet.features[feature][method]({});
-      const sent = posted[posted.length - 1].method;
+    const signed = [];
+    for (const [feature, method, field] of [
+      ['solana:signTransaction', 'signTransaction', 'signedTransaction'],
+      ['solana:signAndSendTransaction', 'signAndSendTransaction', 'signature'],
+    ]) {
+      const signing = wallet.features[feature][method](input);
+      const sent = posted[posted.length - 1];
+      signed.push(sent.method + ' ' + JSON.stringify(sent.params));
+      reply({ result: { outputs: [{ [field]: 'AH+A/w==' }] } });
+      signed.push(Array.from((await signing)[0][field]).join(','));
+      const refused = wallet.features[feature][method](input);
       reply(unsupported);
-      codes.push(await signing.then(() => 'signed', (error) => sent + ' ' + error.code));
+      codes.push(await refused.then(() => 'signed', (error) => method + ' ' + error.code));
     }
+    codes.push(await wallet.features['solana:signTransaction'].signTransaction({}).then(() => 'signed', (error) => 'no account ' + error.code));
     Object.assign(seen, {
       late: late === wallet,
       connect: call.method + ' ' + call.params.silent,
@@ -47,6 +57,7 @@ async function main() {
       held: wallet.accounts.length,
       versions: ['solana:signTransaction', 'solana:signAndSendTransaction'].map((f) => wallet.features[f].supportedTransactionVersions),
       codes,
+      signed,
     });
   }
   process.stdout.write(JSON.stringify(seen));
