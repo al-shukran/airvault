@@ -151,7 +151,7 @@ internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate
                     notice = withContext(Dispatchers.IO) {
                         EvmSettingsStore.change(session, app.evmRpc) { current, _ -> EvmEdits.setEnabled(current, chainId, on) }
                     }
-                    settings = withContext(Dispatchers.IO) { EvmSettingsStore.read(session) }
+                    settings = screenRead { EvmSettingsStore.read(session) } ?: return@launch
                 }
             },
             onAddCustom = { navController.navigate(LumioRoute.SETTINGS_ADD_NETWORK) },
@@ -195,7 +195,7 @@ private fun scanChain(app: LumioApp, gate: VaultGate, mode: NetworkMode, listVer
         value = if (session == null) {
             null
         } else {
-            withContext(Dispatchers.IO) {
+            screenRead {
                 val settings = EvmSettingsStore.read(session)
                 val on = EvmCatalog.chains(app.registry, settings).filter { it.chainId in settings.enabled && mode.holds(it) }
                 ScanChain(scanChainOf(on.map { it.chainId }, mode))
@@ -210,14 +210,14 @@ private fun scanChain(app: LumioApp, gate: VaultGate, mode: NetworkMode, listVer
 private fun testNetworkSummary(app: LumioApp, gate: VaultGate, listVersion: Int): TestNetworkSummary {
     val session = gate.openSession()
     val summary by produceState(initialValue = TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList()), session, listVersion) {
-        value = if (session == null) {
-            TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList())
+        if (session == null) {
+            value = TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList())
         } else {
-            withContext(Dispatchers.IO) {
+            screenRead {
                 val settings = EvmSettingsStore.read(session)
                 val on = EvmCatalog.chains(app.registry, settings).filter { it.testnet && it.chainId in settings.enabled }
                 TestNetworkSummary(on.size + FIXED_TEST_NETWORKS, on.map { it.name })
-            }
+            }?.let { value = it }
         }
     }
     return summary

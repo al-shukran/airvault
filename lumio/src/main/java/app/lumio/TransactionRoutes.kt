@@ -49,6 +49,7 @@ import org.web3j.crypto.Keys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 
 /**
@@ -74,7 +75,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
         txId,
     ) {
         if (value == null) {
-            value = board?.readTransaction(walletId, account, txId)?.let { DetailLoad.Ready(it) } ?: DetailLoad.Missing
+            value = screenRead(EmptyCoroutineContext) { board?.readTransaction(walletId, account, txId)?.let { DetailLoad.Ready(it) } ?: DetailLoad.Missing }
         }
     }
     when (val current = load) {
@@ -104,7 +105,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
             sheet?.let { address ->
                 val wallet = page.wallet
                 val seenIn by produceState<Int?>(null, address) {
-                    value = withContext(Dispatchers.IO) { vault?.txs?.let { seenInCount(it, wallet, address) } }
+                    value = screenRead { vault?.txs?.let { seenInCount(it, wallet, address) } }
                 }
                 AddressInfoSheet(
                     address = address,
