@@ -6,6 +6,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.LumioVault
+import app.lumio.data.cache.CachePolicy
 import app.lumio.data.containsBytes
 import app.lumio.data.db.LumioDatabase
 import app.lumio.market.provider.SiteOrigin
@@ -65,6 +66,20 @@ class ConnectionStoreTest {
 
         store.disconnect("w1", jup)
         assertEquals(listOf(aave.value), store.list("w1").map { it.origin })
+        database.close()
+    }
+
+    @Test
+    fun disconnectingTheLastOriginLeavesNoEntryForTheWallet() = runBlocking {
+        val database = open()
+        val vault = LumioVault(session(), database)
+        val store = ConnectionStore(vault.cache)
+        store.connect("w1", aave, address)
+
+        store.disconnect("w1", aave)
+
+        assertEquals(emptyList(), store.list("w1"))
+        assertNull(vault.cache.get(CachePolicy.LastKnown, "connections/w1"))
         database.close()
     }
 
