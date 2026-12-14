@@ -1,5 +1,8 @@
 package app.lumio.market.sign
 
+import app.airvault.chains.evm.signer.InnerCall
+import app.airvault.chains.evm.signer.MulticallShape
+import app.airvault.chains.evm.signer.encodeMulticall
 import app.lumio.market.MarketApp
 import app.lumio.market.MarketApps
 import app.lumio.market.provider.SiteOrigin
@@ -73,9 +76,21 @@ class TradingKeyTest {
 
     private fun message(text: String) = SignPayload.Message(text.toByteArray())
 
-    private fun call(hex: String) = SignPayload.Transaction(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+    private fun call(hex: String) = SignPayload.Transaction(bytes(hex))
 
     private val delegate = "604755cf" + "0".repeat(24) + AGENT_LOWER.drop(2)
+    private val addSubaccount = "3914f217" + "0".repeat(24) + AGENT_LOWER.drop(2)
+    private val otherSubaccount = "3914f217" + "0".repeat(24) + "11".repeat(20)
+    private val transfer = "a9059cbb" + "0".repeat(128)
+
+    private fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private fun batch(vararg calls: String, shape: MulticallShape = MulticallShape.BYTES_ARRAY): String {
+        val target = if (shape.hasTarget) ZERO else null
+        val allowFailure = if (shape.hasAllowFailure) false else null
+        val inner = calls.map { InnerCall(target, allowFailure, null, bytes(it), null, null) }
+        return encodeMulticall(shape, null, inner)!!.joinToString("") { "%02x".format(it) }
+    }
 
     private val dydx = typed("dYdX", listOf(Triple("action", "string", "dYdX Chain Onboarding")), "dYdX Chain", 1)
 
@@ -90,6 +105,8 @@ class TradingKeyTest {
         Triple("app.lighter.xyz", message(register), "0x$lighterPub"),
         Triple("app.gmx.io", gmx(), AGENT),
         Triple("gains.trade", call(delegate), AGENT),
+        Triple("app.gmx.io", call(addSubaccount), AGENT),
+        Triple("app.gmx.io", call(batch(transfer, addSubaccount, addSubaccount)), AGENT),
     )
 
     private fun decide(host: String, payload: SignPayload, apps: List<MarketApp> = all) =
@@ -163,6 +180,30 @@ class TradingKeyTest {
     }
 
     @Test
+    fun aGrantInsideABatchIsNotPassedOn() {
+        val batches = listOf(
+            batch(delegate),
+            batch(transfer, addSubaccount),
+            batch(batch(addSubaccount)),
+            batch(delegate, shape = MulticallShape.AGGREGATE3),
+            // A batch with a byte after its end still runs on a contract, and the shared reader does not read it.
+            batch(addSubaccount) + "00",
+        )
+        batches.forEachIndexed { index, it -> assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", call(it)), "case $index") }
+    }
+
+    @Test
+    fun aBatchThatNamesNoSingleKeyIsRefused() {
+        val unread = listOf(
+            batch(addSubaccount, otherSubaccount),
+            batch(addSubaccount, batch(otherSubaccount)),
+            batch(addSubaccount, delegate),
+            batch(addSubaccount) + "00",
+        )
+        unread.forEachIndexed { index, it -> assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(it)), "case $index") }
+    }
+
+    @Test
     fun anAsterKeyThatIsNotShownBarredFromWithdrawingIsRefused() {
         val payloads = listOf(
             aster(canWithdraw = "bool" to true),
@@ -200,6 +241,8 @@ class TradingKeyTest {
             call("60000000" + delegate.drop(8)),
             call("604755"),
             call(""),
+            call(batch(transfer, transfer)),
+            call(batch(transfer) + "00"),
         )
         normal.forEachIndexed { index, it -> assertEquals(TradingKeyDecision.NotTradingKey, decide("beefy.finance", it), "case $index") }
     }

@@ -1,8 +1,10 @@
 package app.lumio.market.sign.tradingkey
 
+import app.airvault.chains.evm.signer.MulticallShape
 import app.airvault.chains.evm.signer.TypedData
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.TypedValue
+import app.airvault.chains.evm.signer.multicallOf
 import app.lensly.core.registry.Grant
 import app.lensly.core.registry.offChainDomainOf
 import org.web3j.crypto.Keys
@@ -121,15 +123,29 @@ private fun message(text: String): TradingKeyReading {
 }
 
 /**
- * gTrade's `setTradingDelegate(address)`, selector 0x604755cf: github.com/GainsNetwork-org/trading-sdk, src/abi/GNSDiamond.json. A call wrapped
- * in another call is not recognised.
+ * The calldata of a transaction: one call, or a batch that [multicallOf] reads, as Lensly's review does, to any depth. GMX sends its approval in
+ * such a batch, its router's `multicall(bytes[])`. A batch that grants two different keys names none, so it is refused. So is a batch that cannot
+ * be read and holds the selector of a grant. A grant inside any other wrapper is not recognised.
  */
 private fun transaction(data: ByteArray): TradingKeyReading {
-    if (data.size < SELECTOR_BYTES || !data.copyOf(SELECTOR_BYTES).contentEquals(SET_TRADING_DELEGATE)) return TradingKeyReading.None
-    val delegate = data.takeIf { it.size == CALL_BYTES && it.copyOfRange(SELECTOR_BYTES, ADDRESS_AT).all { byte -> byte == 0.toByte() } }
-        ?.copyOfRange(ADDRESS_AT, CALL_BYTES)
-    return found(TradingKeyKind.GAINS_DELEGATE, delegate?.let(::checksummed))
+    if (MulticallShape.of(data) == null) return call(data)
+    val batch = multicallOf(data)
+        ?: return KEY_CALLS.firstOrNull { data.holds(it.first) }?.let { found(it.second, null) } ?: TradingKeyReading.None
+    val grants = batch.calls.map { transaction(it.calldata) }.filterIsInstance<TradingKeyReading.Found>().distinct()
+    val first = grants.firstOrNull() ?: return TradingKeyReading.None
+    return if (grants.size == 1) first else found(first.kind, null)
 }
+
+/** One call that names the key it grants in its only argument. */
+private fun call(data: ByteArray): TradingKeyReading {
+    val kind = KEY_CALLS.firstOrNull { data.size >= SELECTOR_BYTES && data.copyOf(SELECTOR_BYTES).contentEquals(it.first) }?.second
+        ?: return TradingKeyReading.None
+    val key = data.takeIf { it.size == CALL_BYTES && it.copyOfRange(SELECTOR_BYTES, ADDRESS_AT).all { byte -> byte == 0.toByte() } }
+        ?.copyOfRange(ADDRESS_AT, CALL_BYTES)
+    return found(kind, key?.let(::checksummed))
+}
+
+private fun ByteArray.holds(part: ByteArray): Boolean = (0..size - part.size).any { copyOfRange(it, it + part.size).contentEquals(part) }
 
 private fun found(kind: TradingKeyKind, key: String?) = TradingKeyReading.Found(kind, key)
 
@@ -147,7 +163,15 @@ private val LIGHTER_REGISTER = Regex(
     "Register Lighter Account\n\npubkey: 0x([0-9a-f]{80})\nnonce: 0x[0-9a-f]{16}\naccount index: 0x[0-9a-f]{16}\n" +
         "api key index: 0x[0-9a-f]{16}\nOnly sign this message for a trusted client!",
 )
-private val SET_TRADING_DELEGATE = byteArrayOf(0x60, 0x47, 0x55, 0xcf.toByte())
+
+/**
+ * The calls that grant a key, by selector. gTrade's `setTradingDelegate(address)`, 0x604755cf: github.com/GainsNetwork-org/trading-sdk,
+ * src/abi/GNSDiamond.json. GMX's `addSubaccount(address)`, 0x3914f217: github.com/gmx-io/gmx-synthetics, contracts/router/SubaccountRouter.sol.
+ */
+private val KEY_CALLS = listOf(
+    byteArrayOf(0x60, 0x47, 0x55, 0xcf.toByte()) to TradingKeyKind.GAINS_DELEGATE,
+    byteArrayOf(0x39, 0x14, 0xf2.toByte(), 0x17) to TradingKeyKind.GMX_SUBACCOUNT,
+)
 private const val SELECTOR_BYTES = 4
 private const val ADDRESS_BYTES = 20
 private const val ADDRESS_AT = 16
