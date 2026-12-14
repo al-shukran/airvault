@@ -1,6 +1,9 @@
 package app.lumio.ui.market
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -73,16 +77,17 @@ private val MORE = listOf(
 
 /** The glyph of each task row, in its disc. */
 private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
-    MarketCategory.TRADE_PERPS -> ClearAirGlyph.PORTFOLIO
-    MarketCategory.SWAP -> ClearAirGlyph.SORT
-    MarketCategory.LEND_AND_BORROW -> ClearAirGlyph.ACCOUNTS
-    else -> ClearAirGlyph.SHIELD
+    MarketCategory.TRADE_PERPS -> ClearAirGlyph.TREND
+    MarketCategory.SWAP -> ClearAirGlyph.SWAP
+    MarketCategory.LEND_AND_BORROW -> ClearAirGlyph.BANK
+    else -> ClearAirGlyph.ACCOUNTS
 }
 
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. Positions are not part of this page yet, so no figure or position
- * note appears. The field is drawn and does nothing yet. Opening a row is not built yet, so a row takes no tap.
+ * note appears. The field is drawn and does nothing yet. Opening a task, the More row or a site is not built yet, so those rows take no tap, but each
+ * draws its chevron.
  */
 @Composable
 fun ExploreMarketScreen(
@@ -101,12 +106,14 @@ fun ExploreMarketScreen(
         MarketField()
         Gap(CHIPS_TOP)
         ChipRow(selected = chip, onSelect = { chip = it })
+        Gap(CHIPS_BOTTOM)
         tasks.forEachIndexed { index, (category, listed) ->
             ClearAirRow(
                 title = category.label,
                 description = namesLine(listed.map { it.name }),
                 leading = { ClearAirGlyphDisc(glyphOf(category), size = TASK_GLYPH) },
                 divider = index > 0,
+                chevron = true,
                 lineBox = true,
             )
         }
@@ -114,8 +121,9 @@ fun ExploreMarketScreen(
             ClearAirRow(
                 title = "More",
                 description = more.joinToString(", ") { it.label },
-                leading = { ClearAirGlyphDisc(ClearAirGlyph.PLUS, size = TASK_GLYPH) },
+                leading = { ClearAirGlyphDisc(ClearAirGlyph.GRID, size = TASK_GLYPH) },
                 divider = tasks.isNotEmpty(),
+                chevron = true,
                 lineBox = true,
             )
         }
@@ -131,7 +139,7 @@ fun ExploreMarketScreen(
         ClearAirRow(
             title = "Network",
             description = "Chains, L2s and data providers",
-            leading = { ClearAirGlyphDisc(ClearAirGlyph.NODE, size = TASK_GLYPH) },
+            leading = { ClearAirGlyphDisc(ClearAirGlyph.NETWORK, size = TASK_GLYPH) },
             onClick = onNetwork,
             lineBox = true,
         )
@@ -145,6 +153,7 @@ fun ExploreMarketScreen(
                     description = app?.domain ?: "Not in Lumio's list",
                     leading = { MarketLogoDisc(name = app?.name ?: site.origin, logo = app?.logo) },
                     divider = index > 0,
+                    chevron = true,
                     lineBox = true,
                 )
             }
@@ -154,7 +163,7 @@ fun ExploreMarketScreen(
             ClearAirRow(
                 title = article.title,
                 description = article.readTime,
-                leading = { ClearAirGlyphDisc(ClearAirGlyph.BOOK, size = LEARN_GLYPH) },
+                leading = { ClearAirGlyphDisc(ClearAirGlyph.NOTEBOOK, size = LEARN_GLYPH) },
                 onClick = { onArticle(article.id) },
                 divider = index > 0,
                 lineBox = true,
@@ -183,33 +192,39 @@ private fun MarketField() {
     }
 }
 
-/** The chips All, Ethereum and Solana in a row. Each is a tab with a 48 dp touch target. */
+/**
+ * The chips All, Ethereum and Solana in a row. Each is a tab whose 48 dp touch target reaches past its pill without moving what is around the row.
+ */
 @Composable
 private fun ChipRow(selected: MarketChip, onSelect: (MarketChip) -> Unit) {
+    val line = with(LocalDensity.current) { ClearAirType.label.lineHeight.toDp() }
+    val height = maxOf(CHIP_HEIGHT, line + CHIP_PADDING * 2)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).height(height),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         MarketChip.entries.forEach { chip ->
-            ChipButton(label = chip.label, on = chip == selected, onClick = { onSelect(chip) })
+            ChipButton(label = chip.label, height = height, on = chip == selected, onClick = { onSelect(chip) })
         }
     }
 }
 
 @Composable
-private fun ChipButton(label: String, on: Boolean, onClick: () -> Unit) {
+private fun ChipButton(label: String, height: Dp, on: Boolean, onClick: () -> Unit) {
     val palette = LocalClearAirPalette.current
+    val presses = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = ClearAirSpacing.touchTarget, minHeight = ClearAirSpacing.touchTarget)
-            .selectable(selected = on, role = Role.Tab, onClick = onClick),
+            .requiredHeight(maxOf(ClearAirSpacing.touchTarget, height))
+            .selectable(selected = on, interactionSource = presses, indication = null, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .height(CHIP_HEIGHT)
+                .height(height)
                 .clip(CircleShape)
                 .then(if (on) Modifier.background(palette.primary) else Modifier.border(1.dp, palette.hairline, CircleShape))
+                .indication(presses, LocalIndication.current)
                 .padding(horizontal = 13.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -218,18 +233,22 @@ private fun ChipButton(label: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** A group's eyebrow, with a text action on the right when it has one, pressed over a 48 dp box. */
+/** A group's eyebrow, with a text action on the right when it has one, pressed over a 48 dp box that takes no room of its own. */
 @Composable
 private fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
+    val actionLine = with(LocalDensity.current) { ClearAirType.rowTitle.lineHeight.toDp() }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = ClearAirSpacing.gutter, top = GROUP_TOP, end = ClearAirSpacing.gutter, bottom = GROUP_BOTTOM)
+            .then(if (action != null) Modifier.height(actionLine) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ClearAirEyebrow(text = title, modifier = Modifier.weight(1f), top = 0.dp, bottom = 0.dp)
         if (action != null) {
             Box(
                 modifier = Modifier
-                    .requiredHeight(ClearAirSpacing.touchTarget)
+                    .requiredHeight(maxOf(ClearAirSpacing.touchTarget, actionLine))
                     .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onAction)
                     .padding(start = ClearAirSpacing.gutter),
                 contentAlignment = Alignment.CenterEnd,
@@ -258,13 +277,17 @@ internal fun MarketLogoDisc(name: String, logo: Int?) {
 
 @Composable
 private fun Hairline() {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(LocalClearAirPalette.current.hairline))
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).height(1.dp).background(LocalClearAirPalette.current.hairline))
 }
 
 private val FIELD_TOP = 4.dp
 private val FIELD_HEIGHT = 48.dp
 private val CHIPS_TOP = 10.dp
 private val CHIP_HEIGHT = 32.dp
+private val CHIP_PADDING = 2.dp
+private val CHIPS_BOTTOM = 2.dp
+private val GROUP_TOP = 16.dp
+private val GROUP_BOTTOM = 2.dp
 private val APP_NOTE_TOP = 8.dp
 private val NETWORK_TOP = 12.dp
 private val TASK_GLYPH: Dp = 20.dp
