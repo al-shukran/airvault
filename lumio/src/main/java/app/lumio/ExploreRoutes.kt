@@ -5,13 +5,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import app.lumio.ui.kit.lumioComposable
 import app.lensly.app.VaultGate
 import app.lensly.core.registry.Registry
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.MarketApps
+import app.lumio.market.MarketCategory
+import app.lumio.market.MarketChip
+import app.lumio.ui.market.CategoryScreen
+import app.lumio.ui.market.MoreScreen
 import app.lumio.market.RecentSite
 import app.lumio.market.RecentSites
 import app.lumio.market.positions.PositionReader
@@ -142,6 +150,8 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             readerApps = readers.map { it.app }.toSet(),
             hidden = hidden,
             positionsRead = selection.mode == NetworkMode.MAINNET,
+            onCategory = { category, chip -> navController.navigate(LumioRoute.category(category, chip)) },
+            onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
             // The in-app browser is not built yet, so opening an address does nothing.
             onOpen = {},
         )
@@ -176,6 +186,67 @@ private fun rememberPositions(
     }
     // Keyed, so the first frame of another board does not show the last one's figures.
     return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()
+}
+
+/** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with. */
+internal fun NavGraphBuilder.marketRoutes(navController: NavHostController, selection: NetworkSelection, onLock: () -> Unit) {
+    lumioComposable(
+        route = LumioRoute.EXPLORE_CATEGORY,
+        arguments = listOf(
+            navArgument(LumioRoute.CATEGORY_ARG) { type = NavType.StringType },
+            navArgument(LumioRoute.CHIP_ARG) { type = NavType.StringType },
+        ),
+    ) { entry ->
+        val category = MarketCategory.valueOf(entry.arguments?.getString(LumioRoute.CATEGORY_ARG).orEmpty())
+        val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
+        LumioBackdrop(selection) { CategoryRoute(navController = navController, category = category, chip = chip, onLock = onLock) }
+    }
+    lumioComposable(
+        route = LumioRoute.EXPLORE_MORE,
+        arguments = listOf(navArgument(LumioRoute.CHIP_ARG) { type = NavType.StringType }),
+    ) { entry ->
+        val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
+        LumioBackdrop(selection) { MoreRoute(navController = navController, chip = chip, onLock = onLock) }
+    }
+}
+
+/** A marketplace category page, opened on [chip], under a page header and without the tab bar. */
+@Composable
+internal fun CategoryRoute(navController: NavHostController, category: MarketCategory, chip: MarketChip, onLock: () -> Unit) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val session = app.lumioVault()?.session
+    val readerApps = remember(session) { session?.let(app.positionReadersOf).orEmpty().map { it.app }.toSet() }
+    SettingsFrame(
+        title = category.label,
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+    ) {
+        CategoryScreen(
+            apps = MarketApps.listed(BuildConfig.DEBUG),
+            category = category,
+            initialChip = chip,
+            registry = app.registry,
+            readerApps = readerApps,
+        )
+    }
+}
+
+/** The More page of the marketplace, opened on [chip], under a page header and without the tab bar. */
+@Composable
+internal fun MoreRoute(navController: NavHostController, chip: MarketChip, onLock: () -> Unit) {
+    SettingsFrame(
+        title = "More",
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+    ) {
+        MoreScreen(apps = MarketApps.listed(BuildConfig.DEBUG), initialChip = chip) { category, chosen ->
+            navController.navigate(LumioRoute.category(category, chosen))
+        }
+    }
 }
 
 /** The Network page, pushed from the Explore tab: its chains and its data providers, under a page header and without the tab bar. */

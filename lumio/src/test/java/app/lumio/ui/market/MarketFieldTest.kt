@@ -44,7 +44,10 @@ class MarketFieldTest {
     private fun show() {
         compose.setContent {
             ClearAirTheme {
-                ExploreMarketScreen(apps = MarketApps.ALL, recent = emptyList(), onClear = {}, onNetwork = {}, onArticle = {}, onOpen = { opened += it }, readerApps = emptySet())
+                ExploreMarketScreen(
+                    apps = MarketApps.ALL, recent = emptyList(), onClear = {}, onNetwork = {}, onArticle = {}, onCategory = { _, _ -> }, onMore = {},
+                    onOpen = { opened += it }, readerApps = emptySet(),
+                )
             }
         }
     }

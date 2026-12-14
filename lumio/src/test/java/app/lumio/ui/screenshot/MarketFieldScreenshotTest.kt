@@ -115,6 +115,8 @@ private fun FieldPage(typed: String) {
                     onClear = {},
                     onNetwork = {},
                     onArticle = {},
+                    onCategory = { _, _ -> },
+                    onMore = {},
                     initialText = typed,
                     readerApps = ExplorePositions.READERS,
                 )

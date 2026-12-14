@@ -172,6 +172,7 @@ internal fun backLabelOf(route: String?): String = when (route) {
     LumioRoute.WALLETS -> "Accounts"
     LumioRoute.PORTFOLIO -> "Portfolio"
     LumioRoute.EXPLORE -> "Explore"
+    LumioRoute.EXPLORE_MORE -> "More"
     LumioRoute.SETTINGS -> "Settings"
     LumioRoute.SETTINGS_NETWORKS -> "Networks"
     LumioRoute.TEST_NETWORKS -> "Test Networks"

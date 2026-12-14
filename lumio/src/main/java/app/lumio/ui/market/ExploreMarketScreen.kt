@@ -73,7 +73,7 @@ internal fun exploreShowsMarket(debug: Boolean): Boolean = debug
 private val TASKS = listOf(MarketCategory.TRADE_PERPS, MarketCategory.SWAP, MarketCategory.LEND_AND_BORROW, MarketCategory.STAKE)
 
 /** The categories whose apps can show a position. An app of one of them with no reader is counted in the note. */
-private val WITH_POSITIONS = setOf(
+internal val WITH_POSITIONS = setOf(
     MarketCategory.TRADE_PERPS,
     MarketCategory.LEND_AND_BORROW,
     MarketCategory.STAKE,
@@ -91,7 +91,7 @@ private fun areaOf(category: MarketCategory): PositionArea? = when (category) {
 }
 
 /** The categories of the More row, in the order the page lists them. */
-private val MORE = listOf(
+internal val MORE = listOf(
     MarketCategory.YIELD,
     MarketCategory.RESTAKING,
     MarketCategory.BRIDGE,
@@ -101,22 +101,32 @@ private val MORE = listOf(
     MarketCategory.REAL_WORLD_ASSETS,
 )
 
-/** The glyph of each task row, in its disc. */
-private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
+/** The glyph of each category, in its row's disc and on its empty page. */
+internal fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
     MarketCategory.TRADE_PERPS -> ClearAirGlyph.TREND
     MarketCategory.SWAP -> ClearAirGlyph.SWAP
     MarketCategory.LEND_AND_BORROW -> ClearAirGlyph.BANK
-    else -> ClearAirGlyph.ACCOUNTS
+    MarketCategory.STAKE -> ClearAirGlyph.ACCOUNTS
+    MarketCategory.YIELD -> ClearAirGlyph.SPROUT
+    MarketCategory.RESTAKING -> ClearAirGlyph.RESTAKE
+    MarketCategory.BRIDGE -> ClearAirGlyph.BRIDGE
+    MarketCategory.NFTS -> ClearAirGlyph.PICTURE
+    MarketCategory.NAMES -> ClearAirGlyph.NAME_TAG
+    MarketCategory.MULTISIG_AND_VOTING -> ClearAirGlyph.BALLOT
+    MarketCategory.REAL_WORLD_ASSETS -> ClearAirGlyph.BUILDINGS
 }
+
+/** The sentence under every list of apps. */
+internal const val APP_NOTE = "Each app is another company's website. A listing is not a safety check."
 
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
- * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]; with
- * [positionsRead] false, as on the testnet side, no position is read and there is no such note. While the field
- * holds text, what it asks for takes the page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and
- * [onOpen] gets the https address the field or a result opens. Opening a task, the More row or a site is not built yet, so those rows take no tap,
- * but each draws its chevron.
+ * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]; with [positionsRead]
+ * false, as on the testnet side, no position is read and there is no such note. A task row opens its category with [onCategory] and the More row opens
+ * with [onMore], both with the chosen chip, which is kept while the page is on the back stack. While the field holds text, what it asks for takes the
+ * page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and [onOpen] gets the https address the field or a
+ * result opens. Opening a site of Recent is not built yet, so its row takes no tap, but it draws its chevron.
  */
 @Composable
 fun ExploreMarketScreen(
@@ -129,12 +139,14 @@ fun ExploreMarketScreen(
     positions: Positions = Positions(),
     hidden: Boolean = false,
     positionsRead: Boolean = true,
+    onCategory: (MarketCategory, MarketChip) -> Unit,
+    onMore: (MarketChip) -> Unit,
     onOpen: (String) -> Unit = {},
     initialText: String = "",
 ) {
     var typed by rememberSaveable { mutableStateOf(initialText) }
     val input = remember(typed, apps) { FieldInput.parse(typed, apps) }
-    var chip by remember { mutableStateOf(MarketChip.ALL) }
+    var chip by rememberSaveable { mutableStateOf(MarketChip.ALL) }
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
     val shown = recent.shownUnder(chip)
@@ -153,7 +165,7 @@ fun ExploreMarketScreen(
             val names = namesLine(listed.map { it.name })
             val leading: @Composable () -> Unit = { ClearAirGlyphDisc(glyphOf(category), size = TASK_GLYPH) }
             if (area == null) {
-                ClearAirRow(title = category.label, description = names, leading = leading, divider = index > 0, chevron = true, lineBox = true)
+                ClearAirRow(title = category.label, description = names, leading = leading, onClick = { onCategory(category, chip) }, divider = index > 0, lineBox = true)
             } else {
                 PositionTaskRow(
                     title = category.label,
@@ -162,7 +174,7 @@ fun ExploreMarketScreen(
                     summary = PositionFigures.summary(listed.map { it.name }, positions),
                     hidden = hidden,
                     nowMs = WallClock.nowMs(),
-                    onClick = null,
+                    onClick = { onCategory(category, chip) },
                     leading = leading,
                     divider = index > 0,
                     reading = positions.reading,
@@ -175,8 +187,8 @@ fun ExploreMarketScreen(
                 title = "More",
                 description = more.joinToString(", ") { it.label },
                 leading = { ClearAirGlyphDisc(ClearAirGlyph.GRID, size = TASK_GLYPH) },
+                onClick = { onMore(chip) },
                 divider = tasks.isNotEmpty(),
-                chevron = true,
                 lineBox = true,
             )
         }
@@ -193,7 +205,7 @@ fun ExploreMarketScreen(
         }
         Gap(APP_NOTE_TOP)
         Text(
-            text = "Each app is another company's website. A listing is not a safety check.",
+            text = APP_NOTE,
             style = ClearAirType.caption,
             color = LocalClearAirPalette.current.ink2,
             modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
@@ -240,7 +252,7 @@ fun ExploreMarketScreen(
  * The chips All, Ethereum and Solana in a row. Each is a tab whose 48 dp touch target reaches past its pill without moving what is around the row.
  */
 @Composable
-private fun ChipRow(selected: MarketChip, onSelect: (MarketChip) -> Unit) {
+internal fun ChipRow(selected: MarketChip, onSelect: (MarketChip) -> Unit) {
     val line = with(LocalDensity.current) { ClearAirType.label.lineHeight.toDp() }
     val height = maxOf(CHIP_HEIGHT, line + CHIP_PADDING * 2)
     Row(
@@ -275,6 +287,17 @@ private fun ChipButton(label: String, height: Dp, on: Boolean, onClick: () -> Un
             Text(text = label, style = ClearAirType.label, color = if (on) palette.onPrimary else palette.ink2)
         }
     }
+}
+
+/** The note at the end of a marketplace list. */
+@Composable
+internal fun MarketNote(text: String) {
+    Text(
+        text = text,
+        style = ClearAirType.caption,
+        color = LocalClearAirPalette.current.ink2,
+        modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = NOTE_PADDING),
+    )
 }
 
 /** A group's eyebrow, with a text action on the right when it has one, pressed over a 48 dp box that takes no room of its own. */
@@ -331,15 +354,16 @@ private fun Hairline() {
 }
 
 private val FIELD_TOP = 4.dp
-private val CHIPS_TOP = 10.dp
+internal val CHIPS_TOP = 10.dp
 private val CHIP_HEIGHT = 32.dp
 private val CHIP_PADDING = 2.dp
-private val CHIPS_BOTTOM = 2.dp
+internal val CHIPS_BOTTOM = 2.dp
 private val GROUP_TOP = 16.dp
 private val GROUP_BOTTOM = 2.dp
 private val APP_NOTE_TOP = 8.dp
 private val NETWORK_TOP = 12.dp
-private val TASK_GLYPH: Dp = 20.dp
+private val NOTE_PADDING = 14.dp
+internal val TASK_GLYPH: Dp = 20.dp
 private val LEARN_GLYPH: Dp = 19.dp
 private val LOGO_DISC: Dp = 36.dp
 private val LOGO: Dp = 22.dp

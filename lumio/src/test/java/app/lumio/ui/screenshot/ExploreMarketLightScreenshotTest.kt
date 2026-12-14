@@ -135,6 +135,8 @@ class ExploreMarketLightScreenshotTest {
                         readerApps = ExplorePositions.READERS,
                         positions = positions,
                         hidden = hidden,
+                        onCategory = { _, _ -> },
+                        onMore = {},
                     )
                 }
             }

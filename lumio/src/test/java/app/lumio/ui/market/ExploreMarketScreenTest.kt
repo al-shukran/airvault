@@ -30,6 +30,8 @@ import org.junit.rules.TemporaryFolder
 import org.robolectric.RuntimeEnvironment
 import app.lumio.market.MarketApps
 import app.lumio.market.MarketCategory
+import app.lumio.CategoryRoute
+import app.lumio.market.MarketChip
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.MarketApp
 import app.lumio.market.RecentSite
@@ -90,7 +92,8 @@ class ExploreMarketScreenTest {
         compose.setContent {
             ClearAirTheme {
                 ExploreMarketScreen(
-                    apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {}, readerApps = READ, positions = positions, hidden = hidden,
+                    apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {}, onCategory = { _, _ -> }, onMore = {},
+                    readerApps = READ, positions = positions, hidden = hidden,
                 )
             }
         }
@@ -179,6 +182,21 @@ class ExploreMarketScreenTest {
         assertThrows(ComposeTimeoutException::class.java) { compose.waitUntil(timeoutMillis = 3_000) { asked.isNotEmpty() } }
 
         compose.onAllNodesWithText("positions", substring = true).assertCountEquals(0)
+    }
+
+    /** The note on Explore says that each app not read is marked in its category list. */
+    @Test
+    fun theCategoryRouteMarksTheAppsThatTheNoteCounts() {
+        fakeAave()
+        openVault()
+        compose.setContent {
+            ClearAirTheme {
+                CategoryRoute(navController = rememberNavController(), category = MarketCategory.LEND_AND_BORROW, chip = MarketChip.ALL, onLock = {})
+            }
+        }
+
+        compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
+        compose.onNodeWithText("app.aave.com").fetchSemanticsNode()
     }
 
     /** A reader that exists but is not built here would leave its app "Positions not read". */
