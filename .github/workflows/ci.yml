@@ -23,7 +23,7 @@ on:
     # A pull request to another base (a stacked one) runs nothing, so it cannot merge into master until it is retargeted, and a
     # retarget starts no run either: push a commit to start the gate. Branch pushes never run CI: a pull request branch runs through
     # pull_request only, so no push runs twice.
-    branches: [master, feat/marketplace]
+    branches: [master]
     # No closed: pr-ok must never be skipped. GitHub counts a skipped required check as passing and matches checks by name and
     # commit, so a skipped pr-ok on a closed pull request's head commit would count as verified for any other pull request or push
     # with that commit. A gate still running when its pull request closes runs to its end.
