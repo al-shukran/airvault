@@ -163,7 +163,14 @@ object PositionFigures {
         return listOfNotNull(status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
     }
 
-    private fun coins(amount: BigDecimal, symbol: String): String = "${PortfolioFormat.coins(amount)} $symbol"
+    /** An amount that is not zero and too small for the eight decimals reads "< 0.00000001", never "0". */
+    private fun coins(amount: BigDecimal, symbol: String): String {
+        val text = PortfolioFormat.coins(amount)
+        val shown = if (amount.signum() != 0 && text == "0") "< ${PortfolioFormat.coins(SMALLEST_SHOWN)}" else text
+        return "$shown $symbol"
+    }
+
+    private val SMALLEST_SHOWN = BigDecimal("0.00000001")
 
     private fun signed(usd: Double, fiat: Fiat): String = (if (usd > 0) "+" else "") + PortfolioFormat.signedAmount(usd, fiat)
 }

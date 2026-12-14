@@ -13,9 +13,11 @@ import app.lumio.market.positions.lending.LendingReader
 import app.lumio.market.positions.lending.SkyReader
 import app.lumio.market.positions.lending.SparkReader
 import java.math.BigDecimal
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
@@ -85,11 +87,14 @@ class EvmLendingReadTest {
     )
 
     @Test
-    fun compoundAnswersDecodeToTheFiguresAndLeftoverDustIsLeftOut() = assertEquals(
-        // The second account holds under 0.000000001 of several tokens, left over in V2 markets: Lumio would show each as 0.
-        listOf("0 borrowed 3452.507288 USDC", "0 supplied 4.5 WETH"),
-        compound.positions().map(::line),
-    )
+    fun compoundAnswersDecodeToTheFiguresWithLeftoverDust() {
+        val (first, second) = compound.positions().map(::line).partition { it.startsWith("0 ") }
+        assertEquals(listOf("0 borrowed 3452.507288 USDC", "0 supplied 4.5 WETH"), first)
+        // The second account holds under 0.000000001 of several tokens, left over in V2 markets. None of them is left out.
+        val amounts = compound.positions().filterIsInstance<Position.Tokens>().filter { it.account.name == "Demo 1" }.map { it.amount }
+        assertTrue(second.isNotEmpty() && amounts.size == second.size)
+        assertTrue(amounts.all { it.signum() > 0 && it < BigDecimal("0.000000001") })
+    }
 
     @Test
     fun skyAnswersDecodeToTheFigure() = assertEquals(listOf("0 held 0.001247690803829918 sUSDS"), sky.positions().map(::line))
@@ -150,30 +155,88 @@ class EvmLendingReadTest {
     }
 
     @Test
-    fun aLoanWhoseDebtIsAllLeftOutGivesNoHealthFactor() {
-        // With 18 decimals the recorded USDT debts are under 0.000000001, which Lumio would show as 0.
+    fun aDustDebtIsListedWithItsHealthFactor() {
+        // With 18 decimals the recorded USDT debts are under 0.000000001. A debt is never left out, so each loan keeps both.
         val usdt = Inner("0xdac17f958d2ee523a2206206994597c13d831ec7", DECIMALS)
         val dust = aave.answers + (usdt to Answer(true, "12".padStart(64, '0')))
-        assertEquals(listOf("0 supplied 2.108858453767679133 WETH", "1 supplied 1.075077890978077511 WETH"), aave.positions(dust).map(::line))
+        val moved = aave.positions().map(::line).map { it.replace("1760.763837 USDT", "0.000000001760763837 USDT").replace("600.001739 USDT", "0.000000000600001739 USDT") }
+        assertEquals(moved, aave.positions(dust).map(::line))
     }
 
     @Test
-    fun aDustDebtBesideAShownOneKeepsTheHealthFactor() {
-        val usdt = "dac17f958d2ee523a2206206994597c13d831ec7"
-        val usdc = "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
-        val user = aave.accounts.first().address.removePrefix("0x")
-        // Account 0 also owes one base unit of USDC, given 18 decimals here, in every market that lists it.
-        val dust = aave.answers.mapValues { (call, answer) ->
-            if (call.data.startsWith(USER_RESERVE_DATA) && usdc in call.data && call.data.endsWith(user)) {
-                Answer(true, answer.data.replaceRange(128, 192, "1".padStart(64, '0')))
+    fun aSpokeThatCountsMoreThanItsBalancesShowFails() {
+        // getUserAccountData of a V4 spoke: word 5 counts the collaterals, word 6 the debts.
+        for (word in listOf(5, 6)) {
+            val missed = aave.answers.mapValues { (call, answer) ->
+                if (call.data.startsWith(USER_ACCOUNT_DATA) && answer.data.length == 7 * 64) {
+                    Answer(true, answer.data.replaceRange(word * 64, (word + 1) * 64, "9".padStart(64, '0')))
+                } else {
+                    answer
+                }
+            }
+            assertEquals(PositionRead.Failed, aave.read(missed), "word $word")
+        }
+        // A debt the spoke does not count is as wrong as one it counts and the balances miss.
+        val uncounted = aave.answers.mapValues { (call, answer) ->
+            if (call.data.startsWith(USER_ACCOUNT_DATA) && answer.data.length == 7 * 64) {
+                Answer(true, answer.data.replaceRange(6 * 64, 7 * 64, "0".repeat(64)))
             } else {
                 answer
             }
-        } + mapOf(
-            Inner("0x$usdc", DECIMALS) to Answer(true, "12".padStart(64, '0')),
-            Inner("0x$usdc", SYMBOL) to aave.answers.getValue(Inner("0x$usdt", SYMBOL)),
+        }
+        assertEquals(PositionRead.Failed, aave.read(uncounted))
+    }
+
+    @Test
+    fun everyListedMarketVaultAndTokenIsAsked() = apps.forEach { app ->
+        // The reader sends its chunks in parallel.
+        val asked: MutableSet<Inner> = ConcurrentHashMap.newKeySet()
+        val chain = RecordedChain(app.answers)
+        val reads = object : ContractReads {
+            override suspend fun call(chain0: EvmChain, to: String, data: String): String {
+                asked += innerCalls(data)
+                return chain.call(chain0, to, data)
+            }
+        }
+        runBlocking { app.reader(reads) { emptyMap() }.read(app.accounts) }
+        assertEquals(app.answers.keys, asked, app.name)
+    }
+
+    @Test
+    fun eachSparkVaultAndSkyTokenDecodesANonzeroBalance() {
+        val vaults = listOf(
+            "0xfe6eb3b609a7c8352a241f7f3a21cea4e9209b8f",
+            "0x80128dbb9f07b93dde62a6daeadb69ed14a7d354",
+            "0x28b3a8fb53b741a8fd78c0fb9a6b2393d896a43d",
+            "0xe2e7a17dff93280dec073c995595155283e3c372",
         )
-        assertEquals(aave.positions().map(::line), aave.positions(dust).map(::line))
+        val sDai = "0x83f20f44975d03b1b09e64809b757c47f942beea"
+        for ((app, tokens) in listOf(spark to vaults, sky to listOf(sDai))) {
+            val balance = BALANCE_OF + app.accounts.single().address.removePrefix("0x").padStart(64, '0')
+            val symbol = aave.answers.getValue(Inner("0xdac17f958d2ee523a2206206994597c13d831ec7", SYMBOL))
+            val held = app.answers + tokens.flatMap {
+                listOf(
+                    Inner(it, balance) to Answer(true, ONE),
+                    Inner(it, SYMBOL) to symbol,
+                    Inner(it, DECIMALS) to Answer(true, "12".padStart(64, '0')),
+                )
+            }
+            assertEquals(app.positions().map(::line) + tokens.map { "0 held 1 USDT" }, app.positions(held).map(::line), app.name)
+        }
+    }
+
+    @Test
+    fun eachAaveV2MarketDecodesANonzeroBalance() {
+        val weth = "000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+        val user = aave.accounts.first().address.removePrefix("0x")
+        // The data providers of the main, AMM and Arc markets.
+        for (provider in listOf("057835ad21a177dbdd3090bb1cae03eacf78fc6d", "c443ad9dde3cecfb9dfc5736578f447afe3590ba", "71b53fc437ccd988b1b89b1d4605c3c3d0c810ea")) {
+            val call = Inner("0x$provider", USER_RESERVE_DATA + weth + user.padStart(64, '0'))
+            val supplied = aave.answers + (call to Answer(true, ONE + aave.answers.getValue(call).data.drop(64)))
+            val added = aave.positions(supplied).map(::line).toMutableList()
+            aave.positions().map(::line).forEach { added.remove(it) }
+            assertEquals(listOf("0 supplied 1 WETH"), added, provider)
+        }
     }
 
     @Test
@@ -210,6 +273,10 @@ class EvmLendingReadTest {
 
     private companion object {
         const val SYMBOL = "0x95d89b41"
+        const val BALANCE_OF = "0x70a08231"
+
+        /** 10^18, one token of 18 decimals. */
+        val ONE = "de0b6b3a7640000".padStart(64, '0')
         const val DECIMALS = "0x313ce567"
         const val USER_RESERVE_DATA = "0x28dd2d01"
         const val USER_ACCOUNT_DATA = "0xbf92857c"

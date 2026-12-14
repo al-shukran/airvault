@@ -79,6 +79,25 @@ class PositionFiguresTest {
     }
 
     @Test
+    fun aNonzeroAmountNeverReadsAsZero() {
+        val wei = BigDecimal("0.000000000000000001")
+        val staked = Position.Staked(one, "stETH", wei, null)
+        val trade = Position.Perp(one, "ETH", true, BigDecimal("0.000000005"), null, null, null)
+        assertEquals(
+            listOf(PositionLine("Staked < 0.00000001 stETH", null), PositionLine("ETH · Long · < 0.00000001 ETH", null)),
+            PositionFigures.lines(listOf(staked, trade), hidden = false, Fiat.USD),
+        )
+        assertEquals(listOf("< 0.00000001 stETH"), figures(PositionArea.STAKE, summary("Lido" to has(staked))).lines)
+        val lent = summary("Aave" to has(supplied(null, amount = "0.000000001"), Position.Borrowed(one, "USDC", wei, null)))
+        assertEquals(listOf("< 0.00000001 WETH", "< 0.00000001 USDC owed"), figures(PositionArea.LEND, lent).lines)
+        // The smallest amount that eight decimals show stays a figure.
+        assertEquals(
+            listOf(PositionLine("Supplied 0.00000001 WETH", null)),
+            PositionFigures.lines(listOf(supplied(null, amount = "0.000000006")), hidden = false, Fiat.USD),
+        )
+    }
+
+    @Test
     fun perpsShowProfitAndTheNumberOpen() {
         fun trade(pnl: Double?) = Position.Perp(one, "ETH", true, BigDecimal("2"), pnl, 1.0, null)
         assertEquals(AreaFigures(listOf("+$177.50", "2 open"), false), figures(PositionArea.PERPS, summary("H" to has(trade(214.3), trade(-36.8)))))
