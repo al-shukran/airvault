@@ -163,6 +163,21 @@ class BrowserRulesTest {
         assertNull(cookies.getCookie("https://jup.ag"))
     }
 
+    /** A request of the document that is left is dropped. A held link loads nothing, so it drops none. */
+    @Test
+    fun anotherDocumentIsReportedAsLeavingThePageAndAHeldLinkIsNot() {
+        var left = 0
+        val visit = visit()
+        val web = WebView(context).apply { browse(visit, onGone = {}, onLeft = { left++ }) }
+
+        web.webViewClient.onPageStarted(web, "https://jup.ag/swap", null)
+        assertEquals(1, left)
+
+        web.webViewClient.onPageStarted(web, "https://x.com/jup", null)
+        assertEquals("x.com", visit.leaving?.host)
+        assertEquals(1, left)
+    }
+
     @Test
     fun theWebViewTakesNoFileContentOrMixedContentAndAppliesTheRulesToTheTopFrame() {
         val visit = visit()

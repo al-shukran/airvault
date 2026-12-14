@@ -18,6 +18,13 @@ class RecentBlockhash(net: NetworkId) : Request<SolanaBlockhash>(net, Ops.SOL_BL
 /** A blockhash, base58, and the block height after which a transaction that names it is no longer accepted. */
 data class SolanaBlockhash(val blockhash: String, val lastValidBlockHeight: Long)
 
+/** Whether a transaction that names [blockhash], base58, is still accepted on [net]. */
+class SolanaBlockhashValid(net: NetworkId, val blockhash: String) : Request<Boolean>(net, Ops.SOL_BLOCKHASH) {
+    init {
+        require(SOLANA_ADDRESS.matches(blockhash)) { "Not a Solana blockhash." }
+    }
+}
+
 /** The block height of [net] as the chain confirms it. A blockhash is no longer valid once this passes its last valid height. */
 class SolanaBlockHeight(net: NetworkId) : Request<Long>(net, Ops.SOL_BLOCK_HEIGHT)
 

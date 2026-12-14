@@ -7,20 +7,30 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteRequestHandler
+import app.lumio.market.sign.SiteSignFlow
+import app.lumio.market.sign.SiteSignJob
 import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
- * that is cancelled, as the app lock does, leaves the screen. It serves no signing request yet.
+ * that is cancelled, as the app lock does, leaves the screen. A signing request goes through [signing] when [job] reads it; one that gets no job is
+ * unsupported and never reaches Lensly. No signing request is read yet.
  */
-class SheetRequestHandler : SiteRequestHandler {
+class SheetRequestHandler(
+    private val signing: SiteSignFlow = SiteSignFlow { false },
+    private val job: (SiteRequest.Signing) -> SiteSignJob? = { null },
+) : SiteRequestHandler {
     var pending: SiteRequest.Connect? by mutableStateOf(null)
         private set
 
     private var answer: CompletableDeferred<SiteAnswer>? = null
 
-    override suspend fun handle(request: SiteRequest): SiteAnswer {
-        if (request !is SiteRequest.Connect) return SiteAnswer.Unsupported
+    override suspend fun handle(request: SiteRequest): SiteAnswer = when (request) {
+        is SiteRequest.Connect -> connect(request)
+        is SiteRequest.Signing -> job(request)?.let { signing.sign(it) } ?: SiteAnswer.Unsupported
+    }
+
+    private suspend fun connect(request: SiteRequest.Connect): SiteAnswer {
         // One request at a time: a second one never takes the first one's place, and its page is told that one is open.
         if (answer != null) throw PageProvider.alreadyOpen()
         val waiting = CompletableDeferred<SiteAnswer>()

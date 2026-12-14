@@ -112,6 +112,9 @@ internal object LumioRoute {
     const val BROWSER_SOLANA_ARG = "solana"
     const val BROWSER = "market/browser?$BROWSER_URL_ARG={$BROWSER_URL_ARG}&$BROWSER_LISTED_ARG={$BROWSER_LISTED_ARG}&$BROWSER_SOLANA_ARG={$BROWSER_SOLANA_ARG}"
 
+    /** The timing of a Solana request's two scans, registered in debug builds only. */
+    const val SOLANA_TIMING = "market/timing"
+
     /** The route of the in-app browser on [url]. */
     fun browser(url: String, listed: Boolean, solana: Boolean): String =
         "market/browser?$BROWSER_URL_ARG=${Uri.encode(url)}&$BROWSER_LISTED_ARG=$listed&$BROWSER_SOLANA_ARG=$solana"
@@ -689,6 +692,11 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                             onClose = { navController.popBackStack() },
                             onLock = { lock() },
                         )
+                    }
+                }
+                lumioComposable(LumioRoute.SOLANA_TIMING) {
+                    LumioBackdrop(selection) {
+                        SolanaTimingRoute(selection = selection, backLabel = navController.backLabel(), onBack = { navController.popBackStack() }, onLock = { lock() })
                     }
                 }
             }

@@ -153,6 +153,7 @@ internal fun NetworkRoute(navController: NavHostController, gate: VaultGate, sel
             onChains = { navController.navigate(LumioRoute.SETTINGS_NETWORKS) },
             onProviders = { navController.navigate(LumioRoute.DATA_PROVIDERS) },
             onProvider = { id -> navController.navigate(LumioRoute.provider(id)) },
+            onTiming = if (BuildConfig.DEBUG) { { navController.navigate(LumioRoute.SOLANA_TIMING) } } else null,
         )
     }
 }

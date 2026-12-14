@@ -20,6 +20,7 @@ import app.lumio.market.provider.SiteReads
 import app.lumio.market.provider.SolanaProvider
 import app.lumio.market.provider.SolanaProviderScript
 import app.lumio.market.provider.SiteWallet
+import app.lumio.market.sign.SiteSignFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +42,12 @@ internal class SiteSession(
     reads: SiteReads,
     private val scope: CoroutineScope,
     val family: MarketChainFamily = MarketChainFamily.ETHEREUM,
+    blockhashValid: suspend (ByteArray) -> Boolean,
 ) {
-    val requests = SheetRequestHandler()
+    /** The hand-off of this visit's signing requests to Lensly. */
+    val signing = SiteSignFlow(blockhashValid)
+
+    val requests = SheetRequestHandler(signing)
 
     /** The wallet as last read: the Connect sheet lists its accounts. */
     var wallet: SiteWallet? by mutableStateOf(null)

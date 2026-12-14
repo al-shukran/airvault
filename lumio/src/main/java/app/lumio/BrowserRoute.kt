@@ -16,6 +16,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
 import app.lumio.market.MarketChainFamily
+import app.lumio.data.provider.SolanaBlockhashValid
+import app.lumio.data.provider.solana.SOLANA_MAINNET
+import app.lumio.data.sched.Priority
 import app.lumio.market.hostOf
 import app.lumio.market.siteWallet
 import app.lumio.market.solanaSiteWallet
@@ -24,10 +27,12 @@ import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
 import app.lumio.ui.market.SiteSession
+import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import app.lumio.ui.market.provide
 import app.lumio.ui.market.siteReads
+import fr.acinq.bitcoin.Base58
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -63,6 +68,9 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
             reads = siteReads(app, vault),
             scope = scope,
             family = if (solana) MarketChainFamily.SOLANA else MarketChainFamily.ETHEREUM,
+            blockhashValid = { blockhash ->
+                app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
+            },
         )
     }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
@@ -75,13 +83,20 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
         account = site?.accountOn(visit.host),
-        sheet = { if (site != null) SiteConnectSheet(site, visit) },
+        signed = site?.signing?.signedFor == visit.host,
+        onDismissSigned = { site?.signing?.closeSigned() },
+        sheet = {
+            if (site != null) {
+                SiteConnectSheet(site, visit)
+                SiteSignOverlay(site.signing, visit, onLock)
+            }
+        },
     ) { modifier ->
         if (ready) {
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
-                        browse(visit, onGone = onClose, onShown = { site?.pageShown() })
+                        browse(visit, onGone = onClose, onShown = { site?.pageShown() }, onLeft = { site?.signing?.cancel() })
                         site?.let { provide(it) }
                         web = this
                         loadUrl(visit.startUrl)

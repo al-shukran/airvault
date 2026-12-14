@@ -96,6 +96,7 @@ class SiteSessionTest {
                 reads = SiteReads { _, _, _ -> JsonPrimitive("0x0") },
                 scope = scope,
                 family = family,
+                blockhashValid = { true },
             )
         }
         CompositionLocalProvider(LocalReducedMotion provides true) {
