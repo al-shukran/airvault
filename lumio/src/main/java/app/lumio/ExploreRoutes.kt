@@ -233,8 +233,9 @@ private fun rememberPositions(
     LaunchedEffect(board, online, attempt) {
         if (board != null && accounts != null) withContext(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
     }
-    // Keyed, so the first frame of another board does not show the last one's figures.
-    return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()
+    // Keyed, so the first frame of another board does not show the last one's figures. The key is never null: a null key here makes the page
+    // lose its saved state, such as the chip and the typed text, when a screen pushed over it closes.
+    return if (board == null) Positions() else key(board) { board.positions.collectAsState().value }
 }
 
 /** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
