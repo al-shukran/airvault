@@ -1,6 +1,7 @@
 package app.lumio.market
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -26,7 +27,7 @@ internal data class HeldLink(val url: String, val host: String)
  * address the visit starts with, by the Leave sheet or by Back. Having been on such a site gives a later link or form no permission to return there.
  * [host] comes from the addresses the web view loads, never from a page's script.
  */
-internal class BrowserVisit(val startUrl: String, private val isListed: (String) -> Boolean) {
+internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Boolean) {
     private val startHost = requireNotNull(hostOf(startUrl)) { "The browser opens https addresses only." }
 
     /** The host the person asked for, by the Leave sheet or by Back, until a page of another host is shown or the person stays. */
@@ -44,6 +45,10 @@ internal class BrowserVisit(val startUrl: String, private val isListed: (String)
         private set
 
     val unlisted: Boolean get() = !isListed(host)
+
+    /** How many held links the person opened. Each one leaves the page shown then. */
+    var opened by mutableIntStateOf(0)
+        private set
 
     /** A link or redirect of the top frame. True when the web view must not load it. */
     fun link(url: String): Boolean {
@@ -99,6 +104,7 @@ internal class BrowserVisit(val startUrl: String, private val isListed: (String)
         leaving = null
         failed = null
         asked = held.host
+        opened++
         return held.url
     }
 

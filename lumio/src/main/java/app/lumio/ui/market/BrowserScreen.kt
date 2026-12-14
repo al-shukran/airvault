@@ -83,6 +83,7 @@ internal fun BrowserScreen(
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
     account: String? = null,
+    sheet: @Composable () -> Unit = {},
     web: @Composable (Modifier) -> Unit,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -95,6 +96,7 @@ internal fun BrowserScreen(
             }
         }
         LeaveSheet(visit, onOpenLink)
+        sheet()
     }
 }
 

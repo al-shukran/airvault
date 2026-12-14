@@ -678,6 +678,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     LumioBackdrop(selection) {
                         BrowserRoute(
                             url = entry.arguments?.getString(LumioRoute.BROWSER_URL_ARG).orEmpty(),
+                            selection = selection,
                             onClose = { navController.closeBrowser() },
                             onLock = { lock() },
                         )

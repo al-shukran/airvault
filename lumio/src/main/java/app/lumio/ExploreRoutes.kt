@@ -20,6 +20,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
 import app.lumio.ui.market.exploreShowsMarket
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.VaultSessionClosed
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -116,7 +117,13 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
     var reads by remember { mutableIntStateOf(0) }
     val openSite = rememberOpenSite(navController, gate, selection)
     val recent by produceState(initialValue = emptyList<RecentSite>(), vault, session, listVersion, reads) {
-        if (vault != null && session != null) value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
+        if (vault != null && session != null) {
+            try {
+                value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
+            } catch (e: VaultSessionClosed) {
+                // The app locked under the read. The cover is up, and the next session reads the list again.
+            }
+        }
     }
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         ExploreMarketScreen(

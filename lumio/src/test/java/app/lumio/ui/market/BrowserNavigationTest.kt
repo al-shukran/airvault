@@ -43,6 +43,7 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.BrowserRoute
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
+import app.lumio.NetworkSelection
 import app.lumio.closeBrowser
 import app.lumio.market.MarketApps
 import java.util.Date
@@ -80,7 +81,7 @@ class BrowserNavigationTest {
                     LumioRoute.BROWSER,
                     arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
                 ) {
-                    BrowserRoute(SITE, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                    BrowserRoute(SITE, NetworkSelection(), onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
                 }
             }
         }
@@ -196,7 +197,7 @@ class BrowserNavigationTest {
                         LumioRoute.BROWSER,
                         arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
                     ) {
-                        BrowserRoute(SITE, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                        BrowserRoute(SITE, NetworkSelection(), onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
                     }
                 }
             }

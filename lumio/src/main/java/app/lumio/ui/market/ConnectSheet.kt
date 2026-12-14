@@ -117,6 +117,9 @@ private fun ConnectContent(
     val palette = LocalClearAirPalette.current
     Column {
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = ClearAirSpacing.gutter)) {
+            // At large text the warning comes first, so a long host never pushes it under the buttons.
+            val large = LocalDensity.current.fontScale >= LARGE_TEXT
+            if (!listed && large) UnlistedWarning()
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp)) {
                 ClearAirDisc {
                     if (listed && mark != null) mark() else Text(text = if (listed) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink)
@@ -124,19 +127,9 @@ private fun ConnectContent(
                 Spacer(Modifier.width(12.dp))
                 Text(text = "Connect to $host?", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
             }
-            if (!listed) {
-                Row(modifier = Modifier.padding(top = 4.dp, bottom = 12.dp).testTag(CONNECT_WARNING_TAG)) {
-                    Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
-                    Spacer(Modifier.width(ClearAirSpacing.xs))
-                    Text(
-                        text = "Lumio does not know this site. A look-alike address can ask you to sign away your funds. Check it letter by letter.",
-                        style = ClearAirType.label,
-                        color = palette.sparkText,
-                    )
-                }
-            }
+            if (!listed && !large) UnlistedWarning()
             // At large text the label takes its own line, so the account name is not broken beside it and Change.
-            val stacked = LocalDensity.current.fontScale >= LARGE_TEXT
+            val stacked = large
             if (stacked) Box(Modifier.padding(top = 4.dp)) { Key("Account") }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = ClearAirSpacing.touchTarget)) {
                 if (!stacked) Key("Account")
@@ -172,6 +165,20 @@ private fun ConnectContent(
             ClearAirPrimaryButton(text = "Connect", onClick = onConnect)
             ClearAirTextAction(text = "Don't Connect", onClick = onDecline)
         }
+    }
+}
+
+@Composable
+private fun UnlistedWarning() {
+    val palette = LocalClearAirPalette.current
+    Row(modifier = Modifier.padding(top = 4.dp, bottom = 12.dp).testTag(CONNECT_WARNING_TAG)) {
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+        Spacer(Modifier.width(ClearAirSpacing.xs))
+        Text(
+            text = "Lumio does not know this site. A look-alike address can ask you to sign away your funds. Check it letter by letter.",
+            style = ClearAirType.label,
+            color = palette.sparkText,
+        )
     }
 }
 
