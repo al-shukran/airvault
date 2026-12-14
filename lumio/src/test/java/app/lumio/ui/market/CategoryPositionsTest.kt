@@ -91,7 +91,7 @@ class CategoryPositionsTest {
     fun appsWithAPositionLeadByValueThenTheFailedThenTheRest() {
         show(Positions(mapOf("Aave" to PositionState.Failed, "Spark" to PositionState.None, "Compound" to supplied(10.0), "Kamino" to supplied(900.0))))
 
-        val order = listOf("Kamino", "Compound", "Aave", "Spark", "Morpho")
+        val order = listOf("Kamino", "Compound", "Aave", "Morpho", "Spark")
         assertEquals(order, order.sortedBy(::topOf))
         says("Supplied 2500 USDC", times = 0)
         says("Supplied 2,500 USDC", times = 2)

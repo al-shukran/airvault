@@ -5,6 +5,7 @@ import android.net.NetworkCapabilities
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -108,6 +109,24 @@ class ExploreMarketScreenTest {
         compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("Lido, ether.fi, Rocket Pool and 4 more").fetchSemanticsNode()
         compose.onNodeWithText("Lumio cannot read positions on 22 listed apps. Each is marked in its category list.").fetchSemanticsNode()
+    }
+
+    @Test
+    fun theNoteCountsTheAppsNotReadUnderTheChip() {
+        show()
+
+        for ((chip, unread) in listOf("Ethereum" to 15, "Solana" to 7, "All" to 22)) {
+            compose.onNodeWithText(chip).performClick()
+            compose.onNodeWithText("Lumio cannot read positions on $unread listed apps.", substring = true).fetchSemanticsNode()
+        }
+    }
+
+    @Test
+    fun aTaskBeingReadHasBarsAndSwapHasNone() {
+        show(positions = Positions(READ.associateWith { PositionState.Loading }))
+
+        compose.onAllNodesWithTag(POSITION_LOADING_TAG, useUnmergedTree = true).assertCountEquals(3)
+        compose.onNodeWithText("Hyperliquid, Lighter, Aster and 6 more").fetchSemanticsNode()
     }
 
     @Test

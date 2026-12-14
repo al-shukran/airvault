@@ -122,7 +122,7 @@ internal const val APP_NOTE = "Each app is another company's website. A listing 
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
- * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]; with [positionsRead]
+ * while [hidden], and the note above the app note says what is being read and how many listed apps under the chip are not among [readerApps]; with [positionsRead]
  * false, as on the testnet side, no position is read and there is no such note. A task row opens its category with [onCategory] and the More row opens
  * with [onMore], both with the chosen chip, which is kept while the page is on the back stack. While the field holds text, what it asks for takes the
  * page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and [onOpen] gets the https address that the field,
@@ -194,7 +194,8 @@ fun ExploreMarketScreen(
                 lineBox = true,
             )
         }
-        val unread = apps.filter { it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
+        // The count is of the apps under the chip, which are the ones a category page opened from here lists.
+        val unread = apps.filter { chip.holds(it.chainFamily) && it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
         val note = if (positionsRead) PositionFigures.note(positions, unread) else ""
         if (note.isNotEmpty()) {
             Gap(APP_NOTE_TOP)
@@ -333,10 +334,10 @@ internal fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
 @Composable
 internal fun MarketLogoDisc(name: String, logo: Int?) {
     val palette = LocalClearAirPalette.current
-    // The marks of Aave and Hyperliquid vanish on the raised disc, so each keeps the same disc in both themes.
+    // The marks of Aave, Hyperliquid and Snapshot vanish on the raised disc, so each keeps the same disc in both themes.
     val disc = when (logo) {
-        R.drawable.market_aave -> AAVE_DISC
-        R.drawable.market_hyperliquid -> HYPERLIQUID_DISC
+        R.drawable.market_aave -> LIGHT_DISC
+        R.drawable.market_hyperliquid, R.drawable.market_snapshot -> DARK_DISC
         else -> palette.raised
     }
     Box(
@@ -370,5 +371,5 @@ internal val TASK_GLYPH: Dp = 20.dp
 private val LEARN_GLYPH: Dp = 19.dp
 private val LOGO_DISC: Dp = 36.dp
 private val LOGO: Dp = 22.dp
-private val AAVE_DISC = Color(0xFFFBF6EC)
-private val HYPERLIQUID_DISC = Color(0xFF151317)
+private val LIGHT_DISC = Color(0xFFFBF6EC)
+private val DARK_DISC = Color(0xFF151317)

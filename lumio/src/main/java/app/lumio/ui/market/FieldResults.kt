@@ -25,6 +25,7 @@ import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ROW_DESCRIPTION
+import app.lumio.ui.kit.breakableHost
 
 /**
  * What shows under the address field while it holds text, in the page's place: the apps that match, the site the text opens, or why it opens nothing.
@@ -75,6 +76,7 @@ private fun UnlistedSite(input: FieldInput.Unlisted, onOpen: (String) -> Unit) {
     GroupHead(title = "Web Address", action = null, onAction = {})
     ClearAirRow(
         title = "Open ${input.host}",
+        titleShown = "Open ${input.host}".breakableHost(),
         descriptionLine = { Text(text = "Not in Lumio's list", style = ROW_DESCRIPTION, color = palette.sparkText) },
         leading = { ClearAirGlyphDisc(ClearAirGlyph.GLOBE, size = 20.dp) },
         onClick = { input.address?.let(onOpen) },

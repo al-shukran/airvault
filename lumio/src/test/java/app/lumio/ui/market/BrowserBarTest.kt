@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.market.BrowserVisit
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -51,9 +52,10 @@ class BrowserBarTest {
         val found = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(LONG_HOST, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(found)
         val layout = found.single()
-        assertTrue(layout.lineCount > 1)
+        assertBreaksOnlyAfterHostMarks(layout)
         assertFalse(layout.hasVisualOverflow)
-        assertEquals(LONG_HOST.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        assertEquals(LONG_HOST.breakableHost(), layout.layoutInput.text.text)
+        assertEquals(LONG_HOST.breakableHost().length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
     }
 
     @Test

@@ -84,8 +84,8 @@ class MarketAppsTest {
     }
 
     @Test
-    fun everyEntryHasALogoOrAnInitial() {
-        assertTrue(MarketApps.ALL.all { it.logo != null || it.name.isNotBlank() })
+    fun everyEntryButMagicEdenHasALogo() {
+        assertEquals(listOf("Magic Eden"), MarketApps.ALL.filter { it.logo == null }.map { it.name })
     }
 
     @Test
