@@ -1,11 +1,13 @@
 package app.lumio.market.positions
 
 import app.lumio.data.asset.AssetId
+import app.lumio.data.config.Fiat
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.price.Price
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.RpcFailure
 import app.lumio.market.positions.lending.AaveReader
 import app.lumio.market.positions.lending.CompoundReader
@@ -25,11 +27,11 @@ private typealias Prices = suspend (Set<AssetId>) -> Map<AssetId, Price>
 
 /** The lending readers on answers recorded on Ethereum mainnet at block 26628850, from public accounts that held positions then. */
 class EvmLendingReadTest {
-    private class App(val name: String, val accounts: List<PositionAccount>, val reader: (ContractReads, Prices) -> LendingReader) {
+    private class App(val name: String, val accounts: List<PositionAccount>, val reader: (ContractReads, () -> EvmSettings, Prices) -> LendingReader) {
         val answers = RecordedChain.load(name)
 
         fun read(answers: Map<Inner, Answer> = this.answers, prices: Prices = { emptyMap() }): PositionRead =
-            runBlocking { reader(RecordedChain(answers), prices).read(accounts) }
+            runBlocking { reader(RecordedChain(answers), { ON }, prices).read(accounts) }
 
         fun positions(answers: Map<Inner, Answer> = this.answers, prices: Prices = { emptyMap() }) =
             assertIs<PositionRead.Read>(read(answers, prices)).positions
@@ -81,6 +83,35 @@ class EvmLendingReadTest {
     )
 
     @Test
+    fun eachHealthFactorLineNamesItsMarketAndAccount() {
+        val labels = (aave.positions() + spark.positions()).let { PositionFigures.lines(it, hidden = false, Fiat.USD) }
+            .map { it.label }.filter { it.startsWith("Health factor") }
+        assertEquals(
+            listOf("Health factor · V3 Core · Demo 0", "Health factor · V4 Main · Demo 1", "Health factor · SparkLend · Demo 0"),
+            labels,
+        )
+    }
+
+    @Test
+    fun withEthereumSwitchedOffNoRequestIsSentAndTheAppIsNotRead() = apps.forEach { app ->
+        var requests = 0
+        val chain = RecordedChain(app.answers)
+        val reads = object : ContractReads {
+            override suspend fun call(chain0: EvmChain, to: String, data: String): String {
+                requests++
+                return chain.call(chain0, to, data)
+            }
+        }
+        var settings = EvmSettings(enabled = emptySet())
+        val reader = app.reader(reads, { settings }) { emptyMap() }
+        assertEquals(PositionRead.NotSupported, runBlocking { reader.read(app.accounts) }, app.name)
+        assertEquals(0, requests, app.name)
+        // The switch is asked on each read.
+        settings = ON
+        assertIs<PositionRead.Read>(runBlocking { reader.read(app.accounts) }, app.name)
+    }
+
+    @Test
     fun sparkAnswersDecodeToTheFigures() = assertEquals(
         listOf("0 supplied 100 weETH", "0 borrowed 95003.335186 PYUSD", "0 health 1.355665131274036702"),
         spark.positions().map(::line),
@@ -128,7 +159,7 @@ class EvmLendingReadTest {
                     return chain.call(chain0, to, data)
                 }
             }
-            val read = runBlocking { app.reader(reads) { emptyMap() }.read(app.accounts) }
+            val read = runBlocking { app.reader(reads, { ON }) { emptyMap() }.read(app.accounts) }
             val failed = requests > failAt
             if (failed) assertEquals(PositionRead.Failed, read, "${app.name} request $failAt")
             failAt++
@@ -198,7 +229,7 @@ class EvmLendingReadTest {
                 return chain.call(chain0, to, data)
             }
         }
-        runBlocking { app.reader(reads) { emptyMap() }.read(app.accounts) }
+        runBlocking { app.reader(reads, { ON }) { emptyMap() }.read(app.accounts) }
         assertEquals(app.answers.keys, asked, app.name)
     }
 
@@ -272,6 +303,7 @@ class EvmLendingReadTest {
     }
 
     private companion object {
+        val ON = EvmSettings(enabled = setOf(1L))
         const val SYMBOL = "0x95d89b41"
         const val BALANCE_OF = "0x70a08231"
 

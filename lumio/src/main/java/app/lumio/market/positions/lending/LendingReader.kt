@@ -7,6 +7,7 @@ import app.lumio.data.net.Networks
 import app.lumio.data.price.Price
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.RpcFailure
 import app.lumio.home.HomeAssets
 import app.lumio.market.positions.Position
@@ -35,11 +36,14 @@ import kotlinx.coroutines.withContext
  */
 sealed class LendingReader(
     private val reads: ContractReads,
+    private val settings: () -> EvmSettings,
     private val prices: suspend (Set<AssetId>) -> Map<AssetId, Price>,
 ) : PositionReader {
     override val family = ChainFamily.EVM
 
     override suspend fun read(accounts: List<PositionAccount>): PositionRead = withContext(Dispatchers.Default) {
+        // No address leaves the phone for a network that is switched off.
+        if (ETHEREUM.chainId !in settings().enabled) return@withContext PositionRead.NotSupported
         try {
             PositionRead.Read(priced(holdings(accounts)), WallClock.nowMs())
         } catch (e: RpcFailure) {
@@ -86,7 +90,7 @@ sealed class LendingReader(
         fun tokenOf(holding: Holding.Amount) = holding.token?.let { known.getValue(it.lowercase()) } ?: Token("ETH", WAD, AssetId.Native(MAINNET))
         return holdings.map { holding ->
             when (holding) {
-                is Holding.Health -> Position.HealthFactor(holding.account, BigDecimal(holding.wad, WAD))
+                is Holding.Health -> Position.HealthFactor(holding.account, holding.market, BigDecimal(holding.wad, WAD))
                 is Holding.Amount -> {
                     val token = tokenOf(holding)
                     val amount = BigDecimal(holding.units, token.decimals)
@@ -122,8 +126,8 @@ sealed class LendingReader(
         /** [units] of [token], or of ETH when [token] is null. */
         class Amount(val account: PositionAccount, val kind: Kind, val token: String?, val units: BigInteger) : Holding
 
-        /** The health factor of an account's loan. */
-        class Health(val account: PositionAccount, val wad: BigInteger) : Holding
+        /** The health factor of an account's loan in [market]. */
+        class Health(val account: PositionAccount, val market: String, val wad: BigInteger) : Holding
     }
 
     /** One call of a batch: [data] to [to], answered with [words] 32-byte words. */
