@@ -4,6 +4,8 @@ import app.lumio.portfolio.ChainFamily
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,8 +81,10 @@ class PositionBoard(private val readers: List<PositionReader>) {
         if (accounts.isEmpty()) return PositionState.NotRead
         val read = try {
             withTimeoutOrNull(READ_TIMEOUT_MS) { reader.read(accounts) } ?: PositionRead.Failed
-        } catch (e: CancellationException) {
-            throw e
+        } catch (_: CancellationException) {
+            // A timeout inside the reader is this app's failure. A cancelled board read goes on to be cancelled.
+            currentCoroutineContext().ensureActive()
+            PositionRead.Failed
         } catch (_: Exception) {
             PositionRead.Failed
         }
