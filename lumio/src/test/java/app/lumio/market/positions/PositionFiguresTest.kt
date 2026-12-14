@@ -1,8 +1,19 @@
 package app.lumio.market.positions
 
 import app.lumio.data.config.Fiat
+import app.lumio.evm.ContractReads
+import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
+import app.lumio.market.positions.lending.AaveReader
+import app.lumio.market.positions.lending.CompoundReader
+import app.lumio.market.positions.lending.KaminoReader
+import app.lumio.market.positions.lending.SkyReader
+import app.lumio.market.positions.lending.SparkReader
+import app.lumio.market.positions.perps.perpsReaders
+import app.lumio.market.positions.tokens.TokenPositions
 import java.math.BigDecimal
 import java.time.ZoneId
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -208,10 +219,43 @@ class PositionFiguresTest {
         assertEquals("Reading positions… $unread", note(PositionState.Loading, PositionState.Failed))
         assertEquals("Some positions could not be read. $unread", note(PositionState.Failed, has(failed = true)))
         assertEquals("Some positions could not be read again. They show earlier figures. $unread", note(has(failed = true)))
-        assertEquals("No position found in the apps Lumio reads. $unread", note(PositionState.None, PositionState.NotRead))
+        // No reader covers the whole of its app, so the note claims no more than what was read.
+        assertEquals("No position found in what Lumio reads. $unread", note(PositionState.None, PositionState.NotRead))
         assertEquals(unread, note(has(), PositionState.None))
-        // Kamino's earn vaults are not read, so the note claims no more than what was read.
-        val partly = PositionFigures.note(Positions(mapOf("Kamino" to PositionState.None, "Sky" to PositionState.None)), 22)
-        assertEquals("No position found in what Lumio reads. $unread", partly)
+    }
+
+    @Test
+    fun everyAppWithAReaderNamesWhatWasRead() {
+        val texts = mapOf(
+            "Aave" to "No position found in the Ethereum lending markets Lumio reads",
+            "Compound" to "No position found in the Ethereum lending markets Lumio reads",
+            "Spark" to "No position found in SparkLend or the savings vaults Lumio reads on Ethereum",
+            "Sky" to "No sUSDS or sDAI found on Ethereum",
+            "Kamino" to "No position found in lending markets",
+            "Lido" to "No stETH or wstETH found on Ethereum",
+            "ether.fi" to "No eETH or weETH found on Ethereum",
+            "Rocket Pool" to "No rETH found on Ethereum",
+            "Ethena" to "No sUSDe found on Ethereum",
+            "Ondo" to "No USDY or OUSG found on Ethereum",
+            "Jito" to "No JitoSOL found on Solana",
+            "Marinade" to "No mSOL found on Solana",
+            "Hyperliquid" to "No open perpetual trade found outside vaults",
+            "Lighter" to "No open perpetual trade found outside public pools",
+            "GMX" to "No open trade found in GMX V2 on Arbitrum, Avalanche or MegaETH",
+        )
+        val reads = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String = error("Asked.")
+        }
+        val settings = { EvmSettings(enabled = setOf(1L)) }
+        val readers = listOf(
+            AaveReader(reads, settings) { emptyMap() },
+            CompoundReader(reads, settings) { emptyMap() },
+            SparkReader(reads, settings) { emptyMap() },
+            SkyReader(reads, settings) { emptyMap() },
+            KaminoReader({ emptyList() }, { emptyList() }, { emptyMap() }),
+        ) + TokenPositions.readers(reads, settings, { emptyList() }, { emptyMap() }) + perpsReaders(true, OkHttpClient(), reads, settings)
+        assertEquals(texts.keys, readers.map { it.app }.toSet())
+        assertEquals(texts, texts.mapValues { (app, _) -> PositionFigures.nothingFound(app) })
+        assertEquals("No position found in what Lumio reads", PositionFigures.nothingFound("An app added later"))
     }
 }

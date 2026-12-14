@@ -159,11 +159,27 @@ object PositionFigures {
         return tokens + rest
     }
 
-    /** The apps whose reader covers only part of them, with what their row says when that part holds nothing. */
-    private val PARTLY_READ = mapOf("Kamino" to "No position found in lending markets")
+    /** What each app's row says when its reader found nothing. No reader covers the whole of its app, so each text names what was read. */
+    private val NOTHING_FOUND = mapOf(
+        "Aave" to "No position found in the Ethereum lending markets Lumio reads",
+        "Compound" to "No position found in the Ethereum lending markets Lumio reads",
+        "Spark" to "No position found in SparkLend or the savings vaults Lumio reads on Ethereum",
+        "Sky" to "No sUSDS or sDAI found on Ethereum",
+        "Kamino" to "No position found in lending markets",
+        "Lido" to "No stETH or wstETH found on Ethereum",
+        "ether.fi" to "No eETH or weETH found on Ethereum",
+        "Rocket Pool" to "No rETH found on Ethereum",
+        "Ethena" to "No sUSDe found on Ethereum",
+        "Ondo" to "No USDY or OUSG found on Ethereum",
+        "Jito" to "No JitoSOL found on Solana",
+        "Marinade" to "No mSOL found on Solana",
+        "Hyperliquid" to "No open perpetual trade found outside vaults",
+        "Lighter" to "No open perpetual trade found outside public pools",
+        "GMX" to "No open trade found in GMX V2 on Arbitrum, Avalanche or MegaETH",
+    )
 
-    /** What an app's row says when its reader found nothing. It claims no more than what was read. */
-    fun nothingFound(app: String): String = PARTLY_READ[app] ?: "No position found"
+    /** What an app's row says when its reader found nothing. It claims no more than what was read, also for an app with no text of its own. */
+    fun nothingFound(app: String): String = NOTHING_FOUND[app] ?: "No position found in what Lumio reads"
 
     /** The note under the Explore rows. [unreadApps] is the number of listed apps that Lumio has no reader for. */
     fun note(positions: Positions, unreadApps: Int): String {
@@ -174,8 +190,7 @@ object PositionFigures {
             PositionState.Failed in states -> "Some positions could not be read."
             states.any { it is PositionState.Has && it.readAgainFailed } -> "Some positions could not be read again. They show earlier figures."
             states.any { it is PositionState.Has } -> null
-            positions.states.any { it.key in PARTLY_READ && it.value == PositionState.None } -> "No position found in what Lumio reads."
-            PositionState.None in states -> "No position found in the apps Lumio reads."
+            PositionState.None in states -> "No position found in what Lumio reads."
             else -> null
         }
         val unread = "Lumio cannot read positions on $unreadApps listed apps. Each is marked in its category list."
