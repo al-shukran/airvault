@@ -6,6 +6,7 @@ import app.lensly.core.vault.VaultSession
 import app.lumio.LumioVault
 import app.lumio.data.db.LumioDatabase
 import app.lumio.market.ConnectionStore
+import app.lumio.ui.market.SheetRequestHandler
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -121,10 +123,50 @@ class EvmProviderTest {
 
     @Test
     fun aMessageThatIsNotACallIsDropped() = runBlocking {
-        listOf("x", "[]", "{}", "{\"id\":1,\"method\":\"eth_accounts\"}", "{\"id\":\"1\",\"method\":\"eth_call\",\"params\":{}}").forEach {
+        listOf("x", "[]", "{}", "{\"id\":1,\"method\":\"eth_accounts\"}").forEach {
             provider.onMessage(PageMessage(it, site, true), channel)
         }
         assertEquals(emptyList(), sent)
+    }
+
+    @Test
+    fun aCallWithParamsThatAreNotAListIsAnsweredAndNeverLeftOpen() = runBlocking {
+        assertEquals(4200, call("wallet_watchAsset", "{\"type\":\"ERC20\"}").code())
+        assertEquals(addresses(), call("eth_accounts", "{}").result())
+        call("eth_requestAccounts")
+        assertEquals(-32602, call("eth_call", "{}").code())
+        assertEquals(-32602, call("personal_sign", "\"0x00\"").code())
+
+        assertEquals(emptyList(), read)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun aWalletWithNoEthereumAccountIsNeverAsked() = runBlocking {
+        wallet = SiteWallet("w1", emptyList())
+
+        assertEquals(4100, call("eth_requestAccounts").code())
+
+        assertEquals(emptyList(), asked)
+    }
+
+    @Test
+    fun decliningOnTheSheetAnswersThePageWith4001() = runBlocking {
+        val sheet = SheetRequestHandler()
+        answer = { sheet.handle(it) }
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { provider.onMessage(message("eth_requestAccounts"), channel) }
+        try {
+            withTimeout(5_000) {
+                while (sheet.pending == null) yield()
+                sheet.decline()
+                open.join()
+            }
+        } finally {
+            open.cancel()
+        }
+
+        assertEquals(4001, sent.single().code())
+        assertEquals(emptyList(), connections.list("w1"))
     }
 
     @Test

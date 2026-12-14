@@ -87,7 +87,7 @@ class EvmProvider(
         current.channel.post(event("accountsChanged", JsonArray(accounts.map(::JsonPrimitive))))
     }
 
-    private suspend fun answer(origin: SiteOrigin, method: String, params: JsonArray?, channel: PageChannel): JsonElement {
+    private suspend fun answer(origin: SiteOrigin, method: String, params: JsonElement?, channel: PageChannel): JsonElement {
         val accounts = accountsOf(origin)
         val current = page?.takeIf { it.origin == origin }?.also { it.channel = channel }
             ?: Page(origin, channel, accounts, chainId()).also { page = it }
@@ -95,13 +95,20 @@ class EvmProvider(
             "eth_chainId" -> JsonPrimitive(hex(chainId()))
             "eth_accounts" -> JsonArray(accounts.map(::JsonPrimitive))
             "eth_requestAccounts" -> JsonArray(connect(current, accounts).map(::JsonPrimitive))
-            in SIGNING -> sign(origin, method, params ?: JsonArray(emptyList()), accounts)
+            in SIGNING -> sign(origin, method, list(params), accounts)
             in SiteReads.METHODS -> {
                 if (accounts.isEmpty()) throw ProviderFailure(UNAUTHORIZED, "Connect to Lumio first.")
-                reads.read(chainId(), method, params ?: JsonArray(emptyList()))
+                reads.read(chainId(), method, list(params))
             }
             else -> throw unsupported()
         }
+    }
+
+    /** The params of a method that reads them: a list, or nothing. EIP-1193 also allows an object, which none of these methods takes. */
+    private fun list(params: JsonElement?): JsonArray = when (params) {
+        null, JsonNull -> JsonArray(emptyList())
+        is JsonArray -> params
+        else -> throw ProviderFailure(INVALID_PARAMS, "Invalid params.")
     }
 
     /** The account [origin] is connected to in the current wallet, or nothing. An account that left the wallet is not connected. */
@@ -116,7 +123,7 @@ class EvmProvider(
         if (connecting) throw ProviderFailure(PENDING, "A connection request is already open.")
         connecting = true
         try {
-            val asked = wallet() ?: throw ProviderFailure(UNAUTHORIZED, "Lumio has no wallet to connect.")
+            val asked = wallet()?.takeIf { it.accounts.isNotEmpty() } ?: throw ProviderFailure(UNAUTHORIZED, "Lumio has no account to connect.")
             val answer = handler.handle(SiteRequest.Connect(current.origin, chainId()))
             if (answer == SiteAnswer.Unsupported) throw unsupported()
             val address = (answer as? SiteAnswer.Connected)?.address ?: throw rejected()
@@ -149,9 +156,9 @@ class EvmProvider(
         }
     }
 
-    private class Call(val id: String, val method: String, val params: JsonArray?)
+    private class Call(val id: String, val method: String, val params: JsonElement?)
 
-    /** The call in [data], or null when it is not one. Params that are not a list leave the call unusable, so it is dropped too. */
+    /** The call in [data], or null when it is not one. Its params are checked where a method uses them, so that every call is answered. */
     private fun parse(data: String): Call? {
         val root = try {
             Json.parseToJsonElement(data) as? JsonObject
@@ -160,9 +167,7 @@ class EvmProvider(
         } ?: return null
         val id = (root["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         val method = (root["method"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
-        val params = root["params"]
-        if (params != null && params !is JsonNull && params !is JsonArray) return null
-        return Call(id, method, params as? JsonArray)
+        return Call(id, method, root["params"])
     }
 
     private fun result(id: String, value: JsonElement): String = buildJsonObject {
@@ -198,6 +203,7 @@ class EvmProvider(
         const val UNAUTHORIZED = 4100
         const val UNSUPPORTED = 4200
         const val PENDING = -32002
+        const val INVALID_PARAMS = -32602
         const val INTERNAL = -32603
 
         /** The longest message read, well over any contract call a page sends. */
