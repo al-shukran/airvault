@@ -11,6 +11,19 @@ import app.lensly.core.registry.Registry
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.market.MarketApps
+import app.lumio.market.RecentSite
+import app.lumio.market.RecentSites
+import app.lumio.pair.PairedWallets
+import app.lumio.ui.market.ExploreMarketScreen
+import app.lumio.ui.market.exploreShowsMarket
+import app.lensly.core.vault.VaultSession
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import app.lumio.network.NetworkMode
 import app.lumio.ui.explore.ChainRow
 import app.lumio.ui.explore.ExploreScreen
@@ -57,7 +70,18 @@ internal fun rememberExploreReads(gate: VaultGate, selection: NetworkSelection, 
 }
 
 @Composable
-internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+internal fun ExploreRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    onLock: () -> Unit,
+    market: Boolean = exploreShowsMarket(BuildConfig.DEBUG),
+) {
+    if (market) {
+        ExploreMarketRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock)
+        return
+    }
     val reads = rememberExploreReads(gate, selection, listVersion)
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         val shown = reads ?: return@TabRoute
@@ -69,6 +93,41 @@ internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, sel
             onChains = { navController.navigate(LumioRoute.SETTINGS_NETWORKS) },
             onProviders = { navController.navigate(LumioRoute.DATA_PROVIDERS) },
             onProvider = { id -> navController.navigate(LumioRoute.provider(id)) },
+            onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
+        )
+    }
+}
+
+/** The ids of the paired wallets of [session]. A wallet's Recent list is kept under its id. */
+private fun walletIdsOf(session: VaultSession): List<String> = PairedWallets.list(session).map { it.id }
+
+/**
+ * The marketplace's Explore tab, in debug builds. Recent is read from the vault's cache, which is local, so the page shows without waiting for any
+ * network call. Clear empties every wallet's Recent list at once.
+ */
+@Composable
+private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val vault = app.lumioVault()
+    val session = gate.openSession()
+    val scope = rememberCoroutineScope()
+    var reads by remember { mutableIntStateOf(0) }
+    val recent by produceState(initialValue = emptyList<RecentSite>(), vault, session, listVersion, reads) {
+        if (vault != null && session != null) value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
+    }
+    TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
+        ExploreMarketScreen(
+            apps = MarketApps.listed(BuildConfig.DEBUG),
+            recent = recent,
+            onClear = {
+                if (vault != null && session != null) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { RecentSites.clear(vault.cache, walletIdsOf(session)) }
+                        reads++
+                    }
+                }
+            },
+            onNetwork = { navController.navigate(LumioRoute.EXPLORE_NETWORK) },
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
         )
     }
