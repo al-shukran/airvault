@@ -3,6 +3,7 @@ package app.lumio.market.positions.lending
 import app.lumio.data.asset.AssetId
 import app.lumio.data.price.Price
 import app.lumio.evm.ContractReads
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.PositionAccount
 import app.lumio.tokens.Abi
 import app.lumio.tokens.AbiException
@@ -15,7 +16,8 @@ import java.math.BigInteger
  * not read until it is listed here. The V2 Comptroller and cETH are those of github.com/compound-finance/compound-protocol at commit a3214f67,
  * `networks/mainnet.json`; the Comptroller names its markets on each read.
  */
-class CompoundReader(reads: ContractReads, prices: suspend (Set<AssetId>) -> Map<AssetId, Price>) : LendingReader(reads, prices) {
+class CompoundReader(reads: ContractReads, settings: () -> EvmSettings, prices: suspend (Set<AssetId>) -> Map<AssetId, Price>) :
+    LendingReader(reads, settings, prices) {
     override val app = "Compound"
 
     override suspend fun holdings(accounts: List<PositionAccount>): List<Holding> = comet(accounts) + cTokens(accounts)
