@@ -1,0 +1,53 @@
+package app.lumio.market.sign.message
+
+import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolSignType
+import app.airvault.chains.solana.signer.SolanaOffchainMessage
+import app.airvault.chains.solana.signer.SolanaRequestCheck
+import app.airvault.chains.solana.wallet.SolanaWallet
+import app.lensly.core.ur.SolSignRequestEncoder
+import app.lensly.core.ur.SolSignature
+import app.lensly.app.export.partsOf
+import app.lensly.core.wallet.Ed25519Signer
+import com.sparrowwallet.hummingbird.UR
+
+/**
+ * Reads a Solana message request of the site [host]: [message] as sent, for the account at [accountIndex] of [accountKeys], the public keys of the
+ * wallet's Solana accounts. Only an off-chain message that Lensly's own check takes for that account is passed on. Every released Lensly reads no
+ * other form.
+ */
+fun readSolanaMessage(host: String, message: ByteArray, accountKeys: List<ByteArray>, accountIndex: Int, fingerprint: Long): SignReading {
+    val refused = SignReading.Refused(SignRefusal.solanaMessage(host))
+    val signing = SolanaSignBytes(accountKeys[accountIndex], accountIndex, fingerprint, message.copyOf())
+    if (SolanaRequestCheck.check(signing.request(ByteArray(16)), accountKeys) !is SolanaRequestCheck.Result.Ok) return refused
+    val parsed = SolanaOffchainMessage.parse(message) as? SolanaOffchainMessage.Result.Ok ?: return refused
+    return SignReading.Ready(signing, offchainSheet(host, parsed.message.text))
+}
+
+/** An off-chain [message] for the Solana account at [accountIndex] with the public key [key]. */
+class SolanaSignBytes internal constructor(
+    private val key: ByteArray,
+    private val accountIndex: Int,
+    private val fingerprint: Long,
+    private val message: ByteArray,
+) : SignBytes {
+    internal fun request(requestId: ByteArray) = SolSignRequest(
+        requestId = requestId,
+        signData = message,
+        derivationPath = SolanaWallet.pathOf(accountIndex),
+        sourceFingerprint = fingerprint.toInt(),
+        address = key,
+        origin = ORIGIN,
+        signType = SolSignType.MESSAGE,
+        cluster = null,
+    )
+
+    override fun parts(requestId: ByteArray): List<String> = partsOf(SolSignRequestEncoder.encode(request(requestId)))
+
+    override fun signature(requestId: ByteArray, reply: UR): ByteArray {
+        val answer = (SolSignature.decode(reply) as? SolSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
+        // The signature is checked against the account's own key, so a valid signature is by the connected account.
+        requireAccepted(answer.requestId.contentEquals(requestId), verifies = Ed25519Signer.verify(key, message, answer.signature), paired = true)
+        return answer.signature
+    }
+}
