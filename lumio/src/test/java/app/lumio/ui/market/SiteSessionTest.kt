@@ -23,6 +23,7 @@ import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
+import app.lumio.market.MarketChainFamily
 import app.lumio.market.provider.PageChannel
 import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.ProviderFailure
@@ -85,22 +86,23 @@ class SiteSessionTest {
     @After
     fun close() = database.close()
 
-    private fun show() = compose.setContent {
+    private fun show(family: MarketChainFamily = MarketChainFamily.ETHEREUM, account: String = address) = compose.setContent {
         val scope = rememberCoroutineScope()
         if (!this::site.isInitialized) {
             site = SiteSession(
                 connections = connections,
-                readWallet = { SiteWallet("w1", listOf(SiteAccount("Demo 0", address))) },
+                readWallet = { SiteWallet("w1", listOf(SiteAccount("Demo 0", account))) },
                 pageUrl = { url },
                 reads = SiteReads { _, _, _ -> JsonPrimitive("0x0") },
                 scope = scope,
+                family = family,
             )
         }
         CompositionLocalProvider(LocalReducedMotion provides true) {
             ClearAirTheme {
                 BrowserScreen(
                     visit = visit,
-                    network = "Ethereum",
+                    network = site.network,
                     networkIcon = AssetIconSpec.Chain(null),
                     onClose = {},
                     onLock = {},
@@ -128,6 +130,20 @@ class SiteSessionTest {
     }
 
     private fun stored() = runBlocking { connections.get("w1", origin) }
+
+    @Test
+    fun aSolanaSiteConnectsThroughTheSameSheet() {
+        val solana = "4BZp4ci5rhNYqbayj1uppeTas1osK2Q4b74x7UENC5Hd"
+        show(MarketChainFamily.SOLANA, solana)
+        compose.runOnIdle { site.receive(PageMessage("{\"id\":\"1\",\"method\":\"connect\"}", origin.value, true), PageChannel { sent.add(it) }) }
+        await { shows("Connect to app.aave.com?") }
+        assertEquals(true, shows("Solana · Not Connected"))
+
+        compose.onNodeWithText("Connect").performClick()
+
+        await { shows("Solana · Demo 0") }
+        assertEquals(solana, stored()?.address)
+    }
 
     @Test
     fun aConnectRequestOpensTheSheetAndTheBarThenNamesTheAccount() {

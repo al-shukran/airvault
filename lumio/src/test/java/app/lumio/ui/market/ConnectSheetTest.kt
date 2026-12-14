@@ -11,7 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalReducedMotion
-import app.lumio.market.provider.EvmProvider
+import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAccount
 import app.lumio.market.provider.SiteAnswer
@@ -148,7 +148,7 @@ class ConnectSheetTest {
 
         val answer = async(start = CoroutineStart.UNDISPATCHED) { handler.handle(request) }
         assertEquals(request, handler.pending)
-        assertEquals(EvmProvider.PENDING, assertFailsWith<ProviderFailure> { handler.handle(request.copy(chainId = 2)) }.code)
+        assertEquals(PageProvider.PENDING, assertFailsWith<ProviderFailure> { handler.handle(request.copy(chainId = 2)) }.code)
         handler.connect(accounts[0].address)
 
         assertEquals(SiteAnswer.Connected(accounts[0].address), answer.await())

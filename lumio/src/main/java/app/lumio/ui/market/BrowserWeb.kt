@@ -65,7 +65,7 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit, onShown: ()
 }
 
 /**
- * Puts the Ethereum provider in every page of this view, before the page's own scripts, and passes its messages to [session]. Every frame gets the
+ * Puts the provider of [session] in every page of this view, before the page's own scripts, and passes its messages to [session]. Every frame gets the
  * bridge: the script stays out of a frame, and the provider drops a frame's message. A web view too old for either part gets neither, and its
  * pages see no provider.
  */
@@ -77,7 +77,7 @@ internal fun WebView.provide(session: SiteSession) {
         val received = pageMessage(message, sourceOrigin, isMainFrame) ?: return@addWebMessageListener
         session.receive(received) { reply.postMessage(it) }
     }
-    WebViewCompat.addDocumentStartJavaScript(this, ProviderScript.source, setOf("*"))
+    WebViewCompat.addDocumentStartJavaScript(this, session.script, setOf("*"))
 }
 
 /** The provider's message, or null for a message that is not text: reading a page's array buffer as text throws. */

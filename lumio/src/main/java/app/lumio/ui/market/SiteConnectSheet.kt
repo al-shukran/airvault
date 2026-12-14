@@ -42,18 +42,18 @@ internal fun SiteConnectSheet(session: SiteSession, visit: BrowserVisit) {
     ConnectSheet(
         visible = host == visit.host && accounts.isNotEmpty() && visit.leaving == null,
         host = name,
-        network = "Ethereum",
+        network = session.network,
         accounts = listedAccounts,
         listed = listed,
         onConnect = session.requests::connect,
         onDecline = session.requests::decline,
-        mark = if (listed) markOf(name) else null,
+        mark = if (listed) markOf(name, session.family) else null,
     )
 }
 
-/** The logo of the Ethereum app on [host], or null when the marketplace has none. */
-internal fun markOf(host: String): (@Composable () -> Unit)? {
-    val logo = MarketApps.ALL.firstOrNull { it.domain == host && it.chainFamily == MarketChainFamily.ETHEREUM }?.logo ?: return null
+/** The logo of the app of [family] on [host], or null when the marketplace has none. */
+internal fun markOf(host: String, family: MarketChainFamily = MarketChainFamily.ETHEREUM): (@Composable () -> Unit)? {
+    val logo = MarketApps.ALL.firstOrNull { it.domain == host && it.chainFamily == family }?.logo ?: return null
     return {
         Box(modifier = Modifier.fillMaxSize().background(DISC_OF_MARK[host] ?: Color.Transparent), contentAlignment = Alignment.Center) {
             Image(painter = painterResource(logo), contentDescription = null, modifier = Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)))
