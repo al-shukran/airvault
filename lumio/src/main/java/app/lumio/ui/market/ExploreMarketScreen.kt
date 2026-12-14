@@ -9,14 +9,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -27,13 +25,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.lumioPress
@@ -42,6 +44,9 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.BuildConfig
+import app.lumio.R
+import app.lumio.market.FieldInput
+import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketApp
 import app.lumio.market.MarketCategory
 import app.lumio.market.MarketChip
@@ -57,7 +62,6 @@ import app.lumio.ui.explore.LearnArticles
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirGlyphDisc
-import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RowStack
@@ -108,8 +112,10 @@ private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
- * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]. The field is drawn and does nothing yet. Opening a task, the More row or a site is not built yet, so those rows take no tap, but each
- * draws its chevron.
+ * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]. While the field
+ * holds text, what it asks for takes the page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and
+ * [onOpen] gets the https address the field or a result opens. Opening a task, the More row or a site is not built yet, so those rows take no tap,
+ * but each draws its chevron.
  */
 @Composable
 fun ExploreMarketScreen(
@@ -121,14 +127,22 @@ fun ExploreMarketScreen(
     readerApps: Set<String>,
     positions: Positions = Positions(),
     hidden: Boolean = false,
+    onOpen: (String) -> Unit = {},
+    initialText: String = "",
 ) {
+    var typed by rememberSaveable { mutableStateOf(initialText) }
+    val input = remember(typed, apps) { FieldInput.parse(typed, apps) }
     var chip by remember { mutableStateOf(MarketChip.ALL) }
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
     val shown = recent.shownUnder(chip)
     RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Gap(FIELD_TOP)
-        MarketField()
+        MarketField(text = typed, onTextChange = { typed = it }, onEnter = { input.address?.let(onOpen) })
+        if (input != FieldInput.Empty) {
+            FieldResults(input = input, onOpen = onOpen, onClear = { typed = "" })
+            return@RowStack
+        }
         Gap(CHIPS_TOP)
         ChipRow(selected = chip, onSelect = { chip = it })
         Gap(CHIPS_BOTTOM)
@@ -195,7 +209,7 @@ fun ExploreMarketScreen(
         if (shown.isNotEmpty()) {
             GroupHead(title = "Recent", action = "Clear", onAction = onClear)
             shown.forEachIndexed { index, site ->
-                val app = apps.firstOrNull { it.domain == site.origin }
+                val app = ListedOrigins.appOf("https://${site.origin}", apps)
                 ClearAirRow(
                     title = app?.name ?: site.origin,
                     description = app?.domain ?: "Not in Lumio's list",
@@ -217,26 +231,6 @@ fun ExploreMarketScreen(
                 lineBox = true,
             )
         }
-    }
-}
-
-/** The search field: drawn, and it takes no text yet. */
-@Composable
-private fun MarketField() {
-    val palette = LocalClearAirPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = ClearAirSpacing.gutter)
-            .defaultMinSize(minHeight = FIELD_HEIGHT)
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.raised)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2, size = 22.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(text = "Search or type a web address", style = ClearAirType.body, color = palette.ink2)
     }
 }
 
@@ -283,7 +277,7 @@ private fun ChipButton(label: String, height: Dp, on: Boolean, onClick: () -> Un
 
 /** A group's eyebrow, with a text action on the right when it has one, pressed over a 48 dp box that takes no room of its own. */
 @Composable
-private fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
+internal fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
     val actionLine = with(LocalDensity.current) { ClearAirType.rowTitle.lineHeight.toDp() }
     Row(
         modifier = Modifier
@@ -292,7 +286,7 @@ private fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
             .then(if (action != null) Modifier.height(actionLine) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClearAirEyebrow(text = title, modifier = Modifier.weight(1f), top = 0.dp, bottom = 0.dp)
+        ClearAirEyebrow(text = title, modifier = Modifier.weight(1f).semantics { heading() }, top = 0.dp, bottom = 0.dp)
         if (action != null) {
             Box(
                 modifier = Modifier
@@ -311,8 +305,14 @@ private fun GroupHead(title: String, action: String?, onAction: () -> Unit) {
 @Composable
 internal fun MarketLogoDisc(name: String, logo: Int?) {
     val palette = LocalClearAirPalette.current
+    // The marks of Aave and Hyperliquid vanish on the raised disc, so each keeps the same disc in both themes.
+    val disc = when (logo) {
+        R.drawable.market_aave -> AAVE_DISC
+        R.drawable.market_hyperliquid -> HYPERLIQUID_DISC
+        else -> palette.raised
+    }
     Box(
-        modifier = Modifier.size(LOGO_DISC).clip(CircleShape).background(palette.raised),
+        modifier = Modifier.size(LOGO_DISC).clip(CircleShape).background(disc),
         contentAlignment = Alignment.Center,
     ) {
         if (logo != null) {
@@ -329,7 +329,6 @@ private fun Hairline() {
 }
 
 private val FIELD_TOP = 4.dp
-private val FIELD_HEIGHT = 48.dp
 private val CHIPS_TOP = 10.dp
 private val CHIP_HEIGHT = 32.dp
 private val CHIP_PADDING = 2.dp
@@ -342,3 +341,5 @@ private val TASK_GLYPH: Dp = 20.dp
 private val LEARN_GLYPH: Dp = 19.dp
 private val LOGO_DISC: Dp = 36.dp
 private val LOGO: Dp = 22.dp
+private val AAVE_DISC = Color(0xFFFBF6EC)
+private val HYPERLIQUID_DISC = Color(0xFF151317)

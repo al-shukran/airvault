@@ -9,7 +9,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performSemanticsAction
@@ -157,7 +161,10 @@ class PositionRowsTest {
             state = next
             text("◆").assertIsDisplayed()
             text("Retry").assertDoesNotExist()
-            compose.onNodeWithText("Reading again…").performClick()
+            // Its own node, announced politely: merged into the row, the node found would be the row's.
+            compose.onNodeWithText("Reading again…")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+                .performClick()
         }
         assertEquals(0, opened)
         assertEquals(0, retried)

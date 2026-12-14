@@ -141,6 +141,8 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             positions = positions,
             readerApps = readers.map { it.app }.toSet(),
             hidden = hidden,
+            // The in-app browser is not built yet, so opening an address does nothing.
+            onOpen = {},
         )
     }
 }

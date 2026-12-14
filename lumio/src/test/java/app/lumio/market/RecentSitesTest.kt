@@ -107,6 +107,8 @@ class RecentSitesTest {
     fun aListedSiteSitsOnItsAppsChainAndAnUnlistedSiteOnEthereum() {
         assertEquals(MarketChainFamily.SOLANA, RecentSite("jup.ag", 1L).family)
         assertEquals(MarketChainFamily.ETHEREUM, RecentSite("beefy.finance", 1L).family)
+        // Listed as "www.phoenix.trade": the form without "www." is the same site.
+        assertEquals(MarketChainFamily.SOLANA, RecentSite("phoenix.trade", 1L).family)
     }
 
     @Test

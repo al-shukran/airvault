@@ -41,9 +41,12 @@ sealed class LendingReader(
 ) : PositionReader {
     override val family = ChainFamily.EVM
 
+    override fun switchedOff(): List<String> = listOfNotNull(ETHEREUM.name.takeIf { ETHEREUM.chainId !in settings().enabled })
+
     override suspend fun read(accounts: List<PositionAccount>): PositionRead = withContext(Dispatchers.Default) {
         // No address leaves the phone for a network that is switched off.
-        if (ETHEREUM.chainId !in settings().enabled) return@withContext PositionRead.NetworkOff(listOf(ETHEREUM.name))
+        val off = switchedOff()
+        if (off.isNotEmpty()) return@withContext PositionRead.NetworkOff(off)
         try {
             PositionRead.Read(priced(holdings(accounts)), WallClock.nowMs())
         } catch (e: RpcFailure) {

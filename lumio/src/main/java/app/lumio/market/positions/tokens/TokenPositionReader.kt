@@ -87,7 +87,7 @@ private typealias MakePosition = (account: PositionAccount, symbol: String, amou
 private class TokenPositionReader(
     override val app: String,
     override val family: ChainFamily,
-    private val switchedOff: () -> String?,
+    private val networkOff: () -> String?,
     private val tokens: List<PositionToken>,
     private val position: MakePosition,
     private val assetOf: (PositionToken) -> AssetId,
@@ -97,11 +97,14 @@ private class TokenPositionReader(
 ) : PositionReader {
     private class Balance(val account: PositionAccount, val token: PositionToken, val base: BigInteger)
 
+    override fun switchedOff(): List<String> = listOfNotNull(networkOff())
+
     override suspend fun read(accounts: List<PositionAccount>): PositionRead {
         // With no account nothing was looked at, so it is not "nothing held".
         if (accounts.isEmpty()) return PositionRead.NotSupported
         // No address leaves the phone for a network that is switched off.
-        switchedOff()?.let { return PositionRead.NetworkOff(listOf(it)) }
+        val off = switchedOff()
+        if (off.isNotEmpty()) return PositionRead.NetworkOff(off)
         // An address named twice would be counted twice. An EVM address is the same in either case, a Solana one is not.
         val unique = accounts.distinctBy { if (family == ChainFamily.EVM) it.address.lowercase() else it.address }
         val read = try {

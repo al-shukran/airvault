@@ -35,7 +35,7 @@ object PositionFigures {
      * apps that were not read, then the rest. Offline and while anything is being read, the order of use stays.
      */
     fun <T> sorted(apps: List<T>, positions: Positions, nameOf: (T) -> String): List<T> {
-        if (positions.offline || apps.any { positions.of(nameOf(it)) == PositionState.Loading }) return apps
+        if (positions.offline || positions.inUseOrder || apps.any { positions.of(nameOf(it)) == PositionState.Loading }) return apps
         val (held, rest) = apps.partition { positions.of(nameOf(it)) is PositionState.Has }
         val (failed, others) = rest.partition { positions.of(nameOf(it)) == PositionState.Failed }
         return held.sortedByDescending { size((positions.of(nameOf(it)) as PositionState.Has).positions) ?: -1.0 } + failed + others
