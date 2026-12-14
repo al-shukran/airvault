@@ -135,6 +135,7 @@ class SiteSessionTest {
         ask()
         await { shows("Connect to app.aave.com?") }
         assertEquals(true, shows("Ethereum · Not Connected"))
+        compose.onNodeWithTag(CONNECT_MARK_TAG, useUnmergedTree = true).assertExists()
 
         compose.onNodeWithText("Connect").performClick()
 
@@ -171,6 +172,22 @@ class SiteSessionTest {
     }
 
     @Test
+    fun openingTheHeldLinkDeclinesTheRequestBeforeTheNextPageShows() {
+        show()
+        ask()
+        await { shows("Connect to app.aave.com?") }
+        compose.runOnIdle { visit.link("https://beefy.finance/") }
+        await { shows("Leave app.aave.com?") }
+
+        compose.runOnIdle { visit.open() }
+        compose.waitForIdle()
+
+        compose.runOnIdle { assertNull(site.requests.pending) }
+        await { !shows("Connect to app.aave.com?") }
+        assertNull(stored())
+    }
+
+    @Test
     fun anUnlistedSiteIsWarnedAbout() {
         show()
         goTo("https://beefy.finance/")
@@ -187,6 +204,10 @@ class SiteSessionTest {
 
         compose.runOnIdle { site.pageShown() }
         await { shows("Ethereum · Demo 0") }
+
+        // The bar's host changes before the permission is read again.
+        compose.runOnIdle { visit.committed("https://beefy.finance/") }
+        await { shows("Ethereum · Not Connected") }
 
         goTo("https://beefy.finance/")
         await { shows("Ethereum · Not Connected") }

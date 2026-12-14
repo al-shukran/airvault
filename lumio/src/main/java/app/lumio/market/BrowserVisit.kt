@@ -1,6 +1,7 @@
 package app.lumio.market
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -41,6 +42,10 @@ internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Bool
 
     val unlisted: Boolean get() = !isListed(host)
 
+    /** How many held links the person opened. Each one leaves the page shown then. */
+    var opened by mutableIntStateOf(0)
+        private set
+
     /** A link or redirect of the top frame. True when the web view must not load it. */
     fun link(url: String): Boolean {
         val target = hostOf(url) ?: return true
@@ -80,6 +85,7 @@ internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Bool
         val held = leaving ?: return null
         leaving = null
         asked = held.host
+        opened++
         return held.url
     }
 
