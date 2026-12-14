@@ -16,7 +16,7 @@ If the user panics after a send, Cancel is one tap in Lumio: there is no trip to
 
 A replacement carries no pre-signed cancel on any chain: Cancel uses a stored cancel only for a send with one attempt.
 
-A cancel must reuse the send's slot, and keys stay offline, so a cancel made only after the mistake would need Lensly. The pre-signed cancel removes that trip.
+A cancel must reuse the send's slot, and wallet keys stay offline, so a cancel made only after the mistake would need Lensly. The pre-signed cancel removes that trip.
 
 What the pre-signed cancel is on each chain:
 
@@ -57,7 +57,7 @@ Decision (2026-12-07): the screens are to follow these rules. The chain sections
 - Every transaction broadcast for a send is shown, with its transaction ID, fee, time and status. Each attempt is green when its outcome is the one the user wanted and red when it is the opposite. After the outcome, the history shows which one confirmed.
 - The screens say plainly that both transactions are signed and that only one can confirm.
 - A sentence about what can happen says "can", never "will".
-- Keys stay offline. Lensly signs every cancel and every replacement.
+- Wallet keys stay offline. Lensly signs every cancel and every replacement.
 
 Replace through a new transaction: any transaction can reuse the pending send's slot. The mechanism differs by chain (see each chain below).
 
