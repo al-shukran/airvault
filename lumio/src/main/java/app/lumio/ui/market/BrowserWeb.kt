@@ -2,7 +2,10 @@ package app.lumio.ui.market
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.http.SslError
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -36,13 +39,27 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit) {
         setGeolocationEnabled(false)
     }
     webViewClient = object : WebViewClient() {
+        /** The address of the latest load of the top frame. A certificate error names an address and no frame. */
+        private var loading = visit.startUrl
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
             return if (request.isForMainFrame) visit.link(url) else hostOf(url) == null
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            if (visit.started(url)) view.stopLoading()
+            if (visit.started(url)) view.stopLoading() else loading = url
+        }
+
+        // A network failure of the page itself. A frame or a file inside the page is the site's own matter, and so is an HTTP error page.
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) visit.fail(request.url.toString())
+        }
+
+        // The load is cancelled, as it is by default: there is no way past a certificate error.
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            if (hostOf(error.url) == hostOf(loading)) visit.fail(loading)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
