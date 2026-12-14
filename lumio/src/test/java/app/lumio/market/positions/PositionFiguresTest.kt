@@ -134,14 +134,14 @@ class PositionFiguresTest {
             supplied(100.0, amount = "1"),
             supplied(200.0, amount = "2", account = two),
             borrowed(4000.0),
-            Position.HealthFactor(one, BigDecimal("2.679")),
+            Position.HealthFactor(one, "V3 Core", BigDecimal("2.679")),
             Position.LoanToValue(one, BigDecimal("26.2")),
         )
         assertEquals(
             listOf(
                 PositionLine("Supplied 3 WETH", "$300.00"),
                 PositionLine("Borrowed 4,000 USDC", "$4,000.00"),
-                PositionLine("Health factor", "2.67"),
+                PositionLine("Health factor · V3 Core · ${one.name}", "2.67"),
                 PositionLine("Loan to value", "27%"),
             ),
             PositionFigures.lines(positions, hidden = false, Fiat.USD),
@@ -150,7 +150,7 @@ class PositionFiguresTest {
             listOf(
                 PositionLine("Supplied", "••••••"),
                 PositionLine("Borrowed", "••••••"),
-                PositionLine("Health factor", "2.67"),
+                PositionLine("Health factor · V3 Core · ${one.name}", "2.67"),
                 PositionLine("Loan to value", "27%"),
             ),
             PositionFigures.lines(positions, hidden = true, Fiat.USD),

@@ -17,6 +17,7 @@ import app.lumio.evm.BalanceCache
 import app.lumio.evm.CachedBalance
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.tokens.TokenPositions
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairFixtures
@@ -63,7 +64,7 @@ class PositionPortfolioTest {
         val before = portfolio()
         assertEquals(listOf("ETH"), before.filter { it.amount.signum() > 0 }.map { it.coin })
 
-        val board = PositionBoard(TokenPositions.readers(lidoReplies(), { emptyList() }, { emptyMap() }))
+        val board = PositionBoard(TokenPositions.readers(lidoReplies(), { EvmSettings(enabled = setOf(1L)) }, { emptyList() }, { emptyMap() }))
         board.read(mapOf(ChainFamily.EVM to listOf(PositionAccount("Account 0", account))))
         assertEquals(true, board.positions.value.of("Lido") is PositionState.Has)
 
