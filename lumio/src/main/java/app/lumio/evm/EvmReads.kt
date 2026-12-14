@@ -12,6 +12,8 @@ import app.lumio.data.provider.ApprovalLog
 import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockTimeAt
 import app.lumio.data.provider.Broadcast
+import app.lumio.data.provider.ChainAnswer
+import app.lumio.data.provider.ChainRead
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.DataPlugins
 import app.lumio.data.provider.EstimateGas
@@ -40,6 +42,7 @@ import java.math.BigInteger
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.JsonArray
 
 /** A read-only call of a contract on a chain, as the chain answers it. [to] is the contract and [data] the encoded call; the answer is the return data in hex. */
 interface ContractReads {
@@ -137,6 +140,9 @@ class EvmReads(
      */
     suspend fun transactionOnEach(chain: EvmChain, hash: String, priority: Priority = Priority.VISIBLE): List<Result<EvmTx?>> =
         runOnEach(chain, priority, TxByHash(net(chain), hash))
+
+    /** The answer to the read [method] with [params] that a connected site sent for [chain]. See [ChainRead]. */
+    suspend fun pass(chain: EvmChain, method: String, params: JsonArray): ChainAnswer = run(chain, Priority.VISIBLE, ChainRead(net(chain), method, params))
 
     /** The return data of a read-only call of [to] with [data] on [chain], in hex. Token balances and metadata are read this way. */
     override suspend fun call(chain: EvmChain, to: String, data: String): String =
