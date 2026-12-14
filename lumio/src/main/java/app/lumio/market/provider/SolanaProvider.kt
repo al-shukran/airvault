@@ -21,6 +21,19 @@ class SolanaProvider(
     pageUrl: () -> String?,
     handler: SiteRequestHandler,
 ) : PageProvider(connections, wallet, pageUrl, handler) {
+    /** The last page that sent a served message, and the way back to it. */
+    private var page: Pair<SiteOrigin, PageChannel>? = null
+
+    override fun heard(origin: SiteOrigin, channel: PageChannel) {
+        page = origin to channel
+    }
+
+    /** Tells the page when it holds no permission any more. */
+    override suspend fun refresh() {
+        val (origin, channel) = page ?: return
+        if (connectedAccount(origin) == null && shows(origin)) channel.post("""{"event":"disconnect"}""")
+    }
+
     // A base58 address is case sensitive.
     override fun sameAddress(first: String, second: String): Boolean = first == second
 

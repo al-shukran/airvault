@@ -408,8 +408,7 @@ class EvmProviderTest {
     fun everyOtherMethodAnswers4200EvenWhenConnected() = runBlocking {
         call("eth_requestAccounts")
         listOf(
-            "eth_sign", "eth_signTypedData", "eth_signTypedData_v3", "eth_sendRawTransaction", "wallet_switchEthereumChain",
-            "wallet_addEthereumChain", "wallet_requestPermissions", "wallet_sendCalls", "eth_subscribe", "net_version",
+            "eth_sign", "eth_signTypedData", "eth_signTypedData_v3", "eth_sendRawTransaction", "wallet_requestPermissions", "wallet_sendCalls", "eth_subscribe", "net_version",
         ).forEach { assertEquals(4200, call(it, "[]").code(), it) }
         assertEquals(emptyList(), read)
     }

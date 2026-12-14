@@ -42,7 +42,6 @@ import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
 import app.lumio.ui.market.exploreShowsMarket
 import app.lensly.core.vault.VaultSession
-import app.lensly.core.vault.VaultSessionClosed
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -59,7 +58,6 @@ import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.settings.ProviderRow
 import app.lumio.ui.settings.SettingsFrame
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * The Explore tab: the chains the owner's accounts sit on, the networks on the side, the data providers, and the Learn AirVault articles, read the way the Data providers page reads
@@ -74,10 +72,10 @@ internal fun rememberExploreReads(gate: VaultGate, selection: NetworkSelection, 
     val vault = app.lumioVault()
     val session = gate.openSession()
     val lists by produceState<ProviderLists?>(initialValue = null, vault) {
-        if (vault != null) value = withContext(Dispatchers.IO) { readLists(app, vault) }
+        if (vault != null) screenRead { readLists(app, vault) }?.let { value = it }
     }
     val evmSettings by produceState<EvmSettings?>(initialValue = null, session) {
-        if (session != null) value = withContext(Dispatchers.IO) { EvmSettingsStore.read(session) }
+        if (session != null) screenRead { EvmSettingsStore.read(session) }?.let { value = it }
     }
     val sideRead = rememberSideRead(session, selection)
     val view = rememberWalletsBoard(app, selection.mode, listVersion, ready = sideRead)?.view
@@ -138,13 +136,7 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
     var reads by remember { mutableIntStateOf(0) }
     val openSite = rememberOpenSite(navController, gate, selection)
     val recent by produceState(initialValue = emptyList<RecentSite>(), vault, session, listVersion, reads) {
-        if (vault != null && session != null) {
-            try {
-                value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
-            } catch (e: VaultSessionClosed) {
-                // The app locked under the read. The cover is up, and the next session reads the list again.
-            }
-        }
+        if (vault != null && session != null) screenRead { RecentSites.entries(vault.cache, walletIdsOf(session)) }?.let { value = it }
     }
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     val positions = rememberPositions(navController, gate, selection, listVersion, readers)
@@ -156,7 +148,7 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             onClear = {
                 if (vault != null && session != null) {
                     scope.launch {
-                        withContext(Dispatchers.IO) { RecentSites.clear(vault.cache, walletIdsOf(session)) }
+                        screenRead { RecentSites.clear(vault.cache, walletIdsOf(session)) }
                         reads++
                     }
                 }
@@ -188,9 +180,9 @@ private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, 
         val host = hostOf(url)
         if (host == null || vault == null || session == null) return@open
         scope.launch {
-            withContext(Dispatchers.IO) {
+            screenRead {
                 PairedWallets.list(session).active(selection) { it.id }?.let { RecentSites.record(vault.cache, it.id, host, WallClock.nowMs()) }
-            }
+            } ?: return@launch
             // A second tap before the browser shows does not stack another one.
             navController.navigate(LumioRoute.browser(url)) { launchSingleTop = true }
         }
@@ -223,7 +215,7 @@ private fun rememberPositions(
     val online = rememberOnline()
     // A new attempt reads again, as Retry asks.
     LaunchedEffect(board, online, attempt) {
-        if (board != null && accounts != null) withContext(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
+        if (board != null && accounts != null) screenRead(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
     }
     // Keyed, so the first frame of another board does not show the last one's figures.
     return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()

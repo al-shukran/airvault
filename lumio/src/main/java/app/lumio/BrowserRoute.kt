@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
 import app.lumio.market.BrowserVisit
+import app.lumio.evm.EvmCatalog
+import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
@@ -23,12 +25,15 @@ import app.lumio.data.provider.SolanaBlockhashValid
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Priority
 import app.lumio.market.hostOf
+import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.siteWallet
 import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.home.chainIconOf
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
+import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.back
@@ -43,7 +48,7 @@ import kotlinx.coroutines.withContext
 /**
  * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. Until a site is connected,
  * the bar names the network of the app the shown host is, and Ethereum for a site that is not in the list; beside a connected account it names the
- * chain of the provider. The web view is made only after the website data of an earlier vault is
+ * chain that account's site is on. The web view is made only after the website data of an earlier vault is
  * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a listed Solana app gets
  * the Solana provider and accounts, and every other site gets Ethereum's, wherever the visit started.
  */
@@ -60,6 +65,10 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
     val vault = app.lumioVault()
     val site = remember(url, vault) {
         if (vault == null) return@remember null
+        // Built-in and custom networks, on or off: a site may be switched to any network Lumio has.
+        val networkName: suspend (Long) -> String? = { chainId ->
+            withContext(Dispatchers.IO) { EvmCatalog.chains(app.registry, EvmSettingsStore.read(vault.session)).firstOrNull { it.chainId == chainId }?.name }
+        }
         SiteSession(
             connections = ConnectionStore(vault.cache),
             readWallet = { family ->
@@ -72,17 +81,21 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
             blockhashValid = { blockhash ->
                 app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
             },
+            networkName = networkName,
         )
     }
+    val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
     val account = site?.accountOn(visit.host)
-    // A connected site is on its provider's chain, whatever network the app is listed under.
-    val network = appAt(visit.host)?.network?.takeIf { account == null } ?: ListedOrigins.familyOf(visit.host).siteNetwork
+    // A connected site is on its provider's chain, whatever network the app is listed under. An Ethereum site can be switched to another one.
+    val chain = site?.networkOn(visit.host)
+    val network = chain?.name ?: appAt(visit.host)?.network?.takeIf { account == null } ?: ListedOrigins.familyOf(visit.host).siteNetwork
     BrowserScreen(
         visit = visit,
         network = network,
-        networkIcon = if (network == "Solana") AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[network] ?: 1L)),
+        networkIcon = chain?.let(iconOf)
+            ?: if (network == "Solana") AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[network] ?: 1L)),
         onClose = onClose,
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
@@ -92,6 +105,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
+                SiteNetworkSheet(site, visit, iconOf)
                 SiteSignOverlay(site.signing, visit, onLock)
             }
         },

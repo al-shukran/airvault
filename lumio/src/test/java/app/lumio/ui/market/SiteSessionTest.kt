@@ -97,19 +97,23 @@ class SiteSessionTest {
                 reads = SiteReads { _, _, _ -> JsonPrimitive("0x0") },
                 scope = scope,
                 blockhashValid = { true },
+                networkName = { mapOf(1L to "Ethereum", 8453L to "Base")[it] },
             )
         }
         CompositionLocalProvider(LocalReducedMotion provides true) {
             ClearAirTheme {
                 BrowserScreen(
                     visit = visit,
-                    network = ListedOrigins.familyOf(visit.host).siteNetwork,
+                    network = site.networkOn(visit.host)?.name ?: ListedOrigins.familyOf(visit.host).siteNetwork,
                     networkIcon = AssetIconSpec.Chain(null),
                     onClose = {},
                     onLock = {},
                     onOpenLink = {},
                     account = site.accountOn(visit.host),
-                    sheet = { SiteConnectSheet(site, visit) },
+                    sheet = {
+                        SiteConnectSheet(site, visit)
+                        SiteNetworkSheet(site, visit) { AssetIconSpec.Letter(it.name.take(1)) }
+                    },
                 ) { Box(it) }
             }
         }
@@ -131,6 +135,96 @@ class SiteSessionTest {
     }
 
     private fun stored() = runBlocking { connections.get("w1", origin) }
+
+    private fun send(message: String) = compose.runOnIdle {
+        site.receive(PageMessage(message, origin.value, true), PageChannel { sent.add(it) })
+    }
+
+    private fun askSwitch(chainId: String) = send("{\"id\":\"9\",\"method\":\"wallet_switchEthereumChain\",\"params\":[{\"chainId\":\"$chainId\"}]}")
+
+    private fun connectFirst() {
+        runBlocking { connections.connect("w1", origin, address) }
+        show()
+        send("{\"id\":\"0\",\"method\":\"eth_accounts\"}")
+        await { shows("Ethereum · Demo 0") }
+        sent.clear()
+    }
+
+    @Test
+    fun aSwitchRequestOpensItsSheetAndTheBarThenNamesTheNewNetwork() {
+        connectFirst()
+        askSwitch("0x2105")
+        await { shows("Switch to Base?") }
+        assertEquals(true, shows("Requested by app.aave.com"))
+        assertEquals(true, shows("Your address is the same on both networks. Switching moves no funds."))
+
+        compose.onNodeWithText("Switch to Base").performClick()
+
+        await { shows("Base · Demo 0") }
+        await { !shows("Switch to Base?") }
+        assertEquals(8453L, stored()?.chainId)
+        assertEquals(true, sent.any { "chainChanged" in it && "0x2105" in it })
+    }
+
+    @Test
+    fun stayClosesTheSwitchSheetAndRejects() {
+        connectFirst()
+        askSwitch("0x2105")
+        await { shows("Switch to Base?") }
+
+        compose.onNodeWithText("Stay on Ethereum").performClick()
+
+        await { !shows("Switch to Base?") && sent.any { "4001" in it } }
+        assertNull(stored()?.chainId)
+    }
+
+    @Test
+    fun anUnknownNetworkShowsItsSheetAndTheSiteGetsAnError() {
+        connectFirst()
+        askSwitch("0x7a69")
+        await { shows("Network Not in Lumio") }
+        assertEquals(true, shows("asked to use a network with chain ID 31337, which Lumio does not have."))
+
+        compose.onNodeWithText("Back to app.aave.com").performClick()
+
+        await { !shows("Network Not in Lumio") && sent.any { "4001" in it } }
+        assertNull(stored()?.chainId)
+    }
+
+    @Test
+    fun anotherSiteInTheViewDeclinesTheSwitch() {
+        connectFirst()
+        askSwitch("0x2105")
+        await { shows("Switch to Base?") }
+
+        goTo("https://beefy.finance/")
+
+        await { !shows("Switch to Base?") }
+        compose.runOnIdle { assertNull(site.requests.networks.pending) }
+        assertNull(stored()?.chainId)
+    }
+
+    @Test
+    fun aNetworkSheetAndAConnectSheetAreNeverOpenTogether() {
+        show()
+        ask()
+        await { shows("Connect to app.aave.com?") }
+
+        askSwitch("0x7a69")
+
+        await { sent.any { "-32002" in it } }
+        compose.runOnIdle { assertNull(site.requests.networks.pending) }
+    }
+
+    @Test
+    fun aSiteDisconnectedWhileItsPageIsOpenIsTold() {
+        connectFirst()
+
+        runBlocking { connections.disconnect("w1", origin) }
+
+        await { sent.any { "accountsChanged" in it && "[]" in it } }
+        await { shows("Ethereum · Not Connected") }
+    }
 
     @Test
     fun aSolanaAppReachedFromAnEthereumVisitConnectsItsSolanaAccountThroughTheSameSheet() {

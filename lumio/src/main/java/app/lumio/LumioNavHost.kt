@@ -163,6 +163,9 @@ internal object LumioRoute {
     /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
     const val SETTINGS_APPROVALS = "settings/approvals"
 
+    /** The Connected Sites page. Debug builds only, as the marketplace is. */
+    const val SETTINGS_SITES = "settings/sites"
+
     /**
      * The arguments of the revoke route: the approval it revokes, by network, token, owner and spender (lower case), and whether it is held inside
      * Permit2 (#3341).
@@ -199,6 +202,7 @@ internal object LumioRoute {
         SettingsPage.WALLETS -> SETTINGS_WALLETS
         SettingsPage.ADDRESS_BOOK -> SETTINGS_ADDRESSES
         SettingsPage.APPROVALS -> SETTINGS_APPROVALS
+        SettingsPage.CONNECTED_SITES -> SETTINGS_SITES
         SettingsPage.SECURITY -> SETTINGS_SECURITY
         SettingsPage.ABOUT -> SETTINGS_ABOUT
     }

@@ -21,6 +21,7 @@ import app.lumio.pair.PairedWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.SiteSignPages
 import app.lumio.ui.market.SolanaTimingScreen
+import app.lensly.core.vault.VaultSessionClosed
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,7 +40,12 @@ internal fun SolanaTimingRoute(selection: NetworkSelection, backLabel: String, o
     val app = LocalContext.current.applicationContext as LumioApp
     val vault = app.lumioVault()
     val wallet by produceState<PairedWallet?>(initialValue = null, vault) {
-        if (vault != null) value = withContext(Dispatchers.IO) { PairedWallets.list(vault.session).active(selection) { it.id } }
+        if (vault == null) return@produceState
+        try {
+            value = withContext(Dispatchers.IO) { PairedWallets.list(vault.session).active(selection) { it.id } }
+        } catch (e: VaultSessionClosed) {
+            // The lock took the vault while the wallet was read: the screen is leaving.
+        }
     }
     val flow = remember { SiteSignFlow { true } }
     val scope = rememberCoroutineScope()

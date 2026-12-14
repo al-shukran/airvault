@@ -261,9 +261,9 @@ private fun LeaveSheet(visit: BrowserVisit, onOpenLink: (String) -> Unit) {
     }
 }
 
-/** A button of the Leave sheet and of the failed page. Its label wraps, because it can hold a host, which is never cut. */
+/** A button of a browser sheet and of the failed page. Its label wraps, because it can hold a host or a network's name, which is never cut. */
 @Composable
-private fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
+internal fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
     val palette = LocalClearAirPalette.current
     Box(
         modifier = Modifier

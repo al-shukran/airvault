@@ -30,11 +30,13 @@ fun interface PageChannel {
  * [PageProvider] holds the rules of which page is served and which account it sees.
  */
 class EvmProvider(
-    connections: ConnectionStore,
+    private val connections: ConnectionStore,
     wallet: suspend () -> SiteWallet?,
     private val chainId: () -> Long,
     pageUrl: () -> String?,
     private val reads: SiteReads,
+    /** The name of the network with a chain ID, built in or custom, or null when Lumio does not have it. */
+    private val networkName: suspend (Long) -> String? = { null },
     private val handler: SiteRequestHandler,
 ) : PageProvider(connections, wallet, pageUrl, handler) {
     /** The last page that sent a message, and the accounts and chain it was last told, so [refresh] reports only a change. */
@@ -49,12 +51,12 @@ class EvmProvider(
         page?.takeIf { it.origin == origin }?.channel = channel
     }
 
-    /** Tells the page of a change of its account or chain: after a disconnect, a wallet switch or a network switch. */
-    suspend fun refresh() {
+    override suspend fun refresh() {
         val current = page ?: return
         if (!shows(current.origin)) return
-        val chain = chainId()
-        val accounts = accountsOf(current.origin)
+        val held = permission(current.origin)
+        val chain = chainOf(held)
+        val accounts = accountsOf(held)
         if (!shows(current.origin)) return
         if (chain != current.chainId) {
             current.chainId = chain
@@ -70,17 +72,21 @@ class EvmProvider(
     }
 
     override suspend fun answer(origin: SiteOrigin, method: String, params: JsonElement?, channel: PageChannel): JsonElement {
-        val accounts = accountsOf(origin)
+        // One read, so the account and the chain of a request belong to the same permission.
+        val held = permission(origin)
+        val accounts = accountsOf(held)
+        val chain = chainOf(held)
         val current = page?.takeIf { it.origin == origin }
-            ?: Page(origin, channel, accounts, chainId()).also { page = it }
+            ?: Page(origin, channel, accounts, chain).also { page = it }
         return when (method) {
-            "eth_chainId" -> JsonPrimitive(hex(chainId()))
+            "eth_chainId" -> JsonPrimitive(hex(chain))
             "eth_accounts" -> JsonArray(accounts.map(::JsonPrimitive))
             "eth_requestAccounts" -> JsonArray(connect(current, accounts).map(::JsonPrimitive))
-            in SIGNING -> sign(origin, method, list(params), accounts)
+            in SIGNING -> sign(origin, method, list(params), accounts, chain)
+            in NETWORK_CHANGES -> switchNetwork(origin, list(params))
             in SiteReads.METHODS -> {
                 if (accounts.isEmpty()) throw ProviderFailure(UNAUTHORIZED, "Connect to Lumio first.")
-                reads.read(chainId(), method, list(params))
+                reads.read(chain, method, list(params))
             }
             else -> throw unsupported()
         }
@@ -93,7 +99,44 @@ class EvmProvider(
         else -> throw ProviderFailure(INVALID_PARAMS, "Invalid params.")
     }
 
-    private suspend fun accountsOf(origin: SiteOrigin): List<String> = listOfNotNull(connectedAccount(origin)?.address)
+    private fun accountsOf(held: Permission?): List<String> = listOfNotNull(held?.account?.address)
+
+    /** The chain a site is on: the one it was switched to, else the one every site starts on. */
+    private fun chainOf(held: Permission?): Long = held?.chainId ?: chainId()
+
+    /**
+     * `wallet_switchEthereumChain` and `wallet_addEthereumChain`. Only the chain ID is read: what else a site says about a network is ignored, so no
+     * site adds or changes one. The owner is asked on every request that would move the site to another network, and no answer is remembered.
+     */
+    private suspend fun switchNetwork(origin: SiteOrigin, params: JsonArray): JsonElement {
+        val target = requestedChain(params)
+        val name = networkName(target)
+        if (name == null) {
+            val answer = handler.handle(SiteRequest.UnknownNetwork(origin, target))
+            throw if (answer == SiteAnswer.Unsupported) unsupported() else rejected()
+        }
+        val asked = permission(origin) ?: throw ProviderFailure(UNAUTHORIZED, "Connect to Lumio first.")
+        val from = chainOf(asked)
+        if (from == target) return JsonNull
+        val request = SiteRequest.SwitchNetwork(origin, asked.account, SiteNetwork(from, networkName(from) ?: "chain $from"), SiteNetwork(target, name))
+        val answer = handler.handle(request)
+        if (answer == SiteAnswer.Unsupported) throw unsupported()
+        if (answer != SiteAnswer.Switched) throw rejected()
+        // Nothing is stored for a page that is gone, or for a wallet or account that is no longer the one the owner saw.
+        val now = permission(origin)
+        if (now == null || now.walletId != asked.walletId || !sameAddress(now.account.address, asked.account.address)) throw rejected()
+        if (!shows(origin)) throw rejected()
+        connections.setChain(asked.walletId, origin, target)
+        refresh()
+        return JsonNull
+    }
+
+    /** The chain ID of the first param, a `0x` hexadecimal number above zero. */
+    private fun requestedChain(params: JsonArray): Long {
+        val text = ((params.getOrNull(0) as? JsonObject)?.get("chainId") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return text?.takeIf { CHAIN_ID.matches(it) }?.drop(2)?.toLongOrNull(16)?.takeIf { it > 0 }
+            ?: throw ProviderFailure(INVALID_PARAMS, "Invalid params.")
+    }
 
     private suspend fun connect(current: Page, accounts: List<String>): List<String> {
         if (accounts.isNotEmpty()) return accounts
@@ -102,10 +145,9 @@ class EvmProvider(
         return connected
     }
 
-    private suspend fun sign(origin: SiteOrigin, method: String, params: JsonArray, accounts: List<String>): JsonElement {
+    private suspend fun sign(origin: SiteOrigin, method: String, params: JsonArray, accounts: List<String>, chain: Long): JsonElement {
         val account = accounts.firstOrNull() ?: throw unsupported()
         requireSameAccount(method, params, account)
-        val chain = chainId()
         val request = when (method) {
             "eth_signTransaction" -> SiteRequest.SignTransaction(origin, chain, account, params)
             "eth_sendTransaction" -> SiteRequest.SendTransaction(origin, chain, account, params)
@@ -142,6 +184,9 @@ class EvmProvider(
     private fun hex(chain: Long): String = "0x" + chain.toString(16)
 
     private companion object {
+        val NETWORK_CHANGES = setOf("wallet_switchEthereumChain", "wallet_addEthereumChain")
+        val CHAIN_ID = Regex("0x[0-9a-fA-F]+")
+
         /** The methods that need a signature. Every other way to sign, such as `eth_sign`, is unsupported. */
         val SIGNING = setOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4")
     }

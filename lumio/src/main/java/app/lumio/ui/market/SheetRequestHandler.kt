@@ -13,8 +13,8 @@ import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
- * that is cancelled, as the app lock does, leaves the screen. A signing request goes through [signing] when [job] reads it; one that gets no job is
- * unsupported and never reaches Lensly. No signing request is read yet.
+ * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A signing request goes through [signing]
+ * when [job] reads it; one that gets no job is unsupported and never reaches Lensly. No signing request is read yet. One request is open at a time.
  */
 class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
@@ -25,14 +25,21 @@ class SheetRequestHandler(
 
     private var answer: CompletableDeferred<SiteAnswer>? = null
 
-    override suspend fun handle(request: SiteRequest): SiteAnswer = when (request) {
-        is SiteRequest.Connect -> connect(request)
-        is SiteRequest.Signing -> job(request)?.let { signing.handOff(it) } ?: SiteAnswer.Unsupported
-    }
+    val networks = NetworkRequests()
 
-    private suspend fun connect(request: SiteRequest.Connect): SiteAnswer {
+    override suspend fun handle(request: SiteRequest): SiteAnswer {
+        if (request is SiteRequest.Signing) {
+            val reading = job(request) ?: return SiteAnswer.Unsupported
+            if (answer != null || networks.pending != null) throw PageProvider.alreadyOpen()
+            return signing.handOff(reading)
+        }
+        if (request is SiteRequest.SwitchNetwork || request is SiteRequest.UnknownNetwork) {
+            if (answer != null || signing.open != null) throw PageProvider.alreadyOpen()
+            return networks.handle(request)
+        }
+        if (request !is SiteRequest.Connect) return SiteAnswer.Unsupported
         // One request at a time: a second one never takes the first one's place, and its page is told that one is open.
-        if (answer != null) throw PageProvider.alreadyOpen()
+        if (answer != null || networks.pending != null || signing.open != null) throw PageProvider.alreadyOpen()
         val waiting = CompletableDeferred<SiteAnswer>()
         answer = waiting
         pending = request

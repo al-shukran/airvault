@@ -1,5 +1,7 @@
 package app.lumio.market.sign
 
+import kotlinx.serialization.json.JsonArray
+import app.lumio.market.provider.SiteRequest
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.lensly.core.solana.SolanaNonce
@@ -271,6 +273,27 @@ class SiteSignFlowTest {
         flow.cancel()
         answer.await()
         Unit
+    }
+
+    /** One request is open at a time, over the sheets of the browser and the hand-off. */
+    @Test
+    fun noOtherRequestOpensWhileAHandOffOrASheetIsOpen() = runBlocking {
+        val handler = SheetRequestHandler(flow) { job(solana()) }
+        val signing = SiteRequest.SignTransaction(origin, 1L, evmAddress, JsonArray(emptyList()))
+        val connect = SiteRequest.Connect(origin, 1L)
+
+        val handedOff = async(start = CoroutineStart.UNDISPATCHED) { handler.handle(signing) }
+        listOf(connect, SiteRequest.UnknownNetwork(origin, 5L), signing).forEach { second ->
+            assertEquals(PageProvider.PENDING, assertFailsWith<ProviderFailure> { handler.handle(second) }.code)
+        }
+        flow.cancel()
+        assertEquals(SiteAnswer.Rejected, handedOff.await())
+
+        val connecting = async(start = CoroutineStart.UNDISPATCHED) { handler.handle(connect) }
+        assertEquals(PageProvider.PENDING, assertFailsWith<ProviderFailure> { handler.handle(signing) }.code)
+        assertNull(flow.open)
+        handler.decline()
+        assertEquals(SiteAnswer.Rejected, connecting.await())
     }
 
     @Test
