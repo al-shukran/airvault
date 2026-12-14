@@ -19,7 +19,6 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.market.FieldInput
 import app.lumio.market.MarketApp
 import app.lumio.ui.kit.ClearAirDisc
-import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirGlyphDisc
 import app.lumio.ui.kit.ClearAirIcon
@@ -56,7 +55,7 @@ internal fun FieldResults(input: FieldInput, onOpen: (String) -> Unit, onClear: 
 
 @Composable
 private fun AppRows(apps: List<Pair<MarketApp, String>>, onOpen: (String) -> Unit) {
-    Head("Apps")
+    GroupHead(title = "Apps", action = null, onAction = {})
     apps.forEachIndexed { index, (app, address) ->
         ClearAirRow(
             title = app.name,
@@ -73,7 +72,7 @@ private fun AppRows(apps: List<Pair<MarketApp, String>>, onOpen: (String) -> Uni
 @Composable
 private fun UnlistedSite(input: FieldInput.Unlisted, onOpen: (String) -> Unit) {
     val palette = LocalClearAirPalette.current
-    Head("Web Address")
+    GroupHead(title = "Web Address", action = null, onAction = {})
     ClearAirRow(
         title = "Open ${input.host}",
         descriptionLine = { Text(text = "Not in Lumio's list", style = ROW_DESCRIPTION, color = palette.sparkText) },
@@ -86,16 +85,6 @@ private fun UnlistedSite(input: FieldInput.Unlisted, onOpen: (String) -> Unit) {
         style = ClearAirType.caption,
         color = palette.ink2,
         modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = 12.dp),
-    )
-}
-
-@Composable
-private fun Head(title: String) {
-    ClearAirEyebrow(
-        text = title,
-        modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).semantics { heading() },
-        top = 16.dp,
-        bottom = 2.dp,
     )
 }
 

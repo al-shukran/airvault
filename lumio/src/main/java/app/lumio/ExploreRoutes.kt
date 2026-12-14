@@ -70,8 +70,15 @@ internal fun rememberExploreReads(gate: VaultGate, selection: NetworkSelection, 
 }
 
 @Composable
-internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
-    if (exploreShowsMarket(BuildConfig.DEBUG)) {
+internal fun ExploreRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    onLock: () -> Unit,
+    market: Boolean = exploreShowsMarket(BuildConfig.DEBUG),
+) {
+    if (market) {
         ExploreMarketRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock)
         return
     }

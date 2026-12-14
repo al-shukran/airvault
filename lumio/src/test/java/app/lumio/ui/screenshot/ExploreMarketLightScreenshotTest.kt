@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.lumio.market.MarketApps
@@ -43,7 +46,7 @@ class ExploreMarketLightScreenshotTest {
     fun exploreAtFontTwoLight() = compose.lumioSnapshot("explore_market_light_font_2", frame = FRAME_TWO, fontScale = 2f) { Page(recent = RECENT) }
 
     @Test
-    fun exploreEthereumLight() = compose.lumioSnapshot("explore_market_light_ethereum", frame = FRAME, beforeCapture = { onNodeWithText("Ethereum").performClick() }) {
+    fun exploreEthereumLight() = compose.lumioSnapshot("explore_market_light_ethereum", frame = FRAME, beforeCapture = { choose("Ethereum") }) {
         Page(recent = RECENT)
     }
 
@@ -52,11 +55,11 @@ class ExploreMarketLightScreenshotTest {
         "explore_market_light_ethereum_font_2",
         frame = FRAME_TWO,
         fontScale = 2f,
-        beforeCapture = { onNodeWithText("Ethereum").performClick() },
+        beforeCapture = { choose("Ethereum") },
     ) { Page(recent = RECENT) }
 
     @Test
-    fun exploreSolanaLight() = compose.lumioSnapshot("explore_market_light_solana", frame = FRAME, beforeCapture = { onNodeWithText("Solana").performClick() }) {
+    fun exploreSolanaLight() = compose.lumioSnapshot("explore_market_light_solana", frame = FRAME, beforeCapture = { choose("Solana") }) {
         Page(recent = RECENT)
     }
 
@@ -65,7 +68,7 @@ class ExploreMarketLightScreenshotTest {
         "explore_market_light_solana_font_2",
         frame = FRAME_TWO,
         fontScale = 2f,
-        beforeCapture = { onNodeWithText("Solana").performClick() },
+        beforeCapture = { choose("Solana") },
     ) { Page(recent = RECENT) }
 
     @Test
@@ -115,7 +118,19 @@ class ExploreMarketLightScreenshotTest {
         content = content,
     )
 
+    /**
+     * Picks the chip [label] without a touch, so no ripple is in the capture. The harness holds the clock, so the clock runs on until the choice draws.
+     */
+    private fun ComposeContentTestRule.choose(label: String) {
+        onNodeWithText(label).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        mainClock.advanceTimeBy(CHIP_SETTLE_MS)
+        onNodeWithText(label).assertIsSelected()
+    }
+
     private companion object {
+        const val CHIP_SETTLE_MS = 1_000L
+
         /** The mock's gesture area under the tab bar, which a phone's navigation inset gives it. */
         val GESTURE_AREA = 24.dp
         val FRAME = DpSize(360.dp, 780.dp)
