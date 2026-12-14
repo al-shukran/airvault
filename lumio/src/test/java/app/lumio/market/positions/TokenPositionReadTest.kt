@@ -20,6 +20,9 @@ import java.math.BigDecimal
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
@@ -120,6 +123,32 @@ class TokenPositionReadTest {
         // Token accounts of other mints only: nothing of this app.
         serve("jito-token.json", "jito-token2022.json")
         assertEquals(PositionRead.Read(emptyList(), NOW), read("Marinade", listOf(JITO_OWNER)))
+    }
+
+    @Test
+    fun twoTokenAccountsOfOneMintAreSummed() {
+        server.enqueue(MockResponse.Builder().body(jitoAccountTwice()).build())
+        serve("jito-token2022.json")
+        assertEquals(listOf("Staked 428.681817098 JitoSOL"), figures(read("Jito", listOf(JITO_OWNER))))
+    }
+
+    /** The recorded token accounts with the JitoSOL one listed a second time. */
+    private fun jitoAccountTwice(): String {
+        val reply = Json.parseToJsonElement(text("jito-token.json")).jsonObject
+        val result = reply.getValue("result").jsonObject
+        val accounts = result.getValue("value").jsonArray
+        val jito = accounts.single { PositionTokens.JITO.single().id in it.toString() }
+        return JsonObject(reply + ("result" to JsonObject(result + ("value" to JsonArray(accounts + jito))))).toString()
+    }
+
+    @Test
+    fun aToken2022AccountIsDecodedAndItsDecimalsAreChecked() {
+        // The recorded accounts, given as the answer of the second request, which asks for the Token-2022 program.
+        serve("jito-token2022.json", "jito-token.json")
+        assertEquals(listOf("Staked 214.340908549 JitoSOL"), figures(read("Jito", listOf(JITO_OWNER))))
+        serve("jito-token2022.json")
+        server.enqueue(MockResponse.Builder().body(text("jito-token.json").replace("\"decimals\":9", "\"decimals\":6")).build())
+        assertEquals(PositionRead.Failed, read("Jito", listOf(JITO_OWNER)))
     }
 
     @Test
