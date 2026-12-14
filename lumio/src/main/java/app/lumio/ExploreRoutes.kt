@@ -16,6 +16,7 @@ import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.data.WallClock
+import app.lumio.market.FieldInput
 import app.lumio.market.MarketApps
 import app.lumio.market.hostOf
 import app.lumio.market.MarketCategory
@@ -199,6 +200,13 @@ private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, 
     }
 }
 
+/** Opens a listed app's website, as [rememberOpenSite] opens an address. */
+@Composable
+private fun rememberOpenApp(navController: NavHostController, gate: VaultGate, selection: NetworkSelection): (MarketApp) -> Unit {
+    val openSite = rememberOpenSite(navController, gate, selection)
+    return { openSite(FieldInput.addressOf(it)) }
+}
+
 /** The one thread that a position board is called from. It is not the main thread, since its readers read the vault's settings. */
 private val POSITIONS_THREAD = Dispatchers.Default.limitedParallelism(1)
 
@@ -303,8 +311,7 @@ internal fun CategoryRoute(
     category: MarketCategory,
     chip: MarketChip,
     onLock: () -> Unit,
-    // The in-app browser is not built yet, so opening an app does nothing.
-    onOpen: (MarketApp) -> Unit = {},
+    onOpen: (MarketApp) -> Unit = rememberOpenApp(navController, gate, selection),
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
@@ -364,8 +371,7 @@ internal fun PositionRoute(
     listVersion: Int,
     name: String,
     onLock: () -> Unit,
-    // The in-app browser is not built yet, so opening an app does nothing.
-    onOpen: (MarketApp) -> Unit = {},
+    onOpen: (MarketApp) -> Unit = rememberOpenApp(navController, gate, selection),
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val listed = MarketApps.listed(BuildConfig.DEBUG).firstOrNull { it.name == name }
