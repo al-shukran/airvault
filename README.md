@@ -33,7 +33,7 @@ AirVault keeps your private keys on a spare Android phone that never goes online
 AirVault is two Android apps built from one code base.
 
 - **Lensly** is the offline vault and signer. It holds the seed, parses requests, shows the review, and signs. It runs on a phone that never connects to a network.
-- **Lumio** is the online companion wallet. It tracks accounts and balances, builds transactions, and broadcasts them. It never sees a private key.
+- **Lumio** is the online companion wallet. It tracks accounts and balances, builds transactions, and broadcasts them. It never sees a wallet private key.
 
 Each signature makes a round trip of QR codes:
 
@@ -108,7 +108,7 @@ AirVault is the air gap plus a vault. It is the project and system name, and it 
 
 Lensly is the AirVault vault. It sees the outside world only through a lens, by scanning QR codes, and never through a network. It holds the keys and signs.
 
-Lumio comes from *lumen*, the Latin word for light. It is the online side of AirVault. It shows accounts and balances, and it carries signed results out to the network. It never sees a private key.
+Lumio comes from *lumen*, the Latin word for light. It is the online side of AirVault. It shows accounts and balances, and it carries signed results out to the network. It never sees a wallet private key.
 
 ## Documentation
 
