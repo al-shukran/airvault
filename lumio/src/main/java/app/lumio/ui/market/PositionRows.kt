@@ -1,5 +1,6 @@
 package app.lumio.ui.market
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.lumioPress
@@ -47,7 +52,7 @@ private const val STACK_FONT_SCALE = 1.5f
 
 /**
  * An app's row on a category with positions. [detail] is its domain and status; a row with figures leaves it out. Retry is offered for a failed
- * read, not offline.
+ * read, not offline. While [reading], figures are shown as earlier ones and "Reading again…" stands where Retry stood.
  */
 @Composable
 fun PositionAppRow(
@@ -63,20 +68,22 @@ fun PositionAppRow(
     zone: ZoneId = ZoneId.systemDefault(),
     leading: (@Composable () -> Unit)? = null,
     divider: Boolean = false,
+    reading: Boolean = false,
 ) {
     val description = when (state) {
-        PositionState.None -> "$detail · No position found"
+        PositionState.None -> "$detail · ${PositionFigures.nothingFound(name)}"
         PositionState.NotRead -> "$detail · Positions not read"
+        is PositionState.NetworkOff -> "$detail · ${switchedOff(state.networks)}"
         else -> detail
     }
     val below: (@Composable RowScope.() -> Unit)? = when (state) {
         is PositionState.Has -> { {
             Column(Modifier.weight(1f)) {
-                PositionLines(state, hidden)
+                PositionLines(state, hidden, earlier = reading || state.readAgainFailed)
                 if (state.readAgainFailed) {
                     val time = PortfolioFormat.asOf(state.atMs, nowMs, zone).replaceFirstChar { it.uppercase() }
                     Warning("Not read again. $time.")
-                    if (!offline) Retry(onRetry)
+                    if (reading) ReadingAgain() else if (!offline) Retry(onRetry)
                 }
             }
         } }
@@ -90,10 +97,10 @@ fun PositionAppRow(
             Column(Modifier.weight(1f)) {
                 Detail(description)
                 Warning("Positions could not be read.")
-                if (!offline) Retry(onRetry)
+                if (reading) ReadingAgain() else if (!offline) Retry(onRetry)
             }
         } }
-        PositionState.None, PositionState.NotRead -> null
+        PositionState.None, PositionState.NotRead, is PositionState.NetworkOff -> null
     }
     ClearAirRow(
         title = name,
@@ -106,7 +113,10 @@ fun PositionAppRow(
     )
 }
 
-/** An Explore task row. With no figure to show, it says [apps], the names of the apps listed under it. */
+/**
+ * An Explore task row. With no figure to show, it says [apps], the names of the apps listed under it. While [reading], its figures are shown as
+ * earlier ones.
+ */
 @Composable
 fun PositionTaskRow(
     title: String,
@@ -115,11 +125,13 @@ fun PositionTaskRow(
     summary: AreaSummary,
     hidden: Boolean,
     nowMs: Long,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
     leading: (@Composable () -> Unit)? = null,
     divider: Boolean = false,
+    reading: Boolean = false,
+    lineBox: Boolean = false,
 ) {
     val held = summary as? AreaSummary.Held
     val figures = held?.let { PositionFigures.figures(area, it, hidden, LocalFiat.current) }
@@ -128,7 +140,8 @@ fun PositionTaskRow(
         figures?.let {
             Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
                 val align = if (stacked) TextAlign.Start else TextAlign.End
-                it.lines.forEach { line -> Text(line, style = ClearAirType.rowValue, color = LocalClearAirPalette.current.ink, textAlign = align) }
+                val palette = LocalClearAirPalette.current
+                it.lines.forEach { line -> Text(line, style = ClearAirType.rowValue, color = if (reading) palette.ink2 else palette.ink, textAlign = align) }
                 if (it.incomplete) ClearAirIncomplete(textAlign = align)
             }
         }
@@ -157,13 +170,18 @@ fun PositionTaskRow(
         trailing = if (figures != null && !stacked) values else null,
         onClick = onClick,
         divider = divider,
+        // A figure stands where the chevron would.
+        chevron = figures == null,
+        lineBox = lineBox,
     )
 }
 
-/** The line above a category's list while any of its apps is being read. */
+/** The line above a category's list while its apps are being read and no row of them says so. */
 @Composable
 fun ReadingPositions(apps: List<String>, positions: Positions, modifier: Modifier = Modifier) {
-    if (apps.any { positions.of(it) == PositionState.Loading }) {
+    val states = apps.map(positions::of)
+    val rowSaysIt = states.any { it == PositionState.Failed || it is PositionState.Has && it.readAgainFailed }
+    if (PositionState.Loading in states || positions.reading && !rowSaysIt) {
         Text("Reading positions…", modifier, style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
     }
 }
@@ -171,7 +189,7 @@ fun ReadingPositions(apps: List<String>, positions: Positions, modifier: Modifie
 /** Each line's label, with its figure at the end of the line, or under it when the two do not fit. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PositionLines(state: PositionState.Has, hidden: Boolean) {
+private fun PositionLines(state: PositionState.Has, hidden: Boolean, earlier: Boolean) {
     val palette = LocalClearAirPalette.current
     PositionFigures.lines(state.positions, hidden, LocalFiat.current).forEach { line ->
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -181,7 +199,7 @@ private fun PositionLines(state: PositionState.Has, hidden: Boolean) {
                     it,
                     Modifier.weight(1f),
                     style = ClearAirType.rowValue,
-                    color = if (state.readAgainFailed) palette.ink2 else palette.ink,
+                    color = if (earlier) palette.ink2 else palette.ink,
                     textAlign = TextAlign.End,
                     softWrap = false,
                 )
@@ -211,4 +229,24 @@ private fun Retry(onRetry: () -> Unit) {
     ) {
         Text("Retry", style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.vaultBlue)
     }
+}
+
+/** Stands where [Retry] stood while the app is read again, in the same box. It takes its taps, so that a second one does not open the app. */
+@Composable
+private fun ReadingAgain() {
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = ClearAirSpacing.touchTarget, minHeight = ClearAirSpacing.touchTarget)
+            .pointerInput(Unit) { detectTapGestures {} }
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text("Reading again…", style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
+    }
+}
+
+/** "Ethereum is off", "A and B are off" or "A, B and C are off". */
+private fun switchedOff(networks: List<String>): String {
+    val last = networks.last()
+    return if (networks.size == 1) "$last is off" else "${networks.dropLast(1).joinToString()} and $last are off"
 }

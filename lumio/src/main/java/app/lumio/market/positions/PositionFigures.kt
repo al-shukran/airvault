@@ -35,7 +35,7 @@ object PositionFigures {
      * apps that were not read, then the rest. Offline and while anything is being read, the order of use stays.
      */
     fun <T> sorted(apps: List<T>, positions: Positions, nameOf: (T) -> String): List<T> {
-        if (positions.offline || apps.any { positions.of(nameOf(it)) == PositionState.Loading }) return apps
+        if (positions.offline || positions.inUseOrder || apps.any { positions.of(nameOf(it)) == PositionState.Loading }) return apps
         val (held, rest) = apps.partition { positions.of(nameOf(it)) is PositionState.Has }
         val (failed, others) = rest.partition { positions.of(nameOf(it)) == PositionState.Failed }
         return held.sortedByDescending { size((positions.of(nameOf(it)) as PositionState.Has).positions) ?: -1.0 } + failed + others
@@ -117,8 +117,9 @@ object PositionFigures {
     }
 
     /**
-     * The lines of one app's row: each token summed over the accounts, each trade, and each account's health factor by market or its loan to value. Hidden
-     * balances mask the figures and leave out amounts and sizes.
+     * The lines of one app's row: each token summed over the accounts, each trade, and each account's health factor by market or its loan to value. A
+     * health factor line names its market, or its account, only when the row's health factors cover more than one. Hidden balances mask the figures
+     * and leave out amounts and sizes.
      */
     fun lines(positions: List<Position>, hidden: Boolean, fiat: Fiat): List<PositionLine> {
         val tokens = positions.filterIsInstance<Position.Tokens>().groupBy { it.javaClass to it.symbol }.values.map { of ->
@@ -135,6 +136,9 @@ object PositionFigures {
             val label = listOfNotNull(verb, if (hidden) first.symbol.takeIf { verb == null } else amount).joinToString(" ")
             PositionLine(label, if (hidden) Masking.MASK else usd?.let(fiat::amount))
         }
+        val health = positions.filterIsInstance<Position.HealthFactor>()
+        val manyMarkets = health.distinctBy { it.market }.size > 1
+        val manyAccounts = health.distinctBy { it.account }.size > 1
         val rest = positions.mapNotNull {
             when (it) {
                 is Position.Tokens -> null
@@ -144,26 +148,53 @@ object PositionFigures {
                     PositionLine(label, it.pnlUsd?.let { pnl -> Masking.amount(signed(pnl, fiat), hidden) })
                 }
                 // Both round towards the riskier figure.
-                is Position.HealthFactor -> PositionLine("Health factor · ${it.market} · ${it.account.name}", it.value.setScale(2, RoundingMode.DOWN).toPlainString())
-                is Position.LoanToValue -> PositionLine("Loan to value", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
+                is Position.HealthFactor -> PositionLine(
+                    listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, it.account.name.takeIf { manyAccounts }).joinToString(" · "),
+                    // A dust debt gives a number of many digits, which is cut at a large font.
+                    if (it.value > LARGEST_HEALTH_SHOWN) "> 100" else it.value.setScale(2, RoundingMode.DOWN).toPlainString(),
+                )
+                is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${it.account.name}", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
             }
         }
         return tokens + rest
     }
 
+    /** What each app's row says when its reader found nothing. No reader covers the whole of its app, so each text names what was read. */
+    private val NOTHING_FOUND = mapOf(
+        "Aave" to "No position found in the Ethereum lending markets Lumio reads",
+        "Compound" to "No position found in the Ethereum lending markets Lumio reads",
+        "Spark" to "No position found in SparkLend or the savings vaults Lumio reads on Ethereum",
+        "Sky" to "No sUSDS or sDAI found on Ethereum",
+        "Kamino" to "No position found in lending markets. Earn vaults and liquidity strategies are not read",
+        "Lido" to "No stETH or wstETH found on Ethereum",
+        "ether.fi" to "No eETH or weETH found on Ethereum",
+        "Rocket Pool" to "No rETH found on Ethereum",
+        "Ethena" to "No sUSDe found on Ethereum",
+        "Ondo" to "No USDY or OUSG found on Ethereum",
+        "Jito" to "No JitoSOL found on Solana",
+        "Marinade" to "No mSOL found on Solana",
+        "Hyperliquid" to "No open perpetual trade found outside vaults",
+        "Lighter" to "No open perpetual trade found outside public pools",
+        "GMX" to "No open trade found in GMX V2 on Arbitrum, Avalanche or MegaETH",
+    )
+
+    /** What an app's row says when its reader found nothing. It claims no more than what was read, also for an app with no text of its own. */
+    fun nothingFound(app: String): String = NOTHING_FOUND[app] ?: "No position found in what Lumio reads"
+
     /** The note under the Explore rows. [unreadApps] is the number of listed apps that Lumio has no reader for. */
     fun note(positions: Positions, unreadApps: Int): String {
         val states = positions.states.values
+        val off = "Positions on a switched-off network are not read.".takeIf { states.any { it is PositionState.NetworkOff } }
         val status = when {
-            PositionState.Loading in states -> "Reading positions…"
+            positions.reading || PositionState.Loading in states -> "Reading positions…"
             PositionState.Failed in states -> "Some positions could not be read."
             states.any { it is PositionState.Has && it.readAgainFailed } -> "Some positions could not be read again. They show earlier figures."
             states.any { it is PositionState.Has } -> null
-            PositionState.None in states -> "No position found in the apps Lumio reads."
+            PositionState.None in states -> "No position found in what Lumio reads."
             else -> null
         }
         val unread = "Lumio cannot read positions on $unreadApps listed apps. Each is marked in its category list."
-        return listOfNotNull(status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
+        return listOfNotNull(off, status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
     }
 
     /** An amount that is not zero and too small for the eight decimals reads "< 0.00000001", never "0". */
@@ -174,6 +205,7 @@ object PositionFigures {
     }
 
     private val SMALLEST_SHOWN = BigDecimal("0.00000001")
+    private val LARGEST_HEALTH_SHOWN = BigDecimal(100)
 
     private fun signed(usd: Double, fiat: Fiat): String = (if (usd > 0) "+" else "") + PortfolioFormat.signedAmount(usd, fiat)
 }
