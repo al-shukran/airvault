@@ -56,7 +56,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val SITE = "https://app.aave.com/"
-private const val OTHER = "https://jup.ag/"
+private const val OTHER = "https://example.org/"
 private const val FAILED = "app.aave.com Did Not Load"
 
 /**
@@ -80,7 +80,7 @@ class BrowserNavigationTest {
                     LumioRoute.BROWSER,
                     arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
                 ) {
-                    BrowserRoute(SITE, listed = true, solana = false, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                    BrowserRoute(SITE, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
                 }
             }
         }
@@ -99,7 +99,7 @@ class BrowserNavigationTest {
     }
 
     private fun openBrowser() {
-        compose.runOnUiThread { nav.navigate(LumioRoute.browser(SITE, listed = true, solana = false)) }
+        compose.runOnUiThread { nav.navigate(LumioRoute.browser(SITE)) }
         compose.waitForIdle()
     }
 
@@ -196,7 +196,7 @@ class BrowserNavigationTest {
                         LumioRoute.BROWSER,
                         arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
                     ) {
-                        BrowserRoute(SITE, listed = true, solana = false, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                        BrowserRoute(SITE, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
                     }
                 }
             }
@@ -288,10 +288,10 @@ class BrowserNavigationTest {
         start()
         openBrowser()
         navigation(OTHER)
-        compose.onNodeWithText("Open jup.ag").performClick()
+        compose.onNodeWithText("Open example.org").performClick()
         compose.waitForIdle()
         networkError(OTHER)
-        compose.onNodeWithText("jup.ag Did Not Load").assertIsDisplayed()
+        compose.onNodeWithText("example.org Did Not Load").assertIsDisplayed()
         compose.onNodeWithText("Try Again").performClick()
         compose.waitForIdle()
         assertEquals(OTHER, shadowOf(web()).lastLoadedUrl)
@@ -330,7 +330,7 @@ class BrowserNavigationTest {
         openBrowser()
         follow(OTHER)
         networkError(OTHER)
-        compose.onNodeWithText("jup.ag Did Not Load").assertIsDisplayed()
+        compose.onNodeWithText("example.org Did Not Load").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("On position").assertIsDisplayed()

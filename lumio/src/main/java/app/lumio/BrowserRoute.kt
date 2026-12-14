@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
 import app.lumio.market.BrowserVisit
+import app.lumio.market.ListedOrigins
+import app.lumio.market.MarketChainFamily
 import app.lumio.market.hostOf
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
@@ -24,32 +26,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The in-app browser on [url]. [listed] says that its host is in Lumio's list. No other host counts as listed here. The web view is made only after
- * the website data of an earlier vault is gone, so while that is not certain the page stays empty.
+ * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. The bar names the network of
+ * the app the shown host is, and Ethereum for a site that is not in the list. The web view is made only after the website data of an earlier vault is
+ * gone, so while that is not certain the page stays empty.
  */
 @Composable
-internal fun BrowserRoute(
-    url: String,
-    listed: Boolean,
-    solana: Boolean,
-    onClose: () -> Unit,
-    onLock: () -> Unit,
-    ready: Boolean = websiteDataReady(),
-) {
+internal fun BrowserRoute(url: String, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val start = hostOf(url)
-    if (start == null) {
+    if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    val visit = remember(url) { BrowserVisit(url) { listed && it == start } }
+    val visit = remember(url) { BrowserVisit(url) { appAt(it) != null } }
     var web by remember { mutableStateOf<WebView?>(null) }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
+    val shown = appAt(visit.host)
     BrowserScreen(
         visit = visit,
-        network = if (solana) "Solana" else "Ethereum",
-        networkIcon = if (solana) AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(1L)),
+        network = shown?.network ?: "Ethereum",
+        networkIcon = if (shown?.chainFamily == MarketChainFamily.SOLANA) {
+            AssetIconSpec.Solana
+        } else {
+            AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[shown?.network] ?: 1L))
+        },
         onClose = onClose,
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
@@ -76,6 +76,11 @@ internal fun BrowserRoute(
         }
     }
 }
+
+private fun appAt(host: String) = ListedOrigins.appOf("https://$host")
+
+/** The chain ids of the listed apps' EVM networks other than Ethereum. */
+private val EVM_CHAIN_IDS = mapOf("Polygon" to 137L, "Avalanche" to 43114L)
 
 /** True once the website data of an earlier vault is gone, so a web view may open over what is left. */
 @Composable
