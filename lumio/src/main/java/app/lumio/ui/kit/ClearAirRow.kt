@@ -79,7 +79,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
 /**
  * A row of a list: an optional [leading] logo, monogram or glyph disc, a [title], a [description] under it when given, an optional [trailing] value, and a
  * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [descriptionSuffix]
- * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionSpoken] is what a screen reader says for the [description] in its place, such as an address said in full. A [descriptionAddress] is an address drawn after the [description] and a " · ", in the mono face, as the send frames have "Air 1 · 0x1020…122D"; the description keeps its own face. A [descriptionLine] takes the place of the [description] when its parts are
+ * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionSpoken] is what a screen reader says for the [description] in its place, such as an address said in full. A [descriptionAddress] is an address drawn after the [description] and a " · ", in the mono face, as the send frames have "Air 1 · 0x1020…122D"; the description keeps its own face. An [onLongClick] is what a held press does on a row that opens something. An [alignTop] row keeps its leading mark and its chevron on the first line, for a row of many lines. A [descriptionLine] takes the place of the [description] when its parts are
  * separate elements, such as a status glyph, its word and a note. A [tag] and an [index] follow the title. A [divider] is a hairline on the
  * row's top edge, which starts at the text when the row has a [leading] mark and at the gutter when it has none, so a list sets it on every row but the
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
@@ -115,6 +115,8 @@ fun ClearAirRow(
     dividerFromEdge: Boolean = false,
     valueLayout: ValueLayout? = null,
     descriptionRun: AnnotatedString? = null,
+    onLongClick: (() -> Unit)? = null,
+    alignTop: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -166,13 +168,13 @@ fun ClearAirRow(
         }
     }
     val pressed = if (onClick != null) {
-        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
+        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick, onLongClick = onLongClick)
     } else {
         Modifier
     }
     val content: @Composable RowScope.() -> Unit = {
         if (leading != null) {
-            leading()
+            if (alignTop) Box(Modifier.align(Alignment.Top)) { leading() } else leading()
             Spacer(Modifier.width(ClearAirSpacing.sm))
         }
         Column(modifier = Modifier.weight(1f).then(if (lineBox) Modifier.align(CssCentre) else Modifier)) {
@@ -241,7 +243,8 @@ fun ClearAirRow(
                 glyph = ClearAirGlyph.CHEVRON,
                 color = palette.ink3,
                 size = 16.dp,
-                modifier = Modifier.offset(y = chevronDrop).testTag(ROW_CHEVRON_TAG).graphicsLayer { scaleX = if (mirrored) -1f else 1f },
+                modifier = (if (alignTop) Modifier.align(Alignment.Top).padding(top = 2.dp) else Modifier)
+                    .offset(y = chevronDrop).testTag(ROW_CHEVRON_TAG).graphicsLayer { scaleX = if (mirrored) -1f else 1f },
             )
         }
     }

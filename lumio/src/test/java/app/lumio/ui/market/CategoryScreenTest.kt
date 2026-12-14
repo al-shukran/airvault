@@ -184,7 +184,7 @@ class CategoryScreenTest {
                             readerApps = emptySet(),
                         )
                     }
-                    marketRoutes(navController = controller, selection = NetworkSelection(), onLock = {})
+                    marketRoutes(navController = controller, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {})
                     composable(ABOVE) { Text("Above") }
                 }
             }

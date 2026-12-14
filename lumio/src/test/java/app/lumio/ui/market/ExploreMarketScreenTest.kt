@@ -191,7 +191,15 @@ class ExploreMarketScreenTest {
         openVault()
         compose.setContent {
             ClearAirTheme {
-                CategoryRoute(navController = rememberNavController(), category = MarketCategory.LEND_AND_BORROW, chip = MarketChip.ALL, onLock = {})
+                CategoryRoute(
+                    navController = rememberNavController(),
+                    gate = app.vaultGate,
+                    selection = NetworkSelection(),
+                    listVersion = 0,
+                    category = MarketCategory.LEND_AND_BORROW,
+                    chip = MarketChip.ALL,
+                    onLock = {},
+                )
             }
         }
 

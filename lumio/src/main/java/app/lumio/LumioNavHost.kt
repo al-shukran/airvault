@@ -1,6 +1,7 @@
 package app.lumio
 
 import android.content.res.Configuration
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
@@ -117,6 +118,12 @@ internal object LumioRoute {
     fun category(category: MarketCategory, chip: MarketChip): String = "explore/category/${category.name}/${chip.name}"
 
     fun more(chip: MarketChip): String = "explore/more/${chip.name}"
+
+    /** Position Details of a marketplace app, by its name. */
+    const val EXPLORE_POSITION = "explore/position/{app}"
+    const val APP_ARG = "app"
+
+    fun position(app: String): String = "explore/position/${Uri.encode(app)}"
 
     /** The Add to Watchlist page, pushed from Home's "+ Add" and its dashed add row. */
     const val WATCHLIST_ADD = "watchlist/add"
@@ -688,7 +695,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
             lumioComposable(LumioRoute.EXPLORE_NETWORK) {
                 LumioBackdrop(selection) { NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() }) }
             }
-            marketRoutes(navController = navController, selection = selection, onLock = { lock() })
+            marketRoutes(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
             lumioComposable(
                 route = LumioRoute.WALLET,
                 arguments = listOf(navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType }),

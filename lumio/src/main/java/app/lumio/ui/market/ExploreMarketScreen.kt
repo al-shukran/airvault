@@ -143,6 +143,7 @@ fun ExploreMarketScreen(
     onMore: (MarketChip) -> Unit,
     onOpen: (String) -> Unit = {},
     initialText: String = "",
+    nowMs: Long = WallClock.nowMs(),
 ) {
     var typed by rememberSaveable { mutableStateOf(initialText) }
     val input = remember(typed, apps) { FieldInput.parse(typed, apps) }
@@ -173,7 +174,7 @@ fun ExploreMarketScreen(
                     area = area,
                     summary = PositionFigures.summary(listed.map { it.name }, positions),
                     hidden = hidden,
-                    nowMs = WallClock.nowMs(),
+                    nowMs = nowMs,
                     onClick = { onCategory(category, chip) },
                     leading = leading,
                     divider = index > 0,
