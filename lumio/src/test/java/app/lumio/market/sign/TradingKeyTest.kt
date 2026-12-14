@@ -48,11 +48,11 @@ class TradingKeyTest {
     private fun hyperliquid(type: String = "address", value: String = AGENT_LOWER, chainId: Int = 42161, name: String = "HyperliquidSignTransaction") =
         typed("HyperliquidTransaction:ApproveAgent", listOf(Triple("agentAddress", type, value)), name, chainId)
 
-    private fun aster(primaryType: String = "ApproveAgent", canWithdraw: Pair<String, Any>? = "bool" to false) = typed(
+    private fun aster(primaryType: String = "ApproveAgent", canWithdraw: Pair<String, Any>? = "bool" to false, chainId: Int = 56) = typed(
         primaryType,
         listOfNotNull(Triple("AgentAddress", "string", AGENT_LOWER), canWithdraw?.let { Triple("CanWithdraw", it.first, it.second) }),
         "AsterSignTransaction",
-        56,
+        chainId,
     )
 
     private fun asterMsg(msg: String, chainId: Int = 56) = typed("Message", listOf(Triple("msg", "string", msg)), "AsterSignTransaction", chainId)
@@ -152,6 +152,14 @@ class TradingKeyTest {
             HL_HOST to typed("ApproveAgent", listOf(Triple("agentAddress", "address", AGENT_LOWER)), chainId = 1),
             HL_HOST to typed("ApproveAgent", listOf(Triple("agentAddress", "address", AGENT_LOWER)), "Exchange", 1),
             "app.gmx.io" to gmx(name = "SomethingElse"),
+            // Hyperliquid's domains with a type it does not sign on them.
+            HL_HOST to typed("ApproveAgent", listOf(Triple("agentAddress", "address", AGENT_LOWER)), "Exchange", 1337),
+            HL_HOST to typed("ApproveAgent", listOf(Triple("agentAddress", "address", AGENT_LOWER))),
+            // AsterDex approvals on a domain that the registry does not record for them.
+            ASTER_HOST to aster("UpdateAgent", chainId = 1666),
+            ASTER_HOST to aster("UpdateAgent", chainId = 1),
+            ASTER_HOST to aster("ApproveAgent", chainId = 1),
+            ASTER_HOST to asterMsg(goodMsg, chainId = 1),
         )
         elsewhere.forEachIndexed { index, (host, payload) -> assertEquals(refused(host, listed = true), decide(host, payload), "case $index") }
     }
@@ -243,6 +251,12 @@ class TradingKeyTest {
             call(""),
             call(batch(transfer, transfer)),
             call(batch(transfer) + "00"),
+            // A batch cut off after its selector, and one with no call.
+            call("ac9650d8"),
+            call("ac9650d8" + "20".padStart(64, '0') + "0".repeat(64)),
+            // A master-account message whose sub account is named after the parameter, and another type that carries such a text.
+            asterMsg("childAddress=$AGENT_LOWER&name=agentAddress&nonce=1&user=$ZERO&childSignature=0x1"),
+            typed("ApproveBuilder", listOf(Triple("msg", "string", goodMsg)), "AsterSignTransaction", 56),
         )
         normal.forEachIndexed { index, it -> assertEquals(TradingKeyDecision.NotTradingKey, decide("beefy.finance", it), "case $index") }
     }

@@ -6,6 +6,7 @@ import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.TypedValue
 import app.airvault.chains.evm.signer.multicallOf
 import app.lensly.core.registry.Grant
+import app.lensly.core.registry.OffChainDomain
 import app.lensly.core.registry.offChainDomainOf
 import org.web3j.crypto.Keys
 
@@ -65,26 +66,39 @@ private fun typed(data: TypedData): TradingKeyReading {
     // getSignTypedData, and v4-documentation, integration-onboarding.mdx.
     if (data.primaryType == "dYdX" || domainName == "dYdX Chain") return found(TradingKeyKind.DYDX_DERIVATION, null)
     val domain = offChainDomainOf(data.domain)
-    if (domain?.label == "AsterDex") {
-        // The typed form of AsterDex: github.com/asterdex/api-docs, demo/aster-code.py, which writes each member with a capital.
-        if (domain.grantTypes[data.primaryType] == Grant.AGENT) {
-            val canWithdraw = (fields["CanWithdraw"] as? TypedValue.FlagValue)?.value != false
-            return TradingKeyReading.Found(TradingKeyKind.ASTER_AGENT, addressOf(fields["AgentAddress"]), canWithdraw)
-        }
-        if (data.primaryType == "Message") {
-            val msg = (fields["msg"] as? TypedValue.TextValue)?.value
-            if (domain.isAgentApproval(data.primaryType, data.message) || msg?.contains("agentAddress", ignoreCase = true) == true) {
-                return asterMessage(msg)
-            }
-        }
-    }
+    if (domainName == "AsterSignTransaction") aster(data, domain)?.let { return it }
     return when (data.primaryType.substringAfterLast(':')) {
         "ApproveAgent" -> {
-            val kind = if (domain?.label == "Hyperliquid") TradingKeyKind.HYPERLIQUID_AGENT else TradingKeyKind.UNKNOWN_AGENT
-            found(kind, addressOf(fields["agentAddress"]))
+            // Only Hyperliquid's own type on its user-signed domains is its agent approval. Every other ApproveAgent is of no known product.
+            val known = domain?.isAgentApproval(data.primaryType, data.message) == true
+            found(if (known) TradingKeyKind.HYPERLIQUID_AGENT else TradingKeyKind.UNKNOWN_AGENT, addressOf(fields["agentAddress"]))
         }
         "SubaccountApproval" -> gmx(domainName, fields)
         else -> TradingKeyReading.None
+    }
+}
+
+/**
+ * The agent approval of an AsterDex domain, or null for another message on it. The typed form is that of github.com/asterdex/api-docs,
+ * demo/aster-code.py, which writes each member with a capital; the msg form is read by [asterMessage]. An approval on a domain or of a type that
+ * the registry does not record is of no known product.
+ */
+private fun aster(data: TypedData, domain: OffChainDomain?): TradingKeyReading? {
+    val fields = data.message.fields
+    return when (data.primaryType) {
+        "ApproveAgent", "UpdateAgent" -> {
+            val kind = if (domain?.grantTypes?.get(data.primaryType) == Grant.AGENT) TradingKeyKind.ASTER_AGENT else TradingKeyKind.UNKNOWN_AGENT
+            val canWithdraw = (fields["CanWithdraw"] as? TypedValue.FlagValue)?.value != false
+            TradingKeyReading.Found(kind, addressOf(fields["AgentAddress"]), canWithdraw)
+        }
+        "Message" -> {
+            val msg = (fields["msg"] as? TypedValue.TextValue)?.value
+            // A parameter name, not a value: a name chosen by a user may hold the word.
+            val namesAgent = msg?.split('&')?.any { it.substringBefore('=').contains("agentAddress", ignoreCase = true) } == true
+            if (!namesAgent && domain?.isAgentApproval(data.primaryType, data.message) != true) return null
+            asterMessage(msg).let { if (domain == null) it.copy(kind = TradingKeyKind.UNKNOWN_AGENT) else it }
+        }
+        else -> null
     }
 }
 
@@ -105,7 +119,7 @@ private fun gmx(domainName: String?, fields: Map<String, TypedValue>): TradingKe
  * The msg form of an AsterDex agent approval, `key=value` pairs joined by ampersands: the V3 futures doc, "Register and Approve Agent". A name
  * that appears twice or in another case, and a percent escape or a control character anywhere, leave the value unread.
  */
-private fun asterMessage(msg: String?): TradingKeyReading {
+private fun asterMessage(msg: String?): TradingKeyReading.Found {
     val pairs = msg?.takeUnless { text -> '%' in text || text.any { it.isISOControl() } }
         ?.split('&')?.map { it.substringBefore('=') to it.substringAfter('=', "") }.orEmpty()
     fun only(name: String): String? = pairs.singleOrNull { it.first.equals(name, ignoreCase = true) }?.takeIf { it.first == name }?.second
