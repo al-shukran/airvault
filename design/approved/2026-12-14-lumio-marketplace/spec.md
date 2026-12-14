@@ -21,7 +21,7 @@ Decision (2026-12-14):
 - Loans: only the number is shown (health factor or loan to value). No loan warning.
 - Positions do not count in the Portfolio total in this round.
 
-Still open (marketplace.html, Open Decisions; frames draw each recommendation): links to unlisted sites, recent sites.
+Still open (review.html, Open Decisions; frames draw each recommendation): links to unlisted sites, recent sites.
 
 ## Positions (added 2026-12-14)
 Decision (2026-12-14): current positions show on every area of the marketplace.
@@ -39,16 +39,18 @@ Placement: the figure sits on each task row of Explore, not in a separate block.
 
 Structure:
 - Explore keeps four tasks and one More row, so it stays calm; a row names three apps and counts the rest.
-- More (new route) lists Yield, Bridge, NFTs, Names and Real-World Assets.
-- A category page lists every app once; no "show all" step. Swap, Bridge, NFTs and Names are grouped by chain, most used first (a judgement, not a measure).
-- Positions show only on Perps, Lend and Borrow, Stake, Yield and Real-World Assets. An app with no reader is marked "Positions not read" on its row.
+- More (new route) lists Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, and Real-World Assets.
+- An app that runs on Avalanche or Polygon (BENQI, LFJ, QuickSwap) sits under the Ethereum chip; its row, browser bar, connect sheet and account list name that network.
+- An app with no official logo that could be fetched shows its initial in the disc (Magic Eden).
+- A category page lists every app once; no "show all" step. Swap, Bridge, NFTs, Names and Multisig and Voting are grouped by chain, most used first (a judgement, not a measure).
+- Positions show only on Perps, Lend and Borrow, Stake, Yield, Restaking and Real-World Assets. An app with no reader is marked "Positions not read" on its row.
 - An app listed under one chain family can serve others (Stargate, Across, Ethena): it shows under Ethereum only.
 - Jupiter Lend shares jup.ag with Jupiter: one origin, one connect permission.
 
 ### Rows on a Category With Positions
-Decision (2026-12-14): each app appears once, with its position beside its logo; there is no separate positions block. Applies to Trade Perps, Lend and Borrow, Stake, Yield and Real-World Assets.
+Decision (2026-12-14): each app appears once, with its position beside its logo; there is no separate positions block. Applies to Trade Perps, Lend and Borrow, Stake, Yield, Restaking and Real-World Assets.
 - One list across chains, no chain headings. With the All chip each logo carries its chain's mark (17 dp disc, 11 dp mark, lower right corner); with a chain chip the list is filtered and the mark is not drawn.
-- Order: apps with a position, largest first; then apps whose read failed; then the rest in order of use (scripts/pos.py RANK, a judgement). Size is the dollar value supplied (lending), staked (staking) or the notional of the open positions (perps); debt does not count. An app whose position has no price sorts after the priced ones.
+- Order: apps with a position, largest first; then apps whose read failed; then the rest in order of use (a judgement). Size is the dollar value supplied (lending), staked (staking) or the notional of the open positions (perps); debt does not count. An app whose position has no price sorts after the priced ones.
 - Loading, offline and nothing held: order of use. The list is sorted once, when every read has ended, and does not move under the finger after that until it is read again.
 - Balances hidden: amounts are dots; the order stays by size.
 - Row with a position: name, then one line per asset or trade, health factor or loan to value; the domain is on the options sheet, the browser bar and Position Details. Every other row: name, then domain and status.
@@ -94,8 +96,9 @@ How each app would be read (none checked):
 | Drift, Phoenix, Pacifica, Gains | Not read | No reader is designed. |
 | Sanctum | Not read | Staking there gives many different tokens; no reader is designed. |
 | Pendle, Yearn | Not read | Positions are held per market or vault; no reader is designed. |
+| Lista DAO, BENQI, Stader Labs, Symbiotic, Convex Finance, Frax, Exponent | Not read | No reader is designed. |
 | Swap apps | Nothing to read | A swap leaves no position. Open limit orders are not read. |
-| Bridge, NFT and name apps | Nothing to read | No standing position. NFTs and names are things owned and are not shown here. |
+| Bridge, NFT, name, multisig and voting apps | Nothing to read | No standing position. NFTs and names are things owned and are not shown here. |
 
 ## Screens and Code
 | Screen | Today | Change |
@@ -108,7 +111,7 @@ How each app would be read (none checked):
 | Show to Lensly | ui/send/SendPages.kt:724-738 | reused; 3-step bar, time-limit line (Solana only), "Cancel Request" |
 | Scan the signature | ui/send/SendScreens.kt:56-75 | reused; new body sentence |
 | Expired, load failed | none | new, built from the kit |
-| Positions on Explore and the category pages, position detail; More and the five category pages under it | none | new, lumio/.../ui/market/; reading code in lumio/ and chains/*/wallet only |
+| Positions on Explore and the category pages, position detail; More and the seven category pages under it | none | new, lumio/.../ui/market/; reading code in lumio/ and chains/*/wallet only |
 | Home, Accounts, Portfolio, Settings, app lock, Networks, Data Providers, Blockscout, header search | existing goldens | none |
 | mempool.space page, Learn articles | ui/settings/ProviderPage.kt; ui/explore/LearnArticles.kt | none; drawn from code because no golden exists |
 Lensly and shared/: no change.
@@ -230,16 +233,16 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 ## Measured (dp: x, y, width, height), Light Theme
 | Frame | Element | 100% | 200% |
 |---|---|---|---|
-| explore | cats | [20, 184, 320, 376] | [20, 288.4, 320, 931] |
+| explore | cats | [20, 184, 320, 376] | [20, 288.4, 320, 964.3] |
 | explore | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| explore | networkRow | [20, 615, 320, 62] | [20, 1340.4, 320, 122.6] |
-| explore | posNote | [20, 518, 320, 42] | [20, 1111.5, 320, 107.9] |
-| explore | recent | [20, 678, 320, 162] | [20, 1464, 320, 232.6] |
+| explore | networkRow | [20, 615, 320, 62] | [20, 1373.7, 320, 122.6] |
+| explore | posNote | [20, 518, 320, 42] | [20, 1144.8, 320, 107.9] |
+| explore | recent | [20, 678, 320, 162] | [20, 1497.3, 320, 232.6] |
 | lend | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| lend | positions | [20, 132, 320, 862] | [20, 211.3, 320, 1804.1] |
+| lend | positions | [20, 132, 320, 986] | [20, 211.3, 320, 2082.7] |
 | opts-aave | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| opts-aave | positions | [20, 132, 320, 862] | [20, 211.3, 320, 1804.1] |
+| opts-aave | positions | [20, 132, 320, 986] | [20, 211.3, 320, 2082.7] |
 | opts-aave | sheet | [0, 562, 360, 218] | [0, 388.2, 360, 251.8] |
 | pos-aave | primary | [18, 722, 324, 46] | [18, 576.5, 324, 51.5] |
 | swap | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
@@ -247,10 +250,13 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 | perps | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | perps | positions | [20, 132, 320, 582] | [20, 189.3, 320, 1183.9] |
 | stake | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| stake | positions | [20, 132, 320, 378] | [20, 189.3, 320, 745.6] |
+| stake | positions | [20, 132, 320, 440] | [20, 189.3, 320, 868.2] |
 | more | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | yield | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| yield | positions | [20, 132, 320, 192] | [20, 189.3, 320, 373.9] |
+| yield | positions | [20, 132, 320, 378] | [20, 189.3, 320, 775.1] |
+| restaking | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
+| restaking | positions | [20, 132, 320, 68] | [20, 189.3, 320, 128.6] |
+| dao | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
 | bridge | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | nft | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | names | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
@@ -264,12 +270,12 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 | search | msgTitle | [29.4, 252, 301.3, 25] | [28, 259.6, 304, 85] |
 | insecure | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
 | insecure | msgTitle | [65.1, 252, 229.8, 25] | [28, 299.2, 304, 85] |
-| offline | cats | [20, 251, 320, 364] | [20, 421.1, 320, 857] |
+| offline | cats | [20, 251, 320, 364] | [20, 421.1, 320, 890.3] |
 | offline | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | offline | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| offline | networkRow | [20, 670, 320, 62] | [20, 1399, 320, 122.6] |
-| offline | posNote | [20, 573, 320, 42] | [20, 1136.8, 320, 141.3] |
-| offline | recent | [20, 733, 320, 162] | [20, 1522.6, 320, 232.6] |
+| offline | networkRow | [20, 670, 320, 62] | [20, 1432.3, 320, 122.6] |
+| offline | posNote | [20, 573, 320, 42] | [20, 1170.1, 320, 141.3] |
+| offline | recent | [20, 733, 320, 162] | [20, 1555.9, 320, 232.6] |
 | b-jup | domain | [53, 45.5, 254, 20] | [53, 44, 254, 36] |
 | b-jup | domainBar | [51, 41.5, 258, 45] | [51, 40, 258, 110.6] |
 | c-jup | domain | [53, 45.5, 254, 20] | [53, 44, 254, 36] |
@@ -355,49 +361,49 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 | xcom | domain | [53, 45.5, 254, 20] | [53, 44, 254, 36] |
 | xcom | domainBar | [51, 41.5, 258, 45] | [51, 40, 258, 110.6] |
 | xcom | unlisted | [0, 89, 360, 57] | [0, 151.6, 360, 122.6] |
-| cleared | cats | [20, 184, 320, 376] | [20, 288.4, 320, 931] |
+| cleared | cats | [20, 184, 320, 376] | [20, 288.4, 320, 964.3] |
 | cleared | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | cleared | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| cleared | networkRow | [20, 615, 320, 62] | [20, 1340.4, 320, 122.6] |
-| cleared | posNote | [20, 518, 320, 42] | [20, 1111.5, 320, 107.9] |
-| explore-pos-none | cats | [20, 184, 320, 364] | [20, 288.4, 320, 890.3] |
+| cleared | networkRow | [20, 615, 320, 62] | [20, 1373.7, 320, 122.6] |
+| cleared | posNote | [20, 518, 320, 42] | [20, 1144.8, 320, 107.9] |
+| explore-pos-none | cats | [20, 184, 320, 364] | [20, 288.4, 320, 923.6] |
 | explore-pos-none | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore-pos-none | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| explore-pos-none | networkRow | [20, 603, 320, 62] | [20, 1299.7, 320, 122.6] |
-| explore-pos-none | posNote | [20, 506, 320, 42] | [20, 1004.2, 320, 174.6] |
-| explore-pos-none | recent | [20, 666, 320, 162] | [20, 1423.3, 320, 232.6] |
-| explore-pos-loading | cats | [20, 184, 320, 388] | [20, 288.4, 320, 951.8] |
+| explore-pos-none | networkRow | [20, 603, 320, 62] | [20, 1333, 320, 122.6] |
+| explore-pos-none | posNote | [20, 506, 320, 42] | [20, 1037.5, 320, 174.6] |
+| explore-pos-none | recent | [20, 666, 320, 162] | [20, 1456.6, 320, 232.6] |
+| explore-pos-loading | cats | [20, 184, 320, 388] | [20, 288.4, 320, 985.1] |
 | explore-pos-loading | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore-pos-loading | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| explore-pos-loading | networkRow | [20, 627, 320, 62] | [20, 1361.2, 320, 122.6] |
-| explore-pos-loading | posNote | [20, 530, 320, 42] | [20, 1099, 320, 141.3] |
-| explore-pos-loading | recent | [20, 690, 320, 162] | [20, 1484.8, 320, 232.6] |
-| explore-pos-failed | cats | [20, 184, 320, 382] | [20, 288.4, 320, 943.8] |
+| explore-pos-loading | networkRow | [20, 627, 320, 62] | [20, 1394.5, 320, 122.6] |
+| explore-pos-loading | posNote | [20, 530, 320, 42] | [20, 1132.3, 320, 141.3] |
+| explore-pos-loading | recent | [20, 690, 320, 162] | [20, 1518.1, 320, 232.6] |
+| explore-pos-failed | cats | [20, 184, 320, 382] | [20, 288.4, 320, 977.1] |
 | explore-pos-failed | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore-pos-failed | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| explore-pos-failed | networkRow | [20, 621, 320, 62] | [20, 1353.2, 320, 122.6] |
-| explore-pos-failed | posNote | [20, 524, 320, 42] | [20, 1057.7, 320, 174.6] |
-| explore-pos-failed | recent | [20, 684, 320, 162] | [20, 1476.8, 320, 232.6] |
-| explore-pos-hidden | cats | [20, 184, 320, 364] | [20, 288.4, 320, 891.4] |
+| explore-pos-failed | networkRow | [20, 621, 320, 62] | [20, 1386.5, 320, 122.6] |
+| explore-pos-failed | posNote | [20, 524, 320, 42] | [20, 1091, 320, 174.6] |
+| explore-pos-failed | recent | [20, 684, 320, 162] | [20, 1510.1, 320, 232.6] |
+| explore-pos-hidden | cats | [20, 184, 320, 364] | [20, 288.4, 320, 924.8] |
 | explore-pos-hidden | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore-pos-hidden | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| explore-pos-hidden | networkRow | [20, 603, 320, 62] | [20, 1300.8, 320, 122.6] |
-| explore-pos-hidden | posNote | [20, 506, 320, 42] | [20, 1071.9, 320, 107.9] |
-| explore-pos-hidden | recent | [20, 666, 320, 162] | [20, 1424.4, 320, 232.6] |
+| explore-pos-hidden | networkRow | [20, 603, 320, 62] | [20, 1334.1, 320, 122.6] |
+| explore-pos-hidden | posNote | [20, 506, 320, 42] | [20, 1105.3, 320, 107.9] |
+| explore-pos-hidden | recent | [20, 666, 320, 162] | [20, 1457.8, 320, 232.6] |
 | lend-pos-none | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| lend-pos-none | positions | [20, 132, 320, 786] | [20, 211.3, 320, 1577.4] |
+| lend-pos-none | positions | [20, 132, 320, 910] | [20, 211.3, 320, 1856] |
 | lend-pos-loading | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| lend-pos-loading | positions | [20, 132, 320, 881] | [20, 211.3, 320, 1559.2] |
+| lend-pos-loading | positions | [20, 132, 320, 1005] | [20, 211.3, 320, 1837.8] |
 | lend-pos-failed | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| lend-pos-failed | positions | [20, 132, 320, 868] | [20, 211.3, 320, 1774] |
+| lend-pos-failed | positions | [20, 132, 320, 992] | [20, 211.3, 320, 2052.6] |
 | lend-pos-hidden | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| lend-pos-hidden | positions | [20, 132, 320, 862] | [20, 211.3, 320, 1637.5] |
+| lend-pos-hidden | positions | [20, 132, 320, 986] | [20, 211.3, 320, 1916.1] |
 | stake-pos-none | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| stake-pos-none | positions | [20, 132, 320, 378] | [20, 189.3, 320, 741.8] |
+| stake-pos-none | positions | [20, 132, 320, 440] | [20, 189.3, 320, 864.4] |
 | stake-pos-loading | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| stake-pos-loading | positions | [20, 132, 320, 485] | [20, 189.3, 320, 723.5] |
+| stake-pos-loading | positions | [20, 132, 320, 547] | [20, 189.3, 320, 846.1] |
 | stake-pos-failed | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| stake-pos-failed | positions | [20, 132, 320, 422] | [20, 189.3, 320, 823.1] |
+| stake-pos-failed | positions | [20, 132, 320, 484] | [20, 189.3, 320, 945.7] |
 | perps-pos-none | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | perps-pos-none | positions | [20, 132, 320, 564] | [20, 189.3, 320, 1109.6] |
 | perps-pos-loading | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
@@ -408,12 +414,12 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 | pos-kamino | primary | [18, 722, 324, 46] | [18, 576.5, 324, 51.5] |
 | pos-lido | primary | [18, 722, 324, 46] | [18, 576.5, 324, 51.5] |
 | pos-hyperliquid | primary | [18, 722, 324, 46] | [18, 576.5, 324, 51.5] |
-| explore-eth | cats | [20, 184, 320, 364] | [20, 288.4, 320, 897.7] |
+| explore-eth | cats | [20, 184, 320, 364] | [20, 288.4, 320, 931] |
 | explore-eth | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore-eth | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
-| explore-eth | networkRow | [20, 603, 320, 62] | [20, 1307.1, 320, 122.6] |
-| explore-eth | posNote | [20, 506, 320, 42] | [20, 1078.2, 320, 107.9] |
-| explore-eth | recent | [20, 666, 320, 100] | [20, 1430.7, 320, 143.3] |
+| explore-eth | networkRow | [20, 603, 320, 62] | [20, 1340.4, 320, 122.6] |
+| explore-eth | posNote | [20, 506, 320, 42] | [20, 1111.5, 320, 107.9] |
+| explore-eth | recent | [20, 666, 320, 100] | [20, 1464, 320, 143.3] |
 | explore-sol | cats | [20, 184, 320, 352] | [20, 288.4, 320, 704.3] |
 | explore-sol | chips | [20, 140, 320, 44] | [20, 187.2, 320, 101.3] |
 | explore-sol | field | [20, 92, 320, 48] | [20, 92, 320, 95.2] |
@@ -437,20 +443,25 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 | swap-algo | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | swap-algo | positions | [20, 132, 320, 46] | [20, 189.3, 320, 145.3] |
 | lend-eth | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
-| lend-eth | positions | [20, 132, 320, 552] | [20, 211.3, 320, 1135.6] |
+| lend-eth | positions | [20, 132, 320, 676] | [20, 211.3, 320, 1414.1] |
 | lend-sol | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
 | lend-sol | positions | [20, 132, 320, 254] | [20, 211.3, 320, 551.9] |
 | lend-algo | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
 | lend-algo | positions | [20, 132, 320, 68] | [20, 211.3, 320, 128.6] |
 | stake-eth | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| stake-eth | positions | [20, 132, 320, 192] | [20, 189.3, 320, 377.7] |
+| stake-eth | positions | [20, 132, 320, 254] | [20, 189.3, 320, 500.3] |
 | stake-sol | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | stake-sol | positions | [20, 132, 320, 192] | [20, 189.3, 320, 373.9] |
 | stake-algo | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | yield-eth | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
-| yield-eth | positions | [20, 132, 320, 192] | [20, 189.3, 320, 373.9] |
+| yield-eth | positions | [20, 132, 320, 316] | [20, 189.3, 320, 652.4] |
 | yield-sol | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
+| yield-sol | positions | [20, 132, 320, 68] | [20, 189.3, 320, 128.6] |
 | yield-algo | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
+| restaking-eth | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
+| restaking-eth | positions | [20, 132, 320, 68] | [20, 189.3, 320, 128.6] |
+| restaking-sol | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
+| restaking-algo | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | bridge-eth | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | bridge-sol | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | bridge-algo | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
@@ -460,6 +471,9 @@ Sample values: fee, program, spender, key and account addresses, account names, 
 | names-eth | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | names-sol | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
 | names-algo | chips | [20, 88, 320, 44] | [20, 88, 320, 101.3] |
+| dao-eth | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
+| dao-sol | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
+| dao-algo | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
 | rwa-eth | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
 | rwa-eth | positions | [20, 132, 320, 68] | [20, 211.3, 320, 128.6] |
 | rwa-sol | chips | [20, 88, 320, 44] | [20, 110, 320, 101.3] |
@@ -601,40 +615,46 @@ A variant that is not listed has no golden. The prototype shows the night golden
 ## Every Text, by Screen (100%, light)
 
 ### Explore
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / +$177.50 / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / In Aave, Compound, Kamino / $17,199.10 / $4,500.00 owed / Stake / In Lido / $17,142.80 / 4.0000 stETH / More / Yield, Bridge, NFTs, Names, Real-World Assets / Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / +$177.50 / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / In Aave, Compound, Kamino / $17,199.10 / $4,500.00 owed / Stake / In Lido / $17,142.80 / 4.0000 stETH / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Network
 Network / CHAINS AND L2S / All 55 / Ethereum / Layer 1 · 4 of your accounts / Base / L2 on Ethereum · ID 8453 / Solana / Layer 1 · 1 of your accounts / DATA PROVIDERS / All 17 / Blockscout / ✓ Working · EVM balances and history / mempool.space / ◆ Rate-Limited · Bitcoin
 
 ### Lend and Borrow
-Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / $12,857.10 / Borrowed 4,000 USDC / $4,000.00 / Health factor / 2.67 / Compound / Supplied 2,500 USDC / $2,500.00 / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
+Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / $12,857.10 / Borrowed 4,000 USDC / $4,000.00 / Health factor / 2.67 / Compound / Supplied 2,500 USDC / $2,500.00 / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Hold a Position: Options
-Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / $12,857.10 / Borrowed 4,000 USDC / $4,000.00 / Health factor / 2.67 / Compound / Supplied 2,500 USDC / $2,500.00 / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check. / Aave / app.aave.com · Ethereum / Open Aave / Position Details
+Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / $12,857.10 / Borrowed 4,000 USDC / $4,000.00 / Health factor / 2.67 / Compound / Supplied 2,500 USDC / $2,500.00 / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check. / Aave / app.aave.com · Ethereum / Open Aave / Position Details
 
 ### Your Aave Position
 Aave / Aave / app.aave.com / Account / Demo 0 / Network / Ethereum / Supplied / 3 WETH / $12,857.10 / Borrowed / 4,000 USDC / $4,000.00 / Health factor / 2.67 / Read from Ethereum · Updated 2 min ago / Changes happen on app.aave.com. Signing happens on Lensly. / Open Aave
 
 ### Swap
-Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND L2S / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / SOLANA / Jupiter / jup.ag / Raydium / raydium.io / Orca / www.orca.so / Meteora / www.meteora.ag / ALGORAND / Tinyman / app.tinyman.org / Pact / app.pact.fi / Each app is another company's website. A listing is not a safety check.
+Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND L2S / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / QuickSwap / quickswap.exchange · Polygon / LFJ / lfj.gg · Formerly Trader Joe · Avalanche / SOLANA / Jupiter / jup.ag / Raydium / raydium.io / Orca / www.orca.so / Meteora / www.meteora.ag / ALGORAND / Tinyman / app.tinyman.org / Pact / app.pact.fi / Vestige / vestige.fi / Each app is another company's website. A listing is not a safety check.
 
 ### Trade Perps
 Trade Perps / All / Ethereum / Solana / Algorand / Hyperliquid / ETH · Long · 2.0000 ETH / +$214.30 / SOL · Short · 10 SOL / −$36.80 / Lighter / app.lighter.xyz · No position found / Aster / www.asterdex.com · Positions not read / dYdX / dydx.trade · Positions not read / GMX / app.gmx.io · No position found / Drift / app.drift.trade · Positions not read / Pacifica / app.pacifica.fi · Positions not read / Gains / gains.trade · Positions not read / Phoenix / www.phoenix.trade · Positions not read / Trading can need a scan for every order. Each app is another company's website. A listing is not a safety check.
 
 ### Stake
-Stake / All / Ethereum / Solana / Algorand / Lido / Staked 4.0000 stETH / $17,142.80 / ether.fi / www.ether.fi · No position found / Jito / www.jito.network · No position found / Rocket Pool / stake.rocketpool.net · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Each app is another company's website. A listing is not a safety check.
+Stake / All / Ethereum / Solana / Algorand / Lido / Staked 4.0000 stETH / $17,142.80 / ether.fi / www.ether.fi · No position found / Jito / www.jito.network · No position found / Rocket Pool / stake.rocketpool.net · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Stader Labs / www.staderlabs.com · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### More
-More / All / Ethereum / Solana / Algorand / Yield / Ethena, Pendle, Yearn / Bridge / Stargate, Across / NFTs / OpenSea, Tensor / Names / ENS, SNS, NF Domains / Real-World Assets / Ondo / Each app is another company's website. A listing is not a safety check.
+More / All / Ethereum / Solana / Algorand / Yield / Ethena, Pendle, Convex Finance and 3 more / Restaking / Symbiotic / Bridge / Stargate, Across, LI.FI / NFTs / OpenSea, Tensor, Magic Eden / Names / ENS, SNS, NF Domains / Multisig and Voting / Safe, Snapshot / Real-World Assets / Ondo / Each app is another company's website. A listing is not a safety check.
 
 ### Yield
-Yield / All / Ethereum / Solana / Algorand / Ethena / app.ethena.fi · No position found / Pendle / app.pendle.finance · Positions not read / Yearn / yearn.fi · Positions not read / Each app is another company's website. A listing is not a safety check.
+Yield / All / Ethereum / Solana / Algorand / Ethena / app.ethena.fi · No position found / Pendle / app.pendle.finance · Positions not read / Convex Finance / www.convexfinance.com · Positions not read / Yearn / yearn.fi · Positions not read / Frax / frax.com · frxUSD · Positions not read / Exponent / www.exponent.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
+
+### Restaking
+Restaking / All / Ethereum / Solana / Algorand / Symbiotic / app.symbiotic.fi · Positions not read / Each app is another company's website. A listing is not a safety check.
+
+### Multisig and Voting
+Multisig and Voting / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Safe / app.safe.global / Snapshot / snapshot.org / Each app is another company's website. A listing is not a safety check.
 
 ### Bridge
-Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Stargate / stargate.finance / Across / across.to / Each app is another company's website. A listing is not a safety check.
+Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Stargate / stargate.finance / Across / across.to / LI.FI / li.fi / Each app is another company's website. A listing is not a safety check.
 
 ### NFTs
-NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / OpenSea / opensea.io / SOLANA / Tensor / www.tensor.trade / Each app is another company's website. A listing is not a safety check.
+NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / OpenSea / opensea.io / SOLANA / Tensor / www.tensor.trade / M / Magic Eden / magiceden.io / Each app is another company's website. A listing is not a safety check.
 
 ### Names
 Names / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / ENS / app.ens.domains / SOLANA / SNS / www.sns.id · Solana Name Service / ALGORAND / NF Domains / app.nf.domains / Each app is another company's website. A listing is not a safety check.
@@ -643,7 +663,7 @@ Names / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / ENS / app.ens.do
 Real-World Assets / All / Ethereum / Solana / Algorand / Ondo / ondo.finance · No position found / Each app is another company's website. A listing is not a safety check.
 
 ### Typing a Web Address
-Explore / app.symbiotic.fi / WEB ADDRESS / Open app.symbiotic.fi / Not in Lumio's list / Lumio opens secure (https) addresses only, and never sends what you type to a search engine. / Home / Accounts / Portfolio / Explore / Settings
+Explore / beefy.finance / WEB ADDRESS / Open beefy.finance / Not in Lumio's list / Lumio opens secure (https) addresses only, and never sends what you type to a search engine. / Home / Accounts / Portfolio / Explore / Settings
 
 ### Typing an App's Name
 Explore / uni / APPS / Uniswap / app.uniswap.org / Home / Accounts / Portfolio / Explore / Settings
@@ -652,10 +672,10 @@ Explore / uni / APPS / Uniswap / app.uniswap.org / Home / Accounts / Portfolio /
 Explore / moonswap / No App Named “moonswap” / To open a site, type its full web address, such as app.symbiotic.fi. / Clear Search / Home / Accounts / Portfolio / Explore / Settings
 
 ### An http Address
-Explore / http://app.symbiotic.fi / Not a Secure Address / Lumio opens secure (https) addresses only, so it does not open http://app.symbiotic.fi. / Clear Search / Home / Accounts / Portfolio / Explore / Settings
+Explore / http://beefy.finance / Not a Secure Address / Lumio opens secure (https) addresses only, so it does not open http://beefy.finance. / Clear Search / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore Offline
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / You Are Offline / Apps need a connection to open. / Trade Perps / ◆ Positions could not be read / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / ◆ Positions could not be read / Stake / ◆ Positions could not be read / More / Yield, Bridge, NFTs, Names, Real-World Assets / Positions could not be read. Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / You Are Offline / Apps need a connection to open. / Trade Perps / ◆ Positions could not be read / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / ◆ Positions could not be read / Stake / ◆ Positions could not be read / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Positions could not be read. Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Jupiter in Lumio's Browser
 jup.ag / Solana · Not Connected / Website content / jup.ag draws this area. Lumio does not.
@@ -694,13 +714,13 @@ Lensly Signs / Point at Lensly's Reply / Lumio reads the reply on its own. There
 jup.ag / Solana · Demo 0 / Signature Given to jup.ag / Check the result on the site. / Website content / jup.ag draws this area. Lumio does not.
 
 ### Unlisted Site
-app.symbiotic.fi / Ethereum · Not Connected / Not in Lumio's List / Lumio does not know this site. / Website content / app.symbiotic.fi draws this area. Lumio does not.
+beefy.finance / Ethereum · Not Connected / Not in Lumio's List / Lumio does not know this site. / Website content / beefy.finance draws this area. Lumio does not.
 
 ### Connect, Unlisted
-app.symbiotic.fi / Ethereum · Not Connected / Not in Lumio's List / Lumio does not know this site. / Website content / app.symbiotic.fi draws this area. Lumio does not. / Connect to app.symbiotic.fi? / Lumio does not know this site. A look-alike address can ask you to sign away your funds. Check it letter by letter. / Account / Demo 0 Change / 0xf39F / d6e5 / 1aad / 88F6 / F4ce / 6aB8 / 8272 / 79cf / fFb9 / 2266 / Network / Ethereum / Connecting alone cannot move funds. Signing happens on Lensly. / Connect / Don't Connect
+beefy.finance / Ethereum · Not Connected / Not in Lumio's List / Lumio does not know this site. / Website content / beefy.finance draws this area. Lumio does not. / Connect to beefy.finance? / Lumio does not know this site. A look-alike address can ask you to sign away your funds. Check it letter by letter. / Account / Demo 0 Change / 0xf39F / d6e5 / 1aad / 88F6 / F4ce / 6aB8 / 8272 / 79cf / fFb9 / 2266 / Network / Ethereum / Connecting alone cannot move funds. Signing happens on Lensly. / Connect / Don't Connect
 
 ### No Trading Key
-app.symbiotic.fi / Ethereum · Demo 0 / Not in Lumio's List / Lumio does not know this site. / Website content / app.symbiotic.fi draws this area. Lumio does not. / Trading Key Refused / From app.symbiotic.fi / app.symbiotic.fi asked to let a key trade without Lensly. Lumio does not allow that for a site that is not in its list, so it did not pass the request to Lensly. / Back to the Site
+beefy.finance / Ethereum · Demo 0 / Not in Lumio's List / Lumio does not know this site. / Website content / beefy.finance draws this area. Lumio does not. / Trading Key Refused / From beefy.finance / beefy.finance asked to let a key trade without Lensly. Lumio does not allow that for a site that is not in its list, so it did not pass the request to Lensly. / Back to the Site
 
 ### A Long Address, Typed
 Explore / app.governance-and-rewards-portal-for-long-term-holders.example-of-a-very-long-domain-name.finance / WEB ADDRESS / Open app.governance-and-rewards-portal-for-long-term-holders.example-of-a-very-long-domain-name.finance / Not in Lumio's list / Lumio opens secure (https) addresses only, and never sends what you type to a search engine. / Home / Accounts / Portfolio / Explore / Settings
@@ -724,40 +744,40 @@ jup.ag / Solana · Demo 0 / Website content / jup.ag draws this area. Lumio does
 x.com / Ethereum · Not Connected / Not in Lumio's List / Lumio does not know this site. / Website content / x.com draws this area. Lumio does not.
 
 ### Recent Cleared
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / +$177.50 / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / In Aave, Compound, Kamino / $17,199.10 / $4,500.00 owed / Stake / In Lido / $17,142.80 / 4.0000 stETH / More / Yield, Bridge, NFTs, Names, Real-World Assets / Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / +$177.50 / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / In Aave, Compound, Kamino / $17,199.10 / $4,500.00 owed / Stake / In Lido / $17,142.80 / 4.0000 stETH / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore: No Positions
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / Hyperliquid, Lighter, Aster and 6 more / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / Aave, Spark, Sky and 9 more / Stake / Lido, ether.fi, Rocket Pool and 3 more / More / Yield, Bridge, NFTs, Names, Real-World Assets / No position found in the apps Lumio reads. Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / Hyperliquid, Lighter, Aster and 6 more / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / Aave, Spark, Sky and 11 more / Stake / Lido, ether.fi, Rocket Pool and 4 more / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / No position found in the apps Lumio reads. Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore: Positions Loading
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / Hyperliquid, Lighter, Aster and 6 more / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / Aave, Spark, Sky and 9 more / Stake / Lido, ether.fi, Rocket Pool and 3 more / More / Yield, Bridge, NFTs, Names, Real-World Assets / Reading positions… Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / Hyperliquid, Lighter, Aster and 6 more / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / Aave, Spark, Sky and 11 more / Stake / Lido, ether.fi, Rocket Pool and 4 more / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Reading positions… Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore: Positions Not Read
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / ◆ Positions could not be read / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / ◆ Aave could not be read / $4,342.00 / $500.00 owed / Incomplete / Stake / ◆ Positions could not be read / More / Yield, Bridge, NFTs, Names, Real-World Assets / Some positions could not be read. Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / ◆ Positions could not be read / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / ◆ Aave could not be read / $4,342.00 / $500.00 owed / Incomplete / Stake / ◆ Positions could not be read / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Some positions could not be read. Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore: Balances Hidden
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / •••••• / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 12 more / Lend and Borrow / In Aave, Compound, Kamino / •••••• / •••••• owed / Stake / In Lido / •••••• / •••••• / More / Yield, Bridge, NFTs, Names, Real-World Assets / Lumio cannot read positions on 16 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / •••••• / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 15 more / Lend and Borrow / In Aave, Compound, Kamino / •••••• / •••••• owed / Stake / In Lido / •••••• / •••••• / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Lumio cannot read positions on 23 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Lend and Borrow: No Positions
-Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / app.aave.com · No position found / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Kamino / kamino.com · No position found / Compound / app.compound.xyz · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
+Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / app.aave.com · No position found / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Kamino / kamino.com · No position found / Compound / app.compound.xyz · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Lend and Borrow: Positions Loading
-Lend and Borrow / All / Ethereum / Solana / Algorand / Reading positions… / Aave / app.aave.com / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance / Sky / app.sky.money · Formerly Maker / Kamino / kamino.com / Compound / app.compound.xyz / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
+Lend and Borrow / All / Ethereum / Solana / Algorand / Reading positions… / Aave / app.aave.com / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance / Sky / app.sky.money · Formerly Maker / Kamino / kamino.com / Compound / app.compound.xyz / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Lend and Borrow: Positions Not Read
-Lend and Borrow / All / Ethereum / Solana / Algorand / Compound / Supplied 2,500 USDC / $2,500.00 / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Aave / app.aave.com / ◆ Positions could not be read. / Retry / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
+Lend and Borrow / All / Ethereum / Solana / Algorand / Compound / Supplied 2,500 USDC / $2,500.00 / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Aave / app.aave.com / ◆ Positions could not be read. / Retry / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Lend and Borrow: Balances Hidden
-Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied / •••••• / Borrowed / •••••• / Health factor / 2.67 / Compound / Supplied / •••••• / Kamino / Supplied / •••••• / Borrowed / •••••• / Loan to value / 27% / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
+Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied / •••••• / Borrowed / •••••• / Health factor / 2.67 / Compound / Supplied / •••••• / Kamino / Supplied / •••••• / Borrowed / •••••• / Loan to value / 27% / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Stake: No Positions
-Stake / All / Ethereum / Solana / Algorand / Lido / stake.lido.fi · No position found / ether.fi / www.ether.fi · No position found / Jito / www.jito.network · No position found / Rocket Pool / stake.rocketpool.net · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Each app is another company's website. A listing is not a safety check.
+Stake / All / Ethereum / Solana / Algorand / Lido / stake.lido.fi · No position found / ether.fi / www.ether.fi · No position found / Jito / www.jito.network · No position found / Rocket Pool / stake.rocketpool.net · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Stader Labs / www.staderlabs.com · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Stake: Positions Loading
-Stake / All / Ethereum / Solana / Algorand / Reading positions… / Lido / stake.lido.fi / ether.fi / www.ether.fi / Jito / www.jito.network / Rocket Pool / stake.rocketpool.net / Marinade / marinade.finance / Sanctum / app.sanctum.so · Positions not read / Each app is another company's website. A listing is not a safety check.
+Stake / All / Ethereum / Solana / Algorand / Reading positions… / Lido / stake.lido.fi / ether.fi / www.ether.fi / Jito / www.jito.network / Rocket Pool / stake.rocketpool.net / Marinade / marinade.finance / Sanctum / app.sanctum.so · Positions not read / Stader Labs / www.staderlabs.com · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Stake: Positions Not Read
-Stake / All / Ethereum / Solana / Algorand / Lido / stake.lido.fi / ◆ Positions could not be read. / Retry / ether.fi / www.ether.fi · No position found / Jito / www.jito.network · No position found / Rocket Pool / stake.rocketpool.net · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Each app is another company's website. A listing is not a safety check.
+Stake / All / Ethereum / Solana / Algorand / Lido / stake.lido.fi / ◆ Positions could not be read. / Retry / ether.fi / www.ether.fi · No position found / Jito / www.jito.network · No position found / Rocket Pool / stake.rocketpool.net · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Stader Labs / www.staderlabs.com · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Trade Perps: No Positions
 Trade Perps / All / Ethereum / Solana / Algorand / Hyperliquid / app.hyperliquid.xyz · No position found / Lighter / app.lighter.xyz · No position found / Aster / www.asterdex.com · Positions not read / dYdX / dydx.trade · Positions not read / GMX / app.gmx.io · No position found / Drift / app.drift.trade · Positions not read / Pacifica / app.pacifica.fi · Positions not read / Gains / gains.trade · Positions not read / Phoenix / www.phoenix.trade · Positions not read / Trading can need a scan for every order. Each app is another company's website. A listing is not a safety check.
@@ -781,13 +801,13 @@ Lido / Lido / stake.lido.fi / Account / Demo 0 / Network / Ethereum / Staked / 4
 Hyperliquid / Hyperliquid / app.hyperliquid.xyz / Account / Demo 0 / Network / Ethereum / ETH · LONG / Size / 2.0000 ETH / $8,571.40 / Profit or loss / +$214.30 / Liquidation price / $3,410.00 / SOL · SHORT / Size / 10 SOL / $1,842.00 / Profit or loss / −$36.80 / Liquidation price / $231.50 / Read from Hyperliquid · Updated 2 min ago / Changes happen on app.hyperliquid.xyz. Signing happens on Lensly. / Open Hyperliquid
 
 ### Explore: Ethereum
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / +$177.50 / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 6 more / Lend and Borrow / In Aave, Compound / $15,357.10 / $4,000.00 owed / Stake / In Lido / $17,142.80 / 4.0000 stETH / More / Yield, Bridge, NFTs, Names, Real-World Assets / Lumio cannot read positions on 9 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / S / app.symbiotic.fi / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / In Hyperliquid / +$177.50 / 2 open / Swap / Uniswap, PancakeSwap, 1inch and 8 more / Lend and Borrow / In Aave, Compound / $15,357.10 / $4,000.00 owed / Stake / In Lido / $17,142.80 / 4.0000 stETH / More / Yield, Restaking, Bridge, NFTs, Names, Multisig and Voting, Real-World Assets / Lumio cannot read positions on 15 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / S / beefy.finance / Not in Lumio's list / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore: Solana
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / Drift, Phoenix, Pacifica / Swap / Jupiter, Raydium, Orca and 1 more / Lend and Borrow / In Kamino / $1,842.00 / $500.00 owed / Stake / Jito, Sanctum, Marinade / More / NFTs, Names / Lumio cannot read positions on 6 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Trade Perps / Drift, Phoenix, Pacifica / Swap / Jupiter, Raydium, Orca and 1 more / Lend and Borrow / In Kamino / $1,842.00 / $500.00 owed / Stake / Jito, Sanctum, Marinade / More / Yield, NFTs, Names / Lumio cannot read positions on 7 listed apps. Each is marked in its category list. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / RECENT / Clear / Jupiter / jup.ag / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Explore: Algorand
-Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Swap / Tinyman, Pact / Lend and Borrow / Folks Finance / More / Names / Lumio cannot read positions on Folks Finance. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
+Explore / Search or type a web address / All / Ethereum / Solana / Algorand / Swap / Tinyman, Pact, Vestige / Lend and Borrow / Folks Finance / More / Names / Lumio cannot read positions on Folks Finance. / Each app is another company's website. A listing is not a safety check. / Network / Chains, L2s and data providers / LEARN AIRVAULT / How the Air Gap Works / 2 min read / Reading a Review on Lensly / 1 min read / Home / Accounts / Portfolio / Explore / Settings
 
 ### Trade Perps: Ethereum
 Trade Perps / All / Ethereum / Solana / Algorand / Hyperliquid / ETH · Long · 2.0000 ETH / +$214.30 / SOL · Short · 10 SOL / −$36.80 / Lighter / app.lighter.xyz · No position found / Aster / www.asterdex.com · Positions not read / dYdX / dydx.trade · Positions not read / GMX / app.gmx.io · No position found / Gains / gains.trade · Positions not read / Trading can need a scan for every order. Each app is another company's website. A listing is not a safety check.
@@ -799,16 +819,16 @@ Trade Perps / All / Ethereum / Solana / Algorand / Drift / app.drift.trade · Po
 Trade Perps / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Trade Perps. To open a site, type its web address on Explore. / Show All Chains
 
 ### Swap: Ethereum
-Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND L2S / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / Each app is another company's website. A listing is not a safety check.
+Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND L2S / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / QuickSwap / quickswap.exchange · Polygon / LFJ / lfj.gg · Formerly Trader Joe · Avalanche / Each app is another company's website. A listing is not a safety check.
 
 ### Swap: Solana
 Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / SOLANA / Jupiter / jup.ag / Raydium / raydium.io / Orca / www.orca.so / Meteora / www.meteora.ag / Each app is another company's website. A listing is not a safety check.
 
 ### Swap: Algorand
-Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ALGORAND / Tinyman / app.tinyman.org / Pact / app.pact.fi / Each app is another company's website. A listing is not a safety check.
+Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ALGORAND / Tinyman / app.tinyman.org / Pact / app.pact.fi / Vestige / vestige.fi / Each app is another company's website. A listing is not a safety check.
 
 ### Lend and Borrow: Ethereum
-Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / $12,857.10 / Borrowed 4,000 USDC / $4,000.00 / Health factor / 2.67 / Compound / Supplied 2,500 USDC / $2,500.00 / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / Each app is another company's website. A listing is not a safety check.
+Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / $12,857.10 / Borrowed 4,000 USDC / $4,000.00 / Health factor / 2.67 / Compound / Supplied 2,500 USDC / $2,500.00 / Morpho / app.morpho.org · Positions not read / Spark / app.spark.finance · No position found / Sky / app.sky.money · Formerly Maker · No position found / Lista DAO / lista.org · Lista Lending · Positions not read / Fluid / fluid.io · Positions not read / Euler / app.euler.finance · Positions not read / Venus / venus.io · Positions not read / BENQI / app.benqi.fi · Avalanche · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Lend and Borrow: Solana
 Lend and Borrow / All / Ethereum / Solana / Algorand / Kamino / Supplied 10 SOL / $1,842.00 / Borrowed 500 USDC / $500.00 / Loan to value / 27% / Jupiter Lend / jup.ag · Same site as Jupiter · Positions not read / Save / save.finance · Formerly Solend · Positions not read / Each app is another company's website. A listing is not a safety check.
@@ -817,7 +837,7 @@ Lend and Borrow / All / Ethereum / Solana / Algorand / Kamino / Supplied 10 SOL 
 Lend and Borrow / All / Ethereum / Solana / Algorand / Folks Finance / app.folks.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Stake: Ethereum
-Stake / All / Ethereum / Solana / Algorand / Lido / Staked 4.0000 stETH / $17,142.80 / ether.fi / www.ether.fi · No position found / Rocket Pool / stake.rocketpool.net · No position found / Each app is another company's website. A listing is not a safety check.
+Stake / All / Ethereum / Solana / Algorand / Lido / Staked 4.0000 stETH / $17,142.80 / ether.fi / www.ether.fi · No position found / Rocket Pool / stake.rocketpool.net · No position found / Stader Labs / www.staderlabs.com · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Stake: Solana
 Stake / All / Ethereum / Solana / Algorand / Jito / www.jito.network · No position found / Marinade / marinade.finance · No position found / Sanctum / app.sanctum.so · Positions not read / Each app is another company's website. A listing is not a safety check.
@@ -826,16 +846,25 @@ Stake / All / Ethereum / Solana / Algorand / Jito / www.jito.network · No posit
 Stake / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Stake. To open a site, type its web address on Explore. / Show All Chains
 
 ### Yield: Ethereum
-Yield / All / Ethereum / Solana / Algorand / Ethena / app.ethena.fi · No position found / Pendle / app.pendle.finance · Positions not read / Yearn / yearn.fi · Positions not read / Each app is another company's website. A listing is not a safety check.
+Yield / All / Ethereum / Solana / Algorand / Ethena / app.ethena.fi · No position found / Pendle / app.pendle.finance · Positions not read / Convex Finance / www.convexfinance.com · Positions not read / Yearn / yearn.fi · Positions not read / Frax / frax.com · frxUSD · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Yield: Solana
-Yield / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Solana app for Yield. To open a site, type its web address on Explore. / Show All Chains
+Yield / All / Ethereum / Solana / Algorand / Exponent / www.exponent.finance · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Yield: Algorand
 Yield / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Yield. To open a site, type its web address on Explore. / Show All Chains
 
+### Restaking: Ethereum
+Restaking / All / Ethereum / Solana / Algorand / Symbiotic / app.symbiotic.fi · Positions not read / Each app is another company's website. A listing is not a safety check.
+
+### Restaking: Solana
+Restaking / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Solana app for Restaking. To open a site, type its web address on Explore. / Show All Chains
+
+### Restaking: Algorand
+Restaking / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Restaking. To open a site, type its web address on Explore. / Show All Chains
+
 ### Bridge: Ethereum
-Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Stargate / stargate.finance / Across / across.to / Each app is another company's website. A listing is not a safety check.
+Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Stargate / stargate.finance / Across / across.to / LI.FI / li.fi / Each app is another company's website. A listing is not a safety check.
 
 ### Bridge: Solana
 Bridge / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Solana app for Bridge. To open a site, type its web address on Explore. / Show All Chains
@@ -847,7 +876,7 @@ Bridge / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no A
 NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / OpenSea / opensea.io / Each app is another company's website. A listing is not a safety check.
 
 ### NFTs: Solana
-NFTs / All / Ethereum / Solana / Algorand / SOLANA / Tensor / www.tensor.trade / Each app is another company's website. A listing is not a safety check.
+NFTs / All / Ethereum / Solana / Algorand / SOLANA / Tensor / www.tensor.trade / M / Magic Eden / magiceden.io / Each app is another company's website. A listing is not a safety check.
 
 ### NFTs: Algorand
 NFTs / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for NFTs. To open a site, type its web address on Explore. / Show All Chains
@@ -861,6 +890,15 @@ Names / All / Ethereum / Solana / Algorand / SOLANA / SNS / www.sns.id · Solana
 ### Names: Algorand
 Names / All / Ethereum / Solana / Algorand / ALGORAND / NF Domains / app.nf.domains / Each app is another company's website. A listing is not a safety check.
 
+### Multisig and Voting: Ethereum
+Multisig and Voting / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Safe / app.safe.global / Snapshot / snapshot.org / Each app is another company's website. A listing is not a safety check.
+
+### Multisig and Voting: Solana
+Multisig and Voting / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Solana app for Multisig and Voting. To open a site, type its web address on Explore. / Show All Chains
+
+### Multisig and Voting: Algorand
+Multisig and Voting / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Multisig and Voting. To open a site, type its web address on Explore. / Show All Chains
+
 ### Real-World Assets: Ethereum
 Real-World Assets / All / Ethereum / Solana / Algorand / Ondo / ondo.finance · No position found / Each app is another company's website. A listing is not a safety check.
 
@@ -871,10 +909,10 @@ Real-World Assets / All / Ethereum / Solana / Algorand / No Solana App / Lumio l
 Real-World Assets / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Real-World Assets. To open a site, type its web address on Explore. / Show All Chains
 
 ### More: Ethereum
-More / All / Ethereum / Solana / Algorand / Yield / Ethena, Pendle, Yearn / Bridge / Stargate, Across / NFTs / OpenSea / Names / ENS / Real-World Assets / Ondo / Each app is another company's website. A listing is not a safety check.
+More / All / Ethereum / Solana / Algorand / Yield / Ethena, Pendle, Convex Finance and 2 more / Restaking / Symbiotic / Bridge / Stargate, Across, LI.FI / NFTs / OpenSea / Names / ENS / Multisig and Voting / Safe, Snapshot / Real-World Assets / Ondo / Each app is another company's website. A listing is not a safety check.
 
 ### More: Solana
-More / All / Ethereum / Solana / Algorand / NFTs / Tensor / Names / SNS / Each app is another company's website. A listing is not a safety check.
+More / All / Ethereum / Solana / Algorand / Yield / Exponent / NFTs / Tensor, Magic Eden / Names / SNS / Each app is another company's website. A listing is not a safety check.
 
 ### More: Algorand
 More / All / Ethereum / Solana / Algorand / Names / NF Domains / Each app is another company's website. A listing is not a safety check.
@@ -1002,7 +1040,7 @@ How the Air Gap Works / 2 min read / AirVault keeps your private keys on a phone
 ### Reading a Review on Lensly
 Reading a Review on Lensly / 1 min read / Before Lensly signs anything it shows you a review. The review lists what the payment will do, and you decide whether it matches what you meant. Lensly signs only when you hold the Hold to Sign button, and Reject ends the request without signing. / Read the address that will receive the money first. Lensly shows the full address, so compare it with the address you meant, not only its first and last characters. Lensly also tells you when an address is new to you, when it matches a saved name in your Address Book, and when it looks very much like an address you saved. / Then read the network and the amount. Check that the network is the one you intended, because the same address can exist on several networks, and that the amount and the fee are what you expect. / If anything in the review looks wrong, or you do not understand a line, reject the request. Nothing is signed, and you can start again from Lumio. When Lensly cannot read or understand a request, it refuses it, tells you why, and signs nothing.
 
-## Apps and Domains (53, all candidates until tested on two phones)
+## Apps and Domains (67, all candidates until tested on two phones)
 | App | Category | Domain | Chain |
 |---|---|---|---|
 | Hyperliquid | Trade Perps | app.hyperliquid.xyz | Ethereum |
@@ -1023,20 +1061,25 @@ Reading a Review on Lensly / 1 min read / Before Lensly signs anything it shows 
 | Kyber | Swap | kyberswap.com | Ethereum |
 | Velora | Swap | app.velora.xyz | Ethereum |
 | SushiSwap | Swap | www.sushi.com | Ethereum |
+| QuickSwap | Swap | quickswap.exchange | Polygon |
+| LFJ | Swap | lfj.gg | Avalanche |
 | Jupiter | Swap | jup.ag | Solana |
 | Raydium | Swap | raydium.io | Solana |
 | Orca | Swap | www.orca.so | Solana |
 | Meteora | Swap | www.meteora.ag | Solana |
 | Tinyman | Swap | app.tinyman.org | Algorand |
 | Pact | Swap | app.pact.fi | Algorand |
+| Vestige | Swap | vestige.fi | Algorand |
 | Aave | Lend and Borrow | app.aave.com | Ethereum |
 | Spark | Lend and Borrow | app.spark.finance | Ethereum |
 | Sky | Lend and Borrow | app.sky.money | Ethereum |
 | Morpho | Lend and Borrow | app.morpho.org | Ethereum |
 | Compound | Lend and Borrow | app.compound.xyz | Ethereum |
+| Lista DAO | Lend and Borrow | lista.org | Ethereum |
 | Fluid | Lend and Borrow | fluid.io | Ethereum |
 | Venus | Lend and Borrow | venus.io | Ethereum |
 | Euler | Lend and Borrow | app.euler.finance | Ethereum |
+| BENQI | Lend and Borrow | app.benqi.fi | Avalanche |
 | Kamino | Lend and Borrow | kamino.com | Solana |
 | Jupiter Lend | Lend and Borrow | jup.ag | Solana |
 | Save | Lend and Borrow | save.finance | Solana |
@@ -1044,29 +1087,37 @@ Reading a Review on Lensly / 1 min read / Before Lensly signs anything it shows 
 | Lido | Stake | stake.lido.fi | Ethereum |
 | ether.fi | Stake | www.ether.fi | Ethereum |
 | Rocket Pool | Stake | stake.rocketpool.net | Ethereum |
+| Stader Labs | Stake | www.staderlabs.com | Ethereum |
 | Jito | Stake | www.jito.network | Solana |
 | Sanctum | Stake | app.sanctum.so | Solana |
 | Marinade | Stake | marinade.finance | Solana |
 | Ethena | Yield | app.ethena.fi | Ethereum |
 | Pendle | Yield | app.pendle.finance | Ethereum |
+| Convex Finance | Yield | www.convexfinance.com | Ethereum |
 | Yearn | Yield | yearn.fi | Ethereum |
+| Frax | Yield | frax.com | Ethereum |
+| Exponent | Yield | www.exponent.finance | Solana |
+| Symbiotic | Restaking | app.symbiotic.fi | Ethereum |
 | Stargate | Bridge | stargate.finance | Ethereum |
 | Across | Bridge | across.to | Ethereum |
+| LI.FI | Bridge | li.fi | Ethereum |
 | OpenSea | NFTs | opensea.io | Ethereum |
 | Tensor | NFTs | www.tensor.trade | Solana |
+| Magic Eden | NFTs | magiceden.io | Solana |
 | ENS | Names | app.ens.domains | Ethereum |
 | SNS | Names | www.sns.id | Solana |
 | NF Domains | Names | app.nf.domains | Algorand |
+| Safe | Multisig and Voting | app.safe.global | Ethereum |
+| Snapshot | Multisig and Voting | snapshot.org | Ethereum |
 | Ondo | Real-World Assets | ondo.finance | Ethereum |
 
 ## Not Listed
-- Magic Eden: magiceden.io answered with a bot check (403), so the address could not be confirmed.
 - Polymarket: polymarket.com did not answer in 30 s. Without it there is no Predictions category.
-- EigenCloud (EigenLayer): app.eigenlayer.xyz answered with an error (500), and eigencloud.xyz now presents AI compute, not restaking. Without it there is no Restaking category.
+- EigenCloud (EigenLayer): app.eigenlayer.xyz answered with an error (500), and eigencloud.xyz now presents AI compute, not restaking.
 - Balancer: balancer.fi says it is winding down and its pools are withdrawal only.
 - Paradex, Extended, edgeX, JustLend: Built on a chain that Lensly does not sign for, or not confirmed to work from one it does (Starknet, Tron, own chain).
-- Symbiotic, Kelp DAO, Renzo, Centrifuge, Backed, Limitless, predict.fun, Mayan, deBridge, Deflex, Vestige, AlgoFi, DorkFi: The research says they do not earn a place on a phone.
-- BULK, Maple, Frax Ether, BlazeStake, Exponent, Blur, Wormhole, THORChain, Unstoppable Domains: Less used, or not for this audience; not added. Any of them can still be opened by typing its address.
+- Kelp DAO, Renzo, Centrifuge, Backed, Limitless, predict.fun, Mayan, deBridge, Deflex, AlgoFi, DorkFi: The research says they do not earn a place on a phone.
+- BULK, Maple, BlazeStake, Blur, Wormhole, THORChain, Unstoppable Domains: Less used, or not for this audience; not added. Any of them can still be opened by typing its address.
 
 ## Addresses That Forward
 - PancakeSwap: pancakeswap.finance forwards to pancake.xyz, its current name; pancake.xyz is listed.
@@ -1126,3 +1177,18 @@ Reading a Review on Lensly / 1 min read / Before Lensly signs anything it shows 
 - ondo: https://ondo.finance/icon.svg?8db0fc230e9baadd
 - etherfi: https://www.ether.fi/images/favicon/apple-touch-icon-167x167.png
 - jito: https://www.jito.network/logos/jto.ico
+- lista: https://static.lista.org/lista-static/favicon/lista_favicon_32x32.ico
+- vestige: https://vestige.fi/apple-icon-180x180.png
+- benqi: https://app.benqi.fi/images/favicon.svg
+- quickswap: https://quickswap.exchange/logo_circle.png
+- symbiotic: https://app.symbiotic.fi/apple-touch-icon.png
+- convex: https://www.convexfinance.com/apple-icon.png?9ae78f81138c2dd2
+- frax: https://frax.com/favicon.ico
+- stader: https://www.staderlabs.com/favicon-32x32.png
+- exponent: https://framerusercontent.com/images/KTv3tF9rGHD6067qSPlDRAuLk.svg
+- safe: https://app.safe.global/favicons/apple-touch-icon.png
+- snapshot: https://snapshot.org/favicon.svg
+- lifi: https://framerusercontent.com/images/qaMImANIDMfsz5uKFRTTXjZ1g4c.png
+- avax: https://www.avalanche.com/touchicon.svg
+- polygon: https://polygon.technology/apple-touch-icon.png
+- lfj: https://lfj.gg/images/384x384_App_Icon.png
