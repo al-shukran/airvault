@@ -179,6 +179,12 @@ private suspend fun LendingReader.spokeHoldings(accounts: List<PositionAccount>,
                     LendingReader.Holding.Amount(account, LendingReader.Kind.BORROWED, asset, answers.next().uintAt(0)),
                 )
             }
+            // The spoke counts each reserve with a debt, and each supply in use as collateral, so a reserve missed beside another one shows.
+            val supplies = balances.count { it.kind == LendingReader.Kind.SUPPLIED && it.units.signum() > 0 }
+            val debts = balances.count { it.kind == LendingReader.Kind.BORROWED && it.units.signum() > 0 }
+            if (totals.uintAt(5) > supplies.toBigInteger() || totals.uintAt(6) != debts.toBigInteger()) {
+                throw AbiException("A spoke's counts do not match its balances.")
+            }
             loan(account, balances, totals.uintAt(3), totals.uintAt(4), healthFactor = totals.uintAt(2))
         }
     }
@@ -198,12 +204,11 @@ private fun loan(
     healthFactor: BigInteger,
 ): List<LendingReader.Holding> {
     val held = balances.filter { it.units.signum() > 0 }
-    val debts = held.filter { it.kind == LendingReader.Kind.BORROWED }
-    val owes = debts.isNotEmpty()
+    val owes = held.any { it.kind == LendingReader.Kind.BORROWED }
     val supplies = held.any { it.kind == LendingReader.Kind.SUPPLIED }
     if ((debt.signum() > 0 && !owes) || (collateral.signum() > 0 && !supplies)) {
         throw AbiException("A market's totals do not match its balances.")
     }
     // With a debt total of 0 the health factor is the largest number, not a figure.
-    return if (owes && debt.signum() > 0) held + LendingReader.Holding.Health(account, healthFactor, debts) else held
+    return if (owes && debt.signum() > 0) held + LendingReader.Holding.Health(account, healthFactor) else held
 }

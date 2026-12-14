@@ -88,6 +88,9 @@ object PositionFigures {
             return known.sum()
         }
 
+        // A value that would read as zero does not stand in for its amounts.
+        fun value(usd: Double?): String? = usd?.let(fiat::amount)?.takeIf { it != fiat.amount(0.0) }
+
         fun amounts(tokens: List<Position.Tokens>) = tokens.groupBy { it.symbol }.map { (symbol, of) -> coins(of.sumOf { it.amount }, symbol) }
 
         val lines = when (area) {
@@ -101,13 +104,13 @@ object PositionFigures {
                 // A token held for its yield is value supplied, as it is when the rows are sorted.
                 val supplied = positions.filterIsInstance<Position.Tokens>().filter { it is Position.Supplied || it is Position.Held }
                 val owed = positions.filterIsInstance<Position.Borrowed>()
-                val suppliedLines = total(supplied.map { it.usd })?.let { listOf(fiat.amount(it)) } ?: amounts(supplied)
-                val owedLines = total(owed.map { it.usd })?.let { listOf(fiat.amount(it)) } ?: amounts(owed)
+                val suppliedLines = value(total(supplied.map { it.usd }))?.let(::listOf) ?: amounts(supplied)
+                val owedLines = value(total(owed.map { it.usd }))?.let(::listOf) ?: amounts(owed)
                 suppliedLines.map { Masking.amount(it, hidden) } + owedLines.map { "${Masking.amount(it, hidden)} owed" }
             }
             PositionArea.STAKE -> {
                 val staked = positions.filterIsInstance<Position.Tokens>().filter { it is Position.Staked || it is Position.Held }
-                (listOfNotNull(total(staked.map { it.usd })?.let(fiat::amount)) + amounts(staked)).map { Masking.amount(it, hidden) }
+                (listOfNotNull(value(total(staked.map { it.usd }))) + amounts(staked)).map { Masking.amount(it, hidden) }
             }
         }
         return AreaFigures(lines, incomplete)
@@ -163,7 +166,14 @@ object PositionFigures {
         return listOfNotNull(status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
     }
 
-    private fun coins(amount: BigDecimal, symbol: String): String = "${PortfolioFormat.coins(amount)} $symbol"
+    /** An amount that is not zero and too small for the eight decimals reads "< 0.00000001", never "0". */
+    private fun coins(amount: BigDecimal, symbol: String): String {
+        val text = PortfolioFormat.coins(amount)
+        val shown = if (amount.signum() != 0 && text == "0") "< ${PortfolioFormat.coins(SMALLEST_SHOWN)}" else text
+        return "$shown $symbol"
+    }
+
+    private val SMALLEST_SHOWN = BigDecimal("0.00000001")
 
     private fun signed(usd: Double, fiat: Fiat): String = (if (usd > 0) "+" else "") + PortfolioFormat.signedAmount(usd, fiat)
 }
