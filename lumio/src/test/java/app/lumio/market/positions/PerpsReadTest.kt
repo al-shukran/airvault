@@ -2,6 +2,7 @@ package app.lumio.market.positions
 
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.perps.GmxReader
 import app.lumio.market.positions.perps.HyperliquidReader
 import app.lumio.market.positions.perps.LighterReader
@@ -270,8 +271,11 @@ class PerpsReadTest {
         }
     }
 
-    private fun gmx(contracts: ContractReads = contracts(), tokens: (JsonObject) -> Reply = { Reply(JsonObject(mapOf("tokens" to it.getValue("tokens"))).toString()) }) =
-        GmxReader(
+    private fun gmx(
+        contracts: ContractReads = contracts(),
+        settings: () -> EvmSettings = { ON },
+        tokens: (JsonObject) -> Reply = { Reply(JsonObject(mapOf("tokens" to it.getValue("tokens"))).toString()) },
+    ) = GmxReader(
             client { request, _ ->
                 val id = when (request.url.host) {
                     "arbitrum-api.gmxinfra.io" -> 42_161L
@@ -281,6 +285,7 @@ class PerpsReadTest {
                 tokens(chain(id))
             },
             contracts,
+            settings,
             { AT },
         )
 
@@ -387,6 +392,57 @@ class PerpsReadTest {
         assertEquals(PositionRead.Failed, read(reader, account))
     }
 
+    @Test
+    fun gmxWithANetworkSwitchedOffAsksNothingAndIsNotRead() {
+        var calls = 0
+        val recorded = contracts()
+        val counted = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String {
+                calls++
+                return recorded.call(chain, to, data)
+            }
+        }
+        var settings = ON
+        val reader = gmx(counted, { settings })
+        val account = holder(42_161)
+        // Each network off in turn, then all of them: no figure and no "nothing found" from the networks left on.
+        for (enabled in ON.enabled.map { ON.enabled - it } + listOf(emptySet())) {
+            settings = EvmSettings(enabled = enabled)
+            assertEquals("$enabled", PositionRead.NotSupported, read(reader, account))
+            assertEquals("$enabled", PositionRead.NotSupported, read(reader, PositionAccount("Demo 0", other.address)))
+        }
+        assertEquals(0, calls)
+        assertEquals(emptyList<String>(), asked)
+        // The switches are asked on each read, also after one that was allowed.
+        settings = ON
+        assertEquals(2, perps(read(reader, account)).size)
+        val callsBefore = calls
+        val askedBefore = asked.size
+        settings = EvmSettings(enabled = ON.enabled - 4_326L)
+        assertEquals(PositionRead.NotSupported, read(reader, account))
+        assertEquals(callsBefore, calls)
+        assertEquals(askedBefore, asked.size)
+    }
+
+    @Test
+    fun perpsReadersGiveGmxTheSwitches() {
+        var calls = 0
+        val refusing = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String {
+                calls++
+                error("Refused.")
+            }
+        }
+        var settings = EvmSettings(enabled = ON.enabled - 42_161L)
+        val none = client { _, _ -> error("Asked.") }
+        val wired = perpsReaders(true, none, refusing, { settings }).single { it.app == "GMX" }
+        assertEquals(PositionRead.NotSupported, read(wired, holder(42_161)))
+        assertEquals(0, calls)
+        settings = ON
+        assertEquals(PositionRead.Failed, read(wired, holder(42_161)))
+        assertTrue(calls > 0)
+    }
+
     // The marketplace
 
     @Test
@@ -395,15 +451,16 @@ class PerpsReadTest {
         val contracts = object : ContractReads {
             override suspend fun call(chain: EvmChain, to: String, data: String): String = error("Asked.")
         }
-        val board = PositionBoard(perpsReaders(false, none, contracts))
+        val board = PositionBoard(perpsReaders(false, none, contracts, { ON }))
         runBlocking { board.read(mapOf(ChainFamily.EVM to listOf(trader))) }
         assertEquals(emptyList<String>(), asked)
         assertEquals(PositionState.NotRead, board.positions.value.of("Hyperliquid"))
-        assertEquals(listOf("Hyperliquid", "Lighter", "GMX"), perpsReaders(true, none, contracts).map { it.app })
+        assertEquals(listOf("Hyperliquid", "Lighter", "GMX"), perpsReaders(true, none, contracts, { ON }).map { it.app })
     }
 
     private companion object {
         const val AT = 1_797_254_000_000L
+        val ON = EvmSettings(enabled = setOf(42_161L, 43_114L, 4_326L))
         val NO_POSITIONS = "0x" + "20".padStart(64, '0') + "0".repeat(64)
     }
 }
