@@ -1,5 +1,6 @@
 package app.lumio
 
+import android.net.Uri
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -106,6 +107,13 @@ internal object LumioRoute {
     const val HOME = "home"
     const val PORTFOLIO = "portfolio"
     const val EXPLORE = "explore"
+
+    /** The in-app browser, registered in debug builds only until the marketplace is switched on. */
+    const val BROWSER_URL_ARG = "url"
+    const val BROWSER = "market/browser?$BROWSER_URL_ARG={$BROWSER_URL_ARG}"
+
+    /** The route of the in-app browser on [url]. */
+    fun browser(url: String): String = "market/browser?$BROWSER_URL_ARG=${Uri.encode(url)}"
 
     /** The marketplace Network page, pushed from the Explore tab: its chains and its data providers. */
     const val EXPLORE_NETWORK = "explore/network"
@@ -668,6 +676,23 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 }
                 LumioBackdrop(selection) {
                     HomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
+                }
+            }
+            if (BuildConfig.DEBUG) {
+                lumioComposable(
+                    route = LumioRoute.BROWSER,
+                    arguments = listOf(
+                        navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    LumioBackdrop(selection) {
+                        BrowserRoute(
+                            url = entry.arguments?.getString(LumioRoute.BROWSER_URL_ARG).orEmpty(),
+                            selection = selection,
+                            onClose = { navController.closeBrowser() },
+                            onLock = { lock() },
+                        )
+                    }
                 }
             }
             lumioComposable(LumioRoute.WATCHLIST_ADD) {

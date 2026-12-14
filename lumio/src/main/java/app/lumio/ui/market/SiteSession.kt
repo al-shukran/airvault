@@ -1,0 +1,106 @@
+package app.lumio.ui.market
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.lumio.LumioApp
+import app.lumio.LumioVault
+import app.lumio.evm.EvmCatalog
+import app.lumio.evm.EvmSettingsStore
+import app.lumio.market.ConnectionStore
+import app.lumio.market.ListedOrigins
+import app.lumio.market.MarketChainFamily
+import app.lumio.market.provider.EvmProvider
+import app.lumio.market.provider.EvmSiteReads
+import app.lumio.market.provider.PageChannel
+import app.lumio.market.provider.PageMessage
+import app.lumio.market.provider.PageProvider
+import app.lumio.market.provider.SiteOrigin
+import app.lumio.market.provider.SiteReads
+import app.lumio.market.provider.SolanaProvider
+import app.lumio.market.provider.SiteWallet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The one chain an Ethereum site is on, until the network of a site can be switched. */
+private const val SITE_CHAIN_ID = 1L
+
+/** The chain family as the browser's bar and the Connect sheet name it. */
+internal val MarketChainFamily.siteNetwork: String get() = if (this == MarketChainFamily.SOLANA) "Solana" else "Ethereum"
+
+/**
+ * The providers of one visit of the in-app browser, one per chain family, with what the browser shows of them: the open Connect request and the
+ * connected account. The host of the page that asks says which family's provider and accounts serve it ([ListedOrigins.familyOf]).
+ * Every call is made on the main thread. Cancelling [scope], as leaving the browser and the app lock do, drops the open requests.
+ */
+internal class SiteSession(
+    connections: ConnectionStore,
+    readWallet: suspend (MarketChainFamily) -> SiteWallet?,
+    private val pageUrl: () -> String?,
+    reads: SiteReads,
+    private val scope: CoroutineScope,
+) {
+    val requests = SheetRequestHandler()
+
+    private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
+
+    /** The wallet as last read for [family]: the Connect sheet lists its accounts. */
+    fun walletOf(family: MarketChainFamily): SiteWallet? = wallets[family]
+
+    /** The host of a connected page and the name of its account. */
+    private var connected by mutableStateOf<Pair<String, String>?>(null)
+
+    private val providers: Map<MarketChainFamily, PageProvider> = run {
+        fun walletRead(family: MarketChainFamily): suspend () -> SiteWallet? =
+            { readWallet(family).also { if (it == null) wallets.remove(family) else wallets[family] = it } }
+        mapOf(
+            MarketChainFamily.ETHEREUM to
+                EvmProvider(connections, walletRead(MarketChainFamily.ETHEREUM), { SITE_CHAIN_ID }, pageUrl, reads, requests),
+            MarketChainFamily.SOLANA to SolanaProvider(connections, walletRead(MarketChainFamily.SOLANA), pageUrl, requests),
+        )
+    }
+
+    private fun providerOf(origin: SiteOrigin): PageProvider = providers.getValue(ListedOrigins.familyOf(origin.shown))
+
+    /** Passes one message of the page to the provider of its family. A message of no https origin is dropped, as each provider would drop it. */
+    fun receive(message: PageMessage, channel: PageChannel) {
+        val origin = SiteOrigin.of(message.sourceOrigin) ?: return
+        scope.launch {
+            providerOf(origin).onMessage(message, channel)
+            readConnected()
+        }
+    }
+
+    /** The web view shows another page. */
+    fun pageShown() {
+        scope.launch { readConnected() }
+    }
+
+    /** The name of the account that the site on [host], as the browser's bar writes it, is connected to, or null. */
+    fun accountOn(host: String): String? = connected?.takeIf { it.first == host }?.second
+
+    private suspend fun readConnected() {
+        val origin = SiteOrigin.of(pageUrl()) ?: return
+        connected = try {
+            providerOf(origin).connectedAccount(origin)?.let { origin.shown to it.name }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The bar then says the site is not connected. The provider reads the permission again on every request.
+            null
+        }
+    }
+}
+
+/** The reads of a connected page through [vault]'s Ethereum providers. A network that is switched off sends no request. */
+internal fun siteReads(app: LumioApp, vault: LumioVault): SiteReads {
+    val reads = EvmSiteReads(app.evmReadsFor(vault.session)) { chainId ->
+        val settings = EvmSettingsStore.read(vault.session)
+        EvmCatalog.chains(app.registry, settings).firstOrNull { it.chainId == chainId && chainId in settings.enabled }
+    }
+    return SiteReads { chainId, method, params -> withContext(Dispatchers.IO) { reads.read(chainId, method, params) } }
+}

@@ -15,7 +15,9 @@ import app.lensly.core.registry.Registry
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.data.WallClock
 import app.lumio.market.MarketApps
+import app.lumio.market.hostOf
 import app.lumio.market.MarketCategory
 import app.lumio.market.MarketChip
 import app.lumio.ui.market.CategoryScreen
@@ -32,6 +34,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
 import app.lumio.ui.market.exploreShowsMarket
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.VaultSessionClosed
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -126,8 +129,15 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
     val session = gate.openSession()
     val scope = rememberCoroutineScope()
     var reads by remember { mutableIntStateOf(0) }
+    val openSite = rememberOpenSite(navController, gate, selection)
     val recent by produceState(initialValue = emptyList<RecentSite>(), vault, session, listVersion, reads) {
-        if (vault != null && session != null) value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
+        if (vault != null && session != null) {
+            try {
+                value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
+            } catch (e: VaultSessionClosed) {
+                // The app locked under the read. The cover is up, and the next session reads the list again.
+            }
+        }
     }
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     val positions = rememberPositions(navController, gate, selection, listVersion, readers)
@@ -152,9 +162,31 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             positionsRead = selection.mode == NetworkMode.MAINNET,
             onCategory = { category, chip -> navController.navigate(LumioRoute.category(category, chip)) },
             onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
-            // The in-app browser is not built yet, so opening an address does nothing.
-            onOpen = {},
+            onOpen = openSite,
         )
+    }
+}
+
+/**
+ * Opens an https address in the in-app browser. Its host first becomes the newest site in the Recent list
+ * of the active wallet, so it is there however soon the browser closes. With no paired wallet there is no list to write.
+ */
+@Composable
+private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, selection: NetworkSelection): (String) -> Unit {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val vault = app.lumioVault()
+    val session = gate.openSession()
+    val scope = rememberCoroutineScope()
+    return open@{ url ->
+        val host = hostOf(url)
+        if (host == null || vault == null || session == null) return@open
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                PairedWallets.list(session).active(selection) { it.id }?.let { RecentSites.record(vault.cache, it.id, host, WallClock.nowMs()) }
+            }
+            // A second tap before the browser shows does not stack another one.
+            navController.navigate(LumioRoute.browser(url)) { launchSingleTop = true }
+        }
     }
 }
 

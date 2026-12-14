@@ -125,8 +125,8 @@ internal const val APP_NOTE = "Each app is another company's website. A listing 
  * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]; with [positionsRead]
  * false, as on the testnet side, no position is read and there is no such note. A task row opens its category with [onCategory] and the More row opens
  * with [onMore], both with the chosen chip, which is kept while the page is on the back stack. While the field holds text, what it asks for takes the
- * page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and [onOpen] gets the https address the field or a
- * result opens. Opening a site of Recent is not built yet, so its row takes no tap, but it draws its chevron.
+ * page's place ([FieldResults]); the chips do not filter it. The field starts with [initialText], and [onOpen] gets the https address that the field,
+ * a result or a Recent row opens.
  */
 @Composable
 fun ExploreMarketScreen(
@@ -146,6 +146,7 @@ fun ExploreMarketScreen(
 ) {
     var typed by rememberSaveable { mutableStateOf(initialText) }
     val input = remember(typed, apps) { FieldInput.parse(typed, apps) }
+    // Saved with the screen's back stack entry, so a screen pushed over this one, such as the browser, leaves the filter as it was.
     var chip by rememberSaveable { mutableStateOf(MarketChip.ALL) }
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
@@ -228,6 +229,7 @@ fun ExploreMarketScreen(
                     title = app?.name ?: site.origin,
                     description = app?.domain ?: "Not in Lumio's list",
                     leading = { MarketLogoDisc(name = app?.name ?: site.origin, logo = app?.logo) },
+                    onClick = { onOpen("https://${site.origin}") },
                     divider = index > 0,
                     chevron = true,
                     lineBox = true,

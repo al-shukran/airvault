@@ -102,6 +102,7 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         LumioVault(real, database).txs.put(listOf(REAL_TX))
         real.close()
         File(receiveShareDir(app).apply { mkdirs() }, "receive-qr.png").writeBytes(byteArrayOf(1, 2, 3))
+        File(File(app.dataDir, "app_webview").apply { mkdirs() }, "Cookies").writeText("the real vault's session")
         assertEquals(2, rowsIn(database, "tx"), "The real and the decoy transaction are in the table.")
         clock.advance(ONE_DAY_MS)
         return vault to database
@@ -135,6 +136,7 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         withTimeout(SETTLE_MS) { while (closed.isEmpty()) delay(20) }
         assertEquals(purged.toList(), closed.toList(), "The vault that ran the promotion closes the purged session, once.")
         assertFalse(File(receiveShareDir(app), "receive-qr.png").exists(), "The receive code of the real vault goes.")
+        assertFalse(File(app.dataDir, "app_webview").exists(), "The website data of the real vault goes.")
         assertEquals(1, rowsIn(database, "tx"), "One transaction row is left.")
         assertEquals(listOf<LumioTx?>(DECOY_TX), readAfterPurge.toList(), "The row left is the promoted vault's: its session reads it.")
         assertTrue(gate.openSession() == null, "The vault stays locked.")

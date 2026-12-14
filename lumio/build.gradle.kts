@@ -167,6 +167,9 @@ dependencies {
     // Balances and nonces come from a public JSON-RPC endpoint over HTTPS. :shared excludes web3j's OkHttp, so this declaration is the only one in the APK.
     implementation(libs.okhttp)
 
+    // The in-app browser asks the installed WebView to delete its browsing data.
+    implementation(libs.androidx.webkit)
+
     // The arrival notice posts only while the app is in the background, which ProcessLifecycleOwner tells.
     implementation(libs.androidx.lifecycle.process)
     // The view models that keep a password page's running vault work across a rotation (#3602).
