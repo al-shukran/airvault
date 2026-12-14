@@ -52,18 +52,29 @@ class EvmProvider(
         if (!message.isMainFrame) return
         val origin = SiteOrigin.of(message.sourceOrigin) ?: return
         if (SiteOrigin.of(pageUrl()) != origin) return
-        if (message.data.length > MAX_MESSAGE_CHARS) return
+        if (message.data.length > MAX_MESSAGE_CHARS) {
+            // The script writes the id first, so it is read without reading the rest.
+            val id = LEADING_ID.matchAt(message.data, 0)?.groupValues?.get(1) ?: return
+            channel.post(failure(id, ProviderFailure(LIMIT_EXCEEDED, "The request is too large.")))
+            return
+        }
         val call = parse(message.data) ?: return
         val reply = try {
             result(call.id, answer(origin, call.method, call.params, channel))
         } catch (e: CancellationException) {
+            // The request was dropped, as the app lock does: the page's call still ends. It says nothing about what was done before the drop.
+            post(origin, channel, failure(call.id, ProviderFailure(INTERNAL, "Lumio closed the request before it finished.")))
             throw e
         } catch (e: ProviderFailure) {
             failure(call.id, e)
         } catch (e: Exception) {
             failure(call.id, ProviderFailure(INTERNAL, "Lumio could not complete the request."))
         }
-        // The page may have moved on while the request ran.
+        post(origin, channel, reply)
+    }
+
+    /** Posts [reply], unless the page moved on from [origin] while the request ran. */
+    private fun post(origin: SiteOrigin, channel: PageChannel, reply: String) {
         if (SiteOrigin.of(pageUrl()) == origin) channel.post(reply)
     }
 
@@ -120,7 +131,7 @@ class EvmProvider(
 
     private suspend fun connect(current: Page, accounts: List<String>): List<String> {
         if (accounts.isNotEmpty()) return accounts
-        if (connecting) throw ProviderFailure(PENDING, "A connection request is already open.")
+        if (connecting) throw alreadyOpen()
         connecting = true
         try {
             val asked = wallet()?.takeIf { it.accounts.isNotEmpty() } ?: throw ProviderFailure(UNAUTHORIZED, "Lumio has no account to connect.")
@@ -142,6 +153,7 @@ class EvmProvider(
 
     private suspend fun sign(origin: SiteOrigin, method: String, params: JsonArray, accounts: List<String>): JsonElement {
         val account = accounts.firstOrNull() ?: throw unsupported()
+        requireSameAccount(method, params, account)
         val chain = chainId()
         val request = when (method) {
             "eth_signTransaction" -> SiteRequest.SignTransaction(origin, chain, account, params)
@@ -154,6 +166,21 @@ class EvmProvider(
             SiteAnswer.Rejected -> throw rejected()
             else -> throw unsupported()
         }
+    }
+
+    /**
+     * Refuses a signing request whose params name another account than [account], so no handler signs with an account the site did not ask for. The
+     * name is the `from` of a transaction, the second param of `personal_sign` and the first of `eth_signTypedData_v4`.
+     */
+    private fun requireSameAccount(method: String, params: JsonArray, account: String) {
+        val named = when (method) {
+            "personal_sign" -> params.getOrNull(1)
+            "eth_signTypedData_v4" -> params.getOrNull(0)
+            else -> (params.getOrNull(0) as? JsonObject)?.get("from")
+        }
+        if (named == null || named == JsonNull) return
+        if (named is JsonPrimitive && named.isString && named.content.equals(account, ignoreCase = true)) return
+        throw ProviderFailure(UNAUTHORIZED, "The request names an account that is not connected.")
     }
 
     private class Call(val id: String, val method: String, val params: JsonElement?)
@@ -205,9 +232,16 @@ class EvmProvider(
         const val PENDING = -32002
         const val INVALID_PARAMS = -32602
         const val INTERNAL = -32603
+        const val LIMIT_EXCEEDED = -32005
+
+        /** The answer to a connect request while another one is open. */
+        fun alreadyOpen() = ProviderFailure(PENDING, "A connection request is already open.")
 
         /** The longest message read, well over any contract call a page sends. */
         private const val MAX_MESSAGE_CHARS = 512 * 1024
+
+        /** The id at the start of a message as [ProviderScript] writes it. */
+        private val LEADING_ID = Regex("""\{"id":"([^"\\]{1,100})"""")
 
         /** The methods that need a signature. Every other way to sign, such as `eth_sign`, is unsupported. */
         private val SIGNING = setOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4")

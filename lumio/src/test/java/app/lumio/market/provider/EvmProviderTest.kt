@@ -13,6 +13,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -104,7 +106,101 @@ class EvmProviderTest {
 
         assertEquals(emptyList(), read)
         assertEquals(emptyList(), asked)
-        assertTrue(sent.none { it.toString().contains(first, ignoreCase = true) })
+        assertTrue(sent.none { reply -> listOf(first, second).any { reply.toString().contains(it, ignoreCase = true) } })
+    }
+
+    @Test
+    fun aMessageOverTheSizeCapIsAnsweredAndNotServed() = runBlocking {
+        call("eth_requestAccounts")
+        sent.clear()
+
+        val data = "0".repeat(512 * 1024)
+        assertEquals(-32005, call("eth_call", "[\"$data\"]").code())
+        provider.onMessage(PageMessage("{\"method\":\"eth_call\",\"params\":[\"$data\"],\"id\":\"x\"}", site, true), channel)
+
+        assertEquals(1, sent.size)
+        assertEquals(emptyList(), read)
+    }
+
+    @Test
+    fun aCancelledRequestIsStillAnswered() = runBlocking {
+        answer = { awaitCancellation() }
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { provider.onMessage(message("eth_requestAccounts"), channel) }
+
+        open.cancelAndJoin()
+
+        assertEquals(-32603, sent.single().code())
+        assertEquals(emptyList(), connections.list("w1"))
+    }
+
+    @Test
+    fun aCancelledRequestOfAPageThatMovedOnIsNotAnswered() = runBlocking {
+        answer = { awaitCancellation() }
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { provider.onMessage(message("eth_requestAccounts"), channel) }
+
+        url = "https://evil.example/"
+        open.cancelAndJoin()
+
+        assertEquals(emptyList(), sent)
+    }
+
+    @Test
+    fun aConnectRequestOfAnotherPageWhileTheSheetIsOpenIsAnsweredAsPending() = runBlocking {
+        val sheet = SheetRequestHandler()
+        answer = { sheet.handle(it) }
+        val first = provider
+        val other = EvmProvider(connections, { wallet }, { chain }, { url }, { _, _, _ -> JsonPrimitive("0x2a") }) { sheet.handle(it) }
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { first.onMessage(message("eth_requestAccounts"), channel) }
+        try {
+            withTimeout(5_000) {
+                while (sheet.pending == null) yield()
+                other.onMessage(message("eth_requestAccounts"), channel)
+                assertEquals(-32002, sent.single().code())
+                sheet.decline()
+                open.join()
+            }
+        } finally {
+            open.cancel()
+        }
+    }
+
+    @Test
+    fun aSigningRequestForAnotherAccountNeverReachesTheHandler() = runBlocking {
+        call("eth_requestAccounts")
+        asked.clear()
+
+        listOf(
+            "eth_signTransaction" to "[{\"from\":\"$second\"}]",
+            "eth_sendTransaction" to "[{\"from\":\"$second\"}]",
+            "eth_sendTransaction" to "[{\"from\":1}]",
+            "personal_sign" to "[\"0x00\",\"$second\"]",
+            "eth_signTypedData_v4" to "[\"$second\",\"{}\"]",
+        ).forEach { (method, params) -> assertEquals(4100, call(method, params).code(), "$method $params") }
+        assertEquals(emptyList(), asked)
+
+        answer = { SiteAnswer.Rejected }
+        val own = first.lowercase()
+        listOf(
+            "eth_sendTransaction" to "[{\"from\":\"$own\"}]",
+            "eth_sendTransaction" to "[{}]",
+            "personal_sign" to "[\"0x00\",\"$own\"]",
+            "eth_signTypedData_v4" to "[\"$own\",\"{}\"]",
+        ).forEach { (method, params) -> assertEquals(4001, call(method, params).code(), "$method $params") }
+    }
+
+    @Test
+    fun refreshPostsOnTheChannelOfTheNewestMessage() = runBlocking {
+        call("eth_requestAccounts")
+        val later = mutableListOf<String>()
+        provider.onMessage(message("eth_accounts"), PageChannel { later.add(it) })
+        sent.clear()
+        later.clear()
+
+        connections.disconnect("w1", SiteOrigin.of(site)!!)
+        provider.refresh()
+
+        assertEquals(emptyList(), sent)
+        assertTrue("accountsChanged" in later.single())
     }
 
     @Test
@@ -275,10 +371,10 @@ class EvmProviderTest {
         call("eth_requestAccounts")
         asked.clear()
         answer = { SiteAnswer.Unsupported }
-        signing.forEach { assertEquals(4200, call(it, "[\"0x00\"]").code(), it) }
+        signing.forEach { assertEquals(4200, call(it, "[\"$first\",\"$first\"]").code(), it) }
 
         val origin = SiteOrigin.of(site)!!
-        val params = addresses("0x00")
+        val params = addresses(first, first)
         assertEquals(
             listOf<SiteRequest>(
                 SiteRequest.SignTransaction(origin, 1, first, params),
