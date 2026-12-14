@@ -2,6 +2,8 @@ package app.lumio.market.positions
 
 import app.lumio.data.asset.AssetId
 import app.lumio.data.config.ProviderConfig
+import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
 import app.lumio.data.price.Price
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.SplBalance
@@ -12,6 +14,7 @@ import app.lumio.data.rpc.JsonRpc
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
 import app.lumio.evm.RpcFailure
+import app.lumio.market.positions.tokens.PositionTokens
 import app.lumio.market.positions.tokens.TokenPositions
 import java.math.BigDecimal
 import kotlin.test.assertEquals
@@ -183,6 +186,38 @@ class TokenPositionReadTest {
         assertEquals(null, usd(price(stale = true)))
         assertEquals(null, usd { emptyMap() })
         assertEquals(null, usd { throw IllegalStateException("no price") })
+    }
+
+    @Test
+    fun thePriceAskedForIsTheTokenOnItsMainnet() {
+        val rocket = recorded("rocket")
+        val reth = AssetId.Erc20.of(NetworkId(Networks.evm(1L), testnet = false), PositionTokens.ROCKET_POOL.single().id)
+        val jito = AssetId.Spl(SOLANA_MAINNET, "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn")
+        val asked = mutableListOf<AssetId>()
+        val prices: suspend (Collection<AssetId>) -> Map<AssetId, Price> = { assets ->
+            asked += assets
+            emptyMap()
+        }
+        read("Rocket Pool", listOf(rocket.owner), reads(rocket), prices)
+        serve("jito-token.json", "jito-token2022.json")
+        read("Jito", listOf(JITO_OWNER), prices = prices)
+        assertEquals<List<AssetId?>>(listOf(reth, jito), asked)
+    }
+
+    @Test
+    fun solanaAddressesThatDifferOnlyInCaseAreTwoAccounts() {
+        val owners = listOf(JITO_OWNER, JITO_OWNER.replaceFirst('M', 'm'))
+        val asked = mutableListOf<String>()
+        val reader = TokenPositions.readers(
+            reads(),
+            { owner ->
+                asked += owner
+                emptyList()
+            },
+            { emptyMap() },
+        ).single { it.app == "Jito" }
+        runBlocking { reader.read(owners.map { PositionAccount(it, it) }) }
+        assertEquals(owners, asked)
     }
 
     private companion object {
