@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import app.lumio.network.NetworkMode
 import app.lumio.ui.explore.ChainRow
@@ -177,15 +178,17 @@ private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, 
     val vault = app.lumioVault()
     val session = gate.openSession()
     val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<Job?>(null) }
     return open@{ url ->
         val host = hostOf(url)
         if (host == null || vault == null || session == null) return@open
-        scope.launch {
+        // The page beneath can still be tapped while the browser slides in. A second navigation would name its site in the bar over the first one's page.
+        if (opening?.isActive == true || navController.currentDestination?.route == LumioRoute.BROWSER) return@open
+        opening = scope.launch {
             screenRead {
                 PairedWallets.list(session).active(selection) { it.id }?.let { RecentSites.record(vault.cache, it.id, host, WallClock.nowMs()) }
             } ?: return@launch
-            // A second tap before the browser shows does not stack another one.
-            navController.navigate(LumioRoute.browser(url)) { launchSingleTop = true }
+            navController.navigate(LumioRoute.browser(url))
         }
     }
 }
