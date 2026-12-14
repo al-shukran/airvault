@@ -35,6 +35,7 @@ import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import app.lumio.ui.market.provide
+import app.lumio.ui.market.siteNetwork
 import app.lumio.ui.market.siteReads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,8 +44,8 @@ import kotlinx.coroutines.withContext
  * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. Until a site is connected,
  * the bar names the network of the app the shown host is, and Ethereum for a site that is not in the list; beside a connected account it names the
  * chain that account's site is on. The web view is made only after the website data of an earlier vault is
- * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a visit that starts on a
- * Solana app gets the Solana provider and accounts, and every other visit gets Ethereum's.
+ * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a listed Solana app gets
+ * the Solana provider and accounts, and every other site gets Ethereum's, wherever the visit started.
  */
 @Composable
 internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
@@ -58,7 +59,6 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
     val scope = rememberCoroutineScope()
     val vault = app.lumioVault()
     val site = remember(url, vault) {
-        val solana = appAt(hostOf(url).orEmpty())?.chainFamily == MarketChainFamily.SOLANA
         if (vault == null) return@remember null
         // Built-in and custom networks, on or off: a site may be switched to any network Lumio has.
         val networkName: suspend (Long) -> String? = { chainId ->
@@ -66,14 +66,13 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         }
         SiteSession(
             connections = ConnectionStore(vault.cache),
-            readWallet = {
+            readWallet = { family ->
                 val wallets = withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }
-                wallets.active(selection) { it.id }?.let { if (solana) it.solanaSiteWallet() else it.siteWallet() }
+                wallets.active(selection) { it.id }?.let { if (family == MarketChainFamily.SOLANA) it.solanaSiteWallet() else it.siteWallet() }
             },
             pageUrl = { web?.url },
             reads = siteReads(app, vault),
             scope = scope,
-            family = if (solana) MarketChainFamily.SOLANA else MarketChainFamily.ETHEREUM,
             networkName = networkName,
         )
     }
@@ -82,12 +81,12 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
     BackHandler { if (web?.back(visit) != true) onClose() }
     val account = site?.accountOn(visit.host)
     // A connected site is on its provider's chain, whatever network the app is listed under. An Ethereum site can be switched to another one.
-    val siteNetwork = site?.networkOn(visit.host)
-    val network = siteNetwork?.name ?: site?.takeIf { account != null }?.network ?: appAt(visit.host)?.network ?: "Ethereum"
+    val chain = site?.networkOn(visit.host)
+    val network = chain?.name ?: appAt(visit.host)?.network?.takeIf { account == null } ?: ListedOrigins.familyOf(visit.host).siteNetwork
     BrowserScreen(
         visit = visit,
         network = network,
-        networkIcon = siteNetwork?.let(iconOf)
+        networkIcon = chain?.let(iconOf)
             ?: if (network == "Solana") AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[network] ?: 1L)),
         onClose = onClose,
         onLock = onLock,

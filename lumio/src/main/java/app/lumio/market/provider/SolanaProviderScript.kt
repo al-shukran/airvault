@@ -1,7 +1,7 @@
 package app.lumio.market.provider
 
 /**
- * The script a Solana page gets at document start: a wallet of the Wallet Standard 1.0.0 (@wallet-standard/base 1.1.1, the features of
+ * The script a page of a listed Solana app gets at document start: a wallet of the Wallet Standard 1.0.0 (@wallet-standard/base 1.1.1, the features of
  * @solana/wallet-standard-features 1.5.0), which sends its requests to [SolanaProvider] through the bridge of [ProviderScript]. It adds no
  * object to `window`. Its signing features declare the transaction versions that Lensly reads, legacy and 0, and no other.
  */
@@ -10,6 +10,7 @@ object SolanaProviderScript {
         (function () {
           'use strict';
           PRELUDE
+          if (!solanaPage) return;
 
           var CHAINS = Object.freeze(['solana:mainnet']);
           var VERSIONS = Object.freeze(['legacy', 0]);
