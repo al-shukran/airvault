@@ -46,6 +46,7 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.BuildConfig
 import app.lumio.R
 import app.lumio.market.FieldInput
+import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketApp
 import app.lumio.market.MarketCategory
 import app.lumio.market.MarketChip
@@ -159,7 +160,7 @@ fun ExploreMarketScreen(
         if (shown.isNotEmpty()) {
             GroupHead(title = "Recent", action = "Clear", onAction = onClear)
             shown.forEachIndexed { index, site ->
-                val app = apps.firstOrNull { it.domain == site.origin }
+                val app = ListedOrigins.appOf("https://${site.origin}", apps)
                 ClearAirRow(
                     title = app?.name ?: site.origin,
                     description = app?.domain ?: "Not in Lumio's list",
