@@ -25,6 +25,9 @@ sealed interface PositionRead {
 
     data object Failed : PositionRead
 
-    /** These accounts cannot be read by this reader, or its network is switched off, so its app shows as not read. */
+    /** These accounts cannot be read by this reader, so its app shows as not read. */
     data object NotSupported : PositionRead
+
+    /** Nothing was asked, because [networks], named as a person reads them, are switched off. */
+    data class NetworkOff(val networks: List<String>) : PositionRead
 }

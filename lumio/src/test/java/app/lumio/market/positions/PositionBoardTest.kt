@@ -136,6 +136,72 @@ class PositionBoardTest {
     }
 
     @Test
+    fun aReReadPublishesTheFinishedStatesUntilEveryReadHasEnded() = runTest {
+        aave.next = { PositionRead.Read(listOf(supplied), 7) }
+        board.read(accounts)
+        val finished = board.positions.value
+        val apps = listOf("Lido", "Aave")
+        val slow = CompletableDeferred<PositionRead>()
+        aave.next = { PositionRead.Read(emptyList(), 9) }
+        lido.next = { slow.await() }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { board.read(accounts) }
+        testScheduler.runCurrent()
+        val during = board.positions.value
+        assertEquals(Positions(finished.states, reading = true), during)
+        assertEquals(PositionFigures.sorted(apps, finished) { it }, PositionFigures.sorted(apps, during) { it })
+        assertEquals(PositionFigures.summary(apps, finished), PositionFigures.summary(apps, during))
+        slow.complete(PositionRead.Failed)
+        job.join()
+        assertEquals(Positions(mapOf("Aave" to PositionState.None, "Lido" to PositionState.Failed)), board.positions.value)
+    }
+
+    @Test
+    fun aCancelledReReadEndsWithTheFinishedStatesAndNotReading() = runTest {
+        aave.next = { PositionRead.Read(listOf(supplied), 7) }
+        board.read(accounts)
+        val finished = board.positions.value
+        aave.next = { awaitCancellation() }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { board.read(accounts) }
+        testScheduler.runCurrent()
+        assertEquals(true, board.positions.value.reading)
+        job.cancel()
+        job.join()
+        assertEquals(finished, board.positions.value)
+    }
+
+    @Test
+    fun aReReadAfterAnOfflineReadKeepsWhatItShowed() = runTest {
+        aave.next = { PositionRead.Read(listOf(supplied), 7) }
+        board.read(accounts)
+        board.read(accounts, offline = true)
+        val offline = board.positions.value
+        aave.next = { awaitCancellation() }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { board.read(accounts) }
+        testScheduler.runCurrent()
+        assertEquals(Positions(offline.states, reading = true), board.positions.value)
+        job.cancel()
+    }
+
+    @Test
+    fun aReadOfOtherAccountsDropsTheFiguresWhileItRuns() = runTest {
+        aave.next = { PositionRead.Read(listOf(supplied), 7) }
+        board.read(accounts)
+        aave.next = { awaitCancellation() }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { board.read(mapOf(ChainFamily.EVM to listOf(PositionAccount("Other", "0x99")))) }
+        testScheduler.runCurrent()
+        assertEquals(PositionState.Loading, state("Aave"))
+        assertEquals(false, board.positions.value.reading)
+        job.cancel()
+    }
+
+    @Test
+    fun aSwitchedOffNetworkIsNamedInTheState() = runTest {
+        aave.next = { PositionRead.NetworkOff(listOf("Ethereum")) }
+        board.read(accounts)
+        assertEquals(PositionState.NetworkOff(listOf("Ethereum")), state("Aave"))
+    }
+
+    @Test
     fun twoReadersForOneAppAreRefused() {
         assertThrows(IllegalArgumentException::class.java) { PositionBoard(listOf(FakeReader("Aave"), FakeReader("Aave"))) }
     }

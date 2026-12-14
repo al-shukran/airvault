@@ -28,10 +28,16 @@ sealed interface PositionState {
 
     /** Lumio does not read this app. */
     data object NotRead : PositionState
+
+    /** Not read, because [networks] are switched off. */
+    data class NetworkOff(val networks: List<String>) : PositionState
 }
 
-/** The state of every app that has a reader. An app without one is [PositionState.NotRead]. */
-data class Positions(val states: Map<String, PositionState> = emptyMap(), val offline: Boolean = false) {
+/**
+ * The state of every app that has a reader. An app without one is [PositionState.NotRead]. While [reading], the accounts are being read again and
+ * [states] are those of the last finished read.
+ */
+data class Positions(val states: Map<String, PositionState> = emptyMap(), val offline: Boolean = false, val reading: Boolean = false) {
     fun of(app: String): PositionState = states[app] ?: PositionState.NotRead
 }
 
@@ -53,28 +59,47 @@ class PositionBoard(private val readers: List<PositionReader>) {
     private var readFor: Map<ChainFamily, List<PositionAccount>>? = null
     private var latest = 0
 
-    /** Reads every app for [accounts]. Figures of other accounts are dropped first, and only the latest call publishes. */
+    /** The last published result for [readFor]. */
+    private var finished: Map<String, PositionState>? = null
+
+    /**
+     * Reads every app for [accounts]. Figures of other accounts are dropped first, and only the latest call publishes. A read of the same accounts
+     * keeps the last finished states until it ends, also when it is cancelled.
+     */
     suspend fun read(accounts: Map<ChainFamily, List<PositionAccount>>, offline: Boolean = false) {
         val call = ++latest
-        val earlier = if (accounts == readFor) mutable.value.states else emptyMap()
+        if (accounts != readFor) finished = null
         readFor = accounts
-        mutable.value = Positions(
-            readers.associate { reader ->
-                val before = earlier[reader.app]
+        val earlier = finished.orEmpty()
+        val reread = finished?.takeUnless { offline }
+        mutable.value = if (reread != null) {
+            Positions(reread, reading = true)
+        } else {
+            val first = readers.associate { reader ->
                 reader.app to when {
                     accounts[reader.family].isNullOrEmpty() -> PositionState.NotRead
-                    offline -> failed(before)
-                    before is PositionState.Has -> before
+                    offline -> failed(earlier[reader.app])
                     else -> PositionState.Loading
                 }
-            },
-            offline,
-        )
-        if (offline) return
-        val states = coroutineScope {
-            readers.map { reader -> async { reader.app to stateOf(reader, accounts[reader.family].orEmpty(), earlier[reader.app]) } }.awaitAll()
+            }
+            Positions(first, offline)
         }
-        if (call == latest) mutable.value = Positions(states.toMap())
+        if (offline) {
+            finished = mutable.value.states
+            return
+        }
+        val states = try {
+            coroutineScope {
+                readers.map { reader -> async { reader.app to stateOf(reader, accounts[reader.family].orEmpty(), earlier[reader.app]) } }.awaitAll()
+            }.toMap()
+        } catch (e: CancellationException) {
+            if (call == latest) finished?.let { mutable.value = Positions(it) }
+            throw e
+        }
+        if (call == latest) {
+            finished = states
+            mutable.value = Positions(states)
+        }
     }
 
     private suspend fun stateOf(reader: PositionReader, accounts: List<PositionAccount>, before: PositionState?): PositionState {
@@ -92,6 +117,7 @@ class PositionBoard(private val readers: List<PositionReader>) {
             is PositionRead.Read -> if (read.positions.isEmpty()) PositionState.None else PositionState.Has(read.positions, read.atMs)
             PositionRead.Failed -> failed(before)
             PositionRead.NotSupported -> PositionState.NotRead
+            is PositionRead.NetworkOff -> PositionState.NetworkOff(read.networks)
         }
     }
 

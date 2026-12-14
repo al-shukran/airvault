@@ -43,7 +43,7 @@ sealed class LendingReader(
 
     override suspend fun read(accounts: List<PositionAccount>): PositionRead = withContext(Dispatchers.Default) {
         // No address leaves the phone for a network that is switched off.
-        if (ETHEREUM.chainId !in settings().enabled) return@withContext PositionRead.NotSupported
+        if (ETHEREUM.chainId !in settings().enabled) return@withContext PositionRead.NetworkOff(listOf(ETHEREUM.name))
         try {
             PositionRead.Read(priced(holdings(accounts)), WallClock.nowMs())
         } catch (e: RpcFailure) {

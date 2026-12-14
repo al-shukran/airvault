@@ -216,7 +216,7 @@ class TokenPositionReadTest {
         fun switchedOff() {
             settings = EvmSettings(enabled = emptySet())
             val before = requests
-            ethereum.forEach { assertEquals(PositionRead.NotSupported, runBlocking { it.read(account) }, it.app) }
+            ethereum.forEach { assertEquals(PositionRead.NetworkOff(listOf("Ethereum")), runBlocking { it.read(account) }, it.app) }
             assertEquals(before, requests)
         }
         switchedOff()

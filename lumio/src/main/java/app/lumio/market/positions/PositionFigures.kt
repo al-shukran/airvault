@@ -117,8 +117,9 @@ object PositionFigures {
     }
 
     /**
-     * The lines of one app's row: each token summed over the accounts, each trade, and each account's health factor by market or its loan to value. Hidden
-     * balances mask the figures and leave out amounts and sizes.
+     * The lines of one app's row: each token summed over the accounts, each trade, and each account's health factor by market or its loan to value. A
+     * health factor line names its market, or its account, only when the row's health factors cover more than one. Hidden balances mask the figures
+     * and leave out amounts and sizes.
      */
     fun lines(positions: List<Position>, hidden: Boolean, fiat: Fiat): List<PositionLine> {
         val tokens = positions.filterIsInstance<Position.Tokens>().groupBy { it.javaClass to it.symbol }.values.map { of ->
@@ -135,6 +136,9 @@ object PositionFigures {
             val label = listOfNotNull(verb, if (hidden) first.symbol.takeIf { verb == null } else amount).joinToString(" ")
             PositionLine(label, if (hidden) Masking.MASK else usd?.let(fiat::amount))
         }
+        val health = positions.filterIsInstance<Position.HealthFactor>()
+        val manyMarkets = health.distinctBy { it.market }.size > 1
+        val manyAccounts = health.distinctBy { it.account }.size > 1
         val rest = positions.mapNotNull {
             when (it) {
                 is Position.Tokens -> null
@@ -144,7 +148,11 @@ object PositionFigures {
                     PositionLine(label, it.pnlUsd?.let { pnl -> Masking.amount(signed(pnl, fiat), hidden) })
                 }
                 // Both round towards the riskier figure.
-                is Position.HealthFactor -> PositionLine("Health factor · ${it.market} · ${it.account.name}", it.value.setScale(2, RoundingMode.DOWN).toPlainString())
+                is Position.HealthFactor -> PositionLine(
+                    listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, it.account.name.takeIf { manyAccounts }).joinToString(" · "),
+                    // A dust debt gives a number of many digits, which is cut at a large font.
+                    if (it.value > LARGEST_HEALTH_SHOWN) "> 100" else it.value.setScale(2, RoundingMode.DOWN).toPlainString(),
+                )
                 is Position.LoanToValue -> PositionLine("Loan to value", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
             }
         }
@@ -154,8 +162,9 @@ object PositionFigures {
     /** The note under the Explore rows. [unreadApps] is the number of listed apps that Lumio has no reader for. */
     fun note(positions: Positions, unreadApps: Int): String {
         val states = positions.states.values
+        val off = "Positions on a switched-off network are not read.".takeIf { states.any { it is PositionState.NetworkOff } }
         val status = when {
-            PositionState.Loading in states -> "Reading positions…"
+            positions.reading || PositionState.Loading in states -> "Reading positions…"
             PositionState.Failed in states -> "Some positions could not be read."
             states.any { it is PositionState.Has && it.readAgainFailed } -> "Some positions could not be read again. They show earlier figures."
             states.any { it is PositionState.Has } -> null
@@ -163,7 +172,7 @@ object PositionFigures {
             else -> null
         }
         val unread = "Lumio cannot read positions on $unreadApps listed apps. Each is marked in its category list."
-        return listOfNotNull(status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
+        return listOfNotNull(off, status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
     }
 
     /** An amount that is not zero and too small for the eight decimals reads "< 0.00000001", never "0". */
@@ -174,6 +183,7 @@ object PositionFigures {
     }
 
     private val SMALLEST_SHOWN = BigDecimal("0.00000001")
+    private val LARGEST_HEALTH_SHOWN = BigDecimal(100)
 
     private fun signed(usd: Double, fiat: Fiat): String = (if (usd > 0) "+" else "") + PortfolioFormat.signedAmount(usd, fiat)
 }

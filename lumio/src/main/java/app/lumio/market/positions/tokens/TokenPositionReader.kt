@@ -44,12 +44,12 @@ object TokenPositions {
         nowMs: () -> Long = System::currentTimeMillis,
     ): List<PositionReader> {
         fun ethereum(app: String, tokens: List<PositionToken>, position: MakePosition) = TokenPositionReader(
-            app, ChainFamily.EVM, { ETHEREUM.chainId in settings().enabled }, tokens, position, { AssetId.Erc20.of(ETHEREUM_NET, it.id) },
+            app, ChainFamily.EVM, { ETHEREUM.name.takeIf { ETHEREUM.chainId !in settings().enabled } }, tokens, position, { AssetId.Erc20.of(ETHEREUM_NET, it.id) },
             { address -> evmAmounts(reads, address, tokens) }, prices, nowMs,
         )
 
         fun solana(app: String, tokens: List<PositionToken>) = TokenPositionReader(
-            app, ChainFamily.SOL, { true }, tokens, Position::Staked, { AssetId.Spl(SOLANA_MAINNET, it.id) },
+            app, ChainFamily.SOL, { null }, tokens, Position::Staked, { AssetId.Spl(SOLANA_MAINNET, it.id) },
             { address -> solanaAmounts(splBalances(address), tokens) }, prices, nowMs,
         )
 
@@ -87,7 +87,7 @@ private typealias MakePosition = (account: PositionAccount, symbol: String, amou
 private class TokenPositionReader(
     override val app: String,
     override val family: ChainFamily,
-    private val networkOn: () -> Boolean,
+    private val switchedOff: () -> String?,
     private val tokens: List<PositionToken>,
     private val position: MakePosition,
     private val assetOf: (PositionToken) -> AssetId,
@@ -101,7 +101,7 @@ private class TokenPositionReader(
         // With no account nothing was looked at, so it is not "nothing held".
         if (accounts.isEmpty()) return PositionRead.NotSupported
         // No address leaves the phone for a network that is switched off.
-        if (!networkOn()) return PositionRead.NotSupported
+        switchedOff()?.let { return PositionRead.NetworkOff(listOf(it)) }
         // An address named twice would be counted twice. An EVM address is the same in either case, a Solana one is not.
         val unique = accounts.distinctBy { if (family == ChainFamily.EVM) it.address.lowercase() else it.address }
         val read = try {

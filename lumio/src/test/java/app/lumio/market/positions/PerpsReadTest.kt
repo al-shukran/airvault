@@ -405,11 +405,17 @@ class PerpsReadTest {
         var settings = ON
         val reader = gmx(counted, { settings })
         val account = holder(42_161)
-        // Each network off in turn, then all of them: no figure and no "nothing found" from the networks left on.
-        for (enabled in ON.enabled.map { ON.enabled - it } + listOf(emptySet())) {
+        // Networks off one, two and three at a time: no figure and no "nothing found" from the networks left on, and each one off is named.
+        for ((enabled, off) in listOf(
+            setOf(43_114L, 4_326L) to listOf("Arbitrum One"),
+            setOf(42_161L, 4_326L) to listOf("Avalanche"),
+            setOf(42_161L, 43_114L) to listOf("MegaETH"),
+            setOf(42_161L) to listOf("Avalanche", "MegaETH"),
+            emptySet<Long>() to listOf("Arbitrum One", "Avalanche", "MegaETH"),
+        )) {
             settings = EvmSettings(enabled = enabled)
-            assertEquals("$enabled", PositionRead.NotSupported, read(reader, account))
-            assertEquals("$enabled", PositionRead.NotSupported, read(reader, PositionAccount("Demo 0", other.address)))
+            assertEquals("$enabled", PositionRead.NetworkOff(off), read(reader, account))
+            assertEquals("$enabled", PositionRead.NetworkOff(off), read(reader, PositionAccount("Demo 0", other.address)))
         }
         assertEquals(0, calls)
         assertEquals(emptyList<String>(), asked)
@@ -419,7 +425,7 @@ class PerpsReadTest {
         val callsBefore = calls
         val askedBefore = asked.size
         settings = EvmSettings(enabled = ON.enabled - 4_326L)
-        assertEquals(PositionRead.NotSupported, read(reader, account))
+        assertEquals(PositionRead.NetworkOff(listOf("MegaETH")), read(reader, account))
         assertEquals(callsBefore, calls)
         assertEquals(askedBefore, asked.size)
     }
@@ -436,7 +442,7 @@ class PerpsReadTest {
         var settings = EvmSettings(enabled = ON.enabled - 42_161L)
         val none = client { _, _ -> error("Asked.") }
         val wired = perpsReaders(true, none, refusing, { settings }).single { it.app == "GMX" }
-        assertEquals(PositionRead.NotSupported, read(wired, holder(42_161)))
+        assertEquals(PositionRead.NetworkOff(listOf("Arbitrum One")), read(wired, holder(42_161)))
         assertEquals(0, calls)
         settings = ON
         assertEquals(PositionRead.Failed, read(wired, holder(42_161)))
