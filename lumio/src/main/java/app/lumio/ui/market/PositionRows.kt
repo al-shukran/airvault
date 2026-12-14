@@ -71,7 +71,7 @@ fun PositionAppRow(
     reading: Boolean = false,
 ) {
     val description = when (state) {
-        PositionState.None -> "$detail · No position found"
+        PositionState.None -> "$detail · ${PositionFigures.nothingFound(name)}"
         PositionState.NotRead -> "$detail · Positions not read"
         is PositionState.NetworkOff -> "$detail · ${switchedOff(state.networks)}"
         else -> detail
