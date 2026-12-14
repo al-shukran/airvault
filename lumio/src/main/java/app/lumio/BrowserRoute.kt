@@ -35,8 +35,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. The bar names the network of
- * the app the shown host is, and Ethereum for a site that is not in the list. The web view is made only after the website data of an earlier vault is
+ * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. Until a site is connected,
+ * the bar names the network of the app the shown host is, and Ethereum for a site that is not in the list; beside a connected account it names the
+ * chain of the provider. The web view is made only after the website data of an earlier vault is
  * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a visit that starts on a
  * Solana app gets the Solana provider and accounts, and every other visit gets Ethereum's.
  */
@@ -68,19 +69,17 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
     }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
-    val shown = appAt(visit.host)
+    val account = site?.accountOn(visit.host)
+    // A connected site is on its provider's chain, whatever network the app is listed under.
+    val network = site?.takeIf { account != null }?.network ?: appAt(visit.host)?.network ?: "Ethereum"
     BrowserScreen(
         visit = visit,
-        network = shown?.network ?: "Ethereum",
-        networkIcon = if (shown?.chainFamily == MarketChainFamily.SOLANA) {
-            AssetIconSpec.Solana
-        } else {
-            AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[shown?.network] ?: 1L))
-        },
+        network = network,
+        networkIcon = if (network == "Solana") AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[network] ?: 1L)),
         onClose = onClose,
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
-        account = site?.accountOn(visit.host),
+        account = account,
         sheet = { if (site != null) SiteConnectSheet(site, visit) },
     ) { modifier ->
         if (ready) {
