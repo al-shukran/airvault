@@ -124,6 +124,10 @@ class FieldInputTest {
             "wc:8a5e5bdc@2?relay-protocol=irn",
             "about:blank",
             "intent://app.uniswap.org#Intent;end",
+            // A scheme may hold dots: with no port number after its colon it is no host.
+            "com.example.app://callback",
+            "com.example.app:/oauth?code=1",
+            "com.example.app:?code=1",
         ).forEach { text ->
             assertEquals(text, FieldInput.NotSecure(text), parse(text))
             assertNull(text, parse(text).address)

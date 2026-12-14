@@ -73,8 +73,11 @@ sealed interface FieldInput {
         private const val NAME_MIN = 2
         private val SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:""")
 
-        /** A name with a dot, a colon and a port, such as "beefy.finance:8443", which is a host and not a scheme. */
-        private val HOST_AND_PORT = Regex("""^[^/?#\\:@\s]*\.[^/?#\\:@\s]*:[0-9]*($|[/?#\\])""")
+        /**
+         * A name with a dot, a colon and a port, such as "beefy.finance:8443", or with a colon that ends the text, which is a host and not a scheme. A
+         * scheme may hold dots too, so anything else after the colon, "//" included, is read as a scheme.
+         */
+        private val HOST_AND_PORT = Regex("""^[^/?#\\:@\s]*\.[^/?#\\:@\s]*:([0-9]+($|[/?#\\])|$)""")
 
         /** Two labels or more of letters, digits, hyphens and underscores, and perhaps a last dot. */
         private val HOST = Regex("""[a-z0-9_-]+(\.[a-z0-9_-]+)+\.?""")
