@@ -165,7 +165,7 @@ class RecentSitesTest {
         assertEquals(1, RecentSites.read(cache, "w1").size)
         database.close()
 
-        eraseLumioStores(gate, databaseFile, File(tmp.root, "receive"), LockSettingsStore.open(context))
+        eraseLumioStores(gate, databaseFile, File(tmp.root, "receive"), LockSettingsStore.open(context), websiteData = {})
 
         val after = LumioDatabase.open(context, databaseFile.apply { parentFile!!.mkdirs() })
         assertEquals(0, after.openHelper.readableDatabase.query("SELECT COUNT(*) FROM kv").use { it.moveToFirst(); it.getInt(0) })
