@@ -4,8 +4,10 @@ import app.lumio.portfolio.ChainFamily
 import java.math.BigDecimal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -72,6 +74,26 @@ class PositionBoardTest {
         board.read(accounts)
         assertEquals(PositionState.Has(listOf(supplied), 7, readAgainFailed = true), state("Aave"))
         assertEquals(PositionState.Failed, state("Lido"))
+    }
+
+    @Test
+    fun aReaderThatNeverReturnsDoesNotBlockThePage() = runTest {
+        aave.next = { awaitCancellation() }
+        lido.next = { PositionRead.Read(listOf(supplied), 7) }
+        val job = launch { board.read(accounts) }
+        testScheduler.advanceUntilIdle()
+        assertEquals(PositionState.Failed, state("Aave"))
+        assertEquals(PositionState.Has(listOf(supplied), 7), state("Lido"))
+        job.cancel()
+    }
+
+    @Test
+    fun aReadersOwnTimeoutIsAFailureOfThatAppOnly() = runTest {
+        aave.next = { withTimeout(1) { awaitCancellation() } }
+        lido.next = { PositionRead.Read(listOf(supplied), 7) }
+        board.read(accounts)
+        assertEquals(PositionState.Failed, state("Aave"))
+        assertEquals(PositionState.Has(listOf(supplied), 7), state("Lido"))
     }
 
     @Test

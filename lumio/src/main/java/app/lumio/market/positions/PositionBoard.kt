@@ -4,9 +4,12 @@ import app.lumio.portfolio.ChainFamily
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What a row shows for one app. */
@@ -31,6 +34,9 @@ sealed interface PositionState {
 data class Positions(val states: Map<String, PositionState> = emptyMap(), val offline: Boolean = false) {
     fun of(app: String): PositionState = states[app] ?: PositionState.NotRead
 }
+
+/** How long one app's read may take before it counts as failed, so one app that never answers leaves the others their results. */
+private const val READ_TIMEOUT_MS = 30_000L
 
 /**
  * Collects the positions of all accounts of the current wallet. A read publishes its results in one step, when every reader has ended, so a list
@@ -74,9 +80,11 @@ class PositionBoard(private val readers: List<PositionReader>) {
     private suspend fun stateOf(reader: PositionReader, accounts: List<PositionAccount>, before: PositionState?): PositionState {
         if (accounts.isEmpty()) return PositionState.NotRead
         val read = try {
-            reader.read(accounts)
-        } catch (e: CancellationException) {
-            throw e
+            withTimeoutOrNull(READ_TIMEOUT_MS) { reader.read(accounts) } ?: PositionRead.Failed
+        } catch (_: CancellationException) {
+            // A timeout inside the reader is this app's failure. A cancelled board read goes on to be cancelled.
+            currentCoroutineContext().ensureActive()
+            PositionRead.Failed
         } catch (_: Exception) {
             PositionRead.Failed
         }

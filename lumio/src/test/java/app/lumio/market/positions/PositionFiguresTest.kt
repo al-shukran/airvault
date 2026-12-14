@@ -62,6 +62,15 @@ class PositionFiguresTest {
     }
 
     @Test
+    fun aHeldTokenCountsInTheTotalOfItsArea() {
+        fun held(usd: Double?, symbol: String) = Position.Held(one, symbol, BigDecimal("2"), usd)
+        val lent = summary("Aave" to has(supplied(100.0)), "Sky" to has(held(50.0, "sUSDS")))
+        assertEquals(AreaFigures(listOf("$150.00"), incomplete = false), figures(PositionArea.LEND, lent))
+        val staked = summary("Rocket Pool" to has(held(50.0, "rETH")))
+        assertEquals(AreaFigures(listOf("$50.00", "2 rETH"), incomplete = false), figures(PositionArea.STAKE, staked))
+    }
+
+    @Test
     fun withNoPriceTheTokenAmountShowsAlone() {
         val lent = summary("Aave" to has(supplied(null), borrowed(null)))
         assertEquals(AreaFigures(listOf("3 WETH", "4,000 USDC owed"), incomplete = false), figures(PositionArea.LEND, lent))
