@@ -1,5 +1,6 @@
 package app.lumio
 
+import android.net.Uri
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -104,6 +105,16 @@ internal object LumioRoute {
     const val HOME = "home"
     const val PORTFOLIO = "portfolio"
     const val EXPLORE = "explore"
+
+    /** The in-app browser, registered in debug builds only until the marketplace is switched on. */
+    const val BROWSER_URL_ARG = "url"
+    const val BROWSER_LISTED_ARG = "listed"
+    const val BROWSER_SOLANA_ARG = "solana"
+    const val BROWSER = "market/browser?$BROWSER_URL_ARG={$BROWSER_URL_ARG}&$BROWSER_LISTED_ARG={$BROWSER_LISTED_ARG}&$BROWSER_SOLANA_ARG={$BROWSER_SOLANA_ARG}"
+
+    /** The route of the in-app browser on [url]. */
+    fun browser(url: String, listed: Boolean, solana: Boolean): String =
+        "market/browser?$BROWSER_URL_ARG=${Uri.encode(url)}&$BROWSER_LISTED_ARG=$listed&$BROWSER_SOLANA_ARG=$solana"
 
     /** The Add to Watchlist page, pushed from Home's "+ Add" and its dashed add row. */
     const val WATCHLIST_ADD = "watchlist/add"
@@ -655,6 +666,26 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 }
                 LumioBackdrop(selection) {
                     HomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
+                }
+            }
+            if (BuildConfig.DEBUG) {
+                lumioComposable(
+                    route = LumioRoute.BROWSER,
+                    arguments = listOf(
+                        navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType },
+                        navArgument(LumioRoute.BROWSER_LISTED_ARG) { type = NavType.BoolType },
+                        navArgument(LumioRoute.BROWSER_SOLANA_ARG) { type = NavType.BoolType },
+                    ),
+                ) { entry ->
+                    LumioBackdrop(selection) {
+                        BrowserRoute(
+                            url = entry.arguments?.getString(LumioRoute.BROWSER_URL_ARG).orEmpty(),
+                            listed = entry.arguments?.getBoolean(LumioRoute.BROWSER_LISTED_ARG) == true,
+                            solana = entry.arguments?.getBoolean(LumioRoute.BROWSER_SOLANA_ARG) == true,
+                            onClose = { navController.popBackStack() },
+                            onLock = { lock() },
+                        )
+                    }
                 }
             }
             lumioComposable(LumioRoute.WATCHLIST_ADD) {

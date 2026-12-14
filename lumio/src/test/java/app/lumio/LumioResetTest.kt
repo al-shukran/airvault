@@ -41,6 +41,9 @@ import org.robolectric.RuntimeEnvironment
  */
 @RunWith(RobolectricTestRunner::class)
 class LumioResetTest {
+    /** How often an erase asked for the in-app browser's website data to go. */
+    private var websiteDataClears = 0
+
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -56,7 +59,7 @@ class LumioResetTest {
     // choices go, as on Reset Lumio.
     private val vault: Vault by lazy {
         Vault(layout, MemoryKeystore(), clock, KDF, onErased = {
-            eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures)
+            eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures) { websiteDataClears++ }
         })
     }
     private val lumioGate by lazy { LumioGate(vault) }
@@ -87,6 +90,7 @@ class LumioResetTest {
         assertFalse(vault.exists())
         assertFalse(databaseFile.exists())
         assertFalse(receiveShares.exists(), "the shared receive code outlived the erase")
+        assertEquals(1, websiteDataClears, "the website data outlived the erase")
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty(), "the lock choices outlived the erase")
         assertEquals(LockSettings(), LockSettingsStore.open(context).load())
     }
@@ -137,8 +141,9 @@ class LumioResetTest {
         assertTrue(databaseFile.isFile)
 
         // The caller closes the database first, as LumioApp does.
-        eraseLumioStores(lumioGate, databaseFile, receiveShares, lock)
+        eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) { websiteDataClears++ }
 
+        assertEquals(1, websiteDataClears, "the website data outlived the reset")
         assertNull(gate.openSession())
         assertFalse(vault.exists())
         assertFalse(File(tmp.root, "data").exists())
@@ -162,7 +167,7 @@ class LumioResetTest {
         layout.wallets.setWritable(false)
         try {
             assumeFalse(layout.wallets.canWrite())
-            assertFailsWith<VaultException> { eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) }
+            assertFailsWith<VaultException> { eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) { websiteDataClears++ } }
         } finally {
             layout.wallets.setWritable(true)
         }

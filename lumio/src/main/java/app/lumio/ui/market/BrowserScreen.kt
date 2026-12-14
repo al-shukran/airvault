@@ -1,0 +1,224 @@
+package app.lumio.ui.market
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.lumioPress
+import app.lensly.ui.theme.ClearAirCapsule
+import app.lensly.ui.theme.ClearAirMotion
+import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.market.BrowserVisit
+import app.lumio.ui.home.AssetIcon
+import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.ClearAirGlyph
+import app.lumio.ui.kit.ClearAirIconButton
+import app.lumio.ui.kit.ClearAirSheet
+
+/** The sheet's offset from the top, and the one it has at a large font, where the sheet needs the room. */
+private val SHEET_TOP = 64.dp
+private val SHEET_TOP_LARGE = 40.dp
+private const val LARGE_FONT = 1.5f
+
+private const val CHAIN_MARK = "chain"
+private const val EXCLAMATION = "M12 6v8M12 18h.01"
+private const val EXTERNAL = "M14 5h5v5M19 5l-8 8M19 14v5H5V5h5"
+
+/**
+ * The frame of the in-app browser: the bar with the site's host, the strip of a site that is not in Lumio's list, the site's own page in [web], and
+ * the Leave sheet. There is no tab bar. [account] is null while the site is not connected.
+ */
+@Composable
+internal fun BrowserScreen(
+    visit: BrowserVisit,
+    network: String,
+    networkIcon: AssetIconSpec,
+    onClose: () -> Unit,
+    onLock: () -> Unit,
+    onOpenLink: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    account: String? = null,
+    web: @Composable (Modifier) -> Unit,
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            BrowserBar(visit.host, visit.unlisted, network, networkIcon, account, onClose, onLock)
+            if (visit.unlisted) UnlistedStrip()
+            web(Modifier.weight(1f).fillMaxWidth())
+        }
+        LeaveSheet(visit, onOpenLink)
+    }
+}
+
+@Composable
+private fun BrowserBar(
+    host: String,
+    unlisted: Boolean,
+    network: String,
+    networkIcon: AssetIconSpec,
+    account: String?,
+    onClose: () -> Unit,
+    onLock: () -> Unit,
+) {
+    val palette = LocalClearAirPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Close", onClick = onClose)
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The host is never cut: it wraps over as many lines as it needs.
+            Text(
+                text = host,
+                modifier = if (unlisted) Modifier.semantics { contentDescription = "$host, not in Lumio's list" } else Modifier,
+                style = ClearAirType.rowTitle.copy(textDirection = TextDirection.Ltr),
+                color = palette.ink,
+                textAlign = TextAlign.Center,
+            )
+            // The chain mark is part of the line, so it stays beside the first word when the line wraps.
+            val mark = with(LocalDensity.current) { Placeholder(18.dp.toSp(), 14.dp.toSp(), PlaceholderVerticalAlign.Center) }
+            Text(
+                text = buildAnnotatedString {
+                    appendInlineContent(CHAIN_MARK, " ")
+                    append("$network · ${account ?: "Not Connected"}")
+                },
+                inlineContent = mapOf(CHAIN_MARK to InlineTextContent(mark) { AssetIcon(spec = networkIcon, size = 14.dp) }),
+                style = ClearAirType.caption,
+                color = palette.ink2,
+                textAlign = TextAlign.Center,
+            )
+        }
+        ClearAirIconButton(glyph = ClearAirGlyph.LOCK, label = "Lock", onClick = onLock)
+    }
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+}
+
+@Composable
+private fun UnlistedStrip() {
+    val palette = LocalClearAirPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth().background(palette.raised).padding(horizontal = 20.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Glyph(EXCLAMATION, palette.sparkText, size = 16.dp, width = 2.6f)
+        Column {
+            Text(text = "Not in Lumio's List", style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = "Lumio does not know this site.", style = ClearAirType.caption, color = palette.ink2)
+        }
+    }
+}
+
+/** A link to another site that is not in Lumio's list, held until the person decides. */
+@Composable
+private fun LeaveSheet(visit: BrowserVisit, onOpenLink: (String) -> Unit) {
+    val palette = LocalClearAirPalette.current
+    val large = LocalDensity.current.fontScale >= LARGE_FONT
+    // The last held link is kept, so the sheet keeps its words while it slides away.
+    val last = remember { arrayOfNulls<Pair<String, String>>(1) }
+    visit.leaving?.let { last[0] = visit.host to it.host }
+    ClearAirSheet(visible = visit.leaving != null, onClose = visit::stay, top = if (large) SHEET_TOP_LARGE else SHEET_TOP) {
+        val (from, to) = last[0] ?: return@ClearAirSheet
+        Column {
+            Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                Row(modifier = Modifier.padding(top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.raised), contentAlignment = Alignment.Center) {
+                        Glyph(EXTERNAL, palette.ink, size = 20.dp, width = 1.7f)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(text = "Leave $from?", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleL, color = palette.ink)
+                }
+                Text(
+                    text = buildAnnotatedString {
+                        append("This link goes to ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(to) }
+                        append(", another site that is not in Lumio's list.")
+                    },
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    style = ClearAirType.body,
+                    color = palette.ink,
+                )
+                Text(
+                    text = "$to is not connected. It has to ask before it can see your account.",
+                    modifier = Modifier.padding(vertical = 6.dp),
+                    style = ClearAirType.small,
+                    color = palette.ink2,
+                )
+            }
+            Column(modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp)) {
+                SheetButton("Open $to", filled = true) { visit.open()?.let(onOpenLink) }
+                SheetButton("Stay on $from", filled = false, onClick = visit::stay)
+            }
+        }
+    }
+}
+
+/** A button of the Leave sheet. Its label wraps, because it holds a host, which is never cut. */
+@Composable
+private fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
+    val palette = LocalClearAirPalette.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (filled) 46.dp else 48.dp)
+            .lumioPress(scale = ClearAirMotion.PRESS_SCALE, shape = ClearAirCapsule, releaseSpring = ClearAirMotion.press, onClick = onClick)
+            .background(if (filled) palette.primary else Color.Transparent)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, style = ClearAirType.rowTitle, color = if (filled) palette.onPrimary else palette.ink, textAlign = TextAlign.Center)
+    }
+}
+
+/** A stroke glyph of the browser's frames, drawn on their 24 unit grid. */
+@Composable
+private fun Glyph(data: String, color: Color, size: Dp, width: Float) {
+    val path = remember(data) { PathParser().parsePathString(data).toPath() }
+    Canvas(modifier = Modifier.size(size)) {
+        scale(this.size.width / 24f, pivot = Offset.Zero) {
+            drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
