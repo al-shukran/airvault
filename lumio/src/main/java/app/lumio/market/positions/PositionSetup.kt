@@ -14,6 +14,7 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.positions.lending.AaveReader
 import app.lumio.market.positions.lending.CompoundReader
+import app.lumio.market.positions.lending.KaminoReader
 import app.lumio.market.positions.lending.SkyReader
 import app.lumio.market.positions.lending.SparkReader
 import app.lumio.market.positions.perps.perpsReaders
@@ -33,9 +34,14 @@ fun positionReaders(app: LumioApp, session: VaultSession, marketplaceOn: Boolean
     val solana: suspend (String) -> List<SplBalance> = { owner ->
         app.nativeSchedulerFor(session).run(SplTokenBalances(SOLANA_MAINNET, owner), Priority.VISIBLE)
     }
+    val kamino = KaminoReader(
+        { app.nativeSchedulerFor(session).run(it, Priority.VISIBLE) },
+        { app.nativeSchedulerFor(session).run(it, Priority.VISIBLE) },
+        { prices(it) },
+    )
     return perpsReaders(true, app.rpcHttp.client, reads, settings) +
         TokenPositions.readers(reads, settings, solana, prices) +
-        listOf(AaveReader(reads, settings, prices), CompoundReader(reads, settings, prices), SkyReader(reads, settings, prices), SparkReader(reads, settings, prices))
+        listOf(AaveReader(reads, settings, prices), CompoundReader(reads, settings, prices), SkyReader(reads, settings, prices), SparkReader(reads, settings, prices), kamino)
 }
 
 /**

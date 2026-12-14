@@ -40,6 +40,7 @@ import app.lumio.market.positions.PositionRead
 import app.lumio.market.positions.PositionReader
 import app.lumio.market.positions.PositionState
 import app.lumio.market.positions.Positions
+import app.lumio.market.positions.positionReaders
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallets
 import app.lumio.portfolio.ChainFamily
@@ -94,7 +95,7 @@ class ExploreMarketScreenTest {
         compose.onNodeWithText("In Aave", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("Lido, ether.fi, Rocket Pool and 4 more").fetchSemanticsNode()
-        compose.onNodeWithText("Lumio cannot read positions on 23 listed apps. Each is marked in its category list.").fetchSemanticsNode()
+        compose.onNodeWithText("Lumio cannot read positions on 22 listed apps. Each is marked in its category list.").fetchSemanticsNode()
     }
 
     @Test
@@ -139,6 +140,16 @@ class ExploreMarketScreenTest {
 
         compose.onNodeWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNode()
         assertEquals(PairFixtures.evmAccounts(2).map { it.address }, asked)
+    }
+
+    /** A reader that exists but is not built here would leave its app "Positions not read". */
+    @Test
+    fun everyReaderIsBuiltForASessionAndNoneWithTheMarketplaceOff() {
+        openVault()
+        val session = checkNotNull(app.vaultGate.openSession())
+
+        assertEquals(READ, positionReaders(app, session, marketplaceOn = true).map { it.app }.toSet())
+        assertTrue(positionReaders(app, session, marketplaceOn = false).isEmpty())
     }
 
     /** Robolectric starts with no network, and offline nothing is read. */
@@ -292,9 +303,9 @@ class ExploreMarketScreenTest {
     }
 
     private companion object {
-        /** The apps Lumio has a reader for on this branch. */
+        /** The apps Lumio has a reader for. */
         val READ = setOf(
-            "Hyperliquid", "Lighter", "GMX", "Aave", "Spark", "Compound", "Sky", "Lido", "ether.fi", "Rocket Pool", "Ethena", "Ondo", "Jito", "Marinade",
+            "Hyperliquid", "Lighter", "GMX", "Aave", "Spark", "Compound", "Sky", "Kamino", "Lido", "ether.fi", "Rocket Pool", "Ethena", "Ondo", "Jito", "Marinade",
         )
         const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
     }
