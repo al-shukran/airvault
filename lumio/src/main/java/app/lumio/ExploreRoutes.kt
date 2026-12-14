@@ -45,7 +45,6 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.VaultSessionClosed
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
