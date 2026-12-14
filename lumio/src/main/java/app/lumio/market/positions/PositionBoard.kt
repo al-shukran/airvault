@@ -35,9 +35,14 @@ sealed interface PositionState {
 
 /**
  * The state of every app that has a reader. An app without one is [PositionState.NotRead]. While [reading], the accounts are being read again and
- * [states] are those of the last finished read.
+ * [states] are those of the last finished read. [inUseOrder] is true when that read was made offline, so lists stay in order of use.
  */
-data class Positions(val states: Map<String, PositionState> = emptyMap(), val offline: Boolean = false, val reading: Boolean = false) {
+data class Positions(
+    val states: Map<String, PositionState> = emptyMap(),
+    val offline: Boolean = false,
+    val reading: Boolean = false,
+    val inUseOrder: Boolean = false,
+) {
     fun of(app: String): PositionState = states[app] ?: PositionState.NotRead
 }
 
@@ -60,20 +65,20 @@ class PositionBoard(private val readers: List<PositionReader>) {
     private var latest = 0
 
     /** The last published result for [readFor]. */
-    private var finished: Map<String, PositionState>? = null
+    private var finished: Positions? = null
 
     /**
      * Reads every app for [accounts]. Figures of other accounts are dropped first, and only the latest call publishes. A read of the same accounts
-     * keeps the last finished states until it ends, also when it is cancelled.
+     * keeps the last finished states until it ends, also when it is cancelled. A network named as switched off that is on again is no longer named.
      */
     suspend fun read(accounts: Map<ChainFamily, List<PositionAccount>>, offline: Boolean = false) {
         val call = ++latest
         if (accounts != readFor) finished = null
         readFor = accounts
-        val earlier = finished.orEmpty()
+        val earlier = finished?.states.orEmpty()
         val reread = finished?.takeUnless { offline }
         mutable.value = if (reread != null) {
-            Positions(reread, reading = true)
+            Positions(namingOnlyWhatIsOff(reread.states), reading = true, inUseOrder = reread.offline)
         } else {
             val first = readers.associate { reader ->
                 reader.app to when {
@@ -85,7 +90,7 @@ class PositionBoard(private val readers: List<PositionReader>) {
             Positions(first, offline)
         }
         if (offline) {
-            finished = mutable.value.states
+            finished = mutable.value
             return
         }
         val states = try {
@@ -93,14 +98,23 @@ class PositionBoard(private val readers: List<PositionReader>) {
                 readers.map { reader -> async { reader.app to stateOf(reader, accounts[reader.family].orEmpty(), earlier[reader.app]) } }.awaitAll()
             }.toMap()
         } catch (e: CancellationException) {
-            if (call == latest) finished?.let { mutable.value = Positions(it) }
+            if (call == latest) finished?.let { mutable.value = it }
             throw e
         }
         if (call == latest) {
-            finished = states
-            mutable.value = Positions(states)
+            val done = Positions(states)
+            finished = done
+            mutable.value = done
         }
     }
+
+    /** A row says that a network is off only while it is: one switched on since the earlier read is not named, and such a row reads as not read. */
+    private fun namingOnlyWhatIsOff(states: Map<String, PositionState>): Map<String, PositionState> = states + readers
+        .filter { states[it.app] is PositionState.NetworkOff }
+        .associate { reader ->
+            val off = reader.switchedOff()
+            reader.app to if (off.isEmpty()) PositionState.NotRead else PositionState.NetworkOff(off)
+        }
 
     private suspend fun stateOf(reader: PositionReader, accounts: List<PositionAccount>, before: PositionState?): PositionState {
         if (accounts.isEmpty()) return PositionState.NotRead

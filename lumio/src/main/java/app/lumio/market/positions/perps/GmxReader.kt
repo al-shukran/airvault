@@ -82,10 +82,14 @@ internal class GmxReader(
     override val app = "GMX"
     override val family = ChainFamily.EVM
 
+    override fun switchedOff(): List<String> {
+        val enabled = settings().enabled
+        return networks.filter { it.chain.chainId !in enabled }.map { it.chain.name }
+    }
+
     override suspend fun read(accounts: List<PositionAccount>): PositionRead {
         // No address leaves the phone for a network that is switched off.
-        val enabled = settings().enabled
-        val off = networks.filter { it.chain.chainId !in enabled }.map { it.chain.name }
+        val off = switchedOff()
         if (off.isNotEmpty()) return PositionRead.NetworkOff(off)
         return wholeRead(nowMs) { coroutineScope { networks.map { async { on(it, accounts) } }.awaitAll().flatten() } }
     }
