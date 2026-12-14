@@ -123,6 +123,15 @@ class CategoryPositionsTest {
         assertEquals(emptyList<String>(), opened)
     }
 
+    /** The testnet side reads nothing, so a row of an app with a reader has no state, and it still opens. */
+    @Test
+    fun aRowOfAnAppWithNoStateOpensIt() {
+        show(Positions())
+
+        compose.onNodeWithText("Aave").performClick()
+        assertEquals(listOf("Aave"), opened)
+    }
+
     @Test
     fun offlineOffersNoRetry() {
         show(Positions(mapOf("Aave" to PositionState.Failed), offline = true))

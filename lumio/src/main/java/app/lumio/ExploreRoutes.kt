@@ -185,8 +185,10 @@ private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, 
         // The page beneath can still be tapped while the browser slides in. A second navigation would name its site in the bar over the first one's page.
         if (opening?.isActive == true || navController.currentDestination?.route == LumioRoute.BROWSER) return@open
         opening = scope.launch {
+            // Null only when a lock ends the read: with no paired wallet there is no list, and the site still opens.
             screenRead {
                 PairedWallets.list(session).active(selection) { it.id }?.let { RecentSites.record(vault.cache, it.id, host, WallClock.nowMs()) }
+                Unit
             } ?: return@launch
             navController.navigate(LumioRoute.browser(url))
         }
