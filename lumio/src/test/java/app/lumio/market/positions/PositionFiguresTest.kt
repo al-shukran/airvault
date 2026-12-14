@@ -141,7 +141,7 @@ class PositionFiguresTest {
             listOf(
                 PositionLine("Supplied 3 WETH", "$300.00"),
                 PositionLine("Borrowed 4,000 USDC", "$4,000.00"),
-                PositionLine("Health factor · V3 Core · ${one.name}", "2.67"),
+                PositionLine("Health factor", "2.67"),
                 PositionLine("Loan to value", "27%"),
             ),
             PositionFigures.lines(positions, hidden = false, Fiat.USD),
@@ -150,11 +150,45 @@ class PositionFiguresTest {
             listOf(
                 PositionLine("Supplied", "••••••"),
                 PositionLine("Borrowed", "••••••"),
-                PositionLine("Health factor · V3 Core · ${one.name}", "2.67"),
+                PositionLine("Health factor", "2.67"),
                 PositionLine("Loan to value", "27%"),
             ),
             PositionFigures.lines(positions, hidden = true, Fiat.USD),
         )
+    }
+
+    @Test
+    fun aHealthFactorNamesItsMarketAndAccountOnlyWhenTheRowHasMoreThanOne() {
+        fun health(account: PositionAccount, market: String) = Position.HealthFactor(account, market, BigDecimal("2"))
+        fun labels(vararg positions: Position) = PositionFigures.lines(positions.toList(), hidden = false, Fiat.USD).map { it.label }
+        assertEquals(listOf("Health factor"), labels(health(two, "V3 Core")))
+        assertEquals(listOf("Health factor · V3 Core", "Health factor · V2"), labels(health(one, "V3 Core"), health(one, "V2")))
+        assertEquals(listOf("Health factor · Demo 0", "Health factor · Demo 1"), labels(health(one, "V3 Core"), health(two, "V3 Core")))
+        assertEquals(listOf("Health factor · V3 Core · Demo 0", "Health factor · V2 · Demo 1"), labels(health(one, "V3 Core"), health(two, "V2")))
+    }
+
+    @Test
+    fun aHealthFactorOverOneHundredIsNotPrintedInFull() {
+        fun value(health: String) = PositionFigures.lines(listOf(Position.HealthFactor(one, "V3 Core", BigDecimal(health))), false, Fiat.USD).single().value
+        assertEquals("100.00", value("100"))
+        assertEquals("> 100", value("100.000000000000000001"))
+        assertEquals("> 100", value("12345678901234567890.5"))
+    }
+
+    @Test
+    fun theNoteSaysThatPositionsAreBeingReadAgain() {
+        val states = mapOf("a" to has(supplied(1.0), failed = true), "b" to PositionState.Failed)
+        assertEquals("Reading positions…", PositionFigures.note(Positions(states, reading = true), 0))
+    }
+
+    @Test
+    fun theNoteSaysThatASwitchedOffNetworkIsNotReadBeforeTheRest() {
+        val off = PositionState.NetworkOff(listOf("Ethereum"))
+        val unread = "Lumio cannot read positions on 2 listed apps. Each is marked in its category list."
+        val sentence = "Positions on a switched-off network are not read."
+        assertEquals("$sentence $unread", PositionFigures.note(Positions(mapOf("a" to off)), 2))
+        assertEquals("$sentence Some positions could not be read.", PositionFigures.note(Positions(mapOf("a" to off, "b" to PositionState.Failed)), 0))
+        assertEquals(listOf("b", "a", "c"), PositionFigures.sorted(listOf("a", "b", "c"), Positions(mapOf("a" to off, "b" to has(supplied(1.0))))) { it })
     }
 
     @Test
