@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,11 +31,15 @@ import app.lensly.core.registry.Registry
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.data.WallClock
 import app.lumio.market.MarketApp
 import app.lumio.market.MarketCategory
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.MarketChip
 import app.lumio.market.appsUnder
+import app.lumio.market.positions.PositionFigures
+import app.lumio.market.positions.PositionState
+import app.lumio.market.positions.Positions
 import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.kit.ClearAirEyebrow
@@ -42,6 +47,9 @@ import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.Gap
+import java.time.ZoneId
+
+private const val SWAP_NOTE = "A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one."
 
 /** The categories whose apps are listed under a head for each chain family. Every other category is one list, and its logos carry their chain's mark under All. */
 private val GROUPED = setOf(
@@ -55,8 +63,10 @@ private val GROUPED = setOf(
 /**
  * The body of a category page: the chips, then every app of [category] that shows under the chosen chip, once, in the order of [apps]. The page opens on
  * [initialChip] and keeps the chosen chip while it is on the back stack. A chain with no listed app says so and offers Show All Chains. A row opens
- * nothing yet, so it takes no tap, but it draws its chevron. On a category with positions, an app that is not among [readerApps] says that its
- * positions are not read, as the note on Explore says of it; with no [readerApps], no row says so. The page header is drawn by the route.
+ * without a position takes no tap, but it draws its chevron. On a category with positions, an app that is not among [readerApps] says that its
+ * positions are not read, as the note on Explore says of it; with no [readerApps], no row says so. Every other app shows its state of [positions]:
+ * apps with a position come first, largest first, and [hidden] masks their figures. A row with a position opens its app with [onOpen], and on a
+ * held press offers its options with [onOptions] and [onDetails]. The page header is drawn by the route.
  */
 @Composable
 fun CategoryScreen(
@@ -65,6 +75,14 @@ fun CategoryScreen(
     initialChip: MarketChip,
     registry: Registry,
     readerApps: Set<String>? = null,
+    positions: Positions = Positions(),
+    hidden: Boolean = false,
+    onRetry: () -> Unit = {},
+    onOpen: (MarketApp) -> Unit = {},
+    onOptions: (MarketApp) -> Unit = {},
+    onDetails: (MarketApp) -> Unit = {},
+    nowMs: Long = WallClock.nowMs(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
     var chip by rememberSaveable { mutableStateOf(initialChip) }
     val listed = appsUnder(apps, category, chip)
@@ -74,6 +92,14 @@ fun CategoryScreen(
     if (listed.isEmpty() && chip != MarketChip.ALL) {
         NoApp(category = category, chain = chip.label, onShowAll = { chip = MarketChip.ALL })
         return
+    }
+    if (category == MarketCategory.SWAP) {
+        Text(
+            text = SWAP_NOTE,
+            style = ClearAirType.caption,
+            color = LocalClearAirPalette.current.ink2,
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, end = ClearAirSpacing.gutter),
+        )
     }
     if (category in GROUPED) {
         MarketChainFamily.entries.forEach { family ->
@@ -85,9 +111,45 @@ fun CategoryScreen(
         }
     } else {
         Gap(LIST_TOP)
-        listed.forEachIndexed { index, app ->
-            val notRead = readerApps != null && category in WITH_POSITIONS && app.name !in readerApps
-            AppRow(app = app, divider = index > 0, mark = if (chip == MarketChip.ALL) chainMark(registry, app.network) else null, notRead = notRead)
+        val withPositions = category in WITH_POSITIONS
+        val ordered = if (withPositions) PositionFigures.sorted(listed, positions) { it.name } else listed
+        val asked = ordered.map { it.name }.filter { it in positions.states }
+        if (withPositions && asked.isNotEmpty()) {
+            ReadingPositions(asked, positions, Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xxs))
+        }
+        ordered.forEachIndexed { index, app ->
+            // A row keeps its focus and its press when the list is sorted again.
+            key(app.name) {
+                val mark = if (chip == MarketChip.ALL) chainMark(registry, app.network) else null
+                val state = when {
+                    !withPositions -> null
+                    readerApps != null && app.name !in readerApps -> PositionState.NotRead
+                    else -> positions.states[app.name]
+                }
+                if (state == null) {
+                    AppRow(app = app, divider = index > 0, mark = mark)
+                } else {
+                    val held = state is PositionState.Has
+                    PositionAppRow(
+                        name = app.name,
+                        detail = detailOf(app),
+                        state = state,
+                        hidden = hidden,
+                        offline = positions.offline,
+                        nowMs = nowMs,
+                        zone = zone,
+                        onOpen = if (held) { { onOpen(app) } } else null,
+                        onRetry = onRetry,
+                        // A row with figures says its network after its name, so its mark does not say it again.
+                        leading = { AppLogo(app = app, mark = mark, spoken = !held) },
+                        divider = index > 0,
+                        reading = positions.reading,
+                        options = RowOptions(onShow = { onOptions(app) }, onDetails = { onDetails(app) }),
+                        network = app.network,
+                        lineBox = true,
+                    )
+                }
+            }
         }
     }
     MarketNote(
@@ -95,39 +157,41 @@ fun CategoryScreen(
     )
 }
 
-/** One app: its logo, its name, and its domain with its note and, off Ethereum and Solana, its network, then that its positions are [notRead]. A [mark] is its chain's, on the logo. */
+/** An app's domain with its note and, off Ethereum and Solana, its network. */
+private fun detailOf(app: MarketApp): String =
+    listOfNotNull(app.domain, app.note, app.network.takeUnless { it == "Ethereum" || it == "Solana" }).joinToString(" · ")
+
+/** One app: its logo, its name, and its [detailOf]. A [mark] is its chain's, on the logo. */
 @Composable
-private fun AppRow(app: MarketApp, divider: Boolean, mark: AssetIconSpec?, notRead: Boolean = false) {
+private fun AppRow(app: MarketApp, divider: Boolean, mark: AssetIconSpec?) {
     ClearAirRow(
         title = app.name,
-        description = listOfNotNull(
-            app.domain,
-            app.note,
-            app.network.takeUnless { it == "Ethereum" || it == "Solana" },
-            "Positions not read".takeIf { notRead },
-        ).joinToString(" · "),
-        leading = {
-            Box {
-                MarketLogoDisc(name = app.name, logo = app.logo)
-                if (mark != null) ChainMark(mark = mark, network = app.network, modifier = Modifier.align(Alignment.BottomEnd))
-            }
-        },
+        description = detailOf(app),
+        leading = { AppLogo(app = app, mark = mark, spoken = true) },
         divider = divider,
         chevron = true,
         lineBox = true,
     )
 }
 
-/** A chain's mark on a disc of the page's colour, past the lower right of a logo disc. A screen reader says the [network]. */
 @Composable
-private fun ChainMark(mark: AssetIconSpec, network: String, modifier: Modifier) {
+private fun AppLogo(app: MarketApp, mark: AssetIconSpec?, spoken: Boolean) {
+    Box {
+        MarketLogoDisc(name = app.name, logo = app.logo)
+        if (mark != null) ChainMark(mark = mark, network = app.network.takeIf { spoken }, modifier = Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+/** A chain's mark on a disc of the page's colour, past the lower right of a logo disc. A screen reader says the [network] when one is given. */
+@Composable
+private fun ChainMark(mark: AssetIconSpec, network: String?, modifier: Modifier) {
     Box(
         modifier = modifier
             .offset(x = MARK_OFFSET, y = MARK_OFFSET)
             .size(MARK_DISC)
             .clip(CircleShape)
             .background(LocalClearAirPalette.current.background)
-            .semantics { contentDescription = network },
+            .then(network?.let { spoken -> Modifier.semantics { contentDescription = spoken } } ?: Modifier),
         contentAlignment = Alignment.Center,
     ) {
         AssetIcon(spec = mark, size = MARK)

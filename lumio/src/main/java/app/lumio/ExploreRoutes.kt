@@ -21,6 +21,15 @@ import app.lumio.market.hostOf
 import app.lumio.market.MarketCategory
 import app.lumio.market.MarketChip
 import app.lumio.ui.market.CategoryScreen
+import app.lumio.ui.market.PositionDetailFooter
+import app.lumio.ui.market.PositionDetailScreen
+import app.lumio.ui.market.PositionOptionsSheet
+import app.lumio.ui.market.WITH_POSITIONS
+import app.lumio.market.MarketApp
+import app.lumio.data.WallClock
+import app.lumio.market.positions.PositionState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.lumio.ui.market.MoreScreen
 import app.lumio.market.RecentSite
 import app.lumio.market.RecentSites
@@ -204,6 +213,7 @@ private fun rememberPositions(
     selection: NetworkSelection,
     listVersion: Int,
     readers: List<PositionReader>,
+    attempt: Int = 0,
 ): Positions {
     val vault = (LocalContext.current.applicationContext as LumioApp).lumioVault()
     val wallet = pairedWallets(navController, gate, listVersion).active(selection) { it.id }
@@ -213,15 +223,22 @@ private fun rememberPositions(
     }
     val board = remember(vault, accounts) { if (accounts == null) null else vault?.positionBoard(accounts, readers) }
     val online = rememberOnline()
-    LaunchedEffect(board, online) {
+    // A new attempt reads again, as Retry asks.
+    LaunchedEffect(board, online, attempt) {
         if (board != null && accounts != null) withContext(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
     }
     // Keyed, so the first frame of another board does not show the last one's figures.
     return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()
 }
 
-/** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with. */
-internal fun NavGraphBuilder.marketRoutes(navController: NavHostController, selection: NetworkSelection, onLock: () -> Unit) {
+/** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
+internal fun NavGraphBuilder.marketRoutes(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    onLock: () -> Unit,
+) {
     lumioComposable(
         route = LumioRoute.EXPLORE_CATEGORY,
         arguments = listOf(
@@ -231,7 +248,17 @@ internal fun NavGraphBuilder.marketRoutes(navController: NavHostController, sele
     ) { entry ->
         val category = MarketCategory.valueOf(entry.arguments?.getString(LumioRoute.CATEGORY_ARG).orEmpty())
         val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
-        LumioBackdrop(selection) { CategoryRoute(navController = navController, category = category, chip = chip, onLock = onLock) }
+        LumioBackdrop(selection) {
+            CategoryRoute(
+                navController = navController,
+                gate = gate,
+                selection = selection,
+                listVersion = listVersion,
+                category = category,
+                chip = chip,
+                onLock = onLock,
+            )
+        }
     }
     lumioComposable(
         route = LumioRoute.EXPLORE_MORE,
@@ -240,27 +267,133 @@ internal fun NavGraphBuilder.marketRoutes(navController: NavHostController, sele
         val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
         LumioBackdrop(selection) { MoreRoute(navController = navController, chip = chip, onLock = onLock) }
     }
+    lumioComposable(
+        route = LumioRoute.EXPLORE_POSITION,
+        arguments = listOf(navArgument(LumioRoute.APP_ARG) { type = NavType.StringType }),
+    ) { entry ->
+        val name = entry.arguments?.getString(LumioRoute.APP_ARG).orEmpty()
+        LumioBackdrop(selection) {
+            PositionRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, name = name, onLock = onLock)
+        }
+    }
 }
 
-/** A marketplace category page, opened on [chip], under a page header and without the tab bar. */
+/** The positions of a category page or of Position Details, where a session is open. Without one nothing is read, and the page stays where it is. */
 @Composable
-internal fun CategoryRoute(navController: NavHostController, category: MarketCategory, chip: MarketChip, onLock: () -> Unit) {
+private fun rememberPagePositions(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    readers: List<PositionReader>,
+    attempt: Int,
+): Positions =
+    if (gate.openSession() == null) Positions() else rememberPositions(navController, gate, selection, listVersion, readers, attempt)
+
+/**
+ * A marketplace category page, opened on [chip], under a page header and without the tab bar. A category with positions reads them as the page
+ * opens, and holds the options sheet of its rows. [onOpen] opens an app.
+ */
+@Composable
+internal fun CategoryRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    category: MarketCategory,
+    chip: MarketChip,
+    onLock: () -> Unit,
+    // The in-app browser is not built yet, so opening an app does nothing.
+    onOpen: (MarketApp) -> Unit = {},
+) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = app.lumioVault()?.session
-    val readerApps = remember(session) { session?.let(app.positionReadersOf).orEmpty().map { it.app }.toSet() }
+    val session = gate.openSession()
+    val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
+    var attempt by remember { mutableIntStateOf(0) }
+    val positions =
+        if (category in WITH_POSITIONS) rememberPagePositions(navController, gate, selection, listVersion, readers, attempt) else Positions()
+    val hidden = !rememberDisplay(app).showAssets
+    val apps = MarketApps.listed(BuildConfig.DEBUG)
+    var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // The sheet is for a row with figures, so it goes when they do.
+    val options = apps.firstOrNull { it.category == category && it.name == optionsFor }?.takeIf { positions.of(it.name) is PositionState.Has }
+    val details: (MarketApp) -> Unit = {
+        optionsFor = null
+        navController.navigate(LumioRoute.position(it.name))
+    }
     SettingsFrame(
         title = category.label,
         offline = rememberSettingsOffline(),
         onBack = { navController.popBackStack() },
         onLock = onLock,
         backLabel = navController.backLabel(),
+        sheet = {
+            PositionOptionsSheet(
+                app = options,
+                onClose = { optionsFor = null },
+                onOpen = {
+                    optionsFor = null
+                    onOpen(it)
+                },
+                onDetails = details,
+            )
+        },
     ) {
         CategoryScreen(
-            apps = MarketApps.listed(BuildConfig.DEBUG),
+            apps = apps,
             category = category,
             initialChip = chip,
             registry = app.registry,
-            readerApps = readerApps,
+            readerApps = readers.map { it.app }.toSet(),
+            positions = positions,
+            hidden = hidden,
+            onRetry = { attempt++ },
+            onOpen = onOpen,
+            onOptions = { optionsFor = it.name },
+            onDetails = details,
+        )
+    }
+}
+
+/** Position Details of the listed app [name], under a page header and without the tab bar. A name that is not listed closes the page. */
+@Composable
+internal fun PositionRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    name: String,
+    onLock: () -> Unit,
+    // The in-app browser is not built yet, so opening an app does nothing.
+    onOpen: (MarketApp) -> Unit = {},
+) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val listed = MarketApps.listed(BuildConfig.DEBUG).firstOrNull { it.name == name }
+    LaunchedEffect(listed == null) {
+        if (listed == null) navController.popBackStack()
+    }
+    if (listed == null) return
+    val session = gate.openSession()
+    val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
+    var attempt by remember { mutableIntStateOf(0) }
+    val positions = rememberPagePositions(navController, gate, selection, listVersion, readers, attempt)
+    val hidden = !rememberDisplay(app).showAssets
+    SettingsFrame(
+        title = listed.name,
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+        footer = { PositionDetailFooter(listed, onOpen = { onOpen(listed) }) },
+    ) {
+        PositionDetailScreen(
+            app = listed,
+            state = positions.states[listed.name],
+            hidden = hidden,
+            offline = positions.offline,
+            reading = positions.reading,
+            nowMs = WallClock.nowMs(),
+            onRetry = { attempt++ },
         )
     }
 }

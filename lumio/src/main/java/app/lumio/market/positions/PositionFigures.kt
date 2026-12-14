@@ -4,8 +4,10 @@ import app.lumio.data.config.Fiat
 import app.lumio.home.Masking
 import app.lumio.portfolio.PortfolioFormat
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.ZoneId
+import kotlin.math.pow
 
 /** One line of a row with a position: what it is, and its figure when there is one. */
 data class PositionLine(val label: String, val value: String?)
@@ -27,6 +29,15 @@ sealed interface AreaSummary {
 
 /** The task rows of Explore that show a position. */
 enum class PositionArea { PERPS, LEND, STAKE }
+
+/** One figure of Position Details: what it is, the figure, and its value in dollars under it when Lumio has a price. */
+data class DetailLine(val label: String, val value: String, val under: String? = null)
+
+/** The figures of Position Details under one head, such as "ETH · Long" for a trade. A null head for the amounts and loan figures. */
+data class DetailBlock(val head: String?, val lines: List<DetailLine>)
+
+/** What one account holds in an app, as Position Details lists it. */
+data class AccountDetail(val account: PositionAccount, val blocks: List<DetailBlock>)
 
 /** The order, totals and texts of positions. */
 object PositionFigures {
@@ -150,14 +161,66 @@ object PositionFigures {
                 // Both round towards the riskier figure.
                 is Position.HealthFactor -> PositionLine(
                     listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, it.account.name.takeIf { manyAccounts }).joinToString(" · "),
-                    // A dust debt gives a number of many digits, which is cut at a large font.
-                    if (it.value > LARGEST_HEALTH_SHOWN) "> 100" else it.value.setScale(2, RoundingMode.DOWN).toPlainString(),
+                    healthFactor(it.value),
                 )
-                is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${it.account.name}", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
+                is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${it.account.name}", loanToValue(it.percent))
             }
         }
         return tokens + rest
     }
+
+    /**
+     * What Position Details lists, account by account: each token summed over what the account holds of it, then its health factor by market or its
+     * loan to value, then one block for each trade. A loan to value always names its market, as a loan with no figure is left out. Hidden balances mask
+     * every amount, size, profit or loss and dollar value, while a health factor, a loan to value and a liquidation price still show. A figure that is
+     * not known has no line and is never zero.
+     */
+    fun detail(positions: List<Position>, hidden: Boolean, fiat: Fiat): List<AccountDetail> =
+        positions.groupBy { it.account }.map { (account, held) ->
+            val tokens = held.filterIsInstance<Position.Tokens>().groupBy { it.javaClass to it.symbol }.values.map { of ->
+                val first = of.first()
+                val label = when (first) {
+                    is Position.Supplied -> "Supplied"
+                    is Position.Borrowed -> "Borrowed"
+                    is Position.Staked -> "Staked"
+                    // A hidden line says which token it is, since its amount does not.
+                    is Position.Held -> if (hidden) first.symbol else "Held"
+                }
+                val usd = of.map { it.usd }.takeIf { values -> values.all { it != null } }?.sumOf { it!! }
+                if (hidden) {
+                    DetailLine(label, Masking.MASK)
+                } else {
+                    // A value that would read as zero is left out, so the amount stands alone.
+                    DetailLine(label, coins(of.sumOf { it.amount }, first.symbol), usd?.let(fiat::amount)?.takeIf { it != fiat.amount(0.0) })
+                }
+            }
+            val health = held.filterIsInstance<Position.HealthFactor>()
+            val manyMarkets = health.distinctBy { it.market }.size > 1
+            val loans = held.mapNotNull {
+                when (it) {
+                    is Position.HealthFactor ->
+                        DetailLine(listOfNotNull("Health factor", it.market.takeIf { manyMarkets }).joinToString(" · "), healthFactor(it.value))
+                    is Position.LoanToValue -> DetailLine("Loan to value · ${it.market}", loanToValue(it.percent))
+                    is Position.Tokens, is Position.Perp -> null
+                }
+            }
+            val trades = held.filterIsInstance<Position.Perp>().map { trade ->
+                DetailBlock(
+                    "${trade.asset} · ${if (trade.long) "Long" else "Short"}",
+                    listOfNotNull(
+                        DetailLine(
+                            "Size",
+                            if (hidden) Masking.MASK else coins(trade.size, trade.asset),
+                            if (hidden) null else trade.notionalUsd?.let(fiat::amount),
+                        ),
+                        trade.pnlUsd?.let { DetailLine("Profit or loss", Masking.amount(signed(it, fiat), hidden)) },
+                        trade.liquidationUsd?.let { DetailLine("Liquidation price", unitPrice(it, fiat)) },
+                    ),
+                )
+            }
+            val amounts = tokens + loans
+            AccountDetail(account, (if (amounts.isEmpty()) emptyList() else listOf(DetailBlock(null, amounts))) + trades)
+        }
 
     /** What each app's row says when its reader found nothing. No reader covers the whole of its app, so each text names what was read. */
     private val NOTHING_FOUND = mapOf(
@@ -203,6 +266,20 @@ object PositionFigures {
         val shown = if (amount.signum() != 0 && text == "0") "< ${PortfolioFormat.coins(SMALLEST_SHOWN)}" else text
         return "$shown $symbol"
     }
+
+    // A low price keeps four digits, so the price of a cheap asset does not read as zero or as another price.
+    private fun unitPrice(usd: Double, fiat: Fiat): String {
+        val shown = fiat.convert(usd)
+        if (shown <= 0.0 || shown >= 10.0.pow(2 - fiat.currency.digits)) return fiat.amount(usd)
+        val exact = BigDecimal.valueOf(shown).round(MathContext(4)).stripTrailingZeros()
+        return fiat.currency.prefix + exact.setScale(maxOf(exact.scale(), fiat.currency.digits)).toPlainString()
+    }
+
+    // Both round towards the riskier figure. A dust debt gives a health factor of many digits, which is cut at a large font.
+    private fun healthFactor(value: BigDecimal): String =
+        if (value > LARGEST_HEALTH_SHOWN) "> 100" else value.setScale(2, RoundingMode.DOWN).toPlainString()
+
+    private fun loanToValue(percent: BigDecimal): String = "${percent.setScale(0, RoundingMode.CEILING).toPlainString()}%"
 
     private val SMALLEST_SHOWN = BigDecimal("0.00000001")
     private val LARGEST_HEALTH_SHOWN = BigDecimal(100)
