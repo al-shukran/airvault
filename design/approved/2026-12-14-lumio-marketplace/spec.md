@@ -630,7 +630,7 @@ Lend and Borrow / All / Ethereum / Solana / Algorand / Aave / Supplied 3 WETH / 
 Aave / Aave / app.aave.com / Account / Demo 0 / Network / Ethereum / Supplied / 3 WETH / $12,857.10 / Borrowed / 4,000 USDC / $4,000.00 / Health factor / 2.67 / Read from Ethereum · Updated 2 min ago / Changes happen on app.aave.com. Signing happens on Lensly. / Open Aave
 
 ### Swap
-Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND L2S / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / QuickSwap / quickswap.exchange · Polygon / LFJ / lfj.gg · Formerly Trader Joe · Avalanche / SOLANA / Jupiter / jup.ag / Raydium / raydium.io / Orca / www.orca.so / Meteora / www.meteora.ag / ALGORAND / Tinyman / app.tinyman.org / Pact / app.pact.fi / Vestige / vestige.fi / Each app is another company's website. A listing is not a safety check.
+Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND EVM CHAINS / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / QuickSwap / quickswap.exchange · Polygon / LFJ / lfj.gg · Formerly Trader Joe · Avalanche / SOLANA / Jupiter / jup.ag / Raydium / raydium.io / Orca / www.orca.so / Meteora / www.meteora.ag / ALGORAND / Tinyman / app.tinyman.org / Pact / app.pact.fi / Vestige / vestige.fi / Each app is another company's website. A listing is not a safety check.
 
 ### Trade Perps
 Trade Perps / All / Ethereum / Solana / Algorand / Hyperliquid / ETH · Long · 2.0000 ETH / +$214.30 / SOL · Short · 10 SOL / −$36.80 / Lighter / app.lighter.xyz · No position found / Aster / www.asterdex.com · Positions not read / dYdX / dydx.trade · Positions not read / GMX / app.gmx.io · No position found / Drift / app.drift.trade · Positions not read / Pacifica / app.pacifica.fi · Positions not read / Gains / gains.trade · Positions not read / Phoenix / www.phoenix.trade · Positions not read / Trading can need a scan for every order. Each app is another company's website. A listing is not a safety check.
@@ -648,16 +648,16 @@ Yield / All / Ethereum / Solana / Algorand / Ethena / app.ethena.fi · No positi
 Restaking / All / Ethereum / Solana / Algorand / Symbiotic / app.symbiotic.fi · Positions not read / Each app is another company's website. A listing is not a safety check.
 
 ### Multisig and Voting
-Multisig and Voting / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Safe / app.safe.global / Snapshot / snapshot.org / Each app is another company's website. A listing is not a safety check.
+Multisig and Voting / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / Safe / app.safe.global / Snapshot / snapshot.org / Each app is another company's website. A listing is not a safety check.
 
 ### Bridge
-Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Stargate / stargate.finance / Across / across.to / LI.FI / li.fi / Each app is another company's website. A listing is not a safety check.
+Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / Stargate / stargate.finance / Across / across.to / LI.FI / li.fi / Each app is another company's website. A listing is not a safety check.
 
 ### NFTs
-NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / OpenSea / opensea.io / SOLANA / Tensor / www.tensor.trade / M / Magic Eden / magiceden.io / Each app is another company's website. A listing is not a safety check.
+NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / OpenSea / opensea.io / SOLANA / Tensor / www.tensor.trade / M / Magic Eden / magiceden.io / Each app is another company's website. A listing is not a safety check.
 
 ### Names
-Names / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / ENS / app.ens.domains / SOLANA / SNS / www.sns.id · Solana Name Service / ALGORAND / NF Domains / app.nf.domains / Each app is another company's website. A listing is not a safety check.
+Names / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / ENS / app.ens.domains / SOLANA / SNS / www.sns.id · Solana Name Service / ALGORAND / NF Domains / app.nf.domains / Each app is another company's website. A listing is not a safety check.
 
 ### Real-World Assets
 Real-World Assets / All / Ethereum / Solana / Algorand / Ondo / ondo.finance · No position found / Each app is another company's website. A listing is not a safety check.
@@ -819,7 +819,7 @@ Trade Perps / All / Ethereum / Solana / Algorand / Drift / app.drift.trade · Po
 Trade Perps / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Trade Perps. To open a site, type its web address on Explore. / Show All Chains
 
 ### Swap: Ethereum
-Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND L2S / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / QuickSwap / quickswap.exchange · Polygon / LFJ / lfj.gg · Formerly Trader Joe · Avalanche / Each app is another company's website. A listing is not a safety check.
+Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / ETHEREUM AND EVM CHAINS / Uniswap / app.uniswap.org / PancakeSwap / pancake.xyz / 1inch / 1inch.com / CoW Swap / swap.cow.fi / Curve / www.curve.finance / Aerodrome / aerodrome.finance / Kyber / kyberswap.com / Velora / app.velora.xyz · Formerly ParaSwap / SushiSwap / www.sushi.com / QuickSwap / quickswap.exchange · Polygon / LFJ / lfj.gg · Formerly Trader Joe · Avalanche / Each app is another company's website. A listing is not a safety check.
 
 ### Swap: Solana
 Swap / All / Ethereum / Solana / Algorand / A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one. / SOLANA / Jupiter / jup.ag / Raydium / raydium.io / Orca / www.orca.so / Meteora / www.meteora.ag / Each app is another company's website. A listing is not a safety check.
@@ -864,7 +864,7 @@ Restaking / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no 
 Restaking / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Restaking. To open a site, type its web address on Explore. / Show All Chains
 
 ### Bridge: Ethereum
-Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Stargate / stargate.finance / Across / across.to / LI.FI / li.fi / Each app is another company's website. A listing is not a safety check.
+Bridge / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / Stargate / stargate.finance / Across / across.to / LI.FI / li.fi / Each app is another company's website. A listing is not a safety check.
 
 ### Bridge: Solana
 Bridge / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Solana app for Bridge. To open a site, type its web address on Explore. / Show All Chains
@@ -873,7 +873,7 @@ Bridge / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Sol
 Bridge / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for Bridge. To open a site, type its web address on Explore. / Show All Chains
 
 ### NFTs: Ethereum
-NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / OpenSea / opensea.io / Each app is another company's website. A listing is not a safety check.
+NFTs / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / OpenSea / opensea.io / Each app is another company's website. A listing is not a safety check.
 
 ### NFTs: Solana
 NFTs / All / Ethereum / Solana / Algorand / SOLANA / Tensor / www.tensor.trade / M / Magic Eden / magiceden.io / Each app is another company's website. A listing is not a safety check.
@@ -882,7 +882,7 @@ NFTs / All / Ethereum / Solana / Algorand / SOLANA / Tensor / www.tensor.trade /
 NFTs / All / Ethereum / Solana / Algorand / No Algorand App / Lumio lists no Algorand app for NFTs. To open a site, type its web address on Explore. / Show All Chains
 
 ### Names: Ethereum
-Names / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / ENS / app.ens.domains / Each app is another company's website. A listing is not a safety check.
+Names / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / ENS / app.ens.domains / Each app is another company's website. A listing is not a safety check.
 
 ### Names: Solana
 Names / All / Ethereum / Solana / Algorand / SOLANA / SNS / www.sns.id · Solana Name Service / Each app is another company's website. A listing is not a safety check.
@@ -891,7 +891,7 @@ Names / All / Ethereum / Solana / Algorand / SOLANA / SNS / www.sns.id · Solana
 Names / All / Ethereum / Solana / Algorand / ALGORAND / NF Domains / app.nf.domains / Each app is another company's website. A listing is not a safety check.
 
 ### Multisig and Voting: Ethereum
-Multisig and Voting / All / Ethereum / Solana / Algorand / ETHEREUM AND L2S / Safe / app.safe.global / Snapshot / snapshot.org / Each app is another company's website. A listing is not a safety check.
+Multisig and Voting / All / Ethereum / Solana / Algorand / ETHEREUM AND EVM CHAINS / Safe / app.safe.global / Snapshot / snapshot.org / Each app is another company's website. A listing is not a safety check.
 
 ### Multisig and Voting: Solana
 Multisig and Voting / All / Ethereum / Solana / Algorand / No Solana App / Lumio lists no Solana app for Multisig and Voting. To open a site, type its web address on Explore. / Show All Chains
