@@ -2,7 +2,6 @@ package app.lumio
 
 import android.net.Uri
 import android.content.res.Configuration
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
