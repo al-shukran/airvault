@@ -82,11 +82,16 @@ class Approval(
         }
     }
 
-    /** The second warning, when [amount] is below what [host] asked for. */
-    fun lowerWarning(host: String, amount: BigInteger): String? {
-        if (amount >= asked || ContractCall.isUnlimited(amount)) return null
+    /**
+     * The second warning, when [amount] does not read as what [host] asked for: what was asked and, for a lower amount, what can then fail. Two
+     * unlimited amounts both read "Unlimited".
+     */
+    fun askedWarning(host: String, amount: BigInteger): String? {
+        if (amount == asked || (ContractCall.isUnlimited(amount) && ContractCall.isUnlimited(asked))) return null
+        val request = "$host asked for ${amountText(asked)}."
+        if (amount > asked) return request
         val risk = if (permit) "the site can refuse the signature, or the next step can fail." else "the next step on the site can fail."
-        return "$host asked for ${amountText(asked)}. With a lower amount, $risk"
+        return "$request With a lower amount, $risk"
     }
 
     /** The Use By value of a permit, such as "14 Dec 2026, 15:02" in [zone]. A time past the year 9999 is no limit in practice. */

@@ -10,6 +10,7 @@ import app.airvault.chains.evm.wallet.EvmWallet
 import app.lensly.app.export.partsOf
 import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.core.ur.UrScanner
+import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSend
 import app.lumio.evm.RpcFailure
@@ -37,14 +38,14 @@ import org.web3j.utils.Numeric
 
 class ApprovalEditTest {
     private val chain = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
-    private val token = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+    private val usdcContract = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
     private val spender = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
     private val max = ContractCall.MAX_UINT256
     private val usdc = ApprovalToken.Named("USDC", 6)
 
     private fun data(amount: BigInteger, to: String = spender): ByteArray = Numeric.hexStringToByteArray(Erc20.approve(to, amount))
 
-    private fun call(amount: BigInteger): ApproveCall = assertNotNull(ApproveCall.of(token, BigInteger.ZERO, data(amount)))
+    private fun call(amount: BigInteger): ApproveCall = assertNotNull(ApproveCall.of(usdcContract, BigInteger.ZERO, data(amount)))
 
     private fun approval(asked: BigInteger, read: ApprovalToken = usdc): Approval = call(asked).approval(1L, read)
 
@@ -59,7 +60,7 @@ class ApprovalEditTest {
             val chosen = BigInteger(1, random.nextBytes(1 + random.nextInt(32))).max(BigInteger.ONE)
             val original = data(asked, to)
 
-            val edited = assertNotNull(ApproveCall.of(token, BigInteger.ZERO, original)).dataFor(chosen)
+            val edited = assertNotNull(ApproveCall.of(usdcContract, BigInteger.ZERO, original)).dataFor(chosen)
 
             assertEquals(68, edited.size)
             assertContentEquals(original.copyOfRange(0, 36), edited.copyOfRange(0, 36))
@@ -71,7 +72,7 @@ class ApprovalEditTest {
     fun theRequestEncodedForLenslyHoldsTheChosenAmount() {
         val edited = call(max).dataFor(units("100000000"))
         val tx = UnsignedTx(
-            TxType.EIP1559, BigInteger.ONE, BigInteger.ZERO, Keys.toChecksumAddress(token), BigInteger.ZERO, Numeric.toHexString(edited), BigInteger.valueOf(60_000),
+            TxType.EIP1559, BigInteger.ONE, BigInteger.ZERO, Keys.toChecksumAddress(usdcContract), BigInteger.ZERO, Numeric.toHexString(edited), BigInteger.valueOf(60_000),
             gasPrice = null, maxPriorityFeePerGas = BigInteger.ONE, maxFeePerGas = BigInteger.TEN,
         )
         val request = EthSignRequest(
@@ -91,14 +92,14 @@ class ApprovalEditTest {
     @Test
     fun onlyAnExactApproveWithNoCoinIsAnApproval() {
         val exact = data(BigInteger.TEN)
-        assertNotNull(ApproveCall.of(token, BigInteger.ZERO, exact))
+        assertNotNull(ApproveCall.of(usdcContract, BigInteger.ZERO, exact))
         assertNull(ApproveCall.of(null, BigInteger.ZERO, exact), "no target")
         assertNull(ApproveCall.of("0x12", BigInteger.ZERO, exact), "no address")
-        assertNull(ApproveCall.of(token, BigInteger.ONE, exact), "a coin too")
-        assertNull(ApproveCall.of(token, BigInteger.ZERO, exact + 0), "extra bytes")
-        assertNull(ApproveCall.of(token, BigInteger.ZERO, exact.copyOf(67)), "a byte short")
-        assertNull(ApproveCall.of(token, BigInteger.ZERO, exact.copyOf().also { it[4] = 1 }), "a dirty address word")
-        assertNull(ApproveCall.of(token, BigInteger.ZERO, Numeric.hexStringToByteArray(Erc20.transfer(spender, BigInteger.TEN))), "a transfer")
+        assertNull(ApproveCall.of(usdcContract, BigInteger.ONE, exact), "a coin too")
+        assertNull(ApproveCall.of(usdcContract, BigInteger.ZERO, exact + 0), "extra bytes")
+        assertNull(ApproveCall.of(usdcContract, BigInteger.ZERO, exact.copyOf(67)), "a byte short")
+        assertNull(ApproveCall.of(usdcContract, BigInteger.ZERO, exact.copyOf().also { it[4] = 1 }), "a dirty address word")
+        assertNull(ApproveCall.of(usdcContract, BigInteger.ZERO, Numeric.hexStringToByteArray(Erc20.transfer(spender, BigInteger.TEN))), "a transfer")
     }
 
     @Test
@@ -135,22 +136,24 @@ class ApprovalEditTest {
         val hundred = units("100000000")
         assertEquals("Let a Contract Spend Your USDC?", asked.title)
         assertEquals("Unlimited. This spender can move all your USDC, now and later.", asked.warning(asked.asked))
-        assertNull(asked.lowerWarning("app.aave.com", asked.asked))
+        assertNull(asked.askedWarning("app.aave.com", asked.asked))
         assertEquals("100 USDC", asked.amountText(hundred))
         assertEquals("This spender can move up to 100 USDC, now and later.", asked.warning(hundred))
         assertEquals(
             "app.aave.com asked for Unlimited. With a lower amount, the next step on the site can fail.",
-            asked.lowerWarning("app.aave.com", hundred),
+            asked.askedWarning("app.aave.com", hundred),
         )
         val number = approval(units("2000000000"))
         assertEquals(
             "app.aave.com asked for 2,000 USDC. With a lower amount, the next step on the site can fail.",
-            number.lowerWarning("app.aave.com", hundred),
+            number.askedWarning("app.aave.com", hundred),
         )
-        assertNull(number.lowerWarning("app.aave.com", units("2000000000")))
-        assertNull(number.lowerWarning("app.aave.com", units("3000000000")), "more than asked")
-        assertNull(number.lowerWarning("app.aave.com", max), "unlimited")
-        assertNull(asked.lowerWarning("app.aave.com", BigInteger.ONE.shiftLeft(160)), "still unlimited")
+        assertNull(number.askedWarning("app.aave.com", units("2000000000")))
+        assertEquals("app.aave.com asked for 2,000 USDC.", number.askedWarning("app.aave.com", units("3000000000")), "more than asked")
+        assertEquals("app.aave.com asked for 2,000 USDC.", number.askedWarning("app.aave.com", max), "unlimited")
+        assertNull(asked.askedWarning("app.aave.com", BigInteger.ONE.shiftLeft(160)), "still unlimited")
+        val most160 = BigInteger.ONE.shiftLeft(160) - BigInteger.ONE
+        assertNull(approval(most160).askedWarning("app.aave.com", max), "both unlimited")
     }
 
     @Test
@@ -167,7 +170,7 @@ class ApprovalEditTest {
 
     @Test
     fun aTokenTheBundledListDoesNotHoldIsMarked() {
-        val bundled = listOf(Token(1L, token, "USDC", "USD Coin", 6))
+        val bundled = listOf(Token(1L, usdcContract, "USDC", "USD Coin", 6))
         assertEquals("USDC", approval(max).tokenValue(bundled))
         assertTrue(approval(max).tokenValue(emptyList()).endsWith("custom token, not verified"))
         assertTrue(approval(max).tokenValue(bundled.map { it.copy(chainId = 10L) }).endsWith("custom token, not verified"))
@@ -176,7 +179,7 @@ class ApprovalEditTest {
 
     @Test
     fun aPermitsUseByIsShownOrSaidToBeWithoutLimit() {
-        fun useBy(second: BigInteger?) = Approval(1L, usdc, token, spender, max, max, permit = true, useBy = second).useByText(ZoneOffset.UTC)
+        fun useBy(second: BigInteger?) = Approval(1L, usdc, usdcContract, spender, max, max, permit = true, useBy = second).useByText(ZoneOffset.UTC)
         assertEquals("14 Dec 2026, 15:02", useBy(BigInteger.valueOf(1_797_260_520)))
         assertEquals("No time limit", useBy(null))
         assertEquals("No time limit", useBy(max))
@@ -187,7 +190,8 @@ class ApprovalEditTest {
     private val word = { n: Long -> "0x" + "%064x".format(n) }
     private val symbolReply = "0x" + "%064x".format(32) + "%064x".format(4) + "55534443".padEnd(64, '0')
 
-    private fun revert(): Nothing = throw RpcFailure(RpcFailure.Reason.ERROR, "execution reverted")
+    private fun revert(): Nothing =
+        throw RpcFailure(RpcFailure.Reason.ERROR, "execution reverted", ProviderError.JsonRpcError("execution reverted", 3))
 
     private fun contract(erc721: (() -> String)? = null, owner: (() -> String)? = null, decimals: (() -> String)? = null) = ScriptedReads { _, data ->
         when {
@@ -200,7 +204,7 @@ class ApprovalEditTest {
         }
     }
 
-    private fun read(reads: ScriptedReads, number: Long = 7) = runBlocking { ApprovalToken.ofApprove(reads, chain, token, BigInteger.valueOf(number)) }
+    private fun read(reads: ScriptedReads, number: Long = 7) = runBlocking { ApprovalToken.ofApprove(reads, chain, usdcContract, BigInteger.valueOf(number)) }
 
     @Test
     fun theTokensDecimalsAndSymbolAreReadFromItsContract() {
@@ -223,7 +227,20 @@ class ApprovalEditTest {
         assertNull(read(old, number = 7), "ownerOf answers")
         assertEquals("0x6352211e" + "%064x".format(7), old.calls.last().second)
         // A permit's layout names an amount, so its token is not asked.
-        assertEquals(ApprovalToken.BaseUnits, runBlocking { ApprovalToken.ofPermit(contract(erc721 = { word(1) }), chain, token) })
+        assertEquals(ApprovalToken.BaseUnits, runBlocking { ApprovalToken.ofPermit(contract(erc721 = { word(1) }), chain, usdcContract) })
+    }
+
+    @Test
+    fun anHttpOrUnreadableAnswerIsNoRevert() {
+        fun rejected(): Nothing = throw RpcFailure(RpcFailure.Reason.ERROR, "rejected", ProviderError.Fatal("The provider rejected the request."))
+        fun unreadable(): Nothing = throw RpcFailure(RpcFailure.Reason.ERROR, "unreadable", ProviderError.Unreadable("The endpoint sent no result."))
+        fun noBlock(): Nothing = throw RpcFailure(RpcFailure.Reason.ERROR, "no block", ProviderError.JsonRpcError("missing trie node", -32000))
+        for (failed in listOf(::rejected, ::unreadable, ::noBlock)) {
+            assertFailsWith<RpcFailure> { read(contract(decimals = failed)) }
+            assertFailsWith<RpcFailure> { read(contract(erc721 = failed)) }
+            assertFailsWith<RpcFailure> { read(contract(owner = failed)) }
+            assertFailsWith<RpcFailure> { runBlocking { ApprovalToken.ofPermit(contract(decimals = failed), chain, usdcContract) } }
+        }
     }
 
     @Test
@@ -232,6 +249,6 @@ class ApprovalEditTest {
         assertFailsWith<RpcFailure> { read(contract(decimals = ::unreachable)) }
         assertFailsWith<RpcFailure> { read(contract(erc721 = ::unreachable)) }
         assertFailsWith<RpcFailure> { read(contract(owner = ::unreachable)) }
-        assertFailsWith<RpcFailure> { runBlocking { ApprovalToken.ofPermit(contract(decimals = ::unreachable), chain, token) } }
+        assertFailsWith<RpcFailure> { runBlocking { ApprovalToken.ofPermit(contract(decimals = ::unreachable), chain, usdcContract) } }
     }
 }

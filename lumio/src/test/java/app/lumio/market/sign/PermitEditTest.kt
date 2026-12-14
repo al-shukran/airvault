@@ -22,13 +22,13 @@ import org.junit.Test
 
 class PermitEditTest {
     private val account = "0xcd2a3d9f938e13cd947ec05abc7fe734df8dd826"
-    private val token = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+    private val usdcContract = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
     private val spender = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
     private val other = "0x1111111111111111111111111111111111111111"
     private val max = ContractCall.MAX_UINT256
     private val max160 = BigInteger.ONE.shiftLeft(160) - BigInteger.ONE
 
-    private val domain = """{"name":"USD \"Coin\"","version":"2","chainId":1,"verifyingContract":"$token"}"""
+    private val domain = """{"name":"USD \"Coin\"","version":"2","chainId":1,"verifyingContract":"$usdcContract"}"""
     private val permit2Domain = """{"name":"Permit2","chainId":1,"verifyingContract":"${Permit2.ADDRESS}"}"""
 
     private fun members(vararg pairs: String): String =
@@ -61,7 +61,7 @@ class PermitEditTest {
         detailTypes: String = details,
     ) = document(
         "PermitSingle", mapOf("PermitSingle" to types, "PermitDetails" to detailTypes),
-        """{"details":{"token":"$token","amount":$amount,"expiration":1800000000,"nonce":0},"spender":"$spender","sigDeadline":1797260520}""",
+        """{"details":{"token":"$usdcContract","amount":$amount,"expiration":1800000000,"nonce":0},"spender":"$spender","sigDeadline":1797260520}""",
         domain,
     )
 
@@ -75,14 +75,16 @@ class PermitEditTest {
     private fun leaves(node: JsonElement, path: String = ""): Map<String, String> = when (node) {
         is JsonObject -> node.entries.fold(emptyMap()) { all, (name, child) -> all + leaves(child, "$path.$name") }
         is kotlinx.serialization.json.JsonArray -> node.withIndex().fold(emptyMap()) { all, (i, child) -> all + leaves(child, "$path[$i]") }
-        is JsonPrimitive -> mapOf(path to node.content)
+        // toString keeps the quotes of a text, so a number written as text is another value.
+        is JsonPrimitive -> mapOf(path to node.toString())
     }
 
     private fun assertOnlyAmountChanges(document: String, path: String, chosen: BigInteger) {
         val edited = known(document).documentFor(chosen)
         val before = leaves(json(document.encodeToByteArray()))
         val after = leaves(json(edited))
-        assertEquals(before + (path to chosen.toString()), after)
+        val quote = if (before.getValue(path).startsWith("\"")) "\"" else ""
+        assertEquals(before + (path to "$quote$chosen$quote"), after)
         assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(edited))
         assertEquals(chosen, known(edited.decodeToString()).amount)
     }
@@ -108,16 +110,16 @@ class PermitEditTest {
     @Test
     fun thePermitNamesItsTokenSpenderAmountAndTime() {
         val eip = known(permit())
-        assertEquals(token, eip.tokenContract)
+        assertEquals(usdcContract, eip.tokenContract)
         assertEquals(spender, eip.spender)
         assertEquals(max, eip.amount)
         assertEquals(max, eip.useBy)
         val two = known(permit2())
-        assertEquals(token, two.tokenContract)
+        assertEquals(usdcContract, two.tokenContract)
         assertEquals(spender, two.spender)
         assertEquals(max160, two.amount)
         assertEquals(BigInteger.valueOf(1797260520), two.useBy)
-        assertEquals(token, known(daiPermit()).tokenContract)
+        assertEquals(usdcContract, known(daiPermit()).tokenContract)
         assertEquals(BigInteger.valueOf(5), known(daiPermit(expiry = 5)).useBy)
         assertNull(known(daiPermit()).useBy)
     }
@@ -129,8 +131,10 @@ class PermitEditTest {
         assertEquals(max, approval.useBy)
         assertEquals(
             "app.aave.com asked for Unlimited. With a lower amount, the site can refuse the signature, or the next step can fail.",
-            approval.lowerWarning("app.aave.com", BigInteger.valueOf(100_000_000)),
+            approval.askedWarning("app.aave.com", BigInteger.valueOf(100_000_000)),
         )
+        val number = known(permit(value = "5")).approval(ApprovalToken.BaseUnits)
+        assertEquals("app.aave.com asked for 5 base units.", number.askedWarning("app.aave.com", BigInteger.valueOf(6)), "more than asked")
     }
 
     @Test
@@ -192,12 +196,25 @@ class PermitEditTest {
     }
 
     @Test
+    fun aLayoutThatIsDeclaredButNotSignedIsNotEdited() {
+        val mail = permit().replace("\"primaryType\":\"Permit\"", "\"primaryType\":\"Other\"")
+            .replace("\"types\":{", "\"types\":{\"Other\":$eip2612,")
+        assertNotRecognised(mail, "EIP-2612 declared")
+        val daiMail = daiPermit().replace("\"primaryType\":\"Permit\"", "\"primaryType\":\"Other\"")
+            .replace("\"types\":{", "\"types\":{\"Other\":$dai,")
+        assertNotRecognised(daiMail, "DAI declared")
+        val batch = permit2().replace("\"primaryType\":\"PermitSingle\"", "\"primaryType\":\"Other\"")
+            .replace("\"types\":{", "\"types\":{\"Other\":$single,")
+        assertNotRecognised(batch, "PermitSingle declared")
+    }
+
+    @Test
     fun aPermitForAnotherAccountChainOrContractIsNotEdited() {
         assertNotRecognised(permit(owner = other), "another owner")
         assertNotRecognised(daiPermit(holder = other), "another holder")
         assertNotRecognised(daiPermit(allowed = false), "a DAI permit that takes a permission away")
         assertEquals(Permit.Read.NotRecognised, read(permit(), chainId = 10L), "another chain")
-        assertNotRecognised(permit(domain = """{"name":"USDC","verifyingContract":"$token"}"""), "no chain")
+        assertNotRecognised(permit(domain = """{"name":"USDC","verifyingContract":"$usdcContract"}"""), "no chain")
         assertNotRecognised(permit(domain = """{"name":"USDC","chainId":1}"""), "no contract")
         assertNotRecognised(permit2(domain = """{"name":"Permit2","chainId":1,"verifyingContract":"$other"}"""), "not Permit2")
         // Capitals in the account do not make it another account.

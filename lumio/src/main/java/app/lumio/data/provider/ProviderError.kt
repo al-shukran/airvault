@@ -50,9 +50,10 @@ sealed class ProviderError(message: String, cause: Throwable? = null) : Exceptio
     /**
      * A JSON-RPC error object in the node's own answer that names nothing more specific (no rate limit, no unserved method, no held transaction, no
      * balance or blockhash refusal). For a broadcast it is the node's refusal of the transaction it was sent, such as a gas limit below what it charges.
-     * Any other request treats it as any [Fatal].
+     * Any other request treats it as any [Fatal]. [reverted] is true when the node says that it ran a call and the contract failed it, which is not so
+     * of an error such as a block the node does not hold.
      */
-    class JsonRpcError(message: String, val code: Int? = null, val data: JsonElement? = null) : Fatal(message)
+    class JsonRpcError(message: String, val code: Int? = null, val data: JsonElement? = null, val reverted: Boolean = code == 3) : Fatal(message)
 
     /**
      * An HTTP 400 answered to a broadcast whose body is a Bitcoin node's own error, or algod's transaction pool error, and not [AlreadyKnown]: the node's

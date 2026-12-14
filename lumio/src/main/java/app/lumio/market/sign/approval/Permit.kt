@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * A typed message that is a permit of a layout Lumio knows: EIP-2612, DAI-style, or Permit2's PermitSingle. A layout is recognised only when its
@@ -43,12 +44,18 @@ class Permit private constructor(
         require(chosen.signum() > 0 && chosen <= max) { "The amount is above zero and fits its field." }
         val root = Json.parseToJsonElement(document.decodeToString()).jsonObject
         // toString keeps every number's own text; an encoder would round a large one.
-        return replaced(root, listOf("message") + amountPath, JsonPrimitive(chosen.toString())).toString().encodeToByteArray()
+        return replaced(root, listOf("message") + amountPath, chosen).toString().encodeToByteArray()
     }
 
-    private fun replaced(node: JsonObject, path: List<String>, value: JsonPrimitive): JsonObject {
+    /** [node] with the number at [path] set to [value], written as a JSON number or as text as the site wrote it. */
+    private fun replaced(node: JsonObject, path: List<String>, value: BigInteger): JsonObject {
         val name = path.first()
-        val next = if (path.size == 1) value else replaced(node.getValue(name).jsonObject, path.drop(1), value)
+        val old = node.getValue(name)
+        val next = when {
+            path.size > 1 -> replaced(old.jsonObject, path.drop(1), value)
+            old.jsonPrimitive.isString -> JsonPrimitive(value.toString())
+            else -> JsonPrimitive(value)
+        }
         return JsonObject(node + (name to next))
     }
 
