@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +41,7 @@ import app.lumio.BrowserRoute
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.closeBrowser
+import app.lumio.market.MarketApps
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -156,6 +158,32 @@ class BrowserNavigationTest {
         compose.runOnUiThread { nav.popBackStack("explore", inclusive = false) }
         compose.onNodeWithText("aave").assertIsDisplayed()
         compose.onNodeWithText("Row 30").assertIsDisplayed()
+    }
+
+    @Test
+    fun closeReturnsToExploreWithItsChainFilter() {
+        compose.setContent {
+            nav = rememberNavController()
+            ClearAirTheme {
+                NavHost(nav, startDestination = "explore") {
+                    composable("explore") {
+                        ExploreMarketScreen(apps = MarketApps.ALL, recent = emptyList(), onClear = {}, onNetwork = {}, onArticle = {})
+                    }
+                    composable(
+                        LumioRoute.BROWSER,
+                        arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
+                    ) {
+                        BrowserRoute(SITE, listed = true, solana = false, onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Solana").performClick()
+        openBrowser()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Solana").assertIsSelected()
+        compose.onNodeWithText("Drift, Phoenix, Pacifica").assertExists()
     }
 
     @Test
