@@ -1,6 +1,10 @@
 package app.lumio.ui.market
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,12 +18,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -48,11 +62,16 @@ import java.time.ZoneId
 internal const val POSITION_LOADING_TAG = "position-loading"
 
 /** The font scale from which an Explore row's figures sit under its text. */
-private const val STACK_FONT_SCALE = 1.5f
+internal const val STACK_FONT_SCALE = 1.5f
+
+/** What a row with a position offers besides opening its app: [onShow] opens the options sheet and [onDetails] opens Position Details. */
+class RowOptions(val onShow: () -> Unit, val onDetails: () -> Unit)
 
 /**
  * An app's row on a category with positions. [detail] is its domain and status; a row with figures leaves it out. Retry is offered for a failed
- * read, not offline. While [reading], figures are shown as earlier ones and "Reading again…" stands where Retry stood.
+ * read, not offline. While [reading], figures are shown as earlier ones and "Reading again…" stands where Retry stood. A row with figures and
+ * [options] opens its sheet on a held press, the menu key and Shift+F10, and offers a screen reader "Open {app}" and "Position Details" as actions.
+ * A screen reader says [network] after the name of a row with figures.
  */
 @Composable
 fun PositionAppRow(
@@ -62,13 +81,16 @@ fun PositionAppRow(
     hidden: Boolean,
     offline: Boolean,
     nowMs: Long,
-    onOpen: () -> Unit,
+    onOpen: (() -> Unit)?,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
     leading: (@Composable () -> Unit)? = null,
     divider: Boolean = false,
     reading: Boolean = false,
+    options: RowOptions? = null,
+    network: String? = null,
+    lineBox: Boolean = false,
 ) {
     val description = when (state) {
         PositionState.None -> "$detail · ${PositionFigures.nothingFound(name)}"
@@ -102,15 +124,62 @@ fun PositionAppRow(
         } }
         PositionState.None, PositionState.NotRead, is PositionState.NetworkOff -> null
     }
+    val held = options?.takeIf { state is PositionState.Has && onOpen != null }
     ClearAirRow(
         title = name,
-        modifier = modifier,
+        // Said by the name, as a label on the figures would be said in their place.
+        titleSpoken = network?.takeIf { state is PositionState.Has }?.let { "$name, $it" },
+        modifier = if (held != null && onOpen != null) modifier.rowOptions(name, held, onOpen) else modifier,
         description = description,
         descriptionLine = below,
         leading = leading,
         onClick = onOpen,
+        onLongClick = held?.onShow,
         divider = divider,
+        // The row keeps its chevron while nothing opens from it.
+        chevron = true,
+        lineBox = lineBox,
+        // A row of figures keeps its logo and chevron beside its name.
+        alignTop = state is PositionState.Has,
     )
+}
+
+/**
+ * The ways to a row's options besides a held press: the long click's label and the two actions a screen reader reaches without holding, and on a
+ * keyboard the focus, Enter to [onOpen], and the menu key and Shift+F10 for the sheet. It comes before the row's press, so its label is the one said.
+ */
+@Composable
+private fun Modifier.rowOptions(name: String, options: RowOptions, onOpen: () -> Unit): Modifier {
+    val focus = remember { MutableInteractionSource() }
+    return this
+        .semantics {
+            onLongClick(label = "Show options") {
+                options.onShow()
+                true
+            }
+            customActions = listOf(
+                CustomAccessibilityAction("Open $name") {
+                    onOpen()
+                    true
+                },
+                CustomAccessibilityAction("Position Details") {
+                    options.onDetails()
+                    true
+                },
+            )
+        }
+        .onKeyEvent { event ->
+            val menu = event.key == Key.Menu || event.key == Key.F10 && event.isShiftPressed
+            val enter = event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter
+            // Each key acts when it is released, so a held key acts once.
+            if (event.type == KeyEventType.KeyUp) {
+                if (menu) options.onShow()
+                if (enter) onOpen()
+            }
+            menu || enter
+        }
+        .indication(focus, LocalIndication.current)
+        .focusable(interactionSource = focus)
 }
 
 /**
@@ -218,9 +287,9 @@ private fun Warning(text: String) {
     ClearAirStatusMark(glyph = "◆", text = text, tone = ClearAirTone.Pending)
 }
 
-/** Its own focus stop inside the row. */
+/** Its own focus stop inside a row or a page. */
 @Composable
-private fun Retry(onRetry: () -> Unit) {
+internal fun Retry(onRetry: () -> Unit) {
     Box(
         Modifier
             .defaultMinSize(minWidth = ClearAirSpacing.touchTarget, minHeight = ClearAirSpacing.touchTarget)
@@ -233,7 +302,7 @@ private fun Retry(onRetry: () -> Unit) {
 
 /** Stands where [Retry] stood while the app is read again, in the same box. It takes its taps, so that a second one does not open the app. */
 @Composable
-private fun ReadingAgain() {
+internal fun ReadingAgain() {
     Box(
         Modifier
             .defaultMinSize(minWidth = ClearAirSpacing.touchTarget, minHeight = ClearAirSpacing.touchTarget)
@@ -246,7 +315,7 @@ private fun ReadingAgain() {
 }
 
 /** "Ethereum is off", "A and B are off" or "A, B and C are off". */
-private fun switchedOff(networks: List<String>): String {
+internal fun switchedOff(networks: List<String>): String {
     val last = networks.last()
     return if (networks.size == 1) "$last is off" else "${networks.dropLast(1).joinToString()} and $last are off"
 }

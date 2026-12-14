@@ -105,6 +105,14 @@ class ExploreMarketScreenshotTest {
     }
 
     @Test
+    fun explorePositionsEarlier() = compose.lumioSnapshot("explore_market_positions_earlier", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.EARLIER) }
+
+    @Test
+    fun explorePositionsEarlierAtFontTwo() = compose.lumioSnapshot("explore_market_positions_earlier_font_2", frame = FRAME_TWO, fontScale = 2f) {
+        Page(recent = RECENT, positions = ExplorePositions.EARLIER)
+    }
+
+    @Test
     fun explorePositionsNone() = compose.lumioSnapshot("explore_market_positions_none", frame = FRAME) { Page(recent = RECENT, positions = ExplorePositions.NONE) }
 
     @Test
@@ -135,6 +143,7 @@ class ExploreMarketScreenshotTest {
                         readerApps = ExplorePositions.READERS,
                         positions = positions,
                         hidden = hidden,
+                        nowMs = ExplorePositions.NOW,
                         onCategory = { _, _ -> },
                         onMore = {},
                     )
