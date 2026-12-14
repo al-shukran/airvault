@@ -78,6 +78,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import app.lumio.market.positions.PositionReader
+import app.lumio.market.positions.positionReaders
+import app.lumio.ui.market.exploreShowsMarket
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
@@ -125,6 +128,9 @@ class LumioApp : Application(), VaultApplication {
         evmReads?.takeIf { it.first === session }?.let { return it.second }
         return EvmReads.open(session, rpcHttp, rpcScope, allowLocalHttp = BuildConfig.DEBUG).also { evmReads = session to it }
     }
+
+    /** The position readers of a session. Tests put fake readers here. */
+    internal var positionReadersOf: (VaultSession) -> List<PositionReader> = { positionReaders(this, it, exploreShowsMarket(BuildConfig.DEBUG)) }
 
     private var nativeScheduler: Pair<VaultSession, Scheduler>? = null
 

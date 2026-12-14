@@ -191,7 +191,10 @@ class BrowserNavigationTest {
             ClearAirTheme {
                 NavHost(nav, startDestination = "explore") {
                     composable("explore") {
-                        ExploreMarketScreen(apps = MarketApps.ALL, recent = emptyList(), onClear = {}, onNetwork = {}, onArticle = {})
+                        ExploreMarketScreen(
+                            apps = MarketApps.ALL, recent = emptyList(), onClear = {}, onNetwork = {}, onArticle = {},
+                            readerApps = emptySet(), onCategory = { _, _ -> }, onMore = {},
+                        )
                     }
                     composable(
                         LumioRoute.BROWSER,

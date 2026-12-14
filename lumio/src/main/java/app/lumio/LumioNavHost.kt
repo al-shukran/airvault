@@ -2,6 +2,7 @@ package app.lumio
 
 import android.net.Uri
 import android.content.res.Configuration
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,8 @@ import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.config.ThemeMode
 import app.lumio.data.config.fiatRateOf
+import app.lumio.market.MarketCategory
+import app.lumio.market.MarketChip
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.send.algorand.AlgorandAddAssetRoute
@@ -115,6 +118,20 @@ internal object LumioRoute {
 
     /** The marketplace Network page, pushed from the Explore tab: its chains and its data providers. */
     const val EXPLORE_NETWORK = "explore/network"
+    const val EXPLORE_CATEGORY = "explore/category/{category}/{chip}"
+    const val EXPLORE_MORE = "explore/more/{chip}"
+    const val CATEGORY_ARG = "category"
+    const val CHIP_ARG = "chip"
+
+    fun category(category: MarketCategory, chip: MarketChip): String = "explore/category/${category.name}/${chip.name}"
+
+    fun more(chip: MarketChip): String = "explore/more/${chip.name}"
+
+    /** Position Details of a marketplace app, by its name. */
+    const val EXPLORE_POSITION = "explore/position/{app}"
+    const val APP_ARG = "app"
+
+    fun position(app: String): String = "explore/position/${Uri.encode(app)}"
 
     /** The Add to Watchlist page, pushed from Home's "+ Add" and its dashed add row. */
     const val WATCHLIST_ADD = "watchlist/add"
@@ -707,6 +724,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
             lumioComposable(LumioRoute.EXPLORE_NETWORK) {
                 LumioBackdrop(selection) { NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() }) }
             }
+            marketRoutes(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
             lumioComposable(
                 route = LumioRoute.WALLET,
                 arguments = listOf(navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType }),

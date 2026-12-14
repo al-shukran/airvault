@@ -5,7 +5,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import app.lumio.ui.kit.lumioComposable
 import app.lensly.app.VaultGate
 import app.lensly.core.registry.Registry
 import app.lumio.evm.EvmCatalog
@@ -14,8 +18,27 @@ import app.lumio.evm.EvmSettingsStore
 import app.lumio.data.WallClock
 import app.lumio.market.MarketApps
 import app.lumio.market.hostOf
+import app.lumio.market.MarketCategory
+import app.lumio.market.MarketChip
+import app.lumio.ui.market.CategoryScreen
+import app.lumio.ui.market.PositionDetailFooter
+import app.lumio.ui.market.PositionDetailScreen
+import app.lumio.ui.market.PositionOptionsSheet
+import app.lumio.ui.market.WITH_POSITIONS
+import app.lumio.market.MarketApp
+import app.lumio.data.WallClock
+import app.lumio.market.positions.PositionState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.lumio.ui.market.MoreScreen
 import app.lumio.market.RecentSite
 import app.lumio.market.RecentSites
+import app.lumio.market.positions.PositionReader
+import app.lumio.market.positions.Positions
+import app.lumio.market.positions.positionAccounts
+import app.lumio.ui.shell.rememberOnline
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
 import app.lumio.ui.market.exploreShowsMarket
@@ -125,6 +148,9 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             }
         }
     }
+    val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
+    val positions = rememberPositions(navController, gate, selection, listVersion, readers)
+    val hidden = !rememberDisplay(app).showAssets
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         ExploreMarketScreen(
             apps = MarketApps.listed(BuildConfig.DEBUG),
@@ -139,6 +165,12 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             },
             onNetwork = { navController.navigate(LumioRoute.EXPLORE_NETWORK) },
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
+            positions = positions,
+            readerApps = readers.map { it.app }.toSet(),
+            hidden = hidden,
+            positionsRead = selection.mode == NetworkMode.MAINNET,
+            onCategory = { category, chip -> navController.navigate(LumioRoute.category(category, chip)) },
+            onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
             onOpen = openSite,
         )
     }
@@ -163,6 +195,221 @@ private fun rememberOpenSite(navController: NavHostController, gate: VaultGate, 
             }
             // A second tap before the browser shows does not stack another one.
             navController.navigate(LumioRoute.browser(url)) { launchSingleTop = true }
+        }
+    }
+}
+
+/** The one thread that a position board is called from. It is not the main thread, since its readers read the vault's settings. */
+private val POSITIONS_THREAD = Dispatchers.Default.limitedParallelism(1)
+
+/**
+ * The positions of all accounts of the current wallet, read each time the page opens and when the connection comes or goes. The readers read mainnet,
+ * so the testnet side asks nothing and shows no figure. Figures of another wallet are never returned: each set of accounts has its own board.
+ */
+@Composable
+private fun rememberPositions(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    readers: List<PositionReader>,
+    attempt: Int = 0,
+): Positions {
+    val vault = (LocalContext.current.applicationContext as LumioApp).lumioVault()
+    val wallet = pairedWallets(navController, gate, listVersion).active(selection) { it.id }
+    val sideRead = rememberSideRead(gate.openSession(), selection)
+    val accounts = remember(wallet, sideRead, selection.mode) {
+        wallet?.takeIf { sideRead && selection.mode == NetworkMode.MAINNET }?.let(::positionAccounts)
+    }
+    val board = remember(vault, accounts) { if (accounts == null) null else vault?.positionBoard(accounts, readers) }
+    val online = rememberOnline()
+    // A new attempt reads again, as Retry asks.
+    LaunchedEffect(board, online, attempt) {
+        if (board != null && accounts != null) withContext(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
+    }
+    // Keyed, so the first frame of another board does not show the last one's figures.
+    return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()
+}
+
+/** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
+internal fun NavGraphBuilder.marketRoutes(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    onLock: () -> Unit,
+) {
+    lumioComposable(
+        route = LumioRoute.EXPLORE_CATEGORY,
+        arguments = listOf(
+            navArgument(LumioRoute.CATEGORY_ARG) { type = NavType.StringType },
+            navArgument(LumioRoute.CHIP_ARG) { type = NavType.StringType },
+        ),
+    ) { entry ->
+        val category = MarketCategory.valueOf(entry.arguments?.getString(LumioRoute.CATEGORY_ARG).orEmpty())
+        val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
+        LumioBackdrop(selection) {
+            CategoryRoute(
+                navController = navController,
+                gate = gate,
+                selection = selection,
+                listVersion = listVersion,
+                category = category,
+                chip = chip,
+                onLock = onLock,
+            )
+        }
+    }
+    lumioComposable(
+        route = LumioRoute.EXPLORE_MORE,
+        arguments = listOf(navArgument(LumioRoute.CHIP_ARG) { type = NavType.StringType }),
+    ) { entry ->
+        val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
+        LumioBackdrop(selection) { MoreRoute(navController = navController, chip = chip, onLock = onLock) }
+    }
+    lumioComposable(
+        route = LumioRoute.EXPLORE_POSITION,
+        arguments = listOf(navArgument(LumioRoute.APP_ARG) { type = NavType.StringType }),
+    ) { entry ->
+        val name = entry.arguments?.getString(LumioRoute.APP_ARG).orEmpty()
+        LumioBackdrop(selection) {
+            PositionRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, name = name, onLock = onLock)
+        }
+    }
+}
+
+/** The positions of a category page or of Position Details, where a session is open. Without one nothing is read, and the page stays where it is. */
+@Composable
+private fun rememberPagePositions(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    readers: List<PositionReader>,
+    attempt: Int,
+): Positions =
+    if (gate.openSession() == null) Positions() else rememberPositions(navController, gate, selection, listVersion, readers, attempt)
+
+/**
+ * A marketplace category page, opened on [chip], under a page header and without the tab bar. A category with positions reads them as the page
+ * opens, and holds the options sheet of its rows. [onOpen] opens an app.
+ */
+@Composable
+internal fun CategoryRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    category: MarketCategory,
+    chip: MarketChip,
+    onLock: () -> Unit,
+    // The in-app browser is not built yet, so opening an app does nothing.
+    onOpen: (MarketApp) -> Unit = {},
+) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val session = gate.openSession()
+    val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
+    var attempt by remember { mutableIntStateOf(0) }
+    val positions =
+        if (category in WITH_POSITIONS) rememberPagePositions(navController, gate, selection, listVersion, readers, attempt) else Positions()
+    val hidden = !rememberDisplay(app).showAssets
+    val apps = MarketApps.listed(BuildConfig.DEBUG)
+    var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // The sheet is for a row with figures, so it goes when they do.
+    val options = apps.firstOrNull { it.category == category && it.name == optionsFor }?.takeIf { positions.of(it.name) is PositionState.Has }
+    val details: (MarketApp) -> Unit = {
+        optionsFor = null
+        navController.navigate(LumioRoute.position(it.name))
+    }
+    SettingsFrame(
+        title = category.label,
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+        sheet = {
+            PositionOptionsSheet(
+                app = options,
+                onClose = { optionsFor = null },
+                onOpen = {
+                    optionsFor = null
+                    onOpen(it)
+                },
+                onDetails = details,
+            )
+        },
+    ) {
+        CategoryScreen(
+            apps = apps,
+            category = category,
+            initialChip = chip,
+            registry = app.registry,
+            readerApps = readers.map { it.app }.toSet(),
+            positions = positions,
+            hidden = hidden,
+            onRetry = { attempt++ },
+            onOpen = onOpen,
+            onOptions = { optionsFor = it.name },
+            onDetails = details,
+        )
+    }
+}
+
+/** Position Details of the listed app [name], under a page header and without the tab bar. A name that is not listed closes the page. */
+@Composable
+internal fun PositionRoute(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    name: String,
+    onLock: () -> Unit,
+    // The in-app browser is not built yet, so opening an app does nothing.
+    onOpen: (MarketApp) -> Unit = {},
+) {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val listed = MarketApps.listed(BuildConfig.DEBUG).firstOrNull { it.name == name }
+    LaunchedEffect(listed == null) {
+        if (listed == null) navController.popBackStack()
+    }
+    if (listed == null) return
+    val session = gate.openSession()
+    val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
+    var attempt by remember { mutableIntStateOf(0) }
+    val positions = rememberPagePositions(navController, gate, selection, listVersion, readers, attempt)
+    val hidden = !rememberDisplay(app).showAssets
+    SettingsFrame(
+        title = listed.name,
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+        footer = { PositionDetailFooter(listed, onOpen = { onOpen(listed) }) },
+    ) {
+        PositionDetailScreen(
+            app = listed,
+            state = positions.states[listed.name],
+            hidden = hidden,
+            offline = positions.offline,
+            reading = positions.reading,
+            nowMs = WallClock.nowMs(),
+            onRetry = { attempt++ },
+        )
+    }
+}
+
+/** The More page of the marketplace, opened on [chip], under a page header and without the tab bar. */
+@Composable
+internal fun MoreRoute(navController: NavHostController, chip: MarketChip, onLock: () -> Unit) {
+    SettingsFrame(
+        title = "More",
+        offline = rememberSettingsOffline(),
+        onBack = { navController.popBackStack() },
+        onLock = onLock,
+        backLabel = navController.backLabel(),
+    ) {
+        MoreScreen(apps = MarketApps.listed(BuildConfig.DEBUG), initialChip = chip) { category, chosen ->
+            navController.navigate(LumioRoute.category(category, chosen))
         }
     }
 }
