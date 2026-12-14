@@ -98,6 +98,17 @@ class PositionFiguresTest {
     }
 
     @Test
+    fun aValueThatReadsAsZeroDoesNotStandInForTheAmount() {
+        val wei = BigDecimal("0.000000000000000001")
+        val lent = summary("Aave" to has(supplied(3e-15, amount = wei.toPlainString()), Position.Borrowed(one, "USDC", BigDecimal("0.000001"), 1e-6)))
+        assertEquals(listOf("< 0.00000001 WETH", "0.000001 USDC owed"), figures(PositionArea.LEND, lent).lines)
+        val staked = summary("Lido" to has(Position.Staked(one, "stETH", BigDecimal("0.000001"), 0.003)))
+        assertEquals(listOf("0.000001 stETH"), figures(PositionArea.STAKE, staked).lines)
+        // A value that reads as one cent stands.
+        assertEquals(listOf("$0.01"), figures(PositionArea.LEND, summary("Aave" to has(supplied(0.006, amount = "0.000002")))).lines)
+    }
+
+    @Test
     fun perpsShowProfitAndTheNumberOpen() {
         fun trade(pnl: Double?) = Position.Perp(one, "ETH", true, BigDecimal("2"), pnl, 1.0, null)
         assertEquals(AreaFigures(listOf("+$177.50", "2 open"), false), figures(PositionArea.PERPS, summary("H" to has(trade(214.3), trade(-36.8)))))

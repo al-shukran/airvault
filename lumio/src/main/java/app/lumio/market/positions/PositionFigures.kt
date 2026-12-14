@@ -88,6 +88,9 @@ object PositionFigures {
             return known.sum()
         }
 
+        // A value that would read as zero does not stand in for its amounts.
+        fun value(usd: Double?): String? = usd?.let(fiat::amount)?.takeIf { it != fiat.amount(0.0) }
+
         fun amounts(tokens: List<Position.Tokens>) = tokens.groupBy { it.symbol }.map { (symbol, of) -> coins(of.sumOf { it.amount }, symbol) }
 
         val lines = when (area) {
@@ -101,13 +104,13 @@ object PositionFigures {
                 // A token held for its yield is value supplied, as it is when the rows are sorted.
                 val supplied = positions.filterIsInstance<Position.Tokens>().filter { it is Position.Supplied || it is Position.Held }
                 val owed = positions.filterIsInstance<Position.Borrowed>()
-                val suppliedLines = total(supplied.map { it.usd })?.let { listOf(fiat.amount(it)) } ?: amounts(supplied)
-                val owedLines = total(owed.map { it.usd })?.let { listOf(fiat.amount(it)) } ?: amounts(owed)
+                val suppliedLines = value(total(supplied.map { it.usd }))?.let(::listOf) ?: amounts(supplied)
+                val owedLines = value(total(owed.map { it.usd }))?.let(::listOf) ?: amounts(owed)
                 suppliedLines.map { Masking.amount(it, hidden) } + owedLines.map { "${Masking.amount(it, hidden)} owed" }
             }
             PositionArea.STAKE -> {
                 val staked = positions.filterIsInstance<Position.Tokens>().filter { it is Position.Staked || it is Position.Held }
-                (listOfNotNull(total(staked.map { it.usd })?.let(fiat::amount)) + amounts(staked)).map { Masking.amount(it, hidden) }
+                (listOfNotNull(value(total(staked.map { it.usd }))) + amounts(staked)).map { Masking.amount(it, hidden) }
             }
         }
         return AreaFigures(lines, incomplete)
