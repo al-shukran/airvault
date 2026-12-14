@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -22,11 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,8 @@ import app.lumio.ui.kit.ClearAirGlyphDisc
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RowStack
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Whether Explore shows the marketplace: in debug builds only, until the switch-on issue merges. */
 internal fun exploreShowsMarket(debug: Boolean): Boolean = debug
@@ -152,7 +157,9 @@ fun ExploreMarketScreen(
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
     val more = MORE.filter { appsUnder(apps, it, chip).isNotEmpty() }
     val shown = recent.shownUnder(chip)
-    RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    RestoreScroll(scroll)
+    RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(scroll)) {
         Gap(FIELD_TOP)
         MarketField(text = typed, onTextChange = { typed = it }, onEnter = { input.address?.let(onOpen) })
         if (input != FieldInput.Empty) {
@@ -248,6 +255,24 @@ fun ExploreMarketScreen(
                 divider = index > 0,
                 lineBox = true,
             )
+        }
+    }
+}
+
+/**
+ * Returns [scroll] to where the page was left. The page comes back before Recent and the positions are read, so it is shorter then and the first
+ * layout cuts the saved position. It is set again once the page is tall enough. A scroll by the person, or [RESTORE_MS] without that height, ends it.
+ */
+@Composable
+private fun RestoreScroll(scroll: ScrollState) {
+    // Read in the first composition, before any layout.
+    val left = remember { scroll.value }
+    LaunchedEffect(scroll) {
+        withTimeoutOrNull(RESTORE_MS) {
+            val (moved, _) = snapshotFlow { scroll.isScrollInProgress to scroll.maxValue }
+                // The maximum is Int.MAX_VALUE until the first layout.
+                .first { (moved, max) -> moved || (max != Int.MAX_VALUE && max >= left) }
+            if (!moved) scroll.scrollTo(left)
         }
     }
 }
@@ -357,6 +382,7 @@ private fun Hairline() {
     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).height(1.dp).background(LocalClearAirPalette.current.hairline))
 }
 
+private const val RESTORE_MS = 2_000L
 private val FIELD_TOP = 4.dp
 internal val CHIPS_TOP = 10.dp
 private val CHIP_HEIGHT = 32.dp
