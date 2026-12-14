@@ -3,16 +3,16 @@ package app.lumio.market.provider
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 
-/** What a site asks of the owner. Each request names the [origin] that asked and the chain the page is on. */
+/** What a site asks of the owner. Each request names the [origin] that asked. */
 sealed interface SiteRequest {
     val origin: SiteOrigin
-    val chainId: Long
 
-    /** A site that holds no permission asks to see an account. */
-    data class Connect(override val origin: SiteOrigin, override val chainId: Long) : SiteRequest
+    /** A site that holds no permission asks to see an account. [chainId] is the chain an Ethereum page is on, and null for Solana. */
+    data class Connect(override val origin: SiteOrigin, val chainId: Long?) : SiteRequest
 
     /** A request that needs a signature from [account], the account the origin is connected to. [params] are the site's own, unchecked. */
     sealed interface Signing : SiteRequest {
+        val chainId: Long
         val account: String
         val params: JsonArray
     }

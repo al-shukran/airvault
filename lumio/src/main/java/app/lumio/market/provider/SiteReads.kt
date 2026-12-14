@@ -29,7 +29,7 @@ class EvmSiteReads(private val reads: EvmReads, private val chainOf: (Long) -> E
         val answer = try {
             reads.pass(chain, method, params)
         } catch (e: RpcFailure) {
-            throw ProviderFailure(EvmProvider.INTERNAL, "The request failed.")
+            throw ProviderFailure(PageProvider.INTERNAL, "The request failed.")
         }
         return when (answer) {
             is ChainAnswer.Result -> answer.value

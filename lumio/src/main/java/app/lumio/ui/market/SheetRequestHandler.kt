@@ -3,7 +3,7 @@ package app.lumio.ui.market
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.lumio.market.provider.EvmProvider
+import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteRequestHandler
@@ -22,7 +22,7 @@ class SheetRequestHandler : SiteRequestHandler {
     override suspend fun handle(request: SiteRequest): SiteAnswer {
         if (request !is SiteRequest.Connect) return SiteAnswer.Unsupported
         // One request at a time: a second one never takes the first one's place, and its page is told that one is open.
-        if (answer != null) throw EvmProvider.alreadyOpen()
+        if (answer != null) throw PageProvider.alreadyOpen()
         val waiting = CompletableDeferred<SiteAnswer>()
         answer = waiting
         pending = request
