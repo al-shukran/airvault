@@ -12,6 +12,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.lumio.market.BrowserVisit
 import app.lumio.market.hostOf
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** [url] as a request names it: without the fragment, which is not sent. */
+private fun documentOf(url: String) = url.toHttpUrlOrNull()?.newBuilder()?.fragment(null)?.build()
 
 /** Goes back one page in the site's history, as the person asked for. False when there is no earlier page. */
 internal fun WebView.back(visit: BrowserVisit): Boolean {
@@ -39,12 +43,16 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit) {
         setGeolocationEnabled(false)
     }
     webViewClient = object : WebViewClient() {
-        /** The address of the latest load of the top frame. A certificate error names an address and no frame. */
+        /**
+         * The address of the latest load of the top frame: the visit's first one, a link, a redirect or a load that has begun. A certificate error
+         * names an address and no frame, so only an error of this address is one of the page.
+         */
         private var loading = visit.startUrl
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
-            return if (request.isForMainFrame) visit.link(url) else hostOf(url) == null
+            if (!request.isForMainFrame) return hostOf(url) == null
+            return visit.link(url).also { held -> if (!held) loading = url }
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -59,7 +67,7 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit) {
         // The load is cancelled, as it is by default: there is no way past a certificate error.
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            if (hostOf(error.url) == hostOf(loading)) visit.fail(loading)
+            if (documentOf(error.url) == documentOf(loading)) visit.fail(loading)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

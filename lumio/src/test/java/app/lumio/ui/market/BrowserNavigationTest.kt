@@ -1,8 +1,11 @@
 package app.lumio.ui.market
 
 import android.net.Uri
+import android.net.http.SslCertificate
+import android.net.http.SslError
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.TestSslErrorHandler
 import android.webkit.TestWebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -42,6 +45,7 @@ import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.closeBrowser
 import app.lumio.market.MarketApps
+import java.util.Date
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -113,16 +117,35 @@ class BrowserNavigationTest {
     private fun networkError(url: String, mainFrame: Boolean = true) {
         compose.runOnUiThread {
             val web = web()
-            val request = object : WebResourceRequest {
-                override fun getUrl(): Uri = Uri.parse(url)
-                override fun isForMainFrame() = mainFrame
-                override fun isRedirect() = false
-                override fun hasGesture() = false
-                override fun getMethod() = "GET"
-                override fun getRequestHeaders() = emptyMap<String, String>()
-            }
-            web.webViewClient.onReceivedError(web, request, TestWebResourceError())
+            web.webViewClient.onReceivedError(web, request(url, mainFrame), TestWebResourceError())
         }
+        compose.waitForIdle()
+    }
+
+    /** The web view reports a certificate error for [url], a page or a part of one, and returns that the load was cancelled. */
+    private fun certificateError(url: String): Boolean {
+        val handler = TestSslErrorHandler()
+        compose.runOnUiThread {
+            val web = web()
+            val certificate = SslCertificate("", "", Date(), Date())
+            web.webViewClient.onReceivedSslError(web, handler, SslError(SslError.SSL_UNTRUSTED, certificate, url))
+        }
+        compose.waitForIdle()
+        return handler.cancelled
+    }
+
+    private fun request(url: String, mainFrame: Boolean = true) = object : WebResourceRequest {
+        override fun getUrl(): Uri = Uri.parse(url)
+        override fun isForMainFrame() = mainFrame
+        override fun isRedirect() = false
+        override fun hasGesture() = false
+        override fun getMethod() = "GET"
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    /** The web view asks about a link or a redirect of the top frame to [url]. */
+    private fun navigation(url: String) {
+        compose.runOnUiThread { web().webViewClient.shouldOverrideUrlLoading(web(), request(url)) }
         compose.waitForIdle()
     }
 
@@ -233,6 +256,58 @@ class BrowserNavigationTest {
         // The engine's own error page begins as a load of the same address.
         compose.runOnUiThread { web().webViewClient.onPageStarted(web(), SITE, null) }
         compose.onNodeWithText(FAILED).assertIsDisplayed()
+    }
+
+    @Test
+    fun aCertificateErrorOfAPartOfThePageLeavesThePageShown() {
+        start()
+        openBrowser()
+        compose.runOnUiThread { web().webViewClient.onPageStarted(web(), SITE, null) }
+        assertTrue(certificateError("${SITE}logo.png"))
+        compose.onNodeWithText(FAILED).assertDoesNotExist()
+        assertEquals(View.VISIBLE, web().visibility)
+        assertTrue(certificateError(SITE))
+        compose.onNodeWithText(FAILED).assertIsDisplayed()
+    }
+
+    @Test
+    fun aCertificateErrorOfALinkOrRedirectTargetSaysThatThePageDidNotLoad() {
+        start()
+        openBrowser()
+        // A redirect reaches the web view as a navigation, with no start of its own.
+        navigation("${SITE}markets")
+        assertTrue(certificateError("${SITE}markets"))
+        compose.onNodeWithText(FAILED).assertIsDisplayed()
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitForIdle()
+        assertEquals("${SITE}markets", shadowOf(web()).lastLoadedUrl)
+    }
+
+    @Test
+    fun aFailedLinkToAnotherSiteNamesThatSiteAndIsTriedAgain() {
+        start()
+        openBrowser()
+        navigation(OTHER)
+        compose.onNodeWithText("Open jup.ag").performClick()
+        compose.waitForIdle()
+        networkError(OTHER)
+        compose.onNodeWithText("jup.ag Did Not Load").assertIsDisplayed()
+        compose.onNodeWithText("Try Again").performClick()
+        compose.waitForIdle()
+        assertEquals(OTHER, shadowOf(web()).lastLoadedUrl)
+    }
+
+    @Test
+    fun backOnAFailedPageShowsThePageBefore() {
+        start()
+        openBrowser()
+        compose.runOnUiThread { web().clearHistory() }
+        compose.runOnUiThread { shadowOf(web()).pushEntryToHistory(SITE) }
+        follow("${SITE}markets")
+        networkError("${SITE}markets")
+        pressBack()
+        compose.onNodeWithText(FAILED).assertDoesNotExist()
+        assertEquals(View.VISIBLE, web().visibility)
     }
 
     @Test
