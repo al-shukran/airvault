@@ -1,0 +1,136 @@
+package app.lumio.market.sign.approval
+
+import app.airvault.abi.AbiDecoder
+import app.airvault.chains.evm.signer.ContractCall
+import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.EvmReviewBuilder
+import app.airvault.chains.evm.signer.EvmReviewResult
+import app.airvault.chains.evm.signer.TypedDataParser
+import app.lensly.core.registry.DenylistCondition
+import app.lensly.core.registry.Registry
+import app.lensly.core.registry.UnknownCallPolicy
+import app.lumio.evm.ContractReads
+import app.lumio.evm.EvmChain
+import app.lumio.market.provider.PageProvider
+import app.lumio.market.provider.ProviderFailure
+import app.lumio.market.provider.SiteAnswer
+import app.lumio.market.provider.SiteRequest
+import app.lumio.market.sign.BytesRequest
+import app.lumio.market.sign.LenslyRequest
+import app.lumio.market.sign.message.EvmSignBytes
+import app.lumio.market.sign.message.SignReading
+import app.lumio.market.sign.message.documentOf
+import app.lumio.market.sign.message.ethRequest
+import app.lumio.market.sign.message.readAsLensly
+import app.lumio.market.sign.message.readTypedData
+import app.lumio.market.sign.transaction.SiteTransaction
+import app.lumio.market.sign.transaction.SiteTransactionParams
+import app.lumio.market.sign.transaction.SiteTransactionResult
+import java.math.BigInteger
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import org.web3j.utils.Numeric
+
+/** The connected account that signs a site's request, and its network. */
+class ApprovalSigner(val chain: EvmChain, val accountName: String, val accountIndex: Int, val fingerprint: Long)
+
+/**
+ * Reads a site's request as a token approval or a permit. [prepare] builds the transaction of a call with Lumio's nonce and fee,
+ * [ownPendingWarning] is the warning of a nonce that an earlier send still holds, and [registry] is the one Lensly's review reads with.
+ */
+class ApprovalReader(
+    private val reads: ContractReads,
+    private val registry: Registry,
+    private val prepare: suspend (ApprovalSigner, from: String, SiteTransactionParams.Call) -> SiteTransactionResult,
+    private val ownPendingWarning: (SiteTransaction) -> String?,
+) {
+    /**
+     * The approval in [request], or null when it holds none. Null also for a request that Lensly's checks refuse, and for eth_sendTransaction,
+     * which Lumio does not send yet: the request's own kind decides what happens to those. A failed network read is thrown.
+     */
+    suspend fun read(request: SiteRequest.Signing, signer: ApprovalSigner): ApprovalDraft? = when (request) {
+        is SiteRequest.SignTransaction -> approve(request, signer)
+        is SiteRequest.TypedData -> permit(request, signer)
+        is SiteRequest.SendTransaction, is SiteRequest.PersonalSign -> null
+    }
+
+    private suspend fun approve(request: SiteRequest.SignTransaction, signer: ApprovalSigner): ApprovalDraft? {
+        val call = SiteTransactionParams.parse("eth_signTransaction", request.params, request.account, request.chainId)
+            as? SiteTransactionParams.Call ?: return null
+        val approve = ApproveCall.of(call.to, call.value, call.data) ?: return null
+        val token = ApprovalToken.ofApprove(reads, signer.chain, approve.tokenContract, approve.amount) ?: return null
+        val first = (prepare(signer, request.account, call) as? SiteTransactionResult.Ready)?.transaction ?: return null
+
+        fun choiceOf(amount: BigInteger, transaction: SiteTransaction) = ApprovalChoice(
+            amount = amount,
+            request = LenslyRequest.Ethereum(
+                request.account, signer.accountIndex, signer.fingerprint, request.chainId, transaction.payload,
+            ),
+            otherWarnings = listOfNotNull(transaction.feeWarning, ownPendingWarning(transaction)) +
+                besidesOwn(transaction.lenslyWarnings, amount),
+            answer = { SiteAnswer.Signed(JsonPrimitive(Numeric.toHexString(transaction.signedTransaction(it)))) },
+        )
+
+        val approval = approve.approval(request.chainId, token)
+        return ApprovalDraft(approval, choiceOf(approve.amount, first)) { amount ->
+            val edited = first.withData(registry, signer.accountIndex, signer.fingerprint, approve.dataFor(amount))
+            (edited as? SiteTransactionResult.Ready)?.let { choiceOf(amount, it.transaction) }
+        }
+    }
+
+    private suspend fun permit(request: SiteRequest.TypedData, signer: ApprovalSigner): ApprovalDraft? {
+        val document = documentOf(request.params.getOrNull(1)) ?: return null
+        val permit = (Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit ?: return null
+        val approvalOf = permit.approval(ApprovalToken.ofPermit(reads, signer.chain, permit.tokenContract))
+        val asked = approvalOf.asked
+
+        fun choiceOf(amount: BigInteger): ApprovalChoice? {
+            val bytes = permit.documentFor(amount)
+            val params = JsonArray(listOf(JsonPrimitive(request.account), JsonPrimitive(bytes.decodeToString())))
+            val reading = readTypedData(request.copy(params = params), signer.chain.name, signer.accountIndex, signer.fingerprint)
+            val signing = (reading as? SignReading.Ready)?.request as? EvmSignBytes ?: return null
+            return ApprovalChoice(
+                amount = amount,
+                request = BytesRequest(signing),
+                otherWarnings = typedWarnings(request, signer, bytes, amount),
+                answer = { SiteAnswer.Signed(signing.result(it)) },
+            )
+        }
+
+        val first = choiceOf(asked) ?: return null
+        return ApprovalDraft(approvalOf, first, ::choiceOf)
+    }
+
+    /** The warnings of Lensly's review of the typed data [document]. A document it refuses answers the site with its reason. */
+    private fun typedWarnings(request: SiteRequest.TypedData, signer: ApprovalSigner, document: ByteArray, amount: BigInteger): List<String> {
+        val eth = ethRequest(
+            ByteArray(REQUEST_ID_BYTES), request.account, signer.accountIndex, signer.fingerprint, request.chainId, DataType.TYPED_DATA, document,
+        )
+        val parsed = readAsLensly(eth) ?: throw ProviderFailure(PageProvider.INTERNAL, "Lumio could not read this request.")
+        val builder = EvmReviewBuilder(registry, AbiDecoder::decode, unknownCalls = UnknownCallPolicy.WARN)
+        return when (val result = builder.review(parsed, request.account)) {
+            is EvmReviewResult.Refused -> throw ProviderFailure(PageProvider.INTERNAL, result.reason)
+            is EvmReviewResult.Ok -> besidesOwn(
+                result.review.warnings.map { it.message }, amount, (parsed.typed as? TypedDataParser.Result.Ok)?.data?.primaryType,
+            )
+        }
+    }
+
+    /**
+     * [warnings] without those that the approval sheet's own texts state: Lensly's warnings of an unlimited amount when [amount] is unlimited, and
+     * on a permit of [primaryType] the denylist's warning about permits as a kind. A denylist entry that names a contract or an address is kept.
+     */
+    private fun besidesOwn(warnings: List<String>, amount: BigInteger, primaryType: String? = null): List<String> {
+        val unlimited = ContractCall.isUnlimited(amount)
+        val stated = registry.denylistEntries()
+            .filter { it.contract == null && it.party == null }
+            .filter { (unlimited && it.condition == DenylistCondition.UNLIMITED) || (primaryType != null && it.primaryType == primaryType) }
+            .map { it.reason }
+            .toSet()
+        return warnings.filterNot { it in stated || (unlimited && it.startsWith(ContractCall.UNLIMITED_APPROVAL_PREFIX)) }
+    }
+
+    private companion object {
+        const val REQUEST_ID_BYTES = 16
+    }
+}

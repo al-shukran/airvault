@@ -65,6 +65,8 @@ class SiteTransaction internal constructor(
     val payload: ByteArray,
     /** The confirmed transaction count of [from] at the read. */
     private val confirmedNonce: Long,
+    /** The balance of [from] at the read. */
+    private val balance: BigInteger,
     val details: TransactionDetails,
     /** The warning of this kind of transaction, shown first. */
     val warning: String,
@@ -92,6 +94,10 @@ class SiteTransaction internal constructor(
         }
         return EvmOwnPending.warningOf(check, nonce)
     }
+
+    /** This transaction with [data] for its data, read again from its new bytes. Its nonce, gas and fees stay. */
+    fun withData(registry: Registry, index: Int, fingerprint: Long, data: ByteArray): SiteTransactionResult =
+        SiteTransactions.read(registry, chain, from, index, fingerprint, tx.copy(data = "0x" + data.toHex()), confirmedNonce, balance)
 
     /**
      * The signed raw transaction of [signature]. Throws IllegalArgumentException when [signature] is not an EIP-1559 signature of
@@ -255,6 +261,7 @@ object SiteTransactions {
                 tx = tx,
                 payload = payload,
                 confirmedNonce = confirmedNonce,
+                balance = balance,
                 details = details,
                 warning = warning,
                 feeWarning = feeWarning(chain, tx, balance),

@@ -37,7 +37,9 @@ enum class SignPage { SHEET, SHOW, SCAN }
  * names a blockhash, is still in time by [blockhashValid].
  */
 class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
-    class Open(val job: SiteSignJob, val requestId: ByteArray, val parts: List<String>) {
+    class Open(val job: SiteSignJob, val requestId: ByteArray, parts: List<String>) {
+        var parts: List<String> = parts
+            internal set
         internal val signature = CompletableDeferred<ByteArray?>()
     }
 
@@ -61,6 +63,10 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
         private set
 
     private var checking = false
+
+    /** Counts the drops, with or without an open request, so a request that is still being read is dropped by them too. */
+    var drops: Int = 0
+        private set
 
     /**
      * Asks for the signature of [job] and returns the site's answer: rejected when the person refuses or cancels, and when the request is dropped, as
@@ -90,7 +96,10 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
 
     /** "Show to Lensly" on the sheet. */
     fun show() {
-        if (page == SignPage.SHEET) page = SignPage.SHOW
+        val request = open?.takeIf { page == SignPage.SHEET } ?: return
+        // The sheet can change what is signed, as an edited amount does.
+        request.parts = request.job.request.parts(request.requestId)
+        page = SignPage.SHOW
     }
 
     /** "Next: Scan Lensly's Reply". */
@@ -111,6 +120,7 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
 
     /** Refuse, Cancel Request, and every way a request is dropped. */
     fun cancel() {
+        drops++
         val request = open ?: return
         open = null
         request.signature.complete(null)

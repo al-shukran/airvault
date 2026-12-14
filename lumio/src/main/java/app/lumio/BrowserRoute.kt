@@ -82,6 +82,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
                 app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
             },
             networkName = networkName,
+            signingJob = approvalJobs(app, vault, selection),
         )
     }
     val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }

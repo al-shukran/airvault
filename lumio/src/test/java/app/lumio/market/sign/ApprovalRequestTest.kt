@@ -1,0 +1,219 @@
+package app.lumio.market.sign
+
+import app.airvault.chains.evm.signer.ContractCall
+import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmRequestParser
+import app.airvault.chains.evm.signer.TxType
+import app.airvault.chains.evm.signer.TypedDataParser
+import app.airvault.chains.evm.signer.UnsignedTx
+import app.lensly.core.registry.Registry
+import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.core.ur.UrScanner
+import app.lumio.CborRobolectricRunner
+import app.lumio.evm.EvmChain
+import app.lumio.market.provider.SiteAnswer
+import app.lumio.market.provider.SiteOrigin
+import app.lumio.market.provider.SiteRequest
+import app.lumio.market.sign.approval.ApprovalDraft
+import app.lumio.market.sign.approval.ApprovalReader
+import app.lumio.market.sign.approval.ApprovalSigner
+import app.lumio.market.sign.transaction.SiteTransactionResult
+import app.lumio.market.sign.transaction.SiteTransactions
+import app.lumio.market.sign.transaction.lenslyRegistry
+import app.lumio.tokens.Erc20
+import app.lumio.tokens.Reply
+import app.lumio.tokens.ScriptedReads
+import app.lumio.ui.market.SheetRequestHandler
+import com.sparrowwallet.hummingbird.UR
+import java.math.BigInteger
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.web3j.crypto.ECKeyPair
+import org.web3j.crypto.Keys
+import org.web3j.crypto.Sign
+import org.web3j.utils.Numeric
+
+/** A site's approval from its request to the bytes Lensly is shown and the answer the site gets, with an edited amount. */
+@RunWith(CborRobolectricRunner::class)
+class ApprovalRequestTest {
+    private val chain = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+    private val key = ECKeyPair.create(BigInteger.valueOf(12345))
+    private val from = Keys.toChecksumAddress(Keys.getAddress(key))
+    private val usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+    private val spender = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
+    private val max = ContractCall.MAX_UINT256
+    private val hundred = BigInteger.valueOf(100_000_000)
+    private val origin = assertNotNull(SiteOrigin.of("https://app.aave.com"))
+    private val registry by lazy { lenslyRegistry(RuntimeEnvironment.getApplication().assets) }
+
+    private val reads = ScriptedReads { _, data ->
+        when (data) {
+            Erc20.DECIMALS -> "0x" + Reply.uint(6)
+            else -> "0x" + Reply.text("USDC")
+        }
+    }
+
+    private val reader by lazy { readerWith(registry) }
+
+    private fun readerWith(registry: Registry) =
+        ApprovalReader(
+            reads = reads,
+            registry = registry,
+            prepare = { _, account, call ->
+                val gwei = BigInteger.TEN.pow(9)
+                val tx = UnsignedTx(
+                    TxType.EIP1559, BigInteger.ONE, BigInteger.valueOf(7), call.to, call.value, Numeric.toHexString(call.data),
+                    BigInteger.valueOf(70_000), null, gwei, gwei,
+                )
+                SiteTransactions.read(registry, chain, account, 0, 1L, tx, 7L, BigInteger.TEN.pow(18))
+            },
+            ownPendingWarning = { null },
+        )
+
+    private val signer = ApprovalSigner(chain, "Demo 0", 0, 1L)
+
+    private fun transaction(data: String, method: (JsonArray) -> SiteRequest.Signing = { SiteRequest.SignTransaction(origin, 1L, from, it) }) =
+        method(Json.parseToJsonElement("""[{"from":"$from","to":"$usdc","data":"$data"}]""") as JsonArray)
+
+    private fun read(request: SiteRequest.Signing): ApprovalDraft? = runBlocking { reader.read(request, signer) }
+
+    private fun approve(amount: BigInteger) = assertNotNull(read(transaction(Erc20.approve(spender, amount))))
+
+    private fun scanned(parts: List<String>): UR {
+        val scanner = UrScanner()
+        for (part in parts) if (scanner.result() == null) scanner.receive(part)
+        return assertNotNull(scanner.result())
+    }
+
+    private fun sent(parts: List<String>): EthSignRequest = assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(scanned(parts))).request
+
+    private fun reply(id: ByteArray, signature: ByteArray): UR = scanned(EthSignatureEncoder.encode(id, signature).take(1).toList())
+
+    @Test
+    fun theSheetsAmountIsWhatLenslyIsShownAndWhatTheSiteGetsSigned() = runBlocking {
+        val draft = approve(max)
+        assertEquals(max, draft.choice.amount)
+        val flow = SiteSignFlow { false }
+        val answer = async(start = CoroutineStart.UNDISPATCHED) {
+            flow.handOff(SiteSignJob(origin, draft.request, draft::answer, sheet = { _, _ -> }))
+        }
+        val open = assertNotNull(flow.open)
+
+        draft.choose(hundred)
+        flow.show()
+
+        val request = sent(open.parts)
+        val call = assertIs<ContractCall.Approve>(EvmRequestParser.parsedOf(request).call)
+        assertEquals(hundred, call.value)
+        assertEquals(spender, call.spender)
+
+        flow.scan()
+        val signature = Sign.signMessage(request.signData, key)
+        flow.reply(reply(open.requestId, signature.r + signature.s + byteArrayOf((signature.v[0] - 27).toByte())))
+        val signed = assertIs<SiteAnswer.Signed>(answer.await())
+        val raw = (signed.result as JsonPrimitive).content
+        assertTrue(raw.startsWith("0x02"), raw)
+        assertTrue(raw.contains(Erc20.approve(spender, hundred).removePrefix("0x")), raw)
+    }
+
+    @Test
+    fun anUnchangedAmountKeepsTheSitesBytes() {
+        val draft = approve(max)
+        val before = sent(draft.request.parts(ByteArray(16))).signData
+
+        draft.choose(hundred)
+        draft.choose(max)
+
+        assertContentEquals(before, sent(draft.request.parts(ByteArray(16))).signData)
+    }
+
+    @Test
+    fun lenslysReviewAddsNoWarningToAKnownTokensApprovalForTheAaveMarket() {
+        val draft = approve(max)
+        assertEquals(emptyList(), draft.choice.otherWarnings)
+        draft.choose(hundred)
+        assertEquals(emptyList(), draft.choice.otherWarnings)
+    }
+
+    @Test
+    fun aDenylistedSpenderIsWarnedAbout() {
+        val bad = app.lensly.core.registry.DenylistEntry(party = spender, severity = app.lensly.core.registry.DenylistSeverity.WARN, reason = "A known drainer.")
+        val draft = assertNotNull(
+            runBlocking { readerWith(registry.withDenylist(registry.denylistEntries() + bad)).read(transaction(Erc20.approve(spender, max)), signer) },
+        )
+        assertEquals(listOf("A known drainer."), draft.choice.otherWarnings)
+    }
+
+    @Test
+    fun onlyAnExactApproveToSignIsRead() {
+        assertNull(read(transaction(Erc20.transfer(spender, BigInteger.TEN))), "a transfer")
+        assertNull(read(transaction(Erc20.approve(spender, BigInteger.TEN) + "00")), "extra bytes")
+        val send = transaction(Erc20.approve(spender, BigInteger.TEN)) { SiteRequest.SendTransaction(origin, 1L, from, it) }
+        assertNull(read(send), "Lumio sends nothing yet")
+    }
+
+    private fun permitRequest(value: String): SiteRequest.TypedData {
+        fun members(vararg pairs: String) =
+            pairs.joinToString(",", "[", "]") { """{"name":"${it.substringBefore(':')}","type":"${it.substringAfter(':')}"}""" }
+        val domainType = members("name:string", "version:string", "chainId:uint256", "verifyingContract:address")
+        val permit = members("owner:address", "spender:address", "value:uint256", "nonce:uint256", "deadline:uint256")
+        val document = """{"types":{"EIP712Domain":$domainType,"Permit":$permit},"primaryType":"Permit",""" +
+            """"domain":{"name":"USD Coin","version":"2","chainId":1,"verifyingContract":"$usdc"},""" +
+            """"message":{"owner":"$from","spender":"$spender","value":"$value","nonce":0,"deadline":1797260520}}"""
+        return SiteRequest.TypedData(origin, 1L, from, JsonArray(listOf(JsonPrimitive(from), JsonPrimitive(document))))
+    }
+
+    private fun digestOf(document: ByteArray) = assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(document)).data.digest()
+
+    @Test
+    fun aLoweredPermitIsSignedOverTheEditedDocumentOnly() = runBlocking {
+        val request = permitRequest(max.toString())
+        val draft = assertNotNull(read(request))
+        assertEquals(emptyList(), draft.choice.otherWarnings)
+        val original = sent(draft.request.parts(ByteArray(16))).signData
+
+        draft.choose(hundred)
+
+        val id = ByteArray(16) { 3 }
+        val edited = sent(draft.request.parts(id)).signData
+        assertTrue(edited.decodeToString().contains("\"value\":\"100000000\""), edited.decodeToString())
+        fun signed(document: ByteArray) = Sign.signMessage(digestOf(document), key, false).let { it.r + it.s + it.v }
+        val refused = runCatching { draft.request.signature(id, reply(id, signed(original))) }
+        assertIs<IllegalArgumentException>(refused.exceptionOrNull())
+        val signature = draft.request.signature(id, reply(id, signed(edited)))
+        val result = assertIs<SiteAnswer.Signed>(draft.answer(signature)).result
+        assertEquals(Numeric.toHexString(signature), (result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun aRequestDroppedWhileItIsReadIsNeverShown() = runBlocking {
+        val flow = SiteSignFlow { false }
+        val reading = CompletableDeferred<Unit>()
+        val handler = SheetRequestHandler(flow) { request ->
+            reading.await()
+            reader.read(request, signer)?.let { SiteSignJob(origin, it.request, it::answer, sheet = { _, _ -> }) }
+        }
+        val answer = async(start = CoroutineStart.UNDISPATCHED) { handler.handle(transaction(Erc20.approve(spender, max))) }
+
+        // A new document, or the app lock, while the token and the fee are read.
+        flow.cancel()
+        reading.complete(Unit)
+
+        assertEquals(SiteAnswer.Rejected, answer.await())
+        assertNull(flow.open)
+    }
+}

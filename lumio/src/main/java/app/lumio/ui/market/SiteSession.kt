@@ -20,9 +20,11 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteReads
+import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SolanaProvider
 import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SiteSignFlow
+import app.lumio.market.sign.SiteSignJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,11 +48,12 @@ internal class SiteSession(
     private val scope: CoroutineScope,
     blockhashValid: suspend (ByteArray) -> Boolean,
     private val networkName: suspend (Long) -> String? = { null },
+    signingJob: suspend (SiteRequest.Signing) -> SiteSignJob? = { null },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
-    val requests = SheetRequestHandler(signing)
+    val requests = SheetRequestHandler(signing, signingJob)
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 
