@@ -685,6 +685,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                             url = entry.arguments?.getString(LumioRoute.BROWSER_URL_ARG).orEmpty(),
                             listed = entry.arguments?.getBoolean(LumioRoute.BROWSER_LISTED_ARG) == true,
                             solana = entry.arguments?.getBoolean(LumioRoute.BROWSER_SOLANA_ARG) == true,
+                            selection = selection,
                             onClose = { navController.popBackStack() },
                             onLock = { lock() },
                         )

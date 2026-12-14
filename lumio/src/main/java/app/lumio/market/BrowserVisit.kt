@@ -26,7 +26,7 @@ internal data class HeldLink(val url: String, val host: String)
  * address the visit starts with, by the Leave sheet or by Back. Having been on such a site gives a later link or form no permission to return there.
  * [host] comes from the addresses the web view loads, never from a page's script.
  */
-internal class BrowserVisit(val startUrl: String, private val isListed: (String) -> Boolean) {
+internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Boolean) {
     private val startHost = requireNotNull(hostOf(startUrl)) { "The browser opens https addresses only." }
 
     /** The host the person asked for, by the Leave sheet or by Back, until a page of another host is shown or the person stays. */

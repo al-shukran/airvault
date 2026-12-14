@@ -2,13 +2,19 @@ package app.lumio.ui.market
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import app.lumio.market.BrowserVisit
 import app.lumio.market.hostOf
+import app.lumio.market.provider.PageMessage
+import app.lumio.market.provider.ProviderScript
 
 /** Goes back one page in the site's history, as the person asked for. False when there is no earlier page. */
 internal fun WebView.back(visit: BrowserVisit): Boolean {
@@ -20,11 +26,12 @@ internal fun WebView.back(visit: BrowserVisit): Boolean {
 }
 
 /**
- * The settings and rules of the in-app browser's web view: https only, no file or content access, no mixed content, no JavaScript bridge, and a
- * pop-up opens in the same view under the same rules. The view has no chrome client, so it grants no permission, opens no file and shows no dialog.
+ * The settings and rules of the in-app browser's web view: https only, no file or content access, no mixed content, no JavaScript bridge but the one
+ * [provide] adds, and a pop-up opens in the same view under the same rules. The view has no chrome client, so it grants no permission, opens no
+ * file and shows no dialog. [onShown] runs when the view shows a page.
  */
 @SuppressLint("SetJavaScriptEnabled")
-internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit) {
+internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit, onShown: () -> Unit = {}) {
     settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -47,6 +54,7 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit) {
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             visit.committed(url)
+            onShown()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -54,4 +62,26 @@ internal fun WebView.browse(visit: BrowserVisit, onGone: () -> Unit) {
             return true
         }
     }
+}
+
+/**
+ * Puts the Ethereum provider in every page of this view, before the page's own scripts, and passes its messages to [session]. Every frame gets the
+ * bridge: the script stays out of a frame, and the provider drops a frame's message. A web view too old for either part gets neither, and its
+ * pages see no provider.
+ */
+@SuppressLint("RequiresFeature")
+internal fun WebView.provide(session: SiteSession) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(this, ProviderScript.BRIDGE_NAME, setOf("*")) { _, message, sourceOrigin, isMainFrame, reply ->
+        val received = pageMessage(message, sourceOrigin, isMainFrame) ?: return@addWebMessageListener
+        session.receive(received) { reply.postMessage(it) }
+    }
+    WebViewCompat.addDocumentStartJavaScript(this, ProviderScript.source, setOf("*"))
+}
+
+/** The provider's message, or null for a message that is not text: reading a page's array buffer as text throws. */
+internal fun pageMessage(message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean): PageMessage? {
+    if (message.type != WebMessageCompat.TYPE_STRING) return null
+    return PageMessage(message.data ?: return null, sourceOrigin.toString(), isMainFrame)
 }

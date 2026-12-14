@@ -9,6 +9,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 data class SiteOrigin private constructor(val value: String, val host: String) {
     override fun toString(): String = value
 
+    /** The host as the browser's bar writes it: with the port when it is not 443. */
+    val shown: String get() = value.removePrefix("https://")
+
     companion object {
         /** The origin of [url], or null when [url] is not an https address. */
         fun of(url: String?): SiteOrigin? {
