@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import app.lumio.market.BrowserVisit
+import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketApps
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.provider.SiteAccount
@@ -31,7 +32,7 @@ private val DISC_OF_MARK = mapOf("app.aave.com" to Color(0xFFFBF6EC), "app.hyper
 @Composable
 internal fun SiteConnectSheet(session: SiteSession, visit: BrowserVisit) {
     val host = session.requests.pending?.origin?.shown
-    val accounts = session.wallet?.accounts.orEmpty()
+    val accounts = host?.let { session.walletOf(ListedOrigins.familyOf(it)) }?.accounts.orEmpty()
     // The last request is kept, so the sheet keeps its words while it slides away.
     val last = remember { arrayOfNulls<Pair<String, List<SiteAccount>>>(1) }
     if (host != null && accounts.isNotEmpty()) last[0] = host to accounts
@@ -44,15 +45,16 @@ internal fun SiteConnectSheet(session: SiteSession, visit: BrowserVisit) {
     }
     val (name, listedAccounts) = last[0] ?: ("" to emptyList())
     val listed = visit.isListed(name)
+    val family = ListedOrigins.familyOf(name)
     ConnectSheet(
         visible = host == visit.host && accounts.isNotEmpty() && visit.leaving == null,
         host = name,
-        network = session.network,
+        network = family.siteNetwork,
         accounts = listedAccounts,
         listed = listed,
         onConnect = session.requests::connect,
         onDecline = session.requests::decline,
-        mark = if (listed) markOf(name, session.family) else null,
+        mark = if (listed) markOf(name, family) else null,
     )
 }
 

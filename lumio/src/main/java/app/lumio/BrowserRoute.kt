@@ -30,6 +30,7 @@ import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import app.lumio.ui.market.provide
+import app.lumio.ui.market.siteNetwork
 import app.lumio.ui.market.siteReads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,8 +39,8 @@ import kotlinx.coroutines.withContext
  * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. Until a site is connected,
  * the bar names the network of the app the shown host is, and Ethereum for a site that is not in the list; beside a connected account it names the
  * chain of the provider. The web view is made only after the website data of an earlier vault is
- * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a visit that starts on a
- * Solana app gets the Solana provider and accounts, and every other visit gets Ethereum's.
+ * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a listed Solana app gets
+ * the Solana provider and accounts, and every other site gets Ethereum's, wherever the visit started.
  */
 @Composable
 internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
@@ -53,25 +54,23 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
     val scope = rememberCoroutineScope()
     val vault = app.lumioVault()
     val site = remember(url, vault) {
-        val solana = appAt(hostOf(url).orEmpty())?.chainFamily == MarketChainFamily.SOLANA
         if (vault == null) return@remember null
         SiteSession(
             connections = ConnectionStore(vault.cache),
-            readWallet = {
+            readWallet = { family ->
                 val wallets = withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }
-                wallets.active(selection) { it.id }?.let { if (solana) it.solanaSiteWallet() else it.siteWallet() }
+                wallets.active(selection) { it.id }?.let { if (family == MarketChainFamily.SOLANA) it.solanaSiteWallet() else it.siteWallet() }
             },
             pageUrl = { web?.url },
             reads = siteReads(app, vault),
             scope = scope,
-            family = if (solana) MarketChainFamily.SOLANA else MarketChainFamily.ETHEREUM,
         )
     }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
     val account = site?.accountOn(visit.host)
     // A connected site is on its provider's chain, whatever network the app is listed under.
-    val network = site?.takeIf { account != null }?.network ?: appAt(visit.host)?.network ?: "Ethereum"
+    val network = appAt(visit.host)?.network?.takeIf { account == null } ?: ListedOrigins.familyOf(visit.host).siteNetwork
     BrowserScreen(
         visit = visit,
         network = network,

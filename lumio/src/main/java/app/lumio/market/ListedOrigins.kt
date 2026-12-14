@@ -23,6 +23,9 @@ object ListedOrigins {
         return apps.firstOrNull { it.domain.removePrefix(WWW) == host }
     }
 
+    /** The chain family of the page on [host], as the browser's bar writes it: that of its listed app, and Ethereum for every other host. */
+    fun familyOf(host: String): MarketChainFamily = appOf("$SCHEME$host")?.chainFamily ?: MarketChainFamily.ETHEREUM
+
     private const val SCHEME = "https://"
     private const val DEFAULT_PORT = ":443"
     private const val WWW = "www."

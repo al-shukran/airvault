@@ -18,6 +18,7 @@ import app.lumio.market.BrowserVisit
 import app.lumio.market.hostOf
 import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.ProviderScript
+import app.lumio.market.provider.SolanaProviderScript
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** [url] as a request names it: without the fragment, which is not sent. */
@@ -102,7 +103,8 @@ internal fun WebView.provide(session: SiteSession) {
         val received = pageMessage(message, sourceOrigin, isMainFrame) ?: return@addWebMessageListener
         session.receive(received) { reply.postMessage(it) }
     }
-    WebViewCompat.addDocumentStartJavaScript(this, session.script, setOf("*"))
+    // Every page gets both scripts, and each goes on only where its family is served, also after a link from one family's app to the other's.
+    listOf(ProviderScript.source, SolanaProviderScript.source).forEach { WebViewCompat.addDocumentStartJavaScript(this, it, setOf("*")) }
 }
 
 /** The provider's message, or null for a message that is not text: reading a page's array buffer as text throws. */

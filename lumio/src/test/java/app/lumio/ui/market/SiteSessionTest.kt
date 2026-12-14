@@ -23,6 +23,7 @@ import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
+import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.provider.PageChannel
 import app.lumio.market.provider.PageMessage
@@ -86,23 +87,22 @@ class SiteSessionTest {
     @After
     fun close() = database.close()
 
-    private fun show(family: MarketChainFamily = MarketChainFamily.ETHEREUM, account: String = address) = compose.setContent {
+    private fun show(solana: String = "") = compose.setContent {
         val scope = rememberCoroutineScope()
         if (!this::site.isInitialized) {
             site = SiteSession(
                 connections = connections,
-                readWallet = { SiteWallet("w1", listOf(SiteAccount("Demo 0", account))) },
+                readWallet = { SiteWallet("w1", listOf(SiteAccount("Demo 0", if (it == MarketChainFamily.SOLANA) solana else address))) },
                 pageUrl = { url },
                 reads = SiteReads { _, _, _ -> JsonPrimitive("0x0") },
                 scope = scope,
-                family = family,
             )
         }
         CompositionLocalProvider(LocalReducedMotion provides true) {
             ClearAirTheme {
                 BrowserScreen(
                     visit = visit,
-                    network = site.network,
+                    network = ListedOrigins.familyOf(visit.host).siteNetwork,
                     networkIcon = AssetIconSpec.Chain(null),
                     onClose = {},
                     onLock = {},
@@ -132,17 +132,33 @@ class SiteSessionTest {
     private fun stored() = runBlocking { connections.get("w1", origin) }
 
     @Test
-    fun aSolanaSiteConnectsThroughTheSameSheet() {
+    fun aSolanaAppReachedFromAnEthereumVisitConnectsItsSolanaAccountThroughTheSameSheet() {
         val solana = "4BZp4ci5rhNYqbayj1uppeTas1osK2Q4b74x7UENC5Hd"
-        show(MarketChainFamily.SOLANA, solana)
-        compose.runOnIdle { site.receive(PageMessage("{\"id\":\"1\",\"method\":\"connect\"}", origin.value, true), PageChannel { sent.add(it) }) }
-        await { shows("Connect to app.aave.com?") }
+        val jupiter = SiteOrigin.of("https://jup.ag")!!
+        show(solana)
+        goTo("https://jup.ag/")
+        compose.runOnIdle { site.receive(PageMessage("{\"id\":\"1\",\"method\":\"connect\"}", jupiter.value, true), PageChannel { sent.add(it) }) }
+        await { shows("Connect to jup.ag?") }
         assertEquals(true, shows("Solana · Not Connected"))
 
         compose.onNodeWithText("Connect").performClick()
 
         await { shows("Solana · Demo 0") }
-        assertEquals(solana, stored()?.address)
+        assertEquals(solana, runBlocking { connections.get("w1", jupiter) }?.address)
+    }
+
+    @Test
+    fun anEthereumSiteReachedFromASolanaAppIsServedByTheEthereumProvider() {
+        url = "https://jup.ag/"
+        show("4BZp4ci5rhNYqbayj1uppeTas1osK2Q4b74x7UENC5Hd")
+        goTo("https://app.aave.com/")
+        ask()
+
+        await { shows("Connect to app.aave.com?") }
+        compose.onNodeWithText("Connect").performClick()
+
+        await { shows("Ethereum · Demo 0") }
+        assertEquals(address, stored()?.address)
     }
 
     @Test
