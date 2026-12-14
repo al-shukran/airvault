@@ -204,5 +204,6 @@ private fun loan(
     if ((debt.signum() > 0 && !owes) || (collateral.signum() > 0 && !supplies)) {
         throw AbiException("A market's totals do not match its balances.")
     }
-    return if (owes) held + LendingReader.Holding.Health(account, healthFactor, debts) else held
+    // With a debt total of 0 the health factor is the largest number, not a figure.
+    return if (owes && debt.signum() > 0) held + LendingReader.Holding.Health(account, healthFactor, debts) else held
 }

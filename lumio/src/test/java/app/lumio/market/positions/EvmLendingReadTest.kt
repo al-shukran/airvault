@@ -177,6 +177,20 @@ class EvmLendingReadTest {
     }
 
     @Test
+    fun aMarketThatCountsNoDebtGivesNoHealthFactor() {
+        // A debt too small for Aave's totals: the pool answers a total of 0 and the largest number as the health factor.
+        val user = aave.accounts.first().address.removePrefix("0x")
+        val uncounted = aave.answers.mapValues { (call, answer) ->
+            if (call.data.startsWith(USER_ACCOUNT_DATA) && call.data.endsWith(user) && answer.data.length == 6 * 64) {
+                Answer(true, answer.data.replaceRange(64, 128, "0".repeat(64)).replaceRange(320, 384, "f".repeat(64)))
+            } else {
+                answer
+            }
+        }
+        assertEquals(aave.positions().map(::line).filterNot { it.startsWith("0 health") }, aave.positions(uncounted).map(::line))
+    }
+
+    @Test
     fun aFreshPriceGivesTheValue() {
         val weth = AssetId.Erc20(NetworkId(Networks.evm(1), false), "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")
         val positions = compound.positions(prices = { mapOf(weth to Price(2000.0, null, System.currentTimeMillis(), stale = false)) })
@@ -198,6 +212,7 @@ class EvmLendingReadTest {
         const val SYMBOL = "0x95d89b41"
         const val DECIMALS = "0x313ce567"
         const val USER_RESERVE_DATA = "0x28dd2d01"
+        const val USER_ACCOUNT_DATA = "0xbf92857c"
 
         /** balanceOf, getUserReserveData, getUserAccountData, V4 supplied and debt, Comet borrow and collateral, cToken supply and borrow. */
         val BALANCES = setOf(
