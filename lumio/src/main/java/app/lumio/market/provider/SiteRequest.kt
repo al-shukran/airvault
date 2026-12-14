@@ -41,7 +41,10 @@ sealed interface SiteAnswer {
     data object Unsupported : SiteAnswer
 }
 
-/** The one place a [SiteRequest] is decided. It suspends while the owner decides, and it is cancelled when the request is dropped. */
+/**
+ * The one place a [SiteRequest] is decided. It suspends while the owner decides, and it is cancelled when the request is dropped. It throws
+ * [ProviderFailure] to answer the page with an error that no [SiteAnswer] stands for.
+ */
 fun interface SiteRequestHandler {
     suspend fun handle(request: SiteRequest): SiteAnswer
 }
