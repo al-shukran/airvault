@@ -14,11 +14,11 @@ import kotlinx.coroutines.CompletableDeferred
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
  * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A signing request goes through [signing]
- * when [job] reads it; one that gets no job is unsupported and never reaches Lensly. No signing request is read yet. One request is open at a time.
+ * when [job] reads it; one that gets no job is unsupported and never reaches Lensly. One request is open at a time.
  */
 class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
-    private val job: (SiteRequest.Signing) -> SiteSignJob? = { null },
+    private val job: suspend (SiteRequest) -> SiteSignJob? = { null },
 ) : SiteRequestHandler {
     var pending: SiteRequest.Connect? by mutableStateOf(null)
         private set
@@ -28,8 +28,10 @@ class SheetRequestHandler(
     val networks = NetworkRequests()
 
     override suspend fun handle(request: SiteRequest): SiteAnswer {
-        if (request is SiteRequest.Signing) {
+        if (request is SiteRequest.Signing || request is SiteRequest.SolanaMessage) {
+            val drops = signing.drops
             val reading = job(request) ?: return SiteAnswer.Unsupported
+            if (signing.drops != drops) return SiteAnswer.Rejected
             if (answer != null || networks.pending != null) throw PageProvider.alreadyOpen()
             return signing.handOff(reading)
         }
