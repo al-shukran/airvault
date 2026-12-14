@@ -31,6 +31,7 @@ import app.lumio.data.price.ChartFrame
 import app.lumio.data.price.PriceSeries
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
+import app.lumio.market.ConnectionStore
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.pair.PairedWallet
@@ -595,8 +596,8 @@ internal fun pairedWallets(navController: NavHostController, gate: VaultGate, li
 
 /**
  * Removes the cached transactions, comments and send attempts of [wallet]: those of its Ethereum accounts, of the Bitcoin addresses its last scans found, and
- * the attempts of its Bitcoin, Solana and Algorand accounts, and the approvals scan's entries of its Ethereum accounts. The watchlist belongs to the app and
- * stays.
+ * the attempts of its Bitcoin, Solana and Algorand accounts, and the approvals scan's entries of its Ethereum accounts, and the wallet's connected sites. The
+ * watchlist belongs to the app and stays.
  */
 internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet) {
     // The addresses are read even from a stored scan whose amounts fail the checks, so its rows go too.
@@ -608,6 +609,7 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
         wallet.algorand.map { AlgorandWallet.addresses.fromPublicKey(Networks.ALGO_MAINNET, it) }
     vault.attempts.removeAccounts(sending)
     ApprovalCache(vault.cache).removeOwners(wallet.evmAddresses)
+    ConnectionStore(vault.cache).removeWallet(wallet.id)
 }
 
 /**

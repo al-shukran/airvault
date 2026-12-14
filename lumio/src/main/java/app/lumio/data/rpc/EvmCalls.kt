@@ -6,6 +6,8 @@ import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.BlockTimeAt
 import app.lumio.data.provider.Broadcast
+import app.lumio.data.provider.ChainAnswer
+import app.lumio.data.provider.ChainRead
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmLog
@@ -49,6 +51,7 @@ internal object EvmCalls {
     private val NO_PARAMS = JsonArray(emptyList())
     private const val APPROVAL_TOPICS = 3
     private const val PERMIT2_TOPICS = 4
+    private const val REVERTED_CODE = 3
     private val PERMIT2_EVENTS = setOf(Permit2.APPROVAL_TOPIC, Permit2.PERMIT_TOPIC)
 
     /** The start of a 32-byte word that holds an address: 0x and 12 zero bytes. */
@@ -101,6 +104,13 @@ internal object EvmCalls {
                 val read = { hexData(call("eth_call", JsonArray(listOf(transaction, JsonPrimitive(LATEST))))) }
                 val minBlock = req.minBlock
                 if (minBlock == null) read() else held(minBlock, { method, params -> call(method, params) }, read)
+            }
+            is ChainRead -> try {
+                ChainAnswer.Result(call(req.method, req.params, nullIsAnswer = true))
+            } catch (e: ProviderError.JsonRpcError) {
+                // A revert is the contract's answer: another endpoint gives the same one, and this endpoint did not fail.
+                if (e.code != REVERTED_CODE) throw e
+                ChainAnswer.Reverted(e.data)
             }
             else -> throw ProviderError.Unsupported()
         }
