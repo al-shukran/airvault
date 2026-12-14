@@ -87,6 +87,6 @@ internal fun CapsuleLabel(text: String, icon: ClearAirGlyph?, color: Color, modi
             Spacer(Modifier.width(ClearAirSpacing.xs))
         }
         val lines = if (wraps) Int.MAX_VALUE else 1
-        Text(text = text, style = style, color = color, textAlign = TextAlign.Center, maxLines = lines, modifier = Modifier.spokenMint(text))
+        Text(text = text, style = style, color = color, textAlign = if (wraps) TextAlign.Center else TextAlign.Unspecified, maxLines = lines, modifier = Modifier.spokenMint(text))
     }
 }
