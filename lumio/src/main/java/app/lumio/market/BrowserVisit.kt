@@ -40,6 +40,10 @@ internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Bool
     var leaving by mutableStateOf<HeldLink?>(null)
         private set
 
+    /** The address of the page that did not load. Null while the web view loads or shows a page. */
+    var failed by mutableStateOf<String?>(null)
+        private set
+
     val unlisted: Boolean get() = !isListed(host)
 
     /** How many held links the person opened. Each one leaves the page shown then. */
@@ -58,8 +62,21 @@ internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Bool
      */
     fun started(url: String): Boolean {
         val target = hostOf(url) ?: return url != BLANK
-        return hold(url, target)
+        val held = hold(url, target)
+        // The load of the failed page itself also begins here, after its error in some engines, so only another address replaces the failure.
+        if (!held && url != failed) failed = null
+        return held
     }
+
+    /** The top frame could not load [url]. The bar names its host, as it does for a page that is shown. */
+    fun fail(url: String) {
+        if (hostOf(url) == null) return
+        committed(url)
+        failed = url
+    }
+
+    /** The person tries the failed page again. It returns the address to load, or null when no page failed. */
+    fun retry(): String? = failed?.also { failed = null }
 
     /** Holds [url] behind the Leave sheet unless the site may be shown. */
     private fun hold(url: String, target: String): Boolean {
@@ -77,6 +94,7 @@ internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Bool
 
     /** The person goes back to [url], the previous page of the history. */
     fun back(url: String?) {
+        failed = null
         asked = url?.let(::hostOf)
     }
 
@@ -84,6 +102,7 @@ internal class BrowserVisit(val startUrl: String, val isListed: (String) -> Bool
     fun open(): String? {
         val held = leaving ?: return null
         leaving = null
+        failed = null
         asked = held.host
         opened++
         return held.url

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 data class RecentSite(val origin: String, val atMs: Long) {
     /** The chain family the site sits on: that of its app in the list, or Ethereum for a site the list does not know. */
     val family: MarketChainFamily
-        get() = MarketApps.ALL.firstOrNull { it.domain == origin }?.chainFamily ?: MarketChainFamily.ETHEREUM
+        get() = ListedOrigins.appOf("https://$origin", MarketApps.ALL)?.chainFamily ?: MarketChainFamily.ETHEREUM
 }
 
 /**

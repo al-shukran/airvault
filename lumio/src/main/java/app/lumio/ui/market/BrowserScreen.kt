@@ -69,6 +69,8 @@ private const val LARGE_FONT = 1.5f
 private const val CHAIN_MARK = "chain"
 private const val EXCLAMATION = "M12 6v8M12 18h.01"
 private const val EXTERNAL = "M14 5h5v5M19 5l-8 8M19 14v5H5V5h5"
+private const val OFFLINE = "M3 3l18 18M8.5 8.7C6.7 9.3 5.1 10.3 4 11.5M2 8.6a15 15 0 0 1 3.6-2.4M11 5.1a14.5 14.5 0 0 1 11 3.5" +
+    "M16.8 12.4c1.2.5 2.3 1.2 3.2 2.1M8.5 15.5a5 5 0 0 1 5.4-1M12 19h.01"
 
 /**
  * The frame of the in-app browser: the bar with the site's host, the strip of a site that is not in Lumio's list, the site's own page in [web], and
@@ -95,7 +97,10 @@ internal fun BrowserScreen(
             BrowserBar(visit.host, visit.unlisted, network, networkIcon, account, onClose, onLock)
             if (visit.unlisted) UnlistedStrip()
             if (signed) SignedStrip(visit.host, onDismissSigned)
-            web(Modifier.weight(1f).fillMaxWidth())
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                web(Modifier.fillMaxSize())
+                if (visit.failed != null) DidNotLoad(visit.host, onTryAgain = { visit.retry()?.let(onOpenLink) }, onClose = onClose)
+            }
         }
         LeaveSheet(visit, onOpenLink)
         sheet()
@@ -177,6 +182,41 @@ private fun SignedStrip(host: String, onDismiss: () -> Unit) {
     }
 }
 
+/** What stands over the web view when the page did not load. The host wraps and is never cut. */
+@Composable
+private fun DidNotLoad(host: String, onTryAgain: () -> Unit, onClose: () -> Unit) {
+    val palette = LocalClearAirPalette.current
+    Column(modifier = Modifier.fillMaxSize().background(palette.background)) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(modifier = Modifier.size(66.dp).clip(CircleShape).background(palette.raised), contentAlignment = Alignment.Center) {
+                Glyph(OFFLINE, palette.ink, size = 22.dp, width = 1.7f)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "$host Did Not Load",
+                modifier = Modifier.semantics { heading() },
+                style = ClearAirType.titleL,
+                color = palette.ink,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Check your connection, then try again.",
+                modifier = Modifier.padding(top = 8.dp),
+                style = ClearAirType.body,
+                color = palette.ink2,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Column(modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp)) {
+            SheetButton("Try Again", filled = true, onClick = onTryAgain)
+            SheetButton("Close", filled = false, onClick = onClose)
+        }
+    }
+}
+
 /** A link to another site that is not in Lumio's list, held until the person decides. */
 @Composable
 private fun LeaveSheet(visit: BrowserVisit, onOpenLink: (String) -> Unit) {
@@ -221,7 +261,7 @@ private fun LeaveSheet(visit: BrowserVisit, onOpenLink: (String) -> Unit) {
     }
 }
 
-/** A button of the Leave sheet. Its label wraps, because it holds a host, which is never cut. */
+/** A button of the Leave sheet and of the failed page. Its label wraps, because it can hold a host, which is never cut. */
 @Composable
 private fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
     val palette = LocalClearAirPalette.current

@@ -1,5 +1,6 @@
 package app.lumio
 
+import android.view.View
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -13,8 +14,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation.NavController
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
+import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
 import app.lumio.data.provider.SolanaBlockhashValid
 import app.lumio.data.provider.solana.SOLANA_MAINNET
@@ -31,43 +34,41 @@ import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import app.lumio.ui.market.provide
+import app.lumio.ui.market.siteNetwork
 import app.lumio.ui.market.siteReads
 import fr.acinq.bitcoin.Base58
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The in-app browser on [url]. [listed] says that its host is in Lumio's list. No other host counts as listed here. The web view is made only after
- * the website data of an earlier vault is gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that
- * [selection] names; [solana] says which chain family's provider and accounts it gets.
+ * The in-app browser on [url]. A host is listed when [ListedOrigins] says so, for the start address and every later one. Until a site is connected,
+ * the bar names the network of the app the shown host is, and Ethereum for a site that is not in the list; beside a connected account it names the
+ * chain of the provider. The web view is made only after the website data of an earlier vault is
+ * gone, so while that is not certain the page stays empty. A site can ask to connect to the wallet that [selection] names; a listed Solana app gets
+ * the Solana provider and accounts, and every other site gets Ethereum's, wherever the visit started.
  */
 @Composable
-internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit) {
+internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val start = hostOf(url)
-    if (start == null) {
+    if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    val visit = remember(url) { BrowserVisit(url) { listed && it == start } }
-    val vault = app.lumioVault()
-    val ready by produceState(initialValue = false, vault) {
-        if (vault != null) value = withContext(Dispatchers.IO) { app.openWebsiteData(vault) }
-    }
+    val visit = remember(url) { BrowserVisit(url) { appAt(it) != null } }
     var web by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
+    val vault = app.lumioVault()
     val site = remember(url, vault) {
         if (vault == null) return@remember null
         SiteSession(
             connections = ConnectionStore(vault.cache),
-            readWallet = {
+            readWallet = { family ->
                 val wallets = withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }
-                wallets.active(selection) { it.id }?.let { if (solana) it.solanaSiteWallet() else it.siteWallet() }
+                wallets.active(selection) { it.id }?.let { if (family == MarketChainFamily.SOLANA) it.solanaSiteWallet() else it.siteWallet() }
             },
             pageUrl = { web?.url },
             reads = siteReads(app, vault),
             scope = scope,
-            family = if (solana) MarketChainFamily.SOLANA else MarketChainFamily.ETHEREUM,
             blockhashValid = { blockhash ->
                 app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
             },
@@ -75,14 +76,17 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
     }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
     BackHandler { if (web?.back(visit) != true) onClose() }
+    val account = site?.accountOn(visit.host)
+    // A connected site is on its provider's chain, whatever network the app is listed under.
+    val network = appAt(visit.host)?.network?.takeIf { account == null } ?: ListedOrigins.familyOf(visit.host).siteNetwork
     BrowserScreen(
         visit = visit,
-        network = if (solana) "Solana" else "Ethereum",
-        networkIcon = if (solana) AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(1L)),
+        network = network,
+        networkIcon = if (network == "Solana") AssetIconSpec.Solana else AssetIconSpec.Chain(app.registry.network(EVM_CHAIN_IDS[network] ?: 1L)),
         onClose = onClose,
         onLock = onLock,
         onOpenLink = { web?.loadUrl(it) },
-        account = site?.accountOn(visit.host),
+        account = account,
         signed = site?.signing?.signedFor == visit.host,
         onDismissSigned = { site?.signing?.closeSigned() },
         sheet = {
@@ -103,6 +107,8 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
                     }
                 },
                 modifier = modifier,
+                // The engine's own error page is neither shown nor read out under Lumio's.
+                update = { it.visibility = if (visit.failed == null) View.VISIBLE else View.INVISIBLE },
                 onRelease = {
                     web = null
                     it.destroy()
@@ -112,4 +118,25 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, selecti
             Box(modifier)
         }
     }
+}
+
+private fun appAt(host: String) = ListedOrigins.appOf("https://$host")
+
+/** The chain ids of the listed apps' EVM networks other than Ethereum. */
+private val EVM_CHAIN_IDS = mapOf("Polygon" to 137L, "Avalanche" to 43114L)
+
+/** True once the website data of an earlier vault is gone, so a web view may open over what is left. */
+@Composable
+private fun websiteDataReady(): Boolean {
+    val app = LocalContext.current.applicationContext as LumioApp
+    val vault = app.lumioVault()
+    val ready by produceState(initialValue = false, vault) {
+        if (vault != null) value = withContext(Dispatchers.IO) { app.openWebsiteData(vault) }
+    }
+    return ready
+}
+
+/** Closes the browser onto the screen it was opened from, as that screen was left. A second tap while it leaves does not close that screen too. */
+internal fun NavController.closeBrowser() {
+    popBackStack(LumioRoute.BROWSER, inclusive = true)
 }
