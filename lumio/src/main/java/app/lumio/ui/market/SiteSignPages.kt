@@ -77,7 +77,7 @@ internal fun SiteSignPages(flow: SiteSignFlow, onLock: () -> Unit) {
             BackHandler(onBack = flow::back)
             SiteShowPage(
                 parts = open.parts,
-                solana = open.job.request is LenslyRequest.Solana,
+                expires = (open.job.request as? LenslyRequest.Solana)?.expiringBlockhash != null,
                 onNext = flow::scan,
                 onCancel = flow::cancel,
                 onBack = flow::back,
@@ -97,9 +97,9 @@ private fun Cover(content: @Composable () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = LocalClearAirPalette.current.background, content = content)
 }
 
-/** Show This to Lensly for a site's request. [solana] adds the time limit. */
+/** Show This to Lensly for a site's request. [expires] adds the time limit of a Solana transaction, which one from a durable nonce has none of. */
 @Composable
-internal fun SiteShowPage(parts: List<String>, solana: Boolean, onNext: () -> Unit, onCancel: () -> Unit, onBack: () -> Unit, onLock: () -> Unit) {
+internal fun SiteShowPage(parts: List<String>, expires: Boolean, onNext: () -> Unit, onCancel: () -> Unit, onBack: () -> Unit, onLock: () -> Unit) {
     SendShowPage(
         parts = parts,
         onNext = onNext,
@@ -111,7 +111,7 @@ internal fun SiteShowPage(parts: List<String>, solana: Boolean, onNext: () -> Un
         step = SIGN_STEP,
         steps = STEPS,
         leaveLabel = "Cancel Request",
-        timeLimit = SOLANA_TIME_LIMIT.takeIf { solana },
+        timeLimit = SOLANA_TIME_LIMIT.takeIf { expires },
         wrapAction = true,
     )
 }

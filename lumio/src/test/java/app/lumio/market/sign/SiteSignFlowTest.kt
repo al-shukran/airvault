@@ -1,5 +1,8 @@
 package app.lumio.market.sign
 
+import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.wallet.EvmWallet
 import kotlinx.serialization.json.JsonArray
 import app.lumio.market.provider.SiteRequest
 import app.airvault.chains.solana.signer.SolSignRequest
@@ -36,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -57,6 +61,7 @@ import org.web3j.crypto.Keys
 import org.web3j.crypto.RawTransaction
 import org.web3j.crypto.Sign
 import org.web3j.crypto.TransactionEncoder
+import org.web3j.utils.Numeric
 
 /** The hand-off of a site's request: what reaches the site, and what never does. */
 @RunWith(CborRobolectricRunner::class)
@@ -261,6 +266,70 @@ class SiteSignFlowTest {
         assertEquals(SiteAnswer.Rejected, answer.await().getOrThrow())
         assertTrue(answered.isEmpty())
         assertNull(flow.signedFor)
+    }
+
+    @Test
+    fun aTimeLimitCheckThatEndsAfterAnotherRequestOpenedLeavesThatOneAlone() = runBlocking {
+        val gate = CompletableDeferred<Boolean>()
+        valid = { gate.await() }
+        val first = scanning(job(solana()))
+        val reply = solanaReply(flow.open!!.requestId, solanaSignature())
+        val checking = launch(start = CoroutineStart.UNDISPATCHED) { flow.reply(reply) }
+        flow.cancel()
+        first.await()
+        val second = scanning(job(solana()))
+        val open = flow.open
+
+        gate.complete(false)
+        checking.join()
+
+        assertSame(open, flow.open)
+        assertNull(flow.expiredFor)
+        assertTrue(second.isActive)
+        flow.cancel()
+        second.await()
+        Unit
+    }
+
+    @Test
+    fun backWhileTheTimeLimitIsCheckedDropsTheReply() = runBlocking {
+        val gate = CompletableDeferred<Boolean>()
+        valid = { gate.await() }
+        val answer = scanning(job(solana()))
+        val reply = solanaReply(flow.open!!.requestId, solanaSignature())
+        val checking = launch(start = CoroutineStart.UNDISPATCHED) { flow.reply(reply) }
+
+        flow.back()
+        gate.complete(true)
+        checking.join()
+
+        assertEquals(SignPage.SHOW, flow.page)
+        assertTrue(answer.isActive)
+        assertTrue(answered.isEmpty())
+        flow.cancel()
+        answer.await()
+        Unit
+    }
+
+    /** What Lensly reads from an Ethereum request: the bytes, the chain and the key of the connected account. */
+    @Test
+    fun theEthereumRequestNamesTheBytesTheChainAndTheAccount() {
+        val id = ByteArray(16) { 7 }
+        val parts = LenslyRequest.Ethereum(evmAddress, 3, 0x89ABCDEFL, 1L, transaction).parts(id)
+
+        val scanner = UrScanner()
+        for (part in parts) if (scanner.result() == null) scanner.receive(part)
+        val request = (EthSignRequest.decode(assertNotNull(scanner.result())) as EthSignRequest.Result.Ok).request
+
+        assertContentEquals(id, request.requestId)
+        assertContentEquals(transaction, request.signData)
+        assertEquals(2, request.signData[0].toInt())
+        assertEquals(DataType.TYPED_TRANSACTION, request.dataType)
+        assertEquals(1L, request.chainId)
+        assertEquals(EvmWallet.pathOf(3), request.derivationPath)
+        assertEquals(0x89ABCDEF.toInt(), request.sourceFingerprint)
+        assertContentEquals(Numeric.hexStringToByteArray(evmAddress), request.address)
+        assertEquals("Lumio", request.origin)
     }
 
     @Test

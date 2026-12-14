@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.lensly.core.solana.SolanaNonce
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.market.BrowserVisit
@@ -49,15 +50,16 @@ class SiteSignPagesTest {
     private var browsing by mutableStateOf(true)
     private lateinit var scope: CoroutineScope
 
-    private fun ask(): Deferred<SiteAnswer> {
+    private val key = ByteArray(32) { 1 }
+
+    private fun ask(message: ByteArray = timingMessage(key, NORMAL_TRANSACTION_BYTES)): Deferred<SiteAnswer> {
         compose.setContent {
             scope = rememberCoroutineScope()
             LumenTheme { ClearAirTheme { if (browsing) SiteSignOverlay(flow, visit, onLock = {}) } }
         }
-        val key = ByteArray(32) { 1 }
         val job = SiteSignJob(
             origin = SiteOrigin.of("https://jup.ag")!!,
-            request = LenslyRequest.Solana(0, key, 1L, timingMessage(key, NORMAL_TRANSACTION_BYTES)),
+            request = LenslyRequest.Solana(0, key, 1L, message),
             answer = { SiteAnswer.Signed(JsonNull) },
             sheet = { show, refuse ->
                 Column {
@@ -92,6 +94,30 @@ class SiteSignPagesTest {
 
         rejected(answer)
         assertEquals(false, shows("Show This to Lensly"))
+    }
+
+    @Test
+    fun aDurableNonceTransactionShowsNoTimeLimit() {
+        ask(SolanaNonce.cancelMessage(key, ByteArray(32) { 9 }))
+
+        compose.onNodeWithText("Show to Lensly").performClick()
+
+        compose.onNodeWithText("Show This to Lensly").assertExists()
+        assertEquals(false, shows("Solana: scan back"))
+    }
+
+    @Test
+    fun openingAHeldLinkDropsTheRequest() {
+        val answer = ask()
+        compose.onNodeWithText("Show to Lensly").performClick()
+
+        // The new page has not begun to load, so only the opening of the link can drop the request.
+        compose.runOnIdle {
+            visit.link("https://beefy.finance/")
+            visit.open()
+        }
+
+        rejected(answer)
     }
 
     @Test

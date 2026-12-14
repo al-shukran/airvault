@@ -79,7 +79,7 @@ private fun scaleOf(large: Boolean) = if (large) 2f else 1f
 
 private fun ComposeContentTestRule.showFrame(name: String, large: Boolean = false) =
     lumioSnapshot(name = name, frame = frameOf(large), fontScale = scaleOf(large)) {
-        SiteShowPage(parts = listOf(PART), solana = true, onNext = {}, onCancel = {}, onBack = {}, onLock = {})
+        SiteShowPage(parts = listOf(PART), expires = true, onNext = {}, onCancel = {}, onBack = {}, onLock = {})
     }
 
 private fun ComposeContentTestRule.scanFrame(name: String, large: Boolean = false) =
