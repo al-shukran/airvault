@@ -117,7 +117,7 @@ object PositionFigures {
     }
 
     /**
-     * The lines of one app's row: each token summed over the accounts, each trade, and each account's health factor or loan to value. Hidden
+     * The lines of one app's row: each token summed over the accounts, each trade, and each account's health factor by market or its loan to value. Hidden
      * balances mask the figures and leave out amounts and sizes.
      */
     fun lines(positions: List<Position>, hidden: Boolean, fiat: Fiat): List<PositionLine> {
@@ -144,7 +144,7 @@ object PositionFigures {
                     PositionLine(label, it.pnlUsd?.let { pnl -> Masking.amount(signed(pnl, fiat), hidden) })
                 }
                 // Both round towards the riskier figure.
-                is Position.HealthFactor -> PositionLine("Health factor", it.value.setScale(2, RoundingMode.DOWN).toPlainString())
+                is Position.HealthFactor -> PositionLine("Health factor · ${it.market} · ${it.account.name}", it.value.setScale(2, RoundingMode.DOWN).toPlainString())
                 is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${it.account.name}", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
             }
         }

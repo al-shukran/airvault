@@ -9,6 +9,7 @@ import app.lumio.data.provider.SplBalance
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.RpcFailure
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
@@ -25,7 +26,7 @@ import kotlinx.coroutines.coroutineScope
 
 /**
  * The readers of the apps whose position is a token balance: Lido, ether.fi, Rocket Pool, Ethena and Ondo on Ethereum, Jito and Marinade on
- * Solana. They read mainnet only, keep nothing, and change no Portfolio figure.
+ * Solana. They read mainnet only, keep nothing, and change no Portfolio figure. With Ethereum switched off, its apps are not read.
  */
 object TokenPositions {
     private val ETHEREUM = EvmChain(chainId = 1L, name = "Ethereum", symbol = "ETH", decimals = 18, testnet = false, explorerUrl = null)
@@ -33,21 +34,22 @@ object TokenPositions {
 
     /**
      * [reads] serves Ethereum mainnet. [splBalances] gives every token account of a Solana mainnet address, under both token programs, and throws
-     * when either cannot be read. [prices] gives the prices Lumio has.
+     * when either cannot be read. [settings] gives the EVM network switches, asked on each read. [prices] gives the prices Lumio has.
      */
     fun readers(
         reads: ContractReads,
+        settings: () -> EvmSettings,
         splBalances: suspend (owner: String) -> List<SplBalance>,
         prices: suspend (Collection<AssetId>) -> Map<AssetId, Price>,
         nowMs: () -> Long = System::currentTimeMillis,
     ): List<PositionReader> {
         fun ethereum(app: String, tokens: List<PositionToken>, position: MakePosition) = TokenPositionReader(
-            app, ChainFamily.EVM, tokens, position, { AssetId.Erc20.of(ETHEREUM_NET, it.id) },
+            app, ChainFamily.EVM, { ETHEREUM.chainId in settings().enabled }, tokens, position, { AssetId.Erc20.of(ETHEREUM_NET, it.id) },
             { address -> evmAmounts(reads, address, tokens) }, prices, nowMs,
         )
 
         fun solana(app: String, tokens: List<PositionToken>) = TokenPositionReader(
-            app, ChainFamily.SOL, tokens, Position::Staked, { AssetId.Spl(SOLANA_MAINNET, it.id) },
+            app, ChainFamily.SOL, { true }, tokens, Position::Staked, { AssetId.Spl(SOLANA_MAINNET, it.id) },
             { address -> solanaAmounts(splBalances(address), tokens) }, prices, nowMs,
         )
 
@@ -85,6 +87,7 @@ private typealias MakePosition = (account: PositionAccount, symbol: String, amou
 private class TokenPositionReader(
     override val app: String,
     override val family: ChainFamily,
+    private val networkOn: () -> Boolean,
     private val tokens: List<PositionToken>,
     private val position: MakePosition,
     private val assetOf: (PositionToken) -> AssetId,
@@ -97,6 +100,8 @@ private class TokenPositionReader(
     override suspend fun read(accounts: List<PositionAccount>): PositionRead {
         // With no account nothing was looked at, so it is not "nothing held".
         if (accounts.isEmpty()) return PositionRead.NotSupported
+        // No address leaves the phone for a network that is switched off.
+        if (!networkOn()) return PositionRead.NotSupported
         // An address named twice would be counted twice. An EVM address is the same in either case, a Solana one is not.
         val unique = accounts.distinctBy { if (family == ChainFamily.EVM) it.address.lowercase() else it.address }
         val read = try {
