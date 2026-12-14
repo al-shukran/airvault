@@ -2,7 +2,7 @@
 
 AirVault is the air gap plus a vault. Lensly is the AirVault vault: it sees the outside world only through its camera lens, by scanning QR codes, and never through a network. Lumio comes from lumen, light: it is the online side of AirVault.
 
-Lumio shows accounts and balances and broadcasts signed transactions. It never sees a private key.
+Lumio shows accounts and balances and broadcasts signed transactions. It never sees the seed phrase or a wallet private key.
 
 ## How to Verify This Release
 

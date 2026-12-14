@@ -9,7 +9,7 @@ AirVault has two phone apps and one shared code base:
 - **Lumio** (`lumio/`) is the online companion wallet. It tracks accounts and balances, builds transactions, and broadcasts them.
 - **`shared/`** holds code both apps use: crypto, UR/QR transport, the parser sandbox, the address book.
 
-The two apps talk only through QR codes. Lumio never sees a wallet private key. Lensly never touches a network.
+The two apps talk only through QR codes. Lumio never sees the seed phrase or a wallet private key. Lensly never touches a network.
 
 This document says what a chain app is, what it must provide, and what the core does for it. All four current chains (Bitcoin, EVM, Solana, Algorand) must be moved onto this contract in Phase 2.9.
 
