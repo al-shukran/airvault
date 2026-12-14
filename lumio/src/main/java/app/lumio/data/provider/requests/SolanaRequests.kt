@@ -6,6 +6,9 @@ import java.math.BigInteger
 /** A Solana public key, 32 bytes in base58, so 32 to 44 characters. A request never carries other text into a call. */
 private val SOLANA_ADDRESS = Regex("[1-9A-HJ-NP-Za-km-z]{32,44}")
 
+/** The most accounts one `getMultipleAccounts` call takes. */
+const val MAX_SOLANA_ACCOUNTS = 100
+
 /** The most transactions one history read asks for. Each one is a call of its own, so this bounds the calls of a read. */
 const val MAX_SOLANA_HISTORY = 10
 
@@ -30,6 +33,26 @@ class SolanaAccountRead(net: NetworkId, val address: String) : Request<SolanaAcc
 
 /** An account's [owner] program, a base58 address, and its [data] in bytes. */
 class SolanaAccountState(val owner: String, val data: ByteArray)
+
+/** The accounts at [addresses] with their data, in order: null for an account that does not exist. */
+class SolanaAccountsRead(net: NetworkId, val addresses: List<String>) : Request<List<SolanaAccountState?>>(net, Ops.SOL_ACCOUNT_INFO) {
+    init {
+        require(addresses.size in 1..MAX_SOLANA_ACCOUNTS) { "A read holds 1 to $MAX_SOLANA_ACCOUNTS accounts." }
+        require(addresses.all { SOLANA_ADDRESS.matches(it) }) { "Not a Solana address." }
+    }
+}
+
+/** Every account of [program] that holds [size] bytes and has the public key [key] at [offset] in its data. */
+class SolanaProgramAccounts(net: NetworkId, val program: String, val size: Int, val offset: Int, val key: String) :
+    Request<List<SolanaProgramAccount>>(net, Ops.SOL_PROGRAM_ACCOUNTS) {
+    init {
+        require(SOLANA_ADDRESS.matches(program) && SOLANA_ADDRESS.matches(key)) { "Not a Solana address." }
+        require(size > 0 && offset >= 0) { "A filter names a place inside an account." }
+    }
+}
+
+/** One account of a program, at [address]. */
+class SolanaProgramAccount(val address: String, val state: SolanaAccountState)
 
 /** The lamports that an account of [size] bytes must hold to be rent-exempt, as the network asks for them now. */
 class RentExemptMinimum(net: NetworkId, val size: Long) : Request<Long>(net, Ops.SOL_RENT_EXEMPT) {

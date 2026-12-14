@@ -112,7 +112,15 @@ class PositionRowsTest {
     @Test
     fun nothingFoundIsSaid() {
         row(PositionState.None)
-        text("app.aave.com · No position found").assertIsDisplayed()
+        text("app.aave.com · No position found in the Ethereum lending markets Lumio reads").assertIsDisplayed()
+    }
+
+    @Test
+    fun kaminoNamesWhatWasReadAndWhatWasNot() {
+        compose.setContent {
+            ClearAirTheme { PositionAppRow("Kamino", "kamino.com", PositionState.None, false, false, at, {}, {}) }
+        }
+        text("kamino.com · No position found in lending markets. Earn vaults and liquidity strategies are not read").assertIsDisplayed()
     }
 
     @Test

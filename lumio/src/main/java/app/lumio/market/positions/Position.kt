@@ -39,6 +39,6 @@ sealed interface Position {
     /** The health factor of an account's loan in [market], such as "V3 Core". A reader leaves it out for an account with no debt. */
     data class HealthFactor(override val account: PositionAccount, val market: String, val value: BigDecimal) : Position
 
-    /** The loan to value of an account's loan, in percent. */
-    data class LoanToValue(override val account: PositionAccount, val percent: BigDecimal) : Position
+    /** The loan to value of an account's loan in [market], such as "JLP Market", in percent. */
+    data class LoanToValue(override val account: PositionAccount, val market: String, val percent: BigDecimal) : Position
 }
