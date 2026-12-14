@@ -24,6 +24,7 @@ import app.lumio.ExploreRoute
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.NetworkSelection
+import app.lumio.rememberExploreReads
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -376,6 +377,23 @@ class ExploreMarketScreenTest {
         compose.onNodeWithText("Search or type a web address").fetchSemanticsNode()
         compose.onNodeWithText("Trade Perps").fetchSemanticsNode()
         compose.onNodeWithText("How the Air Gap Works").fetchSemanticsNode()
+    }
+
+    /** The app locks before the Explore reads run, so they reach a closed session. A lock ends them quietly: nothing fails. */
+    @Test
+    fun aLockBeforeTheExploreReadsEndsThemQuietly() {
+        openVault()
+        val selection = NetworkSelection()
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ClearAirTheme { rememberExploreReads(app.vaultGate, selection, listVersion = 0) } }
+        app.vaultGate.lock()
+        compose.mainClock.autoAdvance = true
+
+        try {
+            compose.waitUntil(timeoutMillis = 3_000) { false }
+        } catch (expected: ComposeTimeoutException) {
+            // The reads had their time and nothing failed.
+        }
     }
 
     private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
