@@ -18,7 +18,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ListedOrigins
-import app.lumio.market.MarketApps
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.provider.SiteAccount
 
@@ -62,9 +61,10 @@ internal const val CONNECT_MARK_TAG = "connect-app-mark"
 
 /** The logo of the app of [family] on [host], or null when the marketplace has none. */
 internal fun markOf(host: String, family: MarketChainFamily = MarketChainFamily.ETHEREUM): (@Composable () -> Unit)? {
-    val logo = MarketApps.ALL.firstOrNull { it.domain == host && it.chainFamily == family }?.logo ?: return null
+    val app = ListedOrigins.appOf("https://$host")?.takeIf { it.chainFamily == family }
+    val logo = app?.logo ?: return null
     return {
-        val disc = Modifier.fillMaxSize().background(DISC_OF_MARK[host] ?: Color.Transparent).testTag(CONNECT_MARK_TAG)
+        val disc = Modifier.fillMaxSize().background(DISC_OF_MARK[app.domain] ?: Color.Transparent).testTag(CONNECT_MARK_TAG)
         Box(modifier = disc, contentAlignment = Alignment.Center) {
             Image(painter = painterResource(logo), contentDescription = null, modifier = Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)))
         }

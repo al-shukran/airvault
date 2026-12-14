@@ -30,6 +30,7 @@ async function main() {
     const call = posted[posted.length - 1];
     reply({ result: { accounts: [{ address: 'abc', publicKey: [1, 2, 3] }] } });
     const connected = await connecting;
+    bridge.onmessage({ data: JSON.stringify({ event: 'disconnect' }) });
     off();
     const codes = [];
     for (const [feature, method] of [['solana:signTransaction', 'signTransaction'], ['solana:signAndSendTransaction', 'signAndSendTransaction']]) {
@@ -43,6 +44,7 @@ async function main() {
       connect: call.method + ' ' + call.params.silent,
       account: connected.accounts[0].address + ' ' + Array.from(connected.accounts[0].publicKey).join(','),
       changes,
+      held: wallet.accounts.length,
       versions: ['solana:signTransaction', 'solana:signAndSendTransaction'].map((f) => wallet.features[f].supportedTransactionVersions),
       codes,
     });
