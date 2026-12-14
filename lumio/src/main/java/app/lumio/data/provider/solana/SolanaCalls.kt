@@ -11,10 +11,13 @@ import app.lumio.data.provider.Request
 import app.lumio.data.provider.SOLANA_SIGNATURE
 import app.lumio.data.provider.SolanaAccountRead
 import app.lumio.data.provider.SolanaAccountState
+import app.lumio.data.provider.SolanaAccountsRead
 import app.lumio.data.provider.SolanaAddressHistory
 import app.lumio.data.provider.SolanaBalances
 import app.lumio.data.provider.SolanaBlockHeight
 import app.lumio.data.provider.SolanaBlockhash
+import app.lumio.data.provider.SolanaProgramAccount
+import app.lumio.data.provider.SolanaProgramAccounts
 import app.lumio.data.provider.SolanaSignatureStatus
 import app.lumio.data.provider.SolanaStatus
 import app.lumio.data.provider.SolanaTx
@@ -94,6 +97,8 @@ internal class SolanaCalls(
             is SplTokenBalances -> tokenBalances(address(req.owner))
             is SolanaSignatureStatus -> status(req.signature)
             is SolanaAccountRead -> accountState(req.address)
+            is SolanaAccountsRead -> accountStates(req.addresses)
+            is SolanaProgramAccounts -> programAccounts(req)
             is RentExemptMinimum -> rentExemptMinimum(req.size)
             else -> throw ProviderError.Unsupported()
         }
@@ -138,13 +143,42 @@ internal class SolanaCalls(
     private suspend fun accountState(address: String): SolanaAccountState? {
         val params = JsonArray(listOf(JsonPrimitive(address), options("encoding" to JsonPrimitive("base64"))))
         val value = call("getAccountInfo", params).asObject()["value"].present()?.asObject() ?: return null
-        val encoded = value["data"].asArray().firstOrNull().text()
+        return state(value)
+    }
+
+    /** `getMultipleAccounts` with the data in base64. An answer with another number of accounts than was asked is a malformed answer. */
+    private suspend fun accountStates(addresses: List<String>): List<SolanaAccountState?> {
+        val keys = JsonArray(addresses.map { JsonPrimitive(address(it)) })
+        val params = JsonArray(listOf(keys, options("encoding" to JsonPrimitive("base64"))))
+        val accounts = call("getMultipleAccounts", params).asObject()["value"].asArray()
+        if (accounts.size != addresses.size) throw ProviderError.Fatal(NOT_A_SOLANA_VALUE)
+        return accounts.map { account -> account.present()?.let { state(it.asObject()) } }
+    }
+
+    /** `getProgramAccounts`, filtered by the node to the data size and the key, with the data in base64. */
+    private suspend fun programAccounts(req: SolanaProgramAccounts): List<SolanaProgramAccount> {
+        val filters = JsonArray(
+            listOf(
+                options("dataSize" to JsonPrimitive(req.size)),
+                options("memcmp" to options("offset" to JsonPrimitive(req.offset), "bytes" to JsonPrimitive(req.key))),
+            ),
+        )
+        val params = JsonArray(listOf(JsonPrimitive(req.program), options("encoding" to JsonPrimitive("base64"), "filters" to filters)))
+        return call("getProgramAccounts", params).asArray().map { entry ->
+            val fields = entry.asObject()
+            SolanaProgramAccount(fields["pubkey"].matching(PUBLIC_KEY), state(fields["account"].asObject()))
+        }
+    }
+
+    /** The owner and the data of an account as an answer gives it in base64. */
+    private fun state(account: JsonObject): SolanaAccountState {
+        val encoded = account["data"].asArray().firstOrNull().text()
         val data = try {
             Base64.getDecoder().decode(encoded)
         } catch (e: IllegalArgumentException) {
             throw ProviderError.Fatal(NOT_A_SOLANA_VALUE)
         }
-        return SolanaAccountState(owner = value["owner"].matching(PUBLIC_KEY), data = data)
+        return SolanaAccountState(owner = account["owner"].matching(PUBLIC_KEY), data = data)
     }
 
     /** `getMinimumBalanceForRentExemption` for an account of [size] bytes: the lamports that the answer gives it must hold. */

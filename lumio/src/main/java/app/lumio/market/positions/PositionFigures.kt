@@ -145,7 +145,7 @@ object PositionFigures {
                 }
                 // Both round towards the riskier figure.
                 is Position.HealthFactor -> PositionLine("Health factor", it.value.setScale(2, RoundingMode.DOWN).toPlainString())
-                is Position.LoanToValue -> PositionLine("Loan to value", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
+                is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${it.account.name}", "${it.percent.setScale(0, RoundingMode.CEILING).toPlainString()}%")
             }
         }
         return tokens + rest
