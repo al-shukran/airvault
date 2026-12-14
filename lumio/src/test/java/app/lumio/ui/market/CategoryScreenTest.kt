@@ -22,15 +22,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import app.lensly.core.vault.CreateResult
-import app.lensly.core.vault.FakeClock
-import app.lensly.core.vault.KdfParams
-import app.lensly.core.vault.MemoryKeystore
-import app.lensly.core.vault.UnlockResult
-import app.lensly.core.vault.Vault
-import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.theme.ClearAirTheme
-import app.lumio.ExploreRoute
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
 import app.lumio.NetworkSelection
@@ -41,14 +33,9 @@ import app.lumio.market.MarketChip
 import app.lumio.market.appsUnder
 import app.lumio.marketRoutes
 import app.lumio.ui.kit.RowStack
-import java.io.File
-import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -179,30 +166,22 @@ class CategoryScreenTest {
 
     private lateinit var nav: NavHostController
 
-    @get:Rule
-    val tmp = TemporaryFolder()
-
-    @After
-    fun lock() {
-        app.vaultGate.lock()
-    }
-
-    /** Opens a vault with no wallet paired, since the Explore tab leaves for the gate without one. */
-    private fun openVault() = runBlocking {
-        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
-        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
-        val opened = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
-        assertTrue(app.vaultGate.adopt(opened.session, app.vaultGate.unlockEpoch()))
-    }
-
+    /** The Explore page and the marketplace's routes. The page is drawn without its tab's shell, so the test opens no vault and starts no read. */
     private fun showRoutes() {
-        openVault()
         compose.setContent {
             ClearAirTheme {
                 val controller = rememberNavController().also { nav = it }
                 NavHost(navController = controller, startDestination = LumioRoute.EXPLORE) {
                     composable(LumioRoute.EXPLORE) {
-                        ExploreRoute(navController = controller, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {}, market = true)
+                        ExploreMarketScreen(
+                            apps = MarketApps.ALL,
+                            recent = emptyList(),
+                            onClear = {},
+                            onNetwork = {},
+                            onArticle = {},
+                            onCategory = { category, chip -> controller.navigate(LumioRoute.category(category, chip)) },
+                            onMore = { chip -> controller.navigate(LumioRoute.more(chip)) },
+                        )
                     }
                     marketRoutes(navController = controller, selection = NetworkSelection(), onLock = {})
                     composable(ABOVE) { Text("Above") }
@@ -282,6 +261,5 @@ class CategoryScreenTest {
 
     private companion object {
         const val ABOVE = "above"
-        const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
     }
 }
