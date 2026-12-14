@@ -3,12 +3,21 @@ package app.lumio.market.provider
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 
+/** A network as a site's request names it to the owner. */
+data class SiteNetwork(val chainId: Long, val name: String)
+
 /** What a site asks of the owner. Each request names the [origin] that asked. */
 sealed interface SiteRequest {
     val origin: SiteOrigin
 
     /** A site that holds no permission asks to see an account. [chainId] is the chain an Ethereum page is on, and null for Solana. */
     data class Connect(override val origin: SiteOrigin, val chainId: Long?) : SiteRequest
+
+    /** A connected site asks to move from the network [from] to [to]. Lumio has both. [account] is the account the site is connected to. */
+    data class SwitchNetwork(override val origin: SiteOrigin, val account: SiteAccount, val from: SiteNetwork, val to: SiteNetwork) : SiteRequest
+
+    /** A site asks for a network with a chain ID that Lumio does not have. The owner is told; no answer of theirs adds it. */
+    data class UnknownNetwork(override val origin: SiteOrigin, val chainId: Long) : SiteRequest
 
     /** A request that needs a signature from [account], the account the origin is connected to. [params] are the site's own, unchecked. */
     sealed interface Signing : SiteRequest {
@@ -33,6 +42,9 @@ sealed interface SiteAnswer {
 
     /** The result of a signing request. */
     data class Signed(val result: JsonElement) : SiteAnswer
+
+    /** The owner said yes to a [SiteRequest.SwitchNetwork]. */
+    data object Switched : SiteAnswer
 
     /** The owner said no: EIP-1193 error 4001. */
     data object Rejected : SiteAnswer

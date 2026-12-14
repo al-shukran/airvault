@@ -28,6 +28,7 @@ import app.lumio.data.config.FinishSetupStore
 import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.evm.CustomChainInput
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.market.ConnectionStore
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.sharedAddressBook
 import app.lumio.ui.kit.LumioTab
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 
@@ -111,7 +113,12 @@ private fun SettingsRoute(
     val scope = rememberCoroutineScope()
     TabRoute(tab = LumioTab.SETTINGS, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         LumioSettingsScreen(
-            rows = settingsRows(current, gesture, BuildConfig.VERSION_NAME),
+            rows = settingsRows(
+                current,
+                gesture,
+                BuildConfig.VERSION_NAME,
+                connectedSites = current.connectedSites?.let { counts -> counts.entries.toList().active(selection) { it.key }?.value ?: 0 },
+            ),
             finish = current.finish,
             onFinish = { item -> navController.navigate(LumioRoute.settingsPage(item.page)) },
             onOpen = { page -> navController.navigate(LumioRoute.settingsPage(page)) },
@@ -141,6 +148,11 @@ internal class SettingsFactsHolder(private val vault: LumioVault) {
     }
 }
 
+private fun connectedSiteCounts(vault: LumioVault, walletIds: List<String>): Map<String, Int> {
+    val connections = ConnectionStore(vault.cache)
+    return runBlocking { walletIds.associateWith { connections.list(it).size } }
+}
+
 /** What the list shows, read from the open vault and its session. Runs off the main thread. */
 private fun readFacts(vault: LumioVault, session: VaultSession): SettingsFacts {
     val configs = vault.configs()
@@ -156,6 +168,8 @@ private fun readFacts(vault: LumioVault, session: VaultSession): SettingsFacts {
         wallets = wallets.size,
         addresses = sharedAddressBook(wallets).size,
         finish = FinishSetupStore.read(session),
+        // The marketplace is reachable in debug builds only.
+        connectedSites = if (BuildConfig.DEBUG) connectedSiteCounts(vault, wallets.map { it.id }) else null,
     )
 }
 
@@ -240,6 +254,11 @@ internal fun NavGraphBuilder.settingsPageRoutes(
             permit2 = args?.getBoolean(LumioRoute.REVOKE_PERMIT2_ARG) ?: false,
         )
         LumioBackdrop(selection) { RevokeRoute(navController = navController, gate = gate, mode = selection.mode, key = key, onLock = onLock) }
+    }
+    if (BuildConfig.DEBUG) {
+        lumioComposable(LumioRoute.SETTINGS_SITES) {
+            LumioBackdrop(selection) { ConnectedSitesRoute(navController = navController, gate = gate, selection = selection, onLock = onLock) }
+        }
     }
     lumioComposable(LumioRoute.SETTINGS_SECURITY) {
         LumioBackdrop(selection) { SecuritySettingsRoute(navController = navController, gate = gate, lockChoices = lockChoices, onLock = onLock) }

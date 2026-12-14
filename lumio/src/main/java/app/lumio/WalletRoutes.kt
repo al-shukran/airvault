@@ -119,7 +119,7 @@ internal fun rememberSideRead(session: VaultSession?, selection: NetworkSelectio
     var read by remember(session) { mutableStateOf(false) }
     LaunchedEffect(session) {
         if (session == null) return@LaunchedEffect
-        selection.mode = withContext(Dispatchers.IO) { NetworkModeStore.read(session) }
+        selection.mode = screenRead { NetworkModeStore.read(session) } ?: return@LaunchedEffect
         read = true
     }
     return read
