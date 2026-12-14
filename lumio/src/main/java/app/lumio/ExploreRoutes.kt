@@ -14,6 +14,12 @@ import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.MarketApps
 import app.lumio.market.RecentSite
 import app.lumio.market.RecentSites
+import app.lumio.market.positions.PositionReader
+import app.lumio.market.positions.Positions
+import app.lumio.market.positions.positionAccounts
+import app.lumio.ui.shell.rememberOnline
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
 import app.lumio.ui.market.exploreShowsMarket
@@ -115,6 +121,9 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
     val recent by produceState(initialValue = emptyList<RecentSite>(), vault, session, listVersion, reads) {
         if (vault != null && session != null) value = withContext(Dispatchers.IO) { RecentSites.entries(vault.cache, walletIdsOf(session)) }
     }
+    val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
+    val positions = rememberPositions(navController, gate, selection, listVersion, readers)
+    val hidden = !rememberDisplay(app).showAssets
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         ExploreMarketScreen(
             apps = MarketApps.listed(BuildConfig.DEBUG),
@@ -129,8 +138,41 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             },
             onNetwork = { navController.navigate(LumioRoute.EXPLORE_NETWORK) },
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
+            positions = positions,
+            readerApps = readers.map { it.app }.toSet(),
+            hidden = hidden,
         )
     }
+}
+
+/** The one thread that a position board is called from. It is not the main thread, since its readers read the vault's settings. */
+private val POSITIONS_THREAD = Dispatchers.Default.limitedParallelism(1)
+
+/**
+ * The positions of all accounts of the current wallet, read each time the page opens and when the connection comes or goes. The readers read mainnet,
+ * so the testnet side asks nothing and shows no figure. Figures of another wallet are never returned: each set of accounts has its own board.
+ */
+@Composable
+private fun rememberPositions(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    readers: List<PositionReader>,
+): Positions {
+    val vault = (LocalContext.current.applicationContext as LumioApp).lumioVault()
+    val wallet = pairedWallets(navController, gate, listVersion).active(selection) { it.id }
+    val sideRead = rememberSideRead(gate.openSession(), selection)
+    val accounts = remember(wallet, sideRead, selection.mode) {
+        wallet?.takeIf { sideRead && selection.mode == NetworkMode.MAINNET }?.let(::positionAccounts)
+    }
+    val board = remember(vault, accounts) { if (accounts == null) null else vault?.positionBoard(accounts, readers) }
+    val online = rememberOnline()
+    LaunchedEffect(board, online) {
+        if (board != null && accounts != null) withContext(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
+    }
+    // Keyed, so the first frame of another board does not show the last one's figures.
+    return key(board) { board?.positions?.collectAsState()?.value } ?: Positions()
 }
 
 /** The Network page, pushed from the Explore tab: its chains and its data providers, under a page header and without the tab bar. */

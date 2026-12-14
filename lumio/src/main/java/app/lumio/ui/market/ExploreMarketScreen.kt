@@ -48,6 +48,10 @@ import app.lumio.market.MarketChip
 import app.lumio.market.RecentSite
 import app.lumio.market.appsUnder
 import app.lumio.market.namesLine
+import app.lumio.market.positions.PositionArea
+import app.lumio.market.positions.PositionFigures
+import app.lumio.market.positions.Positions
+import app.lumio.data.WallClock
 import app.lumio.market.shownUnder
 import app.lumio.ui.explore.LearnArticles
 import app.lumio.ui.kit.ClearAirEyebrow
@@ -63,6 +67,24 @@ internal fun exploreShowsMarket(debug: Boolean): Boolean = debug
 
 /** The categories of the four task rows, in the order the page lists them. */
 private val TASKS = listOf(MarketCategory.TRADE_PERPS, MarketCategory.SWAP, MarketCategory.LEND_AND_BORROW, MarketCategory.STAKE)
+
+/** The categories whose apps can show a position. An app of one of them with no reader is counted in the note. */
+private val WITH_POSITIONS = setOf(
+    MarketCategory.TRADE_PERPS,
+    MarketCategory.LEND_AND_BORROW,
+    MarketCategory.STAKE,
+    MarketCategory.YIELD,
+    MarketCategory.RESTAKING,
+    MarketCategory.REAL_WORLD_ASSETS,
+)
+
+/** The area that a task row's figures are of, or null for a task with no standing position. */
+private fun areaOf(category: MarketCategory): PositionArea? = when (category) {
+    MarketCategory.TRADE_PERPS -> PositionArea.PERPS
+    MarketCategory.LEND_AND_BORROW -> PositionArea.LEND
+    MarketCategory.STAKE -> PositionArea.STAKE
+    else -> null
+}
 
 /** The categories of the More row, in the order the page lists them. */
 private val MORE = listOf(
@@ -85,8 +107,8 @@ private fun glyphOf(category: MarketCategory): ClearAirGlyph = when (category) {
 
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
- * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. Positions are not part of this page yet, so no figure or position
- * note appears. The field is drawn and does nothing yet. Opening a task, the More row or a site is not built yet, so those rows take no tap, but each
+ * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
+ * while [hidden], and the note above the app note says what is being read and how many listed apps are not among [readerApps]. The field is drawn and does nothing yet. Opening a task, the More row or a site is not built yet, so those rows take no tap, but each
  * draws its chevron.
  */
 @Composable
@@ -96,6 +118,9 @@ fun ExploreMarketScreen(
     onClear: () -> Unit,
     onNetwork: () -> Unit,
     onArticle: (String) -> Unit,
+    readerApps: Set<String>,
+    positions: Positions = Positions(),
+    hidden: Boolean = false,
 ) {
     var chip by remember { mutableStateOf(MarketChip.ALL) }
     val tasks = TASKS.map { it to appsUnder(apps, it, chip) }.filter { it.second.isNotEmpty() }
@@ -108,14 +133,26 @@ fun ExploreMarketScreen(
         ChipRow(selected = chip, onSelect = { chip = it })
         Gap(CHIPS_BOTTOM)
         tasks.forEachIndexed { index, (category, listed) ->
-            ClearAirRow(
-                title = category.label,
-                description = namesLine(listed.map { it.name }),
-                leading = { ClearAirGlyphDisc(glyphOf(category), size = TASK_GLYPH) },
-                divider = index > 0,
-                chevron = true,
-                lineBox = true,
-            )
+            val area = areaOf(category)
+            val names = namesLine(listed.map { it.name })
+            val leading: @Composable () -> Unit = { ClearAirGlyphDisc(glyphOf(category), size = TASK_GLYPH) }
+            if (area == null) {
+                ClearAirRow(title = category.label, description = names, leading = leading, divider = index > 0, chevron = true, lineBox = true)
+            } else {
+                PositionTaskRow(
+                    title = category.label,
+                    apps = names,
+                    area = area,
+                    summary = PositionFigures.summary(listed.map { it.name }, positions),
+                    hidden = hidden,
+                    nowMs = WallClock.nowMs(),
+                    onClick = null,
+                    leading = leading,
+                    divider = index > 0,
+                    reading = positions.reading,
+                    lineBox = true,
+                )
+            }
         }
         if (more.isNotEmpty()) {
             ClearAirRow(
@@ -125,6 +162,17 @@ fun ExploreMarketScreen(
                 divider = tasks.isNotEmpty(),
                 chevron = true,
                 lineBox = true,
+            )
+        }
+        val unread = apps.filter { it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
+        val note = PositionFigures.note(positions, unread)
+        if (note.isNotEmpty()) {
+            Gap(APP_NOTE_TOP)
+            Text(
+                text = note,
+                style = ClearAirType.caption,
+                color = LocalClearAirPalette.current.ink2,
+                modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
             )
         }
         Gap(APP_NOTE_TOP)

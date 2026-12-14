@@ -27,6 +27,10 @@ import app.lumio.pair.PairedWallets
 import app.lumio.portfolio.ActivityPage
 import app.lumio.portfolio.PortfolioBoard
 import app.lumio.approvals.RevokeWatches
+import app.lumio.market.positions.PositionAccount
+import app.lumio.market.positions.PositionBoard
+import app.lumio.market.positions.PositionReader
+import app.lumio.portfolio.ChainFamily
 import app.lumio.send.ArrivalNotice
 import app.lumio.send.NoArrivalNotice
 import app.lumio.send.SendArrivals
@@ -60,6 +64,16 @@ class LumioVault(
 
     /** The cache of chain data. Its entries are sealed under keys derived from [session]. */
     val cache: Cache = Cache(database.kv(), cacheKeys, clock)
+
+    private var positions: Pair<Map<ChainFamily, List<PositionAccount>>, PositionBoard>? = null
+
+    /**
+     * The position board of [accounts], kept while the same accounts are shown, so that a read that fails later still has the earlier figures. Memory
+     * only, and it goes with the vault.
+     */
+    @Synchronized
+    fun positionBoard(accounts: Map<ChainFamily, List<PositionAccount>>, readers: List<PositionReader>): PositionBoard =
+        positions?.takeIf { it.first == accounts }?.second ?: PositionBoard(readers).also { positions = accounts to it }
 
     /** The rows of the scan queue, sealed under a key derived from [session]. */
     val scanRows: ScanRows = ScanRows(database.scanJobs(), session.deriveKey(SCAN_JOB_PURPOSE))
