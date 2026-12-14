@@ -116,11 +116,11 @@ class PositionRowsTest {
     }
 
     @Test
-    fun kaminoNamesTheOnlyPartThatWasRead() {
+    fun kaminoNamesWhatWasReadAndWhatWasNot() {
         compose.setContent {
             ClearAirTheme { PositionAppRow("Kamino", "kamino.com", PositionState.None, false, false, at, {}, {}) }
         }
-        text("kamino.com · No position found in lending markets").assertIsDisplayed()
+        text("kamino.com · No position found in lending markets. Earn vaults and liquidity strategies are not read").assertIsDisplayed()
     }
 
     @Test

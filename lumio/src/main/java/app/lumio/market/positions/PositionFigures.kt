@@ -165,7 +165,7 @@ object PositionFigures {
         "Compound" to "No position found in the Ethereum lending markets Lumio reads",
         "Spark" to "No position found in SparkLend or the savings vaults Lumio reads on Ethereum",
         "Sky" to "No sUSDS or sDAI found on Ethereum",
-        "Kamino" to "No position found in lending markets",
+        "Kamino" to "No position found in lending markets. Earn vaults and liquidity strategies are not read",
         "Lido" to "No stETH or wstETH found on Ethereum",
         "ether.fi" to "No eETH or weETH found on Ethereum",
         "Rocket Pool" to "No rETH found on Ethereum",
