@@ -188,6 +188,22 @@ class EvmLendingReadTest {
     }
 
     @Test
+    fun aSpokeCollateralCountIsHeldToTheSuppliesWithABalance() {
+        // The one recorded spoke answer with a supply counts it as collateral: word 5 is 1.
+        fun counted(count: Int) = aave.answers.mapValues { (call, answer) ->
+            if (call.data.startsWith(USER_ACCOUNT_DATA) && answer.data.length == 7 * 64 && answer.data.substring(5 * 64, 6 * 64) == "1".padStart(64, '0')) {
+                Answer(true, answer.data.replaceRange(5 * 64, 6 * 64, "$count".padStart(64, '0')))
+            } else {
+                answer
+            }
+        }
+        // One more than the supplies fails, though the spoke lists more reserves than that.
+        assertEquals(PositionRead.Failed, aave.read(counted(2)))
+        // A supply not used as collateral is not counted, and the read stands.
+        assertEquals(aave.positions().map(::line), aave.positions(counted(0)).map(::line))
+    }
+
+    @Test
     fun everyListedMarketVaultAndTokenIsAsked() = apps.forEach { app ->
         // The reader sends its chunks in parallel.
         val asked: MutableSet<Inner> = ConcurrentHashMap.newKeySet()
