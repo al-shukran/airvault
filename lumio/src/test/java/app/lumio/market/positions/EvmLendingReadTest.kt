@@ -150,6 +150,33 @@ class EvmLendingReadTest {
     }
 
     @Test
+    fun aLoanWhoseDebtIsAllLeftOutGivesNoHealthFactor() {
+        // With 18 decimals the recorded USDT debts are under 0.000000001, which Lumio would show as 0.
+        val usdt = Inner("0xdac17f958d2ee523a2206206994597c13d831ec7", DECIMALS)
+        val dust = aave.answers + (usdt to Answer(true, "12".padStart(64, '0')))
+        assertEquals(listOf("0 supplied 2.108858453767679133 WETH", "1 supplied 1.075077890978077511 WETH"), aave.positions(dust).map(::line))
+    }
+
+    @Test
+    fun aDustDebtBesideAShownOneKeepsTheHealthFactor() {
+        val usdt = "dac17f958d2ee523a2206206994597c13d831ec7"
+        val usdc = "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        val user = aave.accounts.first().address.removePrefix("0x")
+        // Account 0 also owes one base unit of USDC, given 18 decimals here, in every market that lists it.
+        val dust = aave.answers.mapValues { (call, answer) ->
+            if (call.data.startsWith(USER_RESERVE_DATA) && usdc in call.data && call.data.endsWith(user)) {
+                Answer(true, answer.data.replaceRange(128, 192, "1".padStart(64, '0')))
+            } else {
+                answer
+            }
+        } + mapOf(
+            Inner("0x$usdc", DECIMALS) to Answer(true, "12".padStart(64, '0')),
+            Inner("0x$usdc", SYMBOL) to aave.answers.getValue(Inner("0x$usdt", SYMBOL)),
+        )
+        assertEquals(aave.positions().map(::line), aave.positions(dust).map(::line))
+    }
+
+    @Test
     fun aFreshPriceGivesTheValue() {
         val weth = AssetId.Erc20(NetworkId(Networks.evm(1), false), "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")
         val positions = compound.positions(prices = { mapOf(weth to Price(2000.0, null, System.currentTimeMillis(), stale = false)) })
@@ -169,6 +196,8 @@ class EvmLendingReadTest {
 
     private companion object {
         const val SYMBOL = "0x95d89b41"
+        const val DECIMALS = "0x313ce567"
+        const val USER_RESERVE_DATA = "0x28dd2d01"
 
         /** balanceOf, getUserReserveData, getUserAccountData, V4 supplied and debt, Comet borrow and collateral, cToken supply and borrow. */
         val BALANCES = setOf(

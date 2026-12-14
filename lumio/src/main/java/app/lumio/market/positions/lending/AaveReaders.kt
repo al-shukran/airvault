@@ -198,10 +198,11 @@ private fun loan(
     healthFactor: BigInteger,
 ): List<LendingReader.Holding> {
     val held = balances.filter { it.units.signum() > 0 }
-    val owes = held.any { it.kind == LendingReader.Kind.BORROWED }
+    val debts = held.filter { it.kind == LendingReader.Kind.BORROWED }
+    val owes = debts.isNotEmpty()
     val supplies = held.any { it.kind == LendingReader.Kind.SUPPLIED }
     if ((debt.signum() > 0 && !owes) || (collateral.signum() > 0 && !supplies)) {
         throw AbiException("A market's totals do not match its balances.")
     }
-    return if (owes) held + LendingReader.Holding.Health(account, healthFactor) else held
+    return if (owes) held + LendingReader.Holding.Health(account, healthFactor, debts) else held
 }

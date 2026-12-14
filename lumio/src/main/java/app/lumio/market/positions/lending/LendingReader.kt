@@ -85,14 +85,18 @@ sealed class LendingReader(
         }
         val assets = holdings.filterIsInstance<Holding.Amount>().map { it.token?.let { t -> known.getValue(t.lowercase()).asset } ?: AssetId.Native(MAINNET) }
         val quotes = quotesOf(assets.toSet())
+        fun tokenOf(holding: Holding.Amount) = holding.token?.let { known.getValue(it.lowercase()) } ?: Token("ETH", WAD, AssetId.Native(MAINNET))
+        fun shownAmount(holding: Holding.Amount): BigDecimal? =
+            BigDecimal(holding.units, tokenOf(holding).decimals).takeIf { PortfolioFormat.coins(it) != "0" }
         return holdings.mapNotNull { holding ->
             when (holding) {
-                is Holding.Health -> Position.HealthFactor(holding.account, BigDecimal(holding.wad, WAD))
+                // A loan whose every debt is left out shows no debt, so it shows no health factor either.
+                is Holding.Health ->
+                    if (holding.debts.all { shownAmount(it) == null }) null else Position.HealthFactor(holding.account, BigDecimal(holding.wad, WAD))
                 is Holding.Amount -> {
-                    val token = holding.token?.let { known.getValue(it.lowercase()) } ?: Token("ETH", WAD, AssetId.Native(MAINNET))
-                    val amount = BigDecimal(holding.units, token.decimals)
+                    val token = tokenOf(holding)
+                    val amount = shownAmount(holding) ?: return@mapNotNull null
                     val usd = quotes[token.asset]?.let { amount.toDouble() * it.usd }
-                    if (PortfolioFormat.coins(amount) == "0") return@mapNotNull null
                     when (holding.kind) {
                         Kind.SUPPLIED -> Position.Supplied(holding.account, token.symbol, amount, usd)
                         Kind.BORROWED -> Position.Borrowed(holding.account, token.symbol, amount, usd)
@@ -124,7 +128,8 @@ sealed class LendingReader(
         /** [units] of [token], or of ETH when [token] is null. */
         class Amount(val account: PositionAccount, val kind: Kind, val token: String?, val units: BigInteger) : Holding
 
-        class Health(val account: PositionAccount, val wad: BigInteger) : Holding
+        /** The health factor of the loan that owes [debts]. */
+        class Health(val account: PositionAccount, val wad: BigInteger, val debts: List<Amount>) : Holding
     }
 
     /** One call of a batch: [data] to [to], answered with [words] 32-byte words. */
