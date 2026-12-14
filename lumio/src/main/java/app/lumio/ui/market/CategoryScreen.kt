@@ -80,11 +80,11 @@ private fun inPageOrder(category: MarketCategory, apps: List<MarketApp>): List<M
 
 /**
  * The body of a category page: the chips, then every app of [category] that shows under the chosen chip, once, in the page's order. The page opens on
- * [initialChip] and keeps the chosen chip while it is on the back stack. A chain with no listed app says so and offers Show All Chains. A row opens
- * without a position takes no tap, but it draws its chevron. On a category with positions, an app that is not among [readerApps] says that its
- * positions are not read, as the note on Explore says of it; with no [readerApps], no row says so. Every other app shows its state of [positions]:
- * apps with a position come first, largest first, and [hidden] masks their figures. A row with a position opens its app with [onOpen], and on a
- * held press offers its options with [onOptions] and [onDetails]. The page header is drawn by the route.
+ * [initialChip] and keeps the chosen chip while it is on the back stack. A chain with no listed app says so and offers Show All Chains. A tap on
+ * a row opens its app with [onOpen]. On a category with positions, an app that is not among [readerApps] says that its positions are not read, as
+ * the note on Explore says of it; with no [readerApps], no row says so. Every other app shows its state of [positions]: apps with a position come
+ * first, largest first, and [hidden] masks their figures. A row with a position also offers its options on a held press, with [onOptions] and
+ * [onDetails]. The page header is drawn by the route.
  */
 @Composable
 fun CategoryScreen(
@@ -124,7 +124,7 @@ fun CategoryScreen(
             val members = listed.filter { it.chainFamily == family }
             if (members.isNotEmpty()) {
                 ChainHead(family = family, registry = registry)
-                members.forEachIndexed { index, app -> AppRow(app = app, divider = index > 0, mark = null) }
+                members.forEachIndexed { index, app -> AppRow(app = app, divider = index > 0, mark = null, onOpen = { onOpen(app) }) }
             }
         }
     } else {
@@ -145,7 +145,7 @@ fun CategoryScreen(
                     else -> positions.states[app.name]
                 }
                 if (state == null) {
-                    AppRow(app = app, divider = index > 0, mark = mark)
+                    AppRow(app = app, divider = index > 0, mark = mark, onOpen = { onOpen(app) })
                 } else {
                     val held = state is PositionState.Has
                     PositionAppRow(
@@ -156,7 +156,7 @@ fun CategoryScreen(
                         offline = positions.offline,
                         nowMs = nowMs,
                         zone = zone,
-                        onOpen = if (held) { { onOpen(app) } } else null,
+                        onOpen = { onOpen(app) },
                         onRetry = onRetry,
                         // A row with figures says its network after its name, so its mark does not say it again.
                         leading = { AppLogo(app = app, mark = mark, spoken = !held) },
@@ -181,13 +181,13 @@ private fun detailOf(app: MarketApp): String =
 
 /** One app: its logo, its name, and its [detailOf]. A [mark] is its chain's, on the logo. */
 @Composable
-private fun AppRow(app: MarketApp, divider: Boolean, mark: AssetIconSpec?) {
+private fun AppRow(app: MarketApp, divider: Boolean, mark: AssetIconSpec?, onOpen: () -> Unit) {
     ClearAirRow(
         title = app.name,
         description = detailOf(app),
         leading = { AppLogo(app = app, mark = mark, spoken = true) },
+        onClick = onOpen,
         divider = divider,
-        chevron = true,
         lineBox = true,
     )
 }
