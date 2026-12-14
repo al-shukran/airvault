@@ -13,6 +13,7 @@ import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.core.model.ReviewSection
+import app.airvault.core.model.Warning
 import app.airvault.core.model.text
 import app.airvault.core.signer.ParseOutcome
 import app.lensly.core.evm.TxSigner
@@ -44,7 +45,8 @@ sealed interface TransactionDetails {
 
     /**
      * A call of [contract] that the reader reads as [function]. [sections] are the reader's own rows: the arguments with their amounts and
-     * addresses, the step lines or the calls of a batch. [token] is the registry's symbol of [contract] when the call is a token's own.
+     * addresses, the step lines or the calls of a batch, and before them the header rows the transaction's fields do not give, such as a
+     * batch's deadline. [token] is the registry's symbol of [contract] when the call is a token's own.
      */
     class Call(val function: String, val contract: String, val token: String?, val sections: List<ReviewSection>) : TransactionDetails
 
@@ -121,8 +123,15 @@ object SiteTransactions {
 
     private const val NO_ESTIMATE = "The gas for this transaction could not be estimated, so Lumio did not build it."
 
-    /** The code of the review's warning on a call it does not read. */
-    private const val UNKNOWN_CALL_CODE = "evm.unknown-call"
+    /** The codes of the review's warnings on a call it does not read: one outside the signed list, and one on it that it cannot describe. */
+    private val UNREAD_CALL_CODES = setOf("evm.unknown-call", "evm.whitelisted-call")
+
+    /** The start of the check the review asks for a part it does not read: a router's command or call, or a Bulker action. */
+    private const val UNREAD_PART_CHECK = "I understand Lensly cannot read "
+
+    /** The header rows of the review that repeat the transaction's fields: [FROM_ROW], and these. */
+    private val TRANSACTION_FIELDS = setOf("evm.origin", "evm.to", "evm.data.function", "evm.value", "evm.type", "evm.nonce")
+    private const val FROM_ROW = "From"
     private const val FEE_NOTE_LABEL = "Fee Note"
     private const val REQUEST_ID_BYTES = 16
 
@@ -132,7 +141,8 @@ object SiteTransactions {
     /**
      * Reads the nonce, the fees, the balance and the gas estimate, builds the EIP-1559 transaction of [call] for [from] (the account at
      * [index] of the wallet [fingerprint]) and reads it. Throws IllegalArgumentException, with the words to show, when the gas cannot be
-     * estimated or the balance is too low, and [RpcFailure] when the network cannot be read. Run it off the main thread.
+     * estimated or the balance is too low, and [RpcFailure] when the network cannot be read. [registry] is [lenslyRegistry]. Run it off the
+     * main thread.
      */
     suspend fun prepare(
         reads: EvmReads,
@@ -230,9 +240,8 @@ object SiteTransactions {
         val data = Numeric.hexStringToByteArray(tx.data)
         val details = when {
             data.isEmpty() -> TransactionDetails.Send(to)
-            review.warnings.any { it.code == UNKNOWN_CALL_CODE } -> TransactionDetails.Unread(to, data)
-            // The first section is the header, whose facts the sheet has from the transaction.
-            else -> TransactionDetails.Call(review.title, to, registry.token(chain.chainId, to)?.symbol, review.sections.drop(1))
+            review.warnings.any(::saysUnread) -> TransactionDetails.Unread(to, data)
+            else -> TransactionDetails.Call(review.title, to, registry.token(chain.chainId, to)?.symbol, callSections(review.sections))
         }
         val warning = when (details) {
             is TransactionDetails.Send -> sendWarning(chain.symbol)
@@ -253,6 +262,17 @@ object SiteTransactions {
                 feeNote = review.facts.firstOrNull { it.label == FEE_NOTE_LABEL }?.value?.text(),
             ),
         )
+    }
+
+    /** Whether [warning] says the reader does not read the call, or a part of it. */
+    private fun saysUnread(warning: Warning): Boolean =
+        warning.code in UNREAD_CALL_CODES || warning.acknowledge?.startsWith(UNREAD_PART_CHECK) == true
+
+    /** The review's [sections] without the header rows that repeat the transaction. */
+    private fun callSections(sections: List<ReviewSection>): List<ReviewSection> {
+        val header = sections.first()
+        val rows = header.rows.filterNot { it.label == FROM_ROW || it.field?.value in TRANSACTION_FIELDS }
+        return listOfNotNull(header.copy(rows = rows).takeIf { rows.isNotEmpty() }) + sections.drop(1)
     }
 
     /** The fee check of Lumio's own sends (#1895), on a site's transaction. */

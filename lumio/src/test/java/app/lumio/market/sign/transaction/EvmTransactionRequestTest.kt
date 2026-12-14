@@ -44,6 +44,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.web3j.crypto.ECKeyPair
 import org.web3j.crypto.Hash
 import org.web3j.crypto.Keys
@@ -72,6 +73,7 @@ class EvmTransactionRequestTest {
     private val usdc = Keys.toChecksumAddress("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
     private val pool = Keys.toChecksumAddress("0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2")
     private val router = Keys.toChecksumAddress("0x66a9893cc07d91d95644aedd05d03f95e1dba8af")
+    private val swapRouter = Keys.toChecksumAddress("0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
     private val ether = BigInteger.TEN.pow(18)
     private val gwei = BigInteger.TEN.pow(9)
     private val tenthEther = BigInteger.TEN.pow(17)
@@ -313,7 +315,47 @@ class EvmTransactionRequestTest {
         assertEquals("Lumio cannot check what this contract does with your funds. They can be lost.", transaction.warning)
     }
 
-    /** The APK's catalogs approve no contract, so the signed package Lensly installs is not read here. */
+    @Test
+    fun aRouterCallTheSignedPackageApprovesIsRead() {
+        // WRAP_ETH (0x0b) of 0.1 ETH for the sender.
+        val transaction = ready(parse("""[{"to":"$router","value":"${hex(tenthEther)}","data":"${execute("0b")}"}]"""), registry = lensly())
+        val call = transaction.details as TransactionDetails.Call
+        assertEquals("execute", call.function)
+        assertEquals("Lumio cannot check what this contract does with your funds. They can be lost.", transaction.warning)
+    }
+
+    @Test
+    fun aRouterCommandTheReaderCannotReadMakesTheCallUnread() {
+        // 0x3f is no command of the Universal Router.
+        val data = execute("3f")
+        val transaction = ready(parse("""[{"to":"$router","data":"$data"}]"""), registry = lensly())
+        assertTrue(transaction.details.toString(), transaction.details is TransactionDetails.Unread)
+        assertArrayEquals(Numeric.hexStringToByteArray(data), (transaction.details as TransactionDetails.Unread).data)
+        assertEquals("Lumio cannot read this request, so it cannot say what it does. It can move your funds.", transaction.warning)
+    }
+
+    @Test
+    fun aCallTheListApprovesButTheReaderCannotDescribeIsUnread() {
+        // The Aave supply's approval, on an address the reader has no steps for.
+        val listed = registry(AAVE_SUPPLY.replace(pool.lowercase(), to.lowercase()))
+        val transaction = ready(parse("""[{"to":"$to","data":"${supply()}"}]"""), registry = listed)
+        assertTrue(transaction.lenslyWarnings.toString(), transaction.lenslyWarnings.any { it.startsWith("Lensly cannot read this call.") })
+        assertTrue(transaction.details is TransactionDetails.Unread)
+    }
+
+    @Test
+    fun aBatchKeepsItsDeadlineAndNothingTheTransactionAlreadySays() {
+        // multicall(deadline, [refundETH()]) on SwapRouter02.
+        val data = "0x5ae401dc" + word(BigInteger.valueOf(1_900_000_000)) + word(BigInteger.valueOf(64)) + word(BigInteger.ONE) +
+            word(BigInteger.valueOf(32)) + word(BigInteger.valueOf(4)) + "12210e8a".padEnd(64, '0')
+        val transaction = ready(parse("""[{"to":"$swapRouter","data":"$data"}]"""), registry = lensly())
+        val call = transaction.details as TransactionDetails.Call
+        val labels = call.sections.flatMap { it.rows }.map { it.label }
+        assertTrue(labels.toString(), "deadline (uint256)" in labels)
+        assertEquals(emptyList<String>(), labels.filter { it in listOf("From", "Function", "Transaction Type", "Nonce") })
+    }
+
+    /** The catalog files alone approve no contract: the approvals are in the signed package that [lenslyRegistry] applies. */
     @Test
     fun theSameCallWithTheCatalogsInTheApkIsNotRead() {
         val transaction = ready(parse("""[{"to":"$pool","data":"${supply()}"}]"""))
@@ -411,6 +453,13 @@ class EvmTransactionRequestTest {
     }
 
     // Helpers.
+
+    private fun lensly(): Registry = lenslyRegistry(RuntimeEnvironment.getApplication().assets)
+
+    /** execute(commands, inputs, deadline) of the Universal Router with one command, and the sender and 0.1 ETH as its input. */
+    private fun execute(command: String): String = "0x3593564c" + word(BigInteger.valueOf(96)) + word(BigInteger.valueOf(160)) +
+        word(BigInteger.valueOf(1_900_000_000)) + word(BigInteger.ONE) + command.padEnd(64, '0') + word(BigInteger.ONE) +
+        word(BigInteger.valueOf(32)) + word(BigInteger.valueOf(64)) + word(BigInteger.ONE) + word(tenthEther)
 
     private fun parse(params: String, method: String = "eth_signTransaction", chain: EvmChain = ethereum): SiteTransactionParams =
         SiteTransactionParams.parse(method, Json.parseToJsonElement(params).jsonArray as JsonArray, from, chain.chainId)
