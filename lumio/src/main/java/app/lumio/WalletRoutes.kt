@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lumio.market.RecentSites
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -608,6 +609,7 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
         wallet.algorand.map { AlgorandWallet.addresses.fromPublicKey(Networks.ALGO_MAINNET, it) }
     vault.attempts.removeAccounts(sending)
     ApprovalCache(vault.cache).removeOwners(wallet.evmAddresses)
+    RecentSites.drop(vault.cache, wallet.id)
 }
 
 /** The Wallets page of Settings: the paired wallets, each opening its own settings, and the pairing of one more. [selection] says which wallet is the active one. */
