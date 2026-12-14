@@ -1,0 +1,141 @@
+package app.lumio.market.positions
+
+import app.lumio.data.config.Fiat
+import java.math.BigDecimal
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PositionFiguresTest {
+    private val one = PositionAccount("Demo 0", "0x1020")
+    private val two = PositionAccount("Demo 1", "0x3040")
+    private val zone = ZoneId.of("UTC")
+    private val at = 49_320_000L // 13:42 UTC
+
+    private fun supplied(usd: Double?, symbol: String = "WETH", amount: String = "3", account: PositionAccount = one) =
+        Position.Supplied(account, symbol, BigDecimal(amount), usd)
+
+    private fun borrowed(usd: Double?) = Position.Borrowed(one, "USDC", BigDecimal("4000"), usd)
+
+    private fun has(vararg positions: Position, failed: Boolean = false) = PositionState.Has(positions.toList(), at, failed)
+
+    private fun summary(vararg states: Pair<String, PositionState>) = PositionFigures.summary(states.map { it.first }, Positions(states.toMap()))
+
+    private fun figures(area: PositionArea, summary: AreaSummary, hidden: Boolean = false) =
+        PositionFigures.figures(area, summary as AreaSummary.Held, hidden, Fiat.USD)
+
+    @Test
+    fun appsSortByValueThenUnpricedThenFailedThenTheRest() {
+        val positions = Positions(
+            mapOf(
+                "none" to PositionState.None,
+                "failed" to PositionState.Failed,
+                "small" to has(supplied(10.0), borrowed(1_000_000.0)),
+                "unpriced" to has(supplied(null)),
+                "large" to has(supplied(20.0), failed = true),
+                "perps" to has(Position.Perp(one, "ETH", true, BigDecimal.ONE, 1.0, 15.0, null)),
+            ),
+        )
+        val used = listOf("none", "failed", "small", "unpriced", "unread", "large", "perps")
+        assertEquals(listOf("large", "perps", "small", "unpriced", "failed", "none", "unread"), PositionFigures.sorted(used, positions) { it })
+    }
+
+    @Test
+    fun theOrderOfUseStaysWhileReadingAndOffline() {
+        val used = listOf("a", "b")
+        val states = mapOf("a" to PositionState.None, "b" to has(supplied(1.0)))
+        assertEquals(used, PositionFigures.sorted(used, Positions(states + ("c" to PositionState.None), offline = true)) { it })
+        assertEquals(listOf("a", "b", "c"), PositionFigures.sorted(used + "c", Positions(states + ("c" to PositionState.Loading))) { it })
+    }
+
+    @Test
+    fun aTotalMissingAnAppOrAPriceIsMarkedIncomplete() {
+        val complete = summary("Aave" to has(supplied(12857.1), borrowed(4000.0)), "Compound" to has(supplied(2500.0, "USDC", "2500")), "Morpho" to PositionState.NotRead)
+        assertEquals(AreaFigures(listOf("$15,357.10", "$4,000.00 owed"), incomplete = false), figures(PositionArea.LEND, complete))
+
+        val missingApp = summary("Aave" to PositionState.Failed, "Compound" to has(supplied(2500.0)))
+        assertEquals(true, figures(PositionArea.LEND, missingApp).incomplete)
+        assertEquals(listOf("Aave could not be read"), PositionFigures.sourceLines(missingApp as AreaSummary.Held, at, zone))
+
+        val missingPrice = summary("Aave" to has(supplied(100.0), supplied(null, "XYZ")))
+        assertEquals(AreaFigures(listOf("$100.00"), incomplete = true), figures(PositionArea.LEND, missingPrice))
+    }
+
+    @Test
+    fun withNoPriceTheTokenAmountShowsAlone() {
+        val lent = summary("Aave" to has(supplied(null), borrowed(null)))
+        assertEquals(AreaFigures(listOf("3 WETH", "4,000 USDC owed"), incomplete = false), figures(PositionArea.LEND, lent))
+        val staked = summary("Lido" to has(Position.Staked(one, "stETH", BigDecimal("4"), null)))
+        assertEquals(AreaFigures(listOf("4 stETH"), incomplete = false), figures(PositionArea.STAKE, staked))
+    }
+
+    @Test
+    fun perpsShowProfitAndTheNumberOpen() {
+        fun trade(pnl: Double?) = Position.Perp(one, "ETH", true, BigDecimal("2"), pnl, 1.0, null)
+        assertEquals(AreaFigures(listOf("+$177.50", "2 open"), false), figures(PositionArea.PERPS, summary("H" to has(trade(214.3), trade(-36.8)))))
+        assertEquals(AreaFigures(listOf("1 open"), true), figures(PositionArea.PERPS, summary("H" to has(trade(null)))))
+    }
+
+    @Test
+    fun noFigureShowsForWhatWasNotRead() {
+        assertEquals(AreaSummary.Unread, summary("Aave" to PositionState.Failed, "Sky" to PositionState.None))
+        assertEquals(AreaSummary.Apps, summary("Aave" to has(supplied(1.0)), "Sky" to PositionState.Loading))
+        assertEquals(AreaSummary.Apps, summary("Sky" to PositionState.None, "Morpho" to PositionState.NotRead))
+    }
+
+    @Test
+    fun earlierFiguresShowTheirTime() {
+        val stale = summary("Aave" to has(supplied(1.0), failed = true)) as AreaSummary.Held
+        assertEquals(listOf("Aave: as of 13:42"), PositionFigures.sourceLines(stale, at, zone))
+    }
+
+    @Test
+    fun rowLinesSumTheAccountsAndKeepHealthFactor() {
+        val positions = listOf(
+            supplied(100.0, amount = "1"),
+            supplied(200.0, amount = "2", account = two),
+            borrowed(4000.0),
+            Position.HealthFactor(one, BigDecimal("2.679")),
+            Position.LoanToValue(one, BigDecimal("26.2")),
+        )
+        assertEquals(
+            listOf(
+                PositionLine("Supplied 3 WETH", "$300.00"),
+                PositionLine("Borrowed 4,000 USDC", "$4,000.00"),
+                PositionLine("Health factor", "2.67"),
+                PositionLine("Loan to value", "27%"),
+            ),
+            PositionFigures.lines(positions, hidden = false, Fiat.USD),
+        )
+        assertEquals(
+            listOf(
+                PositionLine("Supplied", "••••••"),
+                PositionLine("Borrowed", "••••••"),
+                PositionLine("Health factor", "2.67"),
+                PositionLine("Loan to value", "27%"),
+            ),
+            PositionFigures.lines(positions, hidden = true, Fiat.USD),
+        )
+    }
+
+    @Test
+    fun hiddenBalancesMaskEveryFigureButCounts() {
+        val trade = Position.Perp(one, "SOL", false, BigDecimal("10"), -36.8, 1.0, null)
+        assertEquals(listOf(PositionLine("SOL · Short · 10 SOL", "−$36.80")), PositionFigures.lines(listOf(trade), false, Fiat.USD))
+        assertEquals(listOf(PositionLine("SOL · Short", "••••••")), PositionFigures.lines(listOf(trade), true, Fiat.USD))
+        assertEquals(listOf("••••••", "1 open"), figures(PositionArea.PERPS, summary("H" to has(trade)), hidden = true).lines)
+        val lent = summary("Aave" to has(supplied(1.0), borrowed(null)))
+        assertEquals(listOf("••••••", "•••••• owed"), figures(PositionArea.LEND, lent, hidden = true).lines)
+    }
+
+    @Test
+    fun theNoteSaysWhatWasRead() {
+        val unread = "Lumio cannot read positions on 22 listed apps. Each is marked in its category list."
+        fun note(vararg states: PositionState) = PositionFigures.note(Positions(states.withIndex().associate { "${it.index}" to it.value }), 22)
+        assertEquals("Reading positions… $unread", note(PositionState.Loading, PositionState.Failed))
+        assertEquals("Some positions could not be read. $unread", note(PositionState.Failed, has(failed = true)))
+        assertEquals("Some positions could not be read again. They show earlier figures. $unread", note(has(failed = true)))
+        assertEquals("No position found in the apps Lumio reads. $unread", note(PositionState.None, PositionState.NotRead))
+        assertEquals(unread, note(has(), PositionState.None))
+    }
+}
