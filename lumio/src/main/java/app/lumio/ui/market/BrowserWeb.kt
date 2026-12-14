@@ -10,6 +10,15 @@ import android.webkit.WebViewClient
 import app.lumio.market.BrowserVisit
 import app.lumio.market.hostOf
 
+/** Goes back one page in the site's history, as the person asked for. False when there is no earlier page. */
+internal fun WebView.back(visit: BrowserVisit): Boolean {
+    if (!canGoBack()) return false
+    val history = copyBackForwardList()
+    visit.back(history.getItemAtIndex(history.currentIndex - 1)?.url)
+    goBack()
+    return true
+}
+
 /**
  * The settings and rules of the in-app browser's web view: https only, no file or content access, no mixed content, no JavaScript bridge, and a
  * pop-up opens in the same view under the same rules. The view has no chrome client, so it grants no permission, opens no file and shows no dialog.

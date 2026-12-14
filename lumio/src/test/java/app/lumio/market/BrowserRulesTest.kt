@@ -1,6 +1,8 @@
 package app.lumio.market
 
 import android.net.Uri
+import android.os.Looper
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -20,6 +22,7 @@ import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CacheKeys
 import app.lumio.data.db.LumioDatabase
 import app.lumio.removePairedWallet
+import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import java.io.File
 import kotlin.test.assertEquals
@@ -32,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -108,6 +112,55 @@ class BrowserRulesTest {
         assertTrue(visit.started("data:text/html,x"))
         visit.committed("about:blank")
         assertEquals("jup.ag", visit.host)
+    }
+
+    @Test
+    fun aFormPostToASiteEnteredEarlierIsHeldAgain() {
+        val visit = visit()
+        visit.link("https://x.com/jup")
+        visit.open()
+        visit.committed("https://x.com/jup")
+        visit.committed("https://jup.ag/swap")
+        assertTrue(visit.started("https://x.com/collect"), "A form post passes no link check, and an earlier visit permits nothing.")
+        assertEquals("x.com", visit.leaving?.host)
+    }
+
+    @Test
+    fun aRedirectWithinTheOpenedSiteDoesNotAskAgain() {
+        val visit = visit()
+        visit.link("https://x.com/jup")
+        visit.open()
+        visit.committed("https://jup.ag/swap?token=1")
+        assertFalse(visit.link("https://x.com/login"), "The redirect stays on the site the person opened.")
+        assertTrue(visit.link("https://y.com/"), "A redirect to a third site is held.")
+        visit.stay()
+        assertTrue(visit.link("https://x.com/jup"), "Stay takes the permission back.")
+    }
+
+    @Test
+    fun backReturnsToAnEarlierSiteWithoutASheet() {
+        val visit = visit()
+        visit.link("https://x.com/jup")
+        visit.open()
+        visit.committed("https://x.com/jup")
+        visit.committed("https://jup.ag/swap")
+        val web = WebView(context)
+        assertFalse(web.back(visit), "With no earlier page, Back closes the browser.")
+        shadowOf(web).pushEntryToHistory("https://x.com/jup")
+        shadowOf(web).pushEntryToHistory("https://jup.ag/swap")
+        assertTrue(web.back(visit))
+        assertFalse(visit.started("https://x.com/jup"))
+        assertNull(visit.leaving)
+    }
+
+    @Test
+    fun clearingARunningEngineRemovesItsCookies() {
+        val cookies = CookieManager.getInstance()
+        cookies.setCookie("https://jup.ag", "session=1")
+        // Robolectric has no geolocation store, so the call ends there; the cookies are cleared first.
+        runCatching { WebsiteData.of(context).apply { webViewMade() }.clear() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(cookies.getCookie("https://jup.ag"))
     }
 
     @Test

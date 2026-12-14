@@ -23,13 +23,14 @@ internal data class HeldLink(val url: String, val host: String)
 
 /**
  * One visit of the in-app browser, from the address it was opened with. A site that is not in Lumio's list is entered only by the person: by the
- * address the visit starts with, or by the Leave sheet. [host] comes from the addresses the web view loads, never from a page's script.
+ * address the visit starts with, by the Leave sheet or by Back. Having been on such a site gives a later link or form no permission to return there.
+ * [host] comes from the addresses the web view loads, never from a page's script.
  */
 internal class BrowserVisit(val startUrl: String, private val isListed: (String) -> Boolean) {
     private val startHost = requireNotNull(hostOf(startUrl)) { "The browser opens https addresses only." }
 
-    /** The unlisted hosts the person has entered, which history can return to. */
-    private val entered = mutableSetOf(startHost)
+    /** The host the person asked for, by the Leave sheet or by Back, until a page of another host is shown or the person stays. */
+    private var asked: String? = null
 
     /** The host of the page the web view shows. */
     var host by mutableStateOf(startHost)
@@ -43,9 +44,7 @@ internal class BrowserVisit(val startUrl: String, private val isListed: (String)
     /** A link or redirect of the top frame. True when the web view must not load it. */
     fun link(url: String): Boolean {
         val target = hostOf(url) ?: return true
-        if (target == host || target == startHost || isListed(target)) return false
-        leaving = HeldLink(url, target)
-        return true
+        return hold(url, target)
     }
 
     /**
@@ -54,26 +53,39 @@ internal class BrowserVisit(val startUrl: String, private val isListed: (String)
      */
     fun started(url: String): Boolean {
         val target = hostOf(url) ?: return url != BLANK
-        if (target == host || target in entered || isListed(target)) return false
+        return hold(url, target)
+    }
+
+    /** Holds [url] behind the Leave sheet unless the site may be shown. */
+    private fun hold(url: String, target: String): Boolean {
+        if (target == host || target == startHost || target == asked || isListed(target)) return false
         leaving = HeldLink(url, target)
         return true
     }
 
     /** The page at [url] is now the one shown. An address without a host, such as a blank page, keeps the host of the page that made it. */
     fun committed(url: String) {
-        hostOf(url)?.let { host = it }
+        val shown = hostOf(url) ?: return
+        if (shown != host) asked = null
+        host = shown
+    }
+
+    /** The person goes back to [url], the previous page of the history. */
+    fun back(url: String?) {
+        asked = url?.let(::hostOf)
     }
 
     /** The person opens the held link. It returns the address to load, or null when nothing is held. */
     fun open(): String? {
         val held = leaving ?: return null
         leaving = null
-        entered += held.host
+        asked = held.host
         return held.url
     }
 
     fun stay() {
         leaving = null
+        asked = null
     }
 
     private companion object {

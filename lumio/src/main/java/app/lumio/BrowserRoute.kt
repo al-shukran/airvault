@@ -16,6 +16,7 @@ import app.lumio.market.BrowserVisit
 import app.lumio.market.hostOf
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
+import app.lumio.ui.market.back
 import app.lumio.ui.market.browse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,7 +40,7 @@ internal fun BrowserRoute(url: String, listed: Boolean, solana: Boolean, onClose
     }
     var web by remember { mutableStateOf<WebView?>(null) }
     // Back goes back in the site's history, then closes. The Leave sheet takes it first while it is open.
-    BackHandler { web?.takeIf { it.canGoBack() }?.goBack() ?: onClose() }
+    BackHandler { if (web?.back(visit) != true) onClose() }
     BrowserScreen(
         visit = visit,
         network = if (solana) "Solana" else "Ethereum",
