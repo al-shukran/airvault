@@ -1,0 +1,212 @@
+package app.lumio.market.provider
+
+import app.lumio.market.ConnectionStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** One account a site can be connected to. */
+data class SiteAccount(val name: String, val address: String)
+
+/** The current wallet as sites can use it: [accounts] are its Ethereum accounts. */
+data class SiteWallet(val id: String, val accounts: List<SiteAccount>)
+
+/**
+ * One message of the page, as the WebView's message listener delivers it. [sourceOrigin] and [isMainFrame] come from the WebView, never from the page.
+ */
+data class PageMessage(val data: String, val sourceOrigin: String, val isMainFrame: Boolean)
+
+/** The way back to the frame that sent a message: the WebView's reply proxy. */
+fun interface PageChannel {
+    fun post(message: String)
+}
+
+/**
+ * The Ethereum provider (EIP-1193) of one browser page. The WebView passes each message of the injected script ([ProviderScript]) to [onMessage].
+ * It serves only the top frame of the https page that [pageUrl] names, and it gives an origin nothing of the wallet until the owner connected it.
+ * Permission is read from [connections] on every request, for the current [wallet]. Call it on the thread that [pageUrl] needs.
+ */
+class EvmProvider(
+    private val connections: ConnectionStore,
+    private val wallet: suspend () -> SiteWallet?,
+    private val chainId: () -> Long,
+    private val pageUrl: () -> String?,
+    private val reads: SiteReads,
+    private val handler: SiteRequestHandler,
+) {
+    /** The last page that sent a message, and the accounts and chain it was last told, so [refresh] reports only a change. */
+    private var page: Page? = null
+
+    private class Page(val origin: SiteOrigin, var channel: PageChannel, var accounts: List<String>, var chainId: Long)
+
+    private var connecting = false
+
+    /** Handles one message. A message of a frame, of an http page or of another origin than the page's is dropped without an answer. */
+    suspend fun onMessage(message: PageMessage, channel: PageChannel) {
+        if (!message.isMainFrame) return
+        val origin = SiteOrigin.of(message.sourceOrigin) ?: return
+        if (SiteOrigin.of(pageUrl()) != origin) return
+        if (message.data.length > MAX_MESSAGE_CHARS) return
+        val call = parse(message.data) ?: return
+        val reply = try {
+            result(call.id, answer(origin, call.method, call.params, channel))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ProviderFailure) {
+            failure(call.id, e)
+        } catch (e: Exception) {
+            failure(call.id, ProviderFailure(INTERNAL, "Lumio could not complete the request."))
+        }
+        // The page may have moved on while the request ran.
+        if (SiteOrigin.of(pageUrl()) == origin) channel.post(reply)
+    }
+
+    /** Tells the page of a change of its account or chain: after a disconnect, a wallet switch or a network switch. */
+    suspend fun refresh() {
+        val current = page ?: return
+        if (SiteOrigin.of(pageUrl()) != current.origin) return
+        val chain = chainId()
+        val accounts = accountsOf(current.origin)
+        if (SiteOrigin.of(pageUrl()) != current.origin) return
+        if (chain != current.chainId) {
+            current.chainId = chain
+            current.channel.post(event("chainChanged", JsonPrimitive(hex(chain))))
+        }
+        tell(current, accounts)
+    }
+
+    private fun tell(current: Page, accounts: List<String>) {
+        if (accounts == current.accounts) return
+        current.accounts = accounts
+        current.channel.post(event("accountsChanged", JsonArray(accounts.map(::JsonPrimitive))))
+    }
+
+    private suspend fun answer(origin: SiteOrigin, method: String, params: JsonArray?, channel: PageChannel): JsonElement {
+        val accounts = accountsOf(origin)
+        val current = page?.takeIf { it.origin == origin }?.also { it.channel = channel }
+            ?: Page(origin, channel, accounts, chainId()).also { page = it }
+        return when (method) {
+            "eth_chainId" -> JsonPrimitive(hex(chainId()))
+            "eth_accounts" -> JsonArray(accounts.map(::JsonPrimitive))
+            "eth_requestAccounts" -> JsonArray(connect(current, accounts).map(::JsonPrimitive))
+            in SIGNING -> sign(origin, method, params ?: JsonArray(emptyList()), accounts)
+            in SiteReads.METHODS -> {
+                if (accounts.isEmpty()) throw ProviderFailure(UNAUTHORIZED, "Connect to Lumio first.")
+                reads.read(chainId(), method, params ?: JsonArray(emptyList()))
+            }
+            else -> throw unsupported()
+        }
+    }
+
+    /** The account [origin] is connected to in the current wallet, or nothing. An account that left the wallet is not connected. */
+    private suspend fun accountsOf(origin: SiteOrigin): List<String> {
+        val open = wallet() ?: return emptyList()
+        val connected = connections.get(open.id, origin) ?: return emptyList()
+        return open.accounts.filter { it.address.equals(connected.address, ignoreCase = true) }.map { it.address }.take(1)
+    }
+
+    private suspend fun connect(current: Page, accounts: List<String>): List<String> {
+        if (accounts.isNotEmpty()) return accounts
+        if (connecting) throw ProviderFailure(PENDING, "A connection request is already open.")
+        connecting = true
+        try {
+            val asked = wallet() ?: throw ProviderFailure(UNAUTHORIZED, "Lumio has no wallet to connect.")
+            val answer = handler.handle(SiteRequest.Connect(current.origin, chainId()))
+            if (answer == SiteAnswer.Unsupported) throw unsupported()
+            val address = (answer as? SiteAnswer.Connected)?.address ?: throw rejected()
+            // No permission is stored for a page that is gone, or for a wallet or account that is no longer the current one.
+            val open = wallet()?.takeIf { it.id == asked.id } ?: throw rejected()
+            val account = open.accounts.firstOrNull { it.address.equals(address, ignoreCase = true) } ?: throw rejected()
+            if (SiteOrigin.of(pageUrl()) != current.origin) throw rejected()
+            connections.connect(open.id, current.origin, account.address)
+            val connected = listOf(account.address)
+            tell(current, connected)
+            return connected
+        } finally {
+            connecting = false
+        }
+    }
+
+    private suspend fun sign(origin: SiteOrigin, method: String, params: JsonArray, accounts: List<String>): JsonElement {
+        val account = accounts.firstOrNull() ?: throw unsupported()
+        val chain = chainId()
+        val request = when (method) {
+            "eth_signTransaction" -> SiteRequest.SignTransaction(origin, chain, account, params)
+            "eth_sendTransaction" -> SiteRequest.SendTransaction(origin, chain, account, params)
+            "personal_sign" -> SiteRequest.PersonalSign(origin, chain, account, params)
+            else -> SiteRequest.TypedData(origin, chain, account, params)
+        }
+        return when (val answer = handler.handle(request)) {
+            is SiteAnswer.Signed -> answer.result
+            SiteAnswer.Rejected -> throw rejected()
+            else -> throw unsupported()
+        }
+    }
+
+    private class Call(val id: String, val method: String, val params: JsonArray?)
+
+    /** The call in [data], or null when it is not one. Params that are not a list leave the call unusable, so it is dropped too. */
+    private fun parse(data: String): Call? {
+        val root = try {
+            Json.parseToJsonElement(data) as? JsonObject
+        } catch (e: IllegalArgumentException) {
+            null
+        } ?: return null
+        val id = (root["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        val method = (root["method"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        val params = root["params"]
+        if (params != null && params !is JsonNull && params !is JsonArray) return null
+        return Call(id, method, params as? JsonArray)
+    }
+
+    private fun result(id: String, value: JsonElement): String = buildJsonObject {
+        put("id", id)
+        put("result", value)
+    }.toString()
+
+    private fun failure(id: String, failure: ProviderFailure): String = buildJsonObject {
+        put("id", id)
+        put(
+            "error",
+            buildJsonObject {
+                put("code", failure.code)
+                put("message", failure.message)
+                failure.data?.let { put("data", it) }
+            },
+        )
+    }.toString()
+
+    private fun event(name: String, data: JsonElement): String = buildJsonObject {
+        put("event", name)
+        put("data", data)
+    }.toString()
+
+    private fun rejected() = ProviderFailure(REJECTED, "The request was rejected.")
+
+    private fun unsupported() = ProviderFailure(UNSUPPORTED, "Lumio does not support this method.")
+
+    private fun hex(chain: Long): String = "0x" + chain.toString(16)
+
+    companion object {
+        const val REJECTED = 4001
+        const val UNAUTHORIZED = 4100
+        const val UNSUPPORTED = 4200
+        const val PENDING = -32002
+        const val INTERNAL = -32603
+
+        /** The longest message read, well over any contract call a page sends. */
+        private const val MAX_MESSAGE_CHARS = 512 * 1024
+
+        /** The methods that need a signature. Every other way to sign, such as `eth_sign`, is unsupported. */
+        private val SIGNING = setOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4")
+    }
+}
+
+/** An EIP-1193 error answered to the page. */
+class ProviderFailure(val code: Int, override val message: String, val data: JsonElement? = null) : Exception(message)

@@ -1,5 +1,6 @@
 package app.lumio.data.provider
 
+import kotlinx.serialization.json.JsonElement
 import java.net.ConnectException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
@@ -51,7 +52,7 @@ sealed class ProviderError(message: String, cause: Throwable? = null) : Exceptio
      * balance or blockhash refusal). For a broadcast it is the node's refusal of the transaction it was sent, such as a gas limit below what it charges.
      * Any other request treats it as any [Fatal].
      */
-    class JsonRpcError(message: String) : Fatal(message)
+    class JsonRpcError(message: String, val code: Int? = null, val data: JsonElement? = null) : Fatal(message)
 
     /**
      * An HTTP 400 answered to a broadcast whose body is a Bitcoin node's own error, or algod's transaction pool error, and not [AlreadyKnown]: the node's
