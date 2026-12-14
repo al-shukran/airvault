@@ -94,6 +94,22 @@ class CategoryScreenTest {
     }
 
     @Test
+    fun aPageWithoutPositionsListsItsAppsInTheApprovedOrder() {
+        show(MarketCategory.TRADE_PERPS)
+
+        listOf(
+            MarketCategory.TRADE_PERPS to "Hyperliquid, Lighter, Aster, dYdX, GMX, Drift, Pacifica, Gains, Phoenix",
+            MarketCategory.LEND_AND_BORROW to "Aave, Morpho, Spark, Sky, Kamino, Compound, Jupiter Lend, Lista DAO, Fluid, Euler, Venus, BENQI, Save",
+            MarketCategory.STAKE to "Lido, ether.fi, Jito, Rocket Pool, Marinade, Sanctum, Stader Labs",
+        ).forEach { (category, names) ->
+            open(category)
+            val order = names.split(", ")
+            assertEquals(appsUnder(MarketApps.ALL, category, MarketChip.ALL).map { it.name }.toSet(), order.toSet())
+            assertEquals(order, order.sortedBy(::topOf))
+        }
+    }
+
+    @Test
     fun aRowNamesItsDomainItsNoteAndAnotherNetwork() {
         show(MarketCategory.SWAP)
 

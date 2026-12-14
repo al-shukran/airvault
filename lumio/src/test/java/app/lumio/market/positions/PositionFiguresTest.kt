@@ -148,7 +148,7 @@ class PositionFiguresTest {
     @Test
     fun noFigureShowsForWhatWasNotRead() {
         assertEquals(AreaSummary.Unread, summary("Aave" to PositionState.Failed, "Sky" to PositionState.None))
-        assertEquals(AreaSummary.Apps, summary("Aave" to has(supplied(1.0)), "Sky" to PositionState.Loading))
+        assertEquals(AreaSummary.Loading, summary("Aave" to has(supplied(1.0)), "Sky" to PositionState.Loading))
         assertEquals(AreaSummary.Apps, summary("Sky" to PositionState.None, "Morpho" to PositionState.NotRead))
     }
 

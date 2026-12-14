@@ -37,6 +37,7 @@ import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.ui.kit.BreakableHost
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 
@@ -77,6 +78,7 @@ internal fun MarketField(text: String, onTextChange: (String) -> Unit, onEnter: 
                 },
             textStyle = ClearAirType.body.copy(color = palette.ink),
             cursorBrush = SolidColor(palette.ink),
+            visualTransformation = BreakableHost,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,

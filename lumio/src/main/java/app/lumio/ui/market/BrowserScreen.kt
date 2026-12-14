@@ -57,6 +57,8 @@ import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIconButton
 import app.lumio.ui.kit.ClearAirSheet
+import app.lumio.ui.kit.breakableHost
+import app.lumio.ui.kit.saysWhole
 
 /** The sheet's offset from the top, and the one it has at a large font, where the sheet needs the room. */
 private val SHEET_TOP = 64.dp
@@ -119,8 +121,9 @@ private fun BrowserBar(
         Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // The host is never cut: it wraps over as many lines as it needs.
             Text(
-                text = host,
-                modifier = if (unlisted) Modifier.semantics { contentDescription = "$host, not in Lumio's list" } else Modifier,
+                text = host.breakableHost(),
+                modifier = Modifier.saysWhole(host)
+                    .then(if (unlisted) Modifier.semantics { contentDescription = "$host, not in Lumio's list" } else Modifier),
                 style = ClearAirType.rowTitle.copy(textDirection = TextDirection.Ltr),
                 color = palette.ink,
                 textAlign = TextAlign.Center,
