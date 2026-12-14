@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalReducedMotion
+import app.lumio.market.provider.EvmProvider
+import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAccount
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteOrigin
@@ -17,6 +19,7 @@ import app.lumio.market.siteWallet
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineStart
@@ -133,7 +136,7 @@ class ConnectSheetTest {
 
         val answer = async(start = CoroutineStart.UNDISPATCHED) { handler.handle(request) }
         assertEquals(request, handler.pending)
-        assertEquals(SiteAnswer.Rejected, handler.handle(request.copy(chainId = 2)))
+        assertEquals(EvmProvider.PENDING, assertFailsWith<ProviderFailure> { handler.handle(request.copy(chainId = 2)) }.code)
         handler.connect(accounts[0].address)
 
         assertEquals(SiteAnswer.Connected(accounts[0].address), answer.await())
