@@ -48,6 +48,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import org.junit.After
 import org.junit.Before
@@ -330,6 +332,22 @@ class SiteSignFlowTest {
         assertEquals(0x89ABCDEF.toInt(), request.sourceFingerprint)
         assertContentEquals(Numeric.hexStringToByteArray(evmAddress), request.address)
         assertEquals("Lumio", request.origin)
+    }
+
+    /** The view can leave a document after the read of its request ended and before the sheet of that request opens. */
+    @Test
+    fun aRequestWhoseDocumentIsLeftAsItsReadEndsOpensNoSheet() = runTest {
+        val read = CompletableDeferred<SiteSignJob>()
+        val handler = SheetRequestHandler(flow) { read.await() }
+        val answer = async { handler.handle(SiteRequest.SignTransaction(origin, 1L, evmAddress, JsonArray(emptyList()))) }
+        runCurrent()
+        // The drop runs between the end of the read and the resumption of the code that waits for it.
+        read.complete(job(ethereum()))
+        launch { handler.drop() }
+        runCurrent()
+
+        assertNull(flow.open)
+        assertEquals(SiteAnswer.Rejected, answer.await())
     }
 
     @Test

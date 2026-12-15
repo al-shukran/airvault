@@ -333,21 +333,24 @@ class SiteMessageSheetsTest {
     }
 
     @Test
-    fun refusingOneRequestDoesNotRejectOneThatIsStillRead() {
+    fun refusingDoesNotRejectARequestThatIsStillRead() {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         var reads = 0
-        val origin = browse("app.uniswap.org") { if (++reads == 2) gate.await() }
+        val origin = browse("app.uniswap.org") { reads++; gate.await() }
         personalSign(origin, "First")
-        await { shows("First") }
+        await { reads == 1 }
+        // One request at a time, also while one is read: a second one is told that one is open and is not read.
         personalSign(origin, "Second", id = "2")
-        await { reads == 2 }
-
-        compose.onNodeWithText("Refuse").performClick()
-        answered("4001")
+        answered("-32002")
         sent.clear()
-        compose.runOnIdle { gate.complete(Unit) }
 
-        await { shows("Second") }
-        compose.runOnIdle { assertEquals(emptyList<String>(), sent) }
+        // What "Refuse" and "Cancel Request" call ends an open request only, so the one still being read opens.
+        compose.runOnIdle {
+            site.signing.cancel()
+            gate.complete(Unit)
+        }
+
+        await { shows("First") }
+        compose.runOnIdle { assertEquals(listOf(emptyList<String>(), 1), listOf(sent, reads)) }
     }
 }

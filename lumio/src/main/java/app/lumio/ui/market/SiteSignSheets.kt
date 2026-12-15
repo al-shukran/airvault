@@ -85,10 +85,14 @@ fun SiteSignSheet(sheet: SignSheet, account: String, onShow: () -> Unit, onRefus
     }
 }
 
-/** "Request Refused": the request did not reach Lensly. [onBack] closes the sheet, and the site gets an error. */
+/** "Request Refused" of a message or typed data request. */
 @Composable
-fun RefusedSheet(host: String, refusal: SignRefusal, onBack: () -> Unit) {
-    RequestSheet(onClose = onBack) {
+fun RefusedSheet(host: String, refusal: SignRefusal, onBack: () -> Unit) = RefusedSheet(true, host, refusal.reason, refusal.note, onBack)
+
+/** "Request Refused": the request did not reach Lensly. [onBack], the only way out, closes the sheet, and the site gets an error. */
+@Composable
+internal fun RefusedSheet(visible: Boolean, host: String, reason: String, note: String?, onBack: () -> Unit) {
+    RequestSheet(onClose = onBack, visible = visible) {
         val palette = LocalClearAirPalette.current
         SheetBody {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp)) {
@@ -96,20 +100,21 @@ fun RefusedSheet(host: String, refusal: SignRefusal, onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(text = "Request Refused", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
-                    Text(text = "From $host", style = ClearAirType.caption, color = palette.ink2)
+                    Text(text = "From $host".breakableHost(), style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.saysWhole("From $host"))
                 }
             }
-            Text(text = refusal.reason, style = ClearAirType.body, color = palette.ink)
-            Text(text = refusal.note, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+            Text(text = reason.breakableHost(), style = ClearAirType.body, color = palette.ink, modifier = Modifier.saysWhole(reason))
+            note?.let { Text(text = it, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 10.dp)) }
+            Spacer(Modifier.height(8.dp))
         }
         SheetFooter { SheetButton("Back to $host", filled = true, onClick = onBack) }
     }
 }
 
 @Composable
-private fun RequestSheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun RequestSheet(onClose: () -> Unit, visible: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val top = if (LocalDensity.current.fontScale >= LARGE_TEXT) SHEET_TOP_LARGE_TEXT else SHEET_TOP
-    ClearAirSheet(visible = true, onClose = onClose, top = top) { Column(content = content) }
+    ClearAirSheet(visible = visible, onClose = onClose, top = top) { Column(content = content) }
 }
 
 /** The part of a sheet that scrolls, above its pinned buttons. */

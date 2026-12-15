@@ -21,9 +21,11 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteReads
+import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SolanaProvider
 import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SiteSignFlow
+import app.lumio.market.sign.SiteSignJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,13 +50,15 @@ internal class SiteSession(
     blockhashValid: suspend (ByteArray) -> Boolean,
     private val networkName: suspend (Long) -> String? = { null },
     signer: suspend (MarketChainFamily, String) -> SiteSigner? = { _, _ -> null },
+    signingJob: suspend (SiteRequest.Signing) -> SiteSignJob? = { null },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
     private val messages = MessageSignJobs(signer, networkName)
 
-    val requests = SheetRequestHandler(signing, messages::job)
+    /** [signingJob] is asked first. It and the message reader take different request types, so neither answers for the other. */
+    val requests = SheetRequestHandler(signing) { request -> (request as? SiteRequest.Signing)?.let { signingJob(it) } ?: messages.job(request) }
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 
@@ -96,6 +100,9 @@ internal class SiteSession(
             readConnected()
         }
     }
+
+    /** The view holds another document: the signing request of the last one is dropped. */
+    fun documentLeft() = requests.drop()
 
     /** The web view shows another page. */
     fun pageShown() {
