@@ -24,7 +24,7 @@ private fun unknownText(label: String) = "Lensly does not know this kind of $lab
  */
 internal fun otherTypeWarning(domain: OffChainDomain?, primaryType: String): Warning? {
     val bare = primaryType.substringAfterLast(':')
-    if (domain == null || !domain.warnsOtherTypes || primaryType in domain.primaryTypes || bare in AGENT_GRANT_TYPES) return null
+    if (domain == null || !domain.warnsOtherTypes || domain.signs(primaryType) || bare in AGENT_GRANT_TYPES) return null
     // A namespace prefix does not hide a grant: the type is read by its bare name, as in EvmReview.actionWarning.
     return when (domain.grantTypes[bare]) {
         Grant.AGENT -> Warning(Danger.DANGER, CODE_OTHER_TYPE, APPROVE_AGENT_TEXT, acknowledge = ACK_APPROVE_AGENT)
