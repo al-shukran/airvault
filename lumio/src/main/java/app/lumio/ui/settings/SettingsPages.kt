@@ -44,6 +44,7 @@ import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.LocalPageScroll
 import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.kit.PageScroll
+import app.lumio.ui.kit.RestoreScroll
 import app.lumio.ui.kit.RowStack
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
@@ -66,6 +67,7 @@ fun SettingsFrame(
 ) {
     LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, sheet = sheet) {
         val scroll = rememberScrollState()
+        RestoreScroll(scroll)
         val page = remember(scroll) { PageScroll(scroll) }
         CompositionLocalProvider(LocalPageScroll provides page) {
             RowStack(
