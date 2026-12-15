@@ -81,8 +81,8 @@ private fun inPageOrder(category: MarketCategory, apps: List<MarketApp>): List<M
 /**
  * The body of a category page: the chips, then every app of [category] that shows under the chosen chip, once, in the page's order. The page opens on
  * [initialChip] and keeps the chosen chip while it is on the back stack. A chain with no listed app says so and offers Show All Chains. A tap on
- * a row opens its app with [onOpen]. On a category with positions, an app that is not among [readerApps] says that its positions are not read, as
- * the note on Explore says of it; with no [readerApps], no row says so. Every other app shows its state of [positions]: apps with a position come
+ * a row opens its app with [onOpen]. On a category with positions, every app shows its state of [positions], and an app with no state says that its
+ * positions are not read, as the note on Explore says of it: apps with a position come
  * first, largest first, and [hidden] masks their figures. A row with a position also offers its options on a held press, with [onOptions] and
  * [onDetails]. The page header is drawn by the route.
  */
@@ -92,7 +92,6 @@ fun CategoryScreen(
     category: MarketCategory,
     initialChip: MarketChip,
     registry: Registry,
-    readerApps: Set<String>? = null,
     positions: Positions = Positions(),
     hidden: Boolean = false,
     onRetry: () -> Unit = {},
@@ -139,11 +138,8 @@ fun CategoryScreen(
             // A row keeps its focus and its press when the list is sorted again.
             key(app.name) {
                 val mark = if (chip == MarketChip.ALL) chainMark(registry, app.network) else null
-                val state = when {
-                    !withPositions -> null
-                    readerApps != null && app.name !in readerApps -> PositionState.NotRead
-                    else -> positions.states[app.name]
-                }
+                // An app with no state is not read, and its row says so.
+                val state = if (withPositions) positions.of(app.name) else null
                 if (state == null) {
                     AppRow(app = app, divider = index > 0, mark = mark, onOpen = { onOpen(app) })
                 } else {
