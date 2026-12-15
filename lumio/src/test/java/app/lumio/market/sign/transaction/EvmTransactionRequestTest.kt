@@ -139,8 +139,6 @@ class EvmTransactionRequestTest {
             """[{"to":5}]""",
             // The capitals do not match the checksum.
             """[{"to":"0x70997970c51812dc3A010C7d01b50e0d17dc79C8"}]""",
-            """[{"to":"$to","from":"$to"}]""",
-            """[{"to":"$to","from":5}]""",
             """[{"to":"$to","value":1}]""",
             """[{"to":"$to","value":"1"}]""",
             """[{"to":"$to","value":"0x"}]""",
@@ -463,7 +461,7 @@ class EvmTransactionRequestTest {
         word(BigInteger.valueOf(32)) + word(BigInteger.valueOf(64)) + word(BigInteger.ONE) + word(tenthEther)
 
     private fun parse(params: String, method: String = "eth_signTransaction", chain: EvmChain = ethereum): SiteTransactionParams =
-        SiteTransactionParams.parse(method, Json.parseToJsonElement(params).jsonArray as JsonArray, from, chain.chainId)
+        SiteTransactionParams.parse(method, Json.parseToJsonElement(params).jsonArray as JsonArray, chain.chainId)
 
     private fun reads(chain: EvmChain): EvmReads =
         testReads(EvmSettings(rpc = mapOf(chain.chainId to rpcInUse(server.url("/").toString()))))

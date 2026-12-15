@@ -110,7 +110,7 @@ internal class SiteTransactionRequests(
             else -> return null
         }
         val host = request.origin.shown
-        val call = when (val params = SiteTransactionParams.parse(method, request.params, request.account, request.chainId)) {
+        val call = when (val params = SiteTransactionParams.parse(method, request.params, request.chainId)) {
             is SiteTransactionParams.Call -> params
             is SiteTransactionParams.Refused -> refuse(host, params.refusal.reason(host), params.refusal.note, PageProvider.UNSUPPORTED)
         }
