@@ -58,8 +58,9 @@ internal fun typedPart(
     } else {
         emptyList()
     }
-    // An EIP-3009 authorization moves tokens once signed, whether or not its layout is read, so it always carries the DANGER (#2937).
-    val authorization = if (typed.primaryType in TRANSFER_AUTHORIZATION_TYPES) {
+    // An EIP-3009 authorization moves tokens once signed, whether or not its layout is read, so it always carries the DANGER (#2937). A namespace
+    // prefix ("Foo:TransferWithAuthorization") does not hide it (#4035); the layout summary above still reads only the exact names.
+    val authorization = if (typed.primaryType.substringAfterLast(':') in TRANSFER_AUTHORIZATION_TYPES) {
         listOf(Warning(Danger.DANGER, CODE_TRANSFER_AUTHORIZATION, TRANSFER_AUTHORIZATION_WARNING, acknowledge = ACK_TRANSFER_AUTHORIZATION))
     } else {
         emptyList()

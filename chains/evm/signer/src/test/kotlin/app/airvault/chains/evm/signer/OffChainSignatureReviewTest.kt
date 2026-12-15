@@ -1046,6 +1046,46 @@ class OffChainSignatureReviewTest {
         }
     }
 
+    /** An EIP-3009 authorization of [primaryType] on the domain [name] at [chainId]. */
+    private fun authorizationOn(primaryType: String, name: String, chainId: Int) =
+        """{"types":{"EIP712Domain":[$DOMAIN_TYPES],"$primaryType":[{"name":"from","type":"address"},{"name":"to","type":"address"},""" +
+            """{"name":"value","type":"uint256"},{"name":"validAfter","type":"uint256"},{"name":"validBefore","type":"uint256"},""" +
+            """{"name":"nonce","type":"bytes32"}]},"primaryType":"$primaryType",""" +
+            """"domain":{"name":"$name","version":"1","chainId":$chainId,"verifyingContract":"$ZERO"},""" +
+            """"message":{"from":"$AGENT","to":"$AGENT","value":"1","validAfter":"0","validBefore":"1900000000",""" +
+            """"nonce":"0x${"11".repeat(32)}"}}"""
+
+    /** #4035: a namespace prefix does not hide an EIP-3009 authorization from its DANGER, whichever labelled domain it is on. */
+    @Test
+    fun aNamespacedEip3009AuthorizationOnALabelledDomainIsTheTransferAuthorizationDangerWithItsTick() {
+        for (type in listOf("TransferWithAuthorization", "ReceiveWithAuthorization", "Foo:TransferWithAuthorization", "Foo:ReceiveWithAuthorization")) {
+            val cases = listOf(
+                Triple("AsterSignTransaction", 56, BNB),
+                Triple("AsterSignTransaction", 1666, BNB),
+                Triple("HyperliquidSignTransaction", 42161, ARBITRUM),
+            )
+            for ((name, domainChain, chain) in cases) {
+                val review = reviewed(authorizationOn(type, name, domainChain), chain)
+
+                val dangers = dangersOf(review).filter { it.code == "evm.transfer-authorization" }
+                assertEquals(1, dangers.size, "$type on $name $domainChain: ${review.warnings}")
+                assertEquals("I understand this signature can move tokens.", dangers.single().acknowledge, "$type on $name $domainChain")
+            }
+        }
+    }
+
+    /** #4035: the namespace prefix changes no warning of an EIP-3009 authorization: the other-type CAUTION is as for the bare name, true for both. The token-registry CAUTION is left out: only the exact names have a layout read. */
+    @Test
+    fun aNamespacedEip3009AuthorizationHasTheSameWarningsAsTheBareName() {
+        for (type in listOf("TransferWithAuthorization", "ReceiveWithAuthorization")) {
+            for ((name, domainChain, chain) in listOf(Triple("AsterSignTransaction", 56, BNB), Triple("AsterSignTransaction", 1666, BNB), Triple("HyperliquidSignTransaction", 42161, ARBITRUM))) {
+                val bare = reviewed(authorizationOn(type, name, domainChain), chain).warnings.filter { it.code != "evm.registry" }.map { it.code to it.level }.sortedBy { it.first }
+                val namespaced = reviewed(authorizationOn("Foo:$type", name, domainChain), chain).warnings.filter { it.code != "evm.registry" }.map { it.code to it.level }.sortedBy { it.first }
+                assertEquals(bare, namespaced, "$type on $name $domainChain")
+            }
+        }
+    }
+
     @Test
     fun aNamespacedAsterDexBuilderOrMigrationTypeOnChain56IsADangerWithATickAndNoOtherTypeCaution() {
         for (type in listOf("Ns:ApproveBuilder", "Ns:UpdateBuilder", "Ns:UserAssetMigrate")) {
