@@ -337,7 +337,11 @@ private fun AddCustomNetworkRoute(navController: NavHostController, gate: VaultG
  */
 @Composable
 internal fun SecuritySettingsRoute(navController: NavHostController, gate: VaultGate, lockChoices: LockSettingsState, onLock: () -> Unit) {
-    val session = gate.openSession() ?: return
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     val biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock
     val top by navController.currentBackStackEntryAsState()
     val scope = rememberCoroutineScope()

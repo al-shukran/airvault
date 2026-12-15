@@ -65,7 +65,7 @@ class BrowserLockedWebsiteDataTest {
 
         // The side is read already, so the route reaches the browser, where the website data decides whether a web view opens.
         val selection = NetworkSelection().also { it.sideReadFor = app.vaultGate.openSession() }
-        compose.setContent { ClearAirTheme { BrowserRoute(SITE, selection, onClose = {}, onLock = {}) } }
+        compose.setContent { ClearAirTheme { BrowserRoute(SITE, selection, onClose = {}, onLock = {}, onLocked = {}) } }
         try {
             compose.waitUntil(timeoutMillis = 2_000) { false }
         } catch (expected: ComposeTimeoutException) {

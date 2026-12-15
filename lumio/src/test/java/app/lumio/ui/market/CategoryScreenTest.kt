@@ -22,6 +22,13 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.LumioApp
 import app.lumio.LumioRoute
@@ -33,7 +40,12 @@ import app.lumio.market.MarketChip
 import app.lumio.market.appsUnder
 import app.lumio.marketRoutes
 import app.lumio.ui.kit.RowStack
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.rules.TemporaryFolder
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +64,22 @@ class CategoryScreenTest {
     val compose = createComposeRule()
 
     private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @After
+    fun lock() {
+        app.vaultGate.lock()
+    }
+
+    /** Opens an empty vault. A category page is reached with a vault open, and its redirect to the gate needs a session. */
+    private fun openVault() = runBlocking {
+        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val opened = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
+        assertTrue(app.vaultGate.adopt(opened.session, app.vaultGate.unlockEpoch()))
+    }
 
     private var shown by mutableStateOf(MarketCategory.SWAP to MarketChip.ALL)
 
@@ -184,6 +212,7 @@ class CategoryScreenTest {
 
     /** The Explore page and the marketplace's routes. The page is drawn without its tab's shell, so the test opens no vault and starts no read. */
     private fun showRoutes() {
+        openVault()
         compose.setContent {
             ClearAirTheme {
                 val controller = rememberNavController().also { nav = it }
@@ -278,5 +307,6 @@ class CategoryScreenTest {
 
     private companion object {
         const val ABOVE = "above"
+        const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
     }
 }

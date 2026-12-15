@@ -68,7 +68,7 @@ import kotlinx.coroutines.withContext
  * the Solana provider and accounts, and every other site gets Ethereum's, wherever the visit started.
  */
 @Composable
-internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
+internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, onLocked: () -> Unit, ready: Boolean = websiteDataReady()) {
     if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
         return
@@ -76,6 +76,9 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
     // The side in memory is the default (main) again when the screen is made anew, as after a turn of the phone, so the owner's stored side is read
     // before a web view can be made. With no open vault there is no stored side and no provider.
     val session = LocalContext.current.vaultGate().openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) onLocked()
+    }
     if (!rememberSideRead(session, selection) && session != null) {
         Box(Modifier.fillMaxSize())
         return

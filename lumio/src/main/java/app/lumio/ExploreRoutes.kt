@@ -272,7 +272,7 @@ internal fun NavGraphBuilder.marketRoutes(
         arguments = listOf(navArgument(LumioRoute.CHIP_ARG) { type = NavType.StringType }),
     ) { entry ->
         val chip = MarketChip.valueOf(entry.arguments?.getString(LumioRoute.CHIP_ARG).orEmpty())
-        LumioBackdrop(selection) { MoreRoute(navController = navController, chip = chip, onLock = onLock) }
+        LumioBackdrop(selection) { MoreRoute(navController = navController, gate = gate, chip = chip, onLock = onLock) }
     }
     lumioComposable(
         route = LumioRoute.EXPLORE_POSITION,
@@ -314,6 +314,10 @@ internal fun CategoryRoute(
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
     val positions =
@@ -372,12 +376,17 @@ internal fun PositionRoute(
     onOpen: (MarketApp) -> Unit = rememberOpenApp(navController, gate, selection),
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
+    // A locked vault goes to the gate first, whatever the name is.
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     val listed = MarketApps.listed(BuildConfig.DEBUG).firstOrNull { it.name == name }
     LaunchedEffect(listed == null) {
         if (listed == null) navController.popBackStack()
     }
     if (listed == null) return
-    val session = gate.openSession()
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
     val positions = rememberPagePositions(navController, gate, selection, listVersion, readers, attempt)
@@ -404,7 +413,12 @@ internal fun PositionRoute(
 
 /** The More page of the marketplace, opened on [chip], under a page header and without the tab bar. */
 @Composable
-internal fun MoreRoute(navController: NavHostController, chip: MarketChip, onLock: () -> Unit) {
+internal fun MoreRoute(navController: NavHostController, gate: VaultGate, chip: MarketChip, onLock: () -> Unit) {
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     SettingsFrame(
         title = "More",
         offline = rememberSettingsOffline(),
