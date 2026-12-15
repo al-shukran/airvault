@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import app.lumio.market.BrowserVisit
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
+import app.lumio.ui.market.SitesOnMainOnly
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +43,10 @@ class BrowserScreenshotTest {
     @Test fun failed() = compose.browserFrame("browser_failed", failedFrame())
 
     @Test fun failedLarge() = compose.browserFrame("browser_failed_large", failedFrame(), large = true)
+
+    @Test fun testnet() = compose.testnetFrame("browser_testnet")
+
+    @Test fun testnetLarge() = compose.testnetFrame("browser_testnet_large", large = true)
 }
 
 /** The frames of [BrowserScreenshotTest] on the light page. */
@@ -71,6 +76,10 @@ class BrowserLightScreenshotTest {
     @Test fun failed() = compose.browserFrame("browser_failed_light", failedFrame())
 
     @Test fun failedLarge() = compose.browserFrame("browser_failed_large_light", failedFrame(), large = true)
+
+    @Test fun testnet() = compose.testnetFrame("browser_testnet_light")
+
+    @Test fun testnetLarge() = compose.testnetFrame("browser_testnet_large_light", large = true)
 }
 
 private class Frame(val visit: BrowserVisit, val network: String, val icon: AssetIconSpec, val account: String? = null)
@@ -93,6 +102,12 @@ private fun failedFrame() = Frame(
     "Ethereum",
     AssetIconSpec.Chain(null),
 )
+
+/** The page that stands in for the browser on the Testnet side. */
+private fun ComposeContentTestRule.testnetFrame(name: String, large: Boolean = false) =
+    lumioSnapshot(name = name, frame = if (large) DpSize(360.dp, 600.dp) else DpSize(360.dp, 740.dp), fontScale = if (large) 2f else 1f) {
+        SitesOnMainOnly(onBack = {})
+    }
 
 private fun ComposeContentTestRule.browserFrame(name: String, frame: Frame, large: Boolean = false) =
     lumioSnapshot(name = name, frame = if (large) DpSize(360.dp, 600.dp) else DpSize(360.dp, 740.dp), fontScale = if (large) 2f else 1f) {
