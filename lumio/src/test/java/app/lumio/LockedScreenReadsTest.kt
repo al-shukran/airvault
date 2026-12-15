@@ -1,12 +1,18 @@
 package app.lumio
 
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import app.airvault.core.model.AccountId
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnly
@@ -102,6 +108,44 @@ class LockedScreenReadsTest {
         showOverClosedSession { TransactionDetailRoute(it, app.vaultGate, wallet.id, wallet.ethereum, TX_ID, onLock = {}) }
     }
 
+    /**
+     * A row of the activity opens its transaction through openTransaction, which reads the transaction before it pushes the page. The lock lands
+     * while that read is about to run: the read reaches a closed session, and the screen stays on the activity.
+     */
+    @Test
+    fun activityRowOpenedAsTheLockLands() {
+        val wallet = openVault()
+        runBlocking { checkNotNull(app.lumioVault()).txs.put(listOf(row(wallet.ethereum))) }
+        compose.setContent {
+            ClearAirTheme {
+                val nav = rememberNavController()
+                navigator = nav
+                NavHost(navController = nav, startDestination = START) {
+                    composable(START) { ActivityRoute(nav, app.vaultGate, NetworkSelection(), listVersion = 0, coin = null, onLock = {}) }
+                    composable(
+                        route = LumioRoute.TRANSACTION,
+                        arguments = listOf(
+                            navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.TX_ACCOUNT_ARG) { type = NavType.StringType },
+                            navArgument(LumioRoute.TX_ID_ARG) { type = NavType.StringType },
+                        ),
+                    ) { Text("Transaction page") }
+                }
+            }
+        }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Sent", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // The lock cancels the vault's work and closes the session before the owner's tap reaches the read.
+        checkNotNull(app.lumioVault()).scans.cancel()
+        checkNotNull(app.vaultGate.openSession()).close()
+        compose.onAllNodesWithText("Sent", substring = true).onFirst().performClick()
+        try {
+            compose.waitUntil(timeoutMillis = 2_000) { false }
+        } catch (expected: ComposeTimeoutException) {
+            // The read had its time: the page is not pushed for a vault that is closed.
+        }
+        assertEquals(START, checkNotNull(navigator).currentBackStackEntry?.destination?.route)
+    }
+
     @Test
     fun btcSendPage() {
         val wallet = openVault()
@@ -155,6 +199,8 @@ class LockedScreenReadsTest {
             // The reads had their time and nothing failed.
         }
     }
+
+    private var navigator: NavHostController? = null
 
     private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
 
