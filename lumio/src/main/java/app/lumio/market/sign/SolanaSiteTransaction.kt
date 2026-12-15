@@ -4,6 +4,8 @@ import app.airvault.chains.solana.signer.SolanaInstruction
 import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
+import app.airvault.chains.solana.signer.SolanaToken
+import app.airvault.chains.solana.signer.SolanaTokenList
 import app.airvault.chains.solana.signer.SolanaWarning
 import app.airvault.chains.solana.signer.solanaWarningText
 import app.lumio.market.provider.solanaMessageOf
@@ -47,7 +49,7 @@ sealed interface SolanaLine {
 /**
  * Reads the serialized [transaction] that the site [host] asks the account at [accountIndex] of [accountKeys], the public keys of the wallet's
  * Solana accounts, to sign. Lensly's own request check runs first, so a transaction that Lensly refuses never reaches it. Everything on the sheet
- * comes from the bytes.
+ * comes from the bytes. A mint that [tokens], the bundled list, holds is named; any other keeps the warning that it has no name.
  */
 fun readSolanaTransaction(
     host: String,
@@ -55,11 +57,12 @@ fun readSolanaTransaction(
     accountKeys: List<ByteArray>,
     accountIndex: Int,
     fingerprint: Long,
+    tokens: SolanaTokenList = SolanaTokenList.EMPTY,
 ): SolanaReading {
     val message = solanaMessageOf(transaction) ?: return SolanaReading.Refused(SignRefusal.unreadable(host))
     val key = accountKeys[accountIndex]
     val request = LenslyRequest.Solana(accountIndex, key, fingerprint, message)
-    val review = when (val checked = SolanaRequestCheck.check(request.request(ByteArray(16)), accountKeys)) {
+    val review = when (val checked = SolanaRequestCheck.check(request.request(ByteArray(16)), accountKeys, tokens)) {
         is SolanaRequestCheck.Result.Ok -> checked.review
         is SolanaRequestCheck.Result.Refused -> return SolanaReading.Refused(refusalOf(checked.reason))
     }
@@ -87,7 +90,7 @@ private const val BASE_UNITS_WARNING = "This token transfer does not name its to
 private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
     val me = SolanaMessageAccount.Static(review.signerAddress)
     val unread = review.instructions.any { it is SolanaInstruction.Raw }
-    val blocks = review.instructions.mapNotNull { blockOf(it, me) }
+    val blocks = review.instructions.mapNotNull { blockOf(it, me, review::tokenOf) }
         // The same program that Lumio does not read, called twice, is named once.
         .distinctBy { if (it.title == UNREAD_PROGRAM || it.title == UNREAD_INSTRUCTION) it else Any() }
     val transfer = review.instructions.filterIsInstance<SolanaInstruction.SystemTransfer>().singleOrNull()
@@ -126,8 +129,15 @@ private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
 private const val UNREAD_PROGRAM = "Program Lumio does not read"
 private const val UNREAD_INSTRUCTION = "Instruction Lumio does not read"
 
-/** What [instruction] does, for the account [me]. Null for a compute budget setting, whose whole effect is in the network fee. */
-private fun blockOf(instruction: SolanaInstruction, me: SolanaMessageAccount): SolanaBlock? = when (instruction) {
+/**
+ * What [instruction] does, for the account [me], with each mint under the name [tokenOf] gives it. Null for a compute budget setting, whose whole
+ * effect is in the network fee.
+ */
+private fun blockOf(
+    instruction: SolanaInstruction,
+    me: SolanaMessageAccount,
+    tokenOf: (SolanaMessageAccount) -> SolanaToken?,
+): SolanaBlock? = when (instruction) {
     is SolanaInstruction.SetComputeUnitLimit, is SolanaInstruction.SetComputeUnitPrice,
     is SolanaInstruction.SetHeapSize, is SolanaInstruction.SetAccountDataLimit,
     -> null
@@ -157,6 +167,7 @@ private fun blockOf(instruction: SolanaInstruction, me: SolanaMessageAccount): S
         "Send a Token",
         listOfNotNull(
             SolanaLine.Value("Amount", decimal(instruction.amount, instruction.decimals)),
+            name(tokenOf(instruction.mint)),
             line("Token Mint", instruction.mint),
             line("From Token Account", instruction.source),
             line("To Token Account", instruction.destination),
@@ -167,6 +178,7 @@ private fun blockOf(instruction: SolanaInstruction, me: SolanaMessageAccount): S
         "Create a Token Account",
         listOfNotNull(
             line("Owner", instruction.owner),
+            name(tokenOf(instruction.mint)),
             line("Token Mint", instruction.mint),
             line("Deposit Paid By", instruction.payer).takeIf { instruction.payer != me },
         ),
@@ -178,6 +190,7 @@ private fun blockOf(instruction: SolanaInstruction, me: SolanaMessageAccount): S
                 "Up To",
                 instruction.decimals?.let { decimal(instruction.amount, it) } ?: "${instruction.amount} base units",
             ),
+            instruction.mint?.let { name(tokenOf(it)) },
             instruction.mint?.let { line("Token Mint", it) },
             line("Token Account", instruction.source),
             line("Spender", instruction.delegate),
@@ -197,8 +210,9 @@ private fun blockOf(instruction: SolanaInstruction, me: SolanaMessageAccount): S
     )
     is SolanaInstruction.TokenBurn -> SolanaBlock(
         "Burn Tokens",
-        listOf(
+        listOfNotNull(
             SolanaLine.Value("Amount", instruction.decimals?.let { decimal(instruction.amount, it) } ?: "${instruction.amount} base units"),
+            name(tokenOf(instruction.mint)),
             line("Token Mint", instruction.mint),
             line("Account", instruction.account),
         ),
@@ -237,6 +251,8 @@ private fun blockOf(instruction: SolanaInstruction, me: SolanaMessageAccount): S
         listOf(line("Nonce Account", instruction.nonceAccount), line("New Authority", instruction.newAuthority)),
     )
 }
+
+private fun name(token: SolanaToken?): SolanaLine? = token?.let { SolanaLine.Value("Token", it.symbol) }
 
 private fun line(key: String?, account: SolanaMessageAccount): SolanaLine = when (account) {
     is SolanaMessageAccount.Static -> SolanaLine.Address(key, account.address)

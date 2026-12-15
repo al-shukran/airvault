@@ -21,6 +21,7 @@ import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
+import app.lumio.chains.ChainHoldings
 import app.lumio.data.provider.SolanaBlockhashValid
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Priority
@@ -88,6 +89,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
                 withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }.active(selection) { it.id }
             },
             broadcastSolana = { raw -> app.nativeSchedulerFor(vault.session).run(Broadcast(SOLANA_MAINNET, raw), Priority.FOREGROUND) },
+            solanaTokens = { withContext(Dispatchers.IO) { ChainHoldings.solanaNames(app) } },
         )
     }
     val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }

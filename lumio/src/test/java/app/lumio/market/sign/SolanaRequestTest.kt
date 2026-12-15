@@ -5,6 +5,7 @@ import app.airvault.chains.solana.signer.SolSignResponse
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.chains.solana.signer.SolanaSigner
+import app.airvault.chains.solana.signer.SolanaTokenList
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Approval
 import app.airvault.core.model.Curve
@@ -26,6 +27,7 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.Ed25519Signer
 import app.lumio.CborRobolectricRunner
 import app.lumio.LumioVault
+import app.lumio.chains.ChainHoldings
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
@@ -125,8 +127,8 @@ class SolanaRequestTest {
         }
         private val provider = SolanaProvider(connections, { wallet.solanaSiteWallet() }, { "https://$host/" }, SheetRequestHandler(flow, solana))
 
-        fun call(transaction: ByteArray, method: String = "signTransaction", extra: String = "") = scope.launch {
-            val input = """{"account":"$address","transaction":"${Base64.getEncoder().encodeToString(transaction)}"$extra}"""
+        fun call(transaction: ByteArray, method: String = "signTransaction", extra: String = "", account: String = address) = scope.launch {
+            val input = """{"account":"$account","transaction":"${Base64.getEncoder().encodeToString(transaction)}"$extra}"""
             provider.onMessage(
                 PageMessage("""{"id":"1","method":"$method","params":{"inputs":[$input]}}""", origin.value, true),
                 PageChannel { sent.add(Json.parseToJsonElement(it).jsonObject) },
@@ -400,8 +402,67 @@ class SolanaRequestTest {
         assertNull(flow.open)
     }
 
-    private fun sheetOf(message: ByteArray): SolanaSheet =
-        assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(message), listOf(key), 0, 1L)).sheet
+    @Test
+    fun aRequestForAnotherAccountOrFromASiteThatIsNotConnectedNeverReachesLensly() = runBlocking {
+        for (method in listOf("signTransaction", "signAndSendTransaction")) {
+            val call = Page(this).call(transactionOf(transfer), method, account = Base58.encode(other))
+            withTimeout(5_000) { call.join() }
+            assertEquals(PageProvider.UNAUTHORIZED, errorCode())
+        }
+        connections.disconnect("w1", origin)
+        for (method in listOf("signTransaction", "signAndSendTransaction")) {
+            val call = Page(this).call(transactionOf(transfer), method)
+            withTimeout(5_000) { call.join() }
+            assertEquals(PageProvider.UNAUTHORIZED, errorCode())
+        }
+        assertEquals(4, sent.size)
+        assertNull(flow.open)
+    }
+
+    @Test
+    fun aBlockhashTheNetworkDoesNotKnowOffersNoSecondTry() = runBlocking {
+        network = { throw ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+
+        signOnLensly()
+        call.join()
+
+        val failed = assertIs<SubmitState.Failed>(page.solana.sending!!.machine.state.value)
+        assertFalse(failed.unknown)
+        assertFalse(failed.retryable)
+        page.solana.tryAgain()
+        delay(50)
+        assertEquals(1, broadcasts.size)
+        page.solana.leaveSend()
+    }
+
+    @Test
+    fun aTokenInTheBundledListIsNamedAndOnlyAnUnlistedOneIsWarnedAbout() {
+        val tokens = ChainHoldings.solanaNames(RuntimeEnvironment.getApplication())
+        val warning = "Lumio cannot name this token. Check its mint address on Lensly."
+
+        val listed = sheetOf(tokenTransfer(Base58.decode(USDC_MINT)), tokens)
+        val lines = listed.blocks.single().lines
+        assertEquals(SolanaLine.Value("Amount", "2.5"), lines[0])
+        assertEquals(SolanaLine.Value("Token", "USDC"), lines[1])
+        assertEquals(SolanaLine.Address("Token Mint", USDC_MINT), lines[2])
+        assertFalse(warning in listed.warnings, "${listed.warnings}")
+
+        val unlisted = sheetOf(tokenTransfer(ByteArray(32) { 3 }), tokens)
+        assertTrue(warning in unlisted.warnings, "${unlisted.warnings}")
+        assertTrue(unlisted.blocks.single().lines.none { it is SolanaLine.Value && it.key == "Token" })
+    }
+
+    /** A TransferChecked of 2.5 of a 6-decimal [mint] from this account. */
+    private fun tokenTransfer(mint: ByteArray) = message(
+        keys = listOf(key, ByteArray(32) { 0x11 }, other, mint, Base58.decode(TOKEN_PROGRAM)),
+        accounts = listOf(1, 3, 2, 0),
+        data = byteArrayOf(12) + ByteArray(8) { (2_500_000L ushr (8 * it)).toByte() } + byteArrayOf(6),
+    )
+
+    private fun sheetOf(message: ByteArray, tokens: SolanaTokenList = SolanaTokenList.EMPTY): SolanaSheet =
+        assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(message), listOf(key), 0, 1L, tokens)).sheet
 
     private fun transactionOf(message: ByteArray) = byteArrayOf(1) + ByteArray(64) + message
 
@@ -420,6 +481,8 @@ class SolanaRequestTest {
 
     private companion object {
         val SYSTEM = ByteArray(32)
+        const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        const val USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 
         /** The 64-byte BIP39 seed of the public 12-word test phrase, with no passphrase. */
         val SEED: ByteArray = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512")

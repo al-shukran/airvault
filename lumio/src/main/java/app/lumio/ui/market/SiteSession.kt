@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.airvault.chains.solana.signer.SolanaTokenList
 import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.evm.EvmCatalog
@@ -49,12 +50,13 @@ internal class SiteSession(
     private val networkName: suspend (Long) -> String? = { null },
     solanaWallet: suspend () -> PairedWallet? = { null },
     broadcastSolana: suspend (ByteArray) -> String = { error("This visit sends nothing.") },
+    solanaTokens: suspend () -> SolanaTokenList = { SolanaTokenList.EMPTY },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
     /** This visit's Solana transactions. */
-    val solana = SolanaSiteSigning(signing, scope, solanaWallet, broadcastSolana)
+    val solana = SolanaSiteSigning(signing, scope, solanaWallet, solanaTokens, broadcastSolana)
 
     val requests = SheetRequestHandler(signing, solana)
 

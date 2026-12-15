@@ -3,6 +3,7 @@ package app.lumio.ui.market
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.airvault.chains.solana.signer.SolanaTokenList
 import app.lensly.core.solana.SolanaTransaction
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.rpc.JsonRpc
@@ -33,12 +34,14 @@ import kotlinx.serialization.json.putJsonArray
 
 /**
  * A Solana transaction of a site: its refusal or its sheet, the hand-off to Lensly through [signing], and, when the site asked Lumio to send, the
- * send of the signed bytes by [broadcast]. [wallet] is the current wallet. Call everything on one thread.
+ * send of the signed bytes by [broadcast]. [wallet] is the current wallet and [tokens] the bundled list the sheet names a mint from. Call everything
+ * on one thread.
  */
 internal class SolanaSiteSigning(
     private val signing: SiteSignFlow,
     private val scope: CoroutineScope,
     private val wallet: suspend () -> PairedWallet?,
+    private val tokens: suspend () -> SolanaTokenList = { SolanaTokenList.EMPTY },
     private val broadcast: suspend (ByteArray) -> String,
 ) {
     /** A transaction that did not reach Lensly, while its sheet is open. */
@@ -76,7 +79,7 @@ internal class SolanaSiteSigning(
             val index = accounts.indexOfFirst { it.address == request.account }
             if (open == null || index < 0) throw ProviderFailure(PageProvider.UNAUTHORIZED, "The connected account is not in this wallet.")
             val host = request.origin.shown
-            return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint)) {
+            return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint, tokens())) {
                 is SolanaReading.Refused -> refuse(Refusal(request.origin, reading.refusal))
                 is SolanaReading.Ready -> sign(request, reading, accounts[index].name)
             }
