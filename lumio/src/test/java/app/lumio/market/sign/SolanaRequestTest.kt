@@ -488,6 +488,29 @@ class SolanaRequestTest {
         gate.complete(Unit)
     }
 
+    /** The view starts another document while the page of a Solana send that may have reached the network is open: the send is closed as Back closes it. */
+    @Test
+    fun aDocumentChangeClosesTheSolanaSendAsBackDoes() = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 }
+
+        page.requests.documentLeft()
+        withTimeout(5_000) { call.join() }
+
+        assertNull(page.solana.sending)
+        assertEquals(PageProvider.INTERNAL, errorCode())
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        gate.complete(Unit)
+    }
+
     private fun closedOnTheOverlay(close: () -> Unit) = runBlocking<Unit> {
         val gate = CompletableDeferred<Unit>()
         held = gate
