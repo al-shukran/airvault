@@ -1,0 +1,1 @@
+Where the marketplace is on, Hyperliquid and Lighter may now keep a trading key, after the same warning as GMX and Drift. Neither key is proven to be limited to trading: a Lighter key can also withdraw to the account's own address and move funds between the owner's own accounts.

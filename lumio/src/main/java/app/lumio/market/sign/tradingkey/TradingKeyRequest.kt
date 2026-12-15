@@ -140,12 +140,15 @@ private fun asterMessage(msg: String?): TradingKeyReading.Found {
 }
 
 /**
- * The Lighter message that registers an API key: lighter-go, types/txtypes, as Lensly's review reads it (LighterMessage.kt). Any message headed
- * so is the request; only the exact template names a key.
+ * The Lighter message that registers an API key, `ChangePubKey` or `ChangeECDSAPubKey`: github.com/elliottech/lighter-go, types/txtypes/utils.go
+ * (TemplateChangePubKey, a 40-byte Schnorr key; TemplateChangeECDSAPubKey, a 33-byte compressed secp256k1 key). Any message headed so is the
+ * request; only an exact template names a key. The key can also withdraw to the account's own L1 address and move funds between the owner's own
+ * Lighter accounts (docs.lighter.xyz, developers/integration-guides/api-keys), and the message holds no switch for that.
  */
 private fun message(text: String): TradingKeyReading {
     if (!text.trimStart().startsWith("Register Lighter Account", ignoreCase = true)) return TradingKeyReading.None
-    return found(TradingKeyKind.LIGHTER_API_KEY, LIGHTER_REGISTER.matchEntire(text)?.let { "0x" + it.groupValues[1] })
+    val match = LIGHTER_REGISTER.matchEntire(text) ?: LIGHTER_REGISTER_ECDSA.matchEntire(text)
+    return found(TradingKeyKind.LIGHTER_API_KEY, match?.let { "0x" + it.groupValues[1] })
 }
 
 /**
@@ -305,6 +308,10 @@ private val ADDRESS = Regex("0x[0-9a-fA-F]{40}")
 private val LIGHTER_REGISTER = Regex(
     "Register Lighter Account\n\npubkey: 0x([0-9a-f]{80})\nnonce: 0x[0-9a-f]{16}\naccount index: 0x[0-9a-f]{16}\n" +
         "api key index: 0x[0-9a-f]{16}\nOnly sign this message for a trusted client!",
+)
+private val LIGHTER_REGISTER_ECDSA = Regex(
+    "Register Lighter Account\n\npubkey: 0x(0[23][0-9a-f]{64})\nnonce: 0x[0-9a-f]{16}\naccount index: 0x[0-9a-f]{16}\n" +
+        "api key index: 0x[0-9a-f]{16}\nexpired at: 0x[0-9a-f]{16}\nchainId: 0x[0-9a-f]{16}",
 )
 
 /**

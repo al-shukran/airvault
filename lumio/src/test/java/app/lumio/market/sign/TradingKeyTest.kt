@@ -75,6 +75,9 @@ class TradingKeyTest {
     private val lighterPub = "ab".repeat(40)
     private val register = "Register Lighter Account\n\npubkey: 0x$lighterPub\nnonce: 0x0000000000000001\naccount index: 0x0000000000000002\n" +
         "api key index: 0x0000000000000003\nOnly sign this message for a trusted client!"
+    private val lighterEcdsaPub = "02" + "ab".repeat(32)
+    private val registerEcdsa = "Register Lighter Account\n\npubkey: 0x$lighterEcdsaPub\nnonce: 0x0000000000000001\naccount index: 0x0000000000000002\n" +
+        "api key index: 0x0000000000000003\nexpired at: 0x0000019b2a1c0000\nchainId: 0x0000000000000130"
 
     private fun message(text: String) = SignPayload.Message(text.toByteArray())
 
@@ -131,6 +134,7 @@ class TradingKeyTest {
         Triple(ASTER_HOST, asterMsg(goodMsg), AGENT),
         Triple(ASTER_HOST, asterMsg(goodMsg, chainId = 1666), AGENT),
         Triple("app.lighter.xyz", message(register), "0x$lighterPub"),
+        Triple("app.lighter.xyz", message(registerEcdsa), "0x$lighterEcdsaPub"),
         Triple("app.gmx.io", gmx(), AGENT),
         Triple("gains.trade", call(delegate), AGENT),
         Triple("app.gmx.io", call(addSubaccount), AGENT),
@@ -229,6 +233,12 @@ class TradingKeyTest {
             HL_HOST to typed("HyperliquidTransaction:ApproveAgent", listOf(Triple("agentName", "string", "a"))),
             "app.lighter.xyz" to message("$register "),
             "app.lighter.xyz" to message("  register lighter account"),
+            "app.lighter.xyz" to message("$registerEcdsa\nOnly sign this message for a trusted client!"),
+            "app.lighter.xyz" to message(registerEcdsa.substringBefore("\nchainId")),
+            "app.lighter.xyz" to message(registerEcdsa.replace("0x02ab", "0x04ab")),
+            "app.lighter.xyz" to message(registerEcdsa.replace(lighterEcdsaPub, lighterEcdsaPub.dropLast(2))),
+            "app.lighter.xyz" to message(registerEcdsa.replace(lighterEcdsaPub, lighterPub)),
+            "app.lighter.xyz" to message(register.replace(lighterPub, lighterEcdsaPub)),
             "gains.trade" to call(delegate + "00"),
             "gains.trade" to call(delegate.dropLast(2)),
             "gains.trade" to call("604755cf" + "1" + delegate.drop(9)),
@@ -338,8 +348,22 @@ class TradingKeyTest {
     }
 
     @Test
-    fun theFlagIsSetOnlyForGmxAndDrift() {
-        assertEquals(listOf("GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
+    fun theFlagIsSetOnlyForHyperliquidLighterGmxAndDrift() {
+        assertEquals(listOf("Hyperliquid", "Lighter", "GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
+    }
+
+    @Test
+    fun hyperliquidAndLighterRegistrationsGetTheWarningOnTheirOwnSiteOnly() {
+        val registrations = listOf(
+            Triple(HL_HOST, hyperliquid(), AGENT),
+            Triple("app.lighter.xyz", message(register), "0x$lighterPub"),
+            Triple("app.lighter.xyz", message(registerEcdsa), "0x$lighterEcdsaPub"),
+        )
+        registrations.forEach { (host, payload, key) ->
+            assertEquals(TradingKeyDecision.Warn(TradingKeyWarning(host, "Demo 0", key)), decide(host, payload, MarketApps.ALL), "$host $key")
+            assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", payload, MarketApps.ALL), "$host $key elsewhere")
+            assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", payload, MarketApps.ALL), "$host $key unlisted")
+        }
     }
 
     @Test

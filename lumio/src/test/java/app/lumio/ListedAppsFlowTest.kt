@@ -252,19 +252,22 @@ class ListedAppsFlowTest {
         solanaRefusals()
     }
 
-    /** Fails: its web app places orders with an agent key it asks the wallet to approve, and Lumio refuses that for Hyperliquid (#3876). */
     @Test
-    fun hyperliquidFailsBecauseItsAgentKeyIsRefused() = appTest("Hyperliquid", "app.hyperliquid.xyz", reader = true) {
+    fun hyperliquid() = appTest("Hyperliquid", "app.hyperliquid.xyz", reader = true) {
         connectEthereum()
         switchTo(ARBITRUM)
-        tradingKeyRefused("eth_signTypedData_v4", typedParams(hyperliquidApproveAgent()))
+        // Its web app places orders with an agent key, approved under the trading key warning.
+        sign("eth_signTypedData_v4", typedParams(hyperliquidApproveAgent()), listOf(TRADING_KEY_WARNING), "Allow Trading Without Lensly?", AGENT)
+        refusals(ARBITRUM)
     }
 
-    /** Fails: it places orders with an API key that the wallet registers by a signed message, and Lumio refuses that for Lighter (#3876). */
     @Test
-    fun lighterFailsBecauseItsApiKeyIsRefused() = appTest("Lighter", "app.lighter.xyz", reader = true) {
+    fun lighter() = appTest("Lighter", "app.lighter.xyz", reader = true) {
         connectEthereum()
-        tradingKeyRefused("personal_sign", """["${hex(LIGHTER_REGISTER.toByteArray())}","$from"]""")
+        // It places orders with an API key that the wallet registers by a signed message, under the trading key warning.
+        val register = """["${hex(LIGHTER_REGISTER.toByteArray())}","$from"]"""
+        sign("personal_sign", register, listOf(TRADING_KEY_WARNING), "Allow Trading Without Lensly?", "0x" + "ab".repeat(40))
+        refusals()
     }
 
     @Test
@@ -273,7 +276,7 @@ class ListedAppsFlowTest {
         switchTo(ARBITRUM)
         approval(approve(ARBITRUM_USDC, GMX_ROUTER, ARBITRUM), GMX_ROUTER)
         call(transaction(GMX_EXCHANGE_ROUTER, gmxOrder(), value = "0x38d7ea4c68000"))
-        // One-click trading: the only listed perp key Lumio allows, under the trading key warning.
+        // One-click trading, under the trading key warning.
         compose.runOnIdle {}
         sign("eth_signTypedData_v4", typedParams(gmxSubaccount()), listOf(TRADING_KEY_WARNING), "Allow Trading Without Lensly?", AGENT)
         refusals(ARBITRUM)
@@ -529,7 +532,11 @@ class ListedAppsFlowTest {
             assertNull(site.signing.notice)
         }
         answered(id)
-        if (method == "eth_sendTransaction") signedTransaction(id, transactionOf(params)) else signedDocument(id, documentOf(params))
+        when (method) {
+            "eth_sendTransaction" -> signedTransaction(id, transactionOf(params))
+            "personal_sign" -> signedMessage(id, Numeric.hexStringToByteArray(Json.parseToJsonElement(params).jsonArray.first().jsonPrimitive.content))
+            else -> signedDocument(id, documentOf(params))
+        }
     }
 
     /** The sheet on screen. A warning is every text that follows a "!" mark. An address is compared without its groups and capitals. */
@@ -567,6 +574,15 @@ class ListedAppsFlowTest {
         val unsigned = RawTransaction.createTransaction(chain, tx.nonce, tx.gasLimit, tx.to, tx.value, tx.data, tx.maxPriorityFeePerGas, tx.maxFeePerGas)
         assertContentEquals(lenslySignData, TransactionEncoder.encode(unsigned))
         assertEquals(from.lowercase(), signed.from.lowercase())
+    }
+
+    /** The signature given to the site recovers to the account over the page's own message. */
+    private fun signedMessage(id: String, message: ByteArray) {
+        val signature = Numeric.hexStringToByteArray(resultOf(id).jsonPrimitive.content)
+        assertEquals(65, signature.size)
+        val data = Sign.SignatureData(signature[64], signature.copyOfRange(0, 32), signature.copyOfRange(32, 64))
+        val signer = Sign.signedPrefixedMessageToKey(message, data)
+        assertEquals(from.lowercase(), "0x" + org.web3j.crypto.Keys.getAddress(signer))
     }
 
     /** The signature given to the site recovers to the account over the page's own document. */
@@ -621,16 +637,6 @@ class ListedAppsFlowTest {
         assertEquals(4200, errorCode(hashed))
 
         assertEquals(4200, errorCode(send("eth_signTypedData_v3", "[]")))
-    }
-
-    private fun tradingKeyRefused(method: String, params: String) {
-        val id = send(method, params)
-        await { site.signing.open != null }
-        assertNull(site.signing.open!!.job.request, "Nothing is passed to Lensly.")
-        compose.waitForIdle()
-        assertTrue(shows("Trading Key Refused"))
-        compose.onNodeWithText("Back to the Site").performClick()
-        assertEquals(4001, errorCode(id))
     }
 
     // Solana.
