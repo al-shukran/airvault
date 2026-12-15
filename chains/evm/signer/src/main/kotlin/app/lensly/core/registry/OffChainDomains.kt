@@ -136,7 +136,7 @@ private val MSG_KEY = Regex("[A-Za-z][A-Za-z0-9]*")
 val OFF_CHAIN_DOMAINS: List<OffChainDomain> = listOf(
     // Hyperliquid L1 action, the phantom agent of source "a" or "b", primary type Agent. hyperliquid-python-sdk,
     // hyperliquid/utils/signing.py, l1_payload.
-    OffChainDomain("Exchange", "1", 1337, ZERO_ADDRESS, "Hyperliquid", setOf("Agent"), hashedActionTypes = setOf("Agent")),
+    OffChainDomain("Exchange", "1", 1337, ZERO_ADDRESS, "Hyperliquid", setOf("Agent"), hashedActionTypes = setOf("Agent"), warnsOtherTypes = true),
     // Hyperliquid user-signed actions. signing.py, user_signed_payload. The domain chain is the signatureChainId of the action: the SDK sets
     // 0x66eee (421614), and Hyperliquid's own app signs at the chain of the connected wallet, Arbitrum One (42161). No other chain is labelled.
 ) + HYPERLIQUID_USER_SIGNED_CHAINS.map { chainId ->
@@ -161,7 +161,7 @@ val OFF_CHAIN_DOMAINS: List<OffChainDomain> = listOf(
         warnsOtherTypes = true,
     ),
     // AsterDex master-account signature, such as sub-account creation. The same doc, "Supported Signing Algorithms" (chainId=1666).
-    OffChainDomain("AsterSignTransaction", "1", 1666, ZERO_ADDRESS, "AsterDex", setOf("Message")),
+    OffChainDomain("AsterSignTransaction", "1", 1666, ZERO_ADDRESS, "AsterDex", setOf("Message"), warnsOtherTypes = true),
 )
 
 /**
