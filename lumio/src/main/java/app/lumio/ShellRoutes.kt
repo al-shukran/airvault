@@ -18,6 +18,7 @@ import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.Networks
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmEdits
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallet
@@ -131,7 +132,8 @@ internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
     if (session == null) return
-    var settings by remember(session) { mutableStateOf(EvmSettingsStore.read(session)) }
+    var settings by remember(session) { mutableStateOf<EvmSettings?>(null) }
+    LaunchedEffect(session) { settings = screenRead { EvmSettingsStore.read(session) } }
     var notice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val online = rememberOnline()
@@ -143,8 +145,8 @@ internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate
         onLock = onLock,
     ) {
         TestNetworksScreen(
-            chains = EvmCatalog.chains(app.registry, settings).filter { it.testnet },
-            enabled = settings.enabled,
+            chains = settings?.let { EvmCatalog.chains(app.registry, it).filter { chain -> chain.testnet } }.orEmpty(),
+            enabled = settings?.enabled.orEmpty(),
             notice = notice,
             onEnabled = { chainId, on ->
                 scope.launch {

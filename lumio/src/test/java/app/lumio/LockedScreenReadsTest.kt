@@ -160,6 +160,12 @@ class LockedScreenReadsTest {
         showOverClosedSession { PortfolioTab(it, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) }
     }
 
+    @Test
+    fun testNetworksPage() {
+        openVault()
+        showOverClosedSession { TestNetworksRoute(it, app.vaultGate, onLock = {}) }
+    }
+
     /** The Network page of a locked vault goes to the gate, as the other pushed pages do. Closing the session alone leaves the gate open. */
     @Test
     fun networkPageGoesToTheGateWhenTheVaultIsLocked() {
