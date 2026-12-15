@@ -56,6 +56,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -284,7 +285,7 @@ class SiteTransactionSheetTest {
             gasPrice = null, gasLimit = BigInteger.valueOf(150_000), to = router, value = BigInteger.ZERO, data = unknownData,
         )
         val partly = SiteTransaction(
-            ethereum, from, tx, ByteArray(1), 5L, TransactionDetails.Unread(router, data, null), "Lumio cannot read this request.", null,
+            ethereum, from, tx, ByteArray(1), 5L, BigInteger.TEN, TransactionDetails.Unread(router, data, null), "Lumio cannot read this request.", null,
             listOf("Lensly cannot read this call."), null,
         )
 
@@ -329,6 +330,22 @@ class SiteTransactionSheetTest {
             "Nothing was signed.",
             PageProvider.UNSUPPORTED,
         )
+    }
+
+    @Test
+    fun theApprovalReaderIsAskedFirstAndATransactionItCannotBuildIsRefusedOnScreen() = runBlocking {
+        val request = signRequest("""[{"to":"$to","value":"0x1"}]""")
+        val approval = SiteSignJob(origin, request = null, answer = { SiteAnswer.Rejected })
+        assertSame(approval, requests.jobAfter(request) { approval })
+        assertNotNull(requests.jobAfter(request) { null })
+
+        val refusing = async(start = CoroutineStart.UNDISPATCHED) { runCatching { requests.jobAfter(request) { throw IllegalArgumentException("Too little.") } } }
+        withTimeout(20_000) { while (requests.refused == null) delay(10) }
+        assertEquals("Too little.", requests.refused!!.reason)
+
+        requests.close()
+
+        assertEquals(PageProvider.INTERNAL, (refusing.await().exceptionOrNull() as ProviderFailure).code)
     }
 
     @Test
