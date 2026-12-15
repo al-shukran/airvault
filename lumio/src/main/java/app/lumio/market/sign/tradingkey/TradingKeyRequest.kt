@@ -77,8 +77,8 @@ private fun typed(data: TypedData): TradingKeyReading {
     val domain = offChainDomainOf(data.domain)
     if (domainName == "AsterSignTransaction") aster(data, domain)?.let { return it }
     return when (data.primaryType.substringAfterLast(':')) {
-        "ApproveAgent" -> {
-            // Only Hyperliquid's own type on its user-signed domains is its agent approval. Every other ApproveAgent is of no known product.
+        "ApproveAgent", "UpdateAgent" -> {
+            // Only Hyperliquid's own type on its user-signed domains is its agent approval. Every other ApproveAgent or UpdateAgent is of no known product.
             val known = domain?.isAgentApproval(data.primaryType, data.message) == true
             found(if (known) TradingKeyKind.HYPERLIQUID_AGENT else TradingKeyKind.UNKNOWN_AGENT, addressOf(fields["agentAddress"]))
         }
