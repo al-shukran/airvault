@@ -402,18 +402,21 @@ class SiteTransactionSheetTest {
 
     @Test
     fun theApprovalReaderIsAskedFirstAndATransactionItCannotBuildIsRefusedOnScreen() = runBlocking {
-        val request = signRequest("""[{"to":"$to","value":"0x1"}]""")
-        val approval = SiteSignJob(origin, request = null, answer = { SiteAnswer.Rejected })
-        assertSame(approval, requests.jobAfter(request) { approval })
-        assertNotNull(requests.jobAfter(request) { null })
+        val transaction = """[{"to":"$to","value":"0x1"}]"""
+        for (request in listOf(signRequest(transaction), SiteRequest.SendTransaction(origin, 1L, from, params(transaction)))) {
+            val approval = SiteSignJob(origin, request = null, answer = { SiteAnswer.Rejected })
+            assertSame(approval, requests.jobAfter(request) { approval })
+            assertNotNull(requests.jobAfter(request) { null })
 
-        val refusing = async(start = CoroutineStart.UNDISPATCHED) { runCatching { requests.jobAfter(request) { throw IllegalArgumentException("Too little.") } } }
-        withTimeout(20_000) { while (requests.refused == null) delay(10) }
-        assertEquals("Too little.", requests.refused!!.reason)
+            val refusing = async(start = CoroutineStart.UNDISPATCHED) { runCatching { requests.jobAfter(request) { throw IllegalArgumentException("Too little.") } } }
+            // A request that is not read as one to refuse fails at once, with nothing on screen.
+            withTimeout(20_000) { while (requests.refused == null && !refusing.isCompleted) delay(10) }
+            assertEquals("Too little.", requests.refused?.reason, "$request")
 
-        requests.close()
+            requests.close()
 
-        assertEquals(PageProvider.INTERNAL, (refusing.await().exceptionOrNull() as ProviderFailure).code)
+            assertEquals(PageProvider.INTERNAL, (refusing.await().exceptionOrNull() as ProviderFailure).code)
+        }
     }
 
     @Test

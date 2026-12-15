@@ -20,6 +20,7 @@ import app.lumio.ui.home.tokenIcon
 import app.lumio.ui.market.ApprovalSheet
 import app.lumio.ui.market.approvalFactsOf
 import app.lumio.ui.market.markOf
+import app.lumio.ui.market.ownPendingOf
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +43,7 @@ internal fun approvalJobs(app: LumioApp, vault: LumioVault, selection: NetworkSe
                 prepare = { signer, from, call ->
                     SiteTransactions.prepare(reads, registry, signer.chain, from, signer.accountIndex, signer.fingerprint, call)
                 },
-                ownPendingWarning = { it.ownPendingWarning(vault.session) },
+                ownPendingWarning = { ownPendingOf(it, vault.session) },
             )
             val name = account.name ?: autoAccountName(wallet.autoNameBase, account.index)
             val draft = reader.read(request, ApprovalSigner(chain, name, account.index, wallet.fingerprint)) ?: return@withContext null
