@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.BuildConfig
+import app.lumio.ui.market.exploreShowsMarket
 import app.lumio.ui.settings.SettingsFrame
 import kotlin.math.ceil
 
@@ -30,19 +32,28 @@ private const val WORDS_PER_MINUTE = 200.0
  * words an owner uses, with no term left unexplained.
  */
 internal object LearnArticles {
-    val ALL: List<LearnArticle> = listOf(
+    val ALL: List<LearnArticle> = articles(market = exploreShowsMarket(BuildConfig.DEBUG))
+
+    /** The articles for a build: the trading-key sentence of the air-gap article shows only where [market] says the marketplace is reachable. */
+    internal fun articles(market: Boolean): List<LearnArticle> = listOf(
         LearnArticle(
             id = "air-gap",
             title = "How the Air Gap Works",
             paragraphs = listOf(
-                "AirVault keeps your private keys on a phone that never goes online. That phone runs Lensly. Lumio, the app you are in now, runs on your everyday " +
+                "AirVault keeps your wallet keys on a phone that never goes online. That phone runs Lensly. Lumio, the app you are in now, runs on your everyday " +
                     "phone and does everything that needs the internet: it looks up your balances and prices, builds each payment and sends it.",
                 "The two phones never connect to each other. They pass information as QR codes: one phone shows a code on its screen, and the other reads it " +
                     "with its camera. This gap is why nothing on the internet can reach your keys.",
                 "A payment makes one round trip. Lumio builds the payment and shows it as QR codes. Lensly scans them and shows you a review. When you approve, " +
                     "Lensly signs the payment and shows the signed result as QR codes. Lumio scans them and sends the payment to the network.",
-                "Lumio never holds a private key, so it cannot move your money on its own. Lensly asks Android for no network access at all, so a payment " +
-                    "can only leave it as a code that you choose to show.",
+                "Lumio never holds your wallet keys, so it cannot sign a payment without Lensly. " +
+                    (if (market) {
+                        "A listed trading site that you allow may keep a limited trading key in Lumio's browser. That key can trade for your account without " +
+                            "Lensly, and those trades can lose your funds. "
+                    } else {
+                        ""
+                    }) +
+                    "Lensly asks Android for no network access at all, so a payment can only leave it as a code that you choose to show.",
                 "The gap only protects you while the Lensly phone stays offline. Keep it off Wi-Fi and mobile data, and install Lensly only from a release that " +
                     "you have checked.",
             ),

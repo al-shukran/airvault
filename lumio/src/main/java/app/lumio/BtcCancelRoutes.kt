@@ -110,7 +110,7 @@ private sealed interface BtcCancelLoad {
 /**
  * The cancel of the pending Bitcoin send [sendId] from [account] of the wallet [walletId] (#2805 T4, flow A): the cancel review, Show This Cancel to
  * Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the open vault,
- * the account's coins and the network's fee estimate, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends
+ * the account's coins and the network's fee estimate, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no wallet key: it sends
  * only a signed answer that carries the cancel's own transaction, with every input signed. The fee starts at the Fast stop of the fee sheet, raised to the
  * replacement minimum over the send's attempts ([ReplacementFee.bitcoinCancelRate]).
  */

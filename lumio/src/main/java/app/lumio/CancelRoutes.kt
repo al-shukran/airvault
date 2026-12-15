@@ -186,7 +186,7 @@ private sealed interface CancelLoad {
 /**
  * The cancel of the pending EVM send [sendId] from [account] of the wallet [walletId], on the network [chainId] (#2805, flow A): the cancel review, Show
  * This Cancel to Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the
- * open vault and the network's fee, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends only a signature
+ * open vault and the network's fee, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no wallet key: it sends only a signature
  * that answers its own request from the account that sends. When Lensly signed a cancel with the send and Lumio can use it ([EvmCancel.stored], #2806),
  * the review sends that one the moment the owner taps, with no trip to Lensly. Once a confirmed transaction uses the send's nonce, it builds no cancel
  * and opens Pending Send in its place (Your Send Is No Longer Pending), whichever row opened it. While a cancel of the send is out, it builds a new cancel

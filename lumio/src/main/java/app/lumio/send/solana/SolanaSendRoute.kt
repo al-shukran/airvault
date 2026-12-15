@@ -198,7 +198,7 @@ private const val COIN_NOT_OFFERED = "This token cannot be sent from here."
  * A Solana send from one paired account, which is fixed: the recipient, the amount, the review, the request that Lensly signs, the scan of its answer, and
  * the transaction that is sent, whose status is read after it. [walletId] and [accountId] name the account of the wallet, and [mode] picks the devnet or
  * mainnet-beta side. The coin is SOL, or an SPL token of the account, and the send starts on the coin with the key [startKey]: it holds the recipient page
- * until that coin is offered, so it never starts on another coin. Lumio holds no key. It builds the transfer from public reads, and it broadcasts only
+ * until that coin is offered, so it never starts on another coin. Lumio holds no wallet key. It builds the transfer from public reads, and it broadcasts only
  * a signature that Lensly made for that message, after the signature has been checked against the account's public key.
  *
  * With [replaceSendId] it is Replace Send of that pending send (#2764 T5; frames redit-sol, rreview-sol): it starts on Replace Send, prefilled from the

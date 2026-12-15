@@ -86,7 +86,7 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /**
- * Lumio's application object. It owns the holders that the shared cover and gate use, the chain registry, and the RPC client. Lumio holds no key
+ * Lumio's application object. It owns the holders that the shared cover and gate use, the chain registry, and the RPC client. Lumio holds no wallet key
  * material. Its vault is the App Password gate, and it keeps no wallet secret. The Bitcoin data path is one scheduler over the Esplora providers,
  * one scan queue and one scan runner, all shared by every screen.
  */

@@ -102,6 +102,16 @@ For most people, a hardware wallet is safer and simpler. AirVault is a poor fit 
 
 > Anyone who contacts you on behalf of AirVault, Lensly, Lumio or [alshukran.com](https://alshukran.com) is a scammer, 100%. This is especially true for anyone who asks for a seed phrase or recovery phrase, a private key, a password, or any kind of payment. Never share these with anyone.
 
+## Lumio's Marketplace
+
+Lumio's Explore page opens trading, swap, lending and staking sites in a browser inside Lumio. The marketplace is switched off in release builds until its listed sites have passed a test on two real phones.
+
+- Except for trades signed with an allowed trading key, a payment or message that you approve is signed on Lensly. Lumio shows the request that it can read and passes it to Lensly.
+- A listed trading site that you allow may keep a limited trading key in Lumio's browser. That key can trade for your account without Lensly, and those trades can lose your funds. Lumio does not allow a trading key for a site that is not in its list.
+- When the marketplace is switched on in a build, opening Explore sends every account address to Hyperliquid and Lighter, so that Lumio can read your positions there. Release builds keep it off for now.
+- A listing is not a safety check. It says that a site passed Lumio's test, not that the site is safe.
+- Ethereum and Solana sites are reached through a browser inside Lumio, which gives each site a wallet provider.
+
 ## The Names
 
 AirVault is the air gap plus a vault. It is the project and system name, and it is never an app on the phone.

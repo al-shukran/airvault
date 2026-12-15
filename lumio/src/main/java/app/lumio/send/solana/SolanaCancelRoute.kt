@@ -101,7 +101,7 @@ private sealed interface SolanaCancelLoad {
  * The cancel of the pending Solana send [sendId] from [account] of the wallet [walletId] (#2805 T3, flow A): the cancel review, Show This Cancel to
  * Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the open vault and
  * the account's balance and nonce account, and stores the broadcast as the send's next attempt, of kind CANCEL. A send whose nonce has moved has landed,
- * or another transaction with its nonce has, so it offers no cancel ([SolanaCancel.NONCE_USED]). Lumio holds no key: it sends only a signature that
+ * or another transaction with its nonce has, so it offers no cancel ([SolanaCancel.NONCE_USED]). Lumio holds no wallet key: it sends only a signature that
  * Lensly made for the cancel's message, checked against the account's key. The network is read through [readScheduler] when it is given (tests), else
  * through the app's scheduler of the open vault.
  */

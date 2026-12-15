@@ -103,7 +103,7 @@ class AlgorandSendExpired(cause: Throwable? = null) : Exception("The transaction
 
 /**
  * An Algorand payment from one account: the amount rules, the fee, the plan that Lensly signs, the check of the signature that comes back, and the
- * broadcast. Lumio holds no key. It builds the transaction from public reads, and it sends only a signed transaction whose signature checks against
+ * broadcast. Lumio holds no wallet key. It builds the transaction from public reads, and it sends only a signed transaction whose signature checks against
  * the account's public key over "TX" and the transaction bytes.
  */
 object AlgorandSend {
