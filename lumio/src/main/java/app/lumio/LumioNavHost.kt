@@ -561,7 +561,10 @@ internal fun LumioBackdrop(
                         if (bandShown) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) {
-                        if (session == null || sideRead) content()
+                        if (session == null || sideRead) {
+                            LocalContentSideProbe.current?.invoke(selection.mode)
+                            content()
+                        }
                     }
                 }
             }
@@ -591,6 +594,9 @@ fun LumioNavHost(debugHiddenRequest: Int = 0, modifier: Modifier = Modifier, nav
  * given. The app never sets it.
  */
 internal val LocalSendStartKey = staticCompositionLocalOf<((chain: String, startKey: String) -> Unit)?> { null }
+
+/** A test's view of the side that each screen's content composes with. Set only by tests, as [LocalSendStartKey] is: the app never sets it. */
+internal val LocalContentSideProbe = staticCompositionLocalOf<((NetworkMode) -> Unit)?> { null }
 
 /**
  * Gives every screen below it the theme the owner chose on the Display page. A chosen Light or Dark replaces the phone's night setting in the configuration

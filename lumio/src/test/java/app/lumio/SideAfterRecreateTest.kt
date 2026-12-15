@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -186,13 +187,19 @@ class SideAfterRecreateTest {
     @Test
     fun aSendShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.send(it.walletId, it.ethereum, 11155111L) }
 
-    /** Opens [route] over an open vault that stores testnet, turns the phone, and wants the testnet band on the screen that comes back. */
+    /**
+     * Opens [route] over an open vault that stores testnet, turns the phone, and wants the testnet band on the screen that comes back. No screen
+     * content composes before the stored side is read, so every composition of it sees testnet.
+     */
     private fun shownAfterRotation(route: (Opened) -> String) {
         val (_, opened) = openVault(NetworkMode.TESTNET)
         val restoration = StateRestorationTester(compose)
+        val composedSides = mutableListOf<NetworkMode>()
         restoration.setContent {
-            nav = rememberNavController()
-            LumioNavHost(navController = nav)
+            CompositionLocalProvider(LocalContentSideProbe provides { composedSides += it }) {
+                nav = rememberNavController()
+                LumioNavHost(navController = nav)
+            }
         }
         compose.waitForIdle()
         compose.runOnUiThread {
@@ -208,6 +215,8 @@ class SideAfterRecreateTest {
         assertEquals(shown, nav.currentBackStackEntry?.destination?.route)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composedSides.isNotEmpty())
+        assertEquals(setOf(NetworkMode.TESTNET), composedSides.toSet())
     }
 
     /** An open session of a vault of its own that stores [side]. */
