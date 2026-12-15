@@ -416,6 +416,29 @@ class TradingKeyTest {
         }
     }
 
+    /** Data of another shape is not read as a removal. Every byte of the Phoenix u64 permission bits is a grant. */
+    @Test
+    fun aSolanaPermissionOfAnotherShapeOrWithAnyBitIsRefused() {
+        val bits = (0 until 8).map { at -> ByteArray(10).also { it[at] = 1 } }
+        val cases = listOf(
+            drift to wsInit + ByteArray(3),
+            drift to wsInit + ByteArray(5),
+            drift to wsChange + ByteArray(32),
+            drift to wsChange + newKey + byteArrayOf(1, 0),
+            phoenix to setPermission + ByteArray(7),
+            phoenix to setPermissionDelegated + ByteArray(7),
+            // No length word; a byte over; a length of 256 with no pairs; a length that is not the number of pairs; a first pair that is on.
+            phoenix to setCapabilities + ByteArray(3),
+            phoenix to setCapabilities + byteArrayOf(1, 0, 0, 0, 0, 0, 0),
+            phoenix to setCapabilities + byteArrayOf(0, 1, 0, 0),
+            phoenix to setCapabilities + byteArrayOf(2, 0, 0, 0, 0, 0),
+            phoenix to setCapabilities + byteArrayOf(2, 0, 0, 0, 0, 1, 1, 0),
+        ) + bits.map { phoenix to setPermission + it } + bits.map { phoenix to setPermissionDelegated + it }
+        cases.forEachIndexed { index, (program, data) ->
+            assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", instruction(program, data), all), "case $index")
+        }
+    }
+
     @Test
     fun aSolanaGrantWithAnotherInstructionIsNeverAlone() {
         val budget = Triple(3, listOf<Int>(), byteArrayOf(2, 1, 0, 0, 0))
