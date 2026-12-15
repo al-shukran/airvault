@@ -15,7 +15,7 @@ internal object ApprovalFixture {
     private const val SPENDER = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
     private const val HOST = "app.aave.com"
 
-    fun draft(asked: BigInteger, permit: Boolean = false, editable: Boolean = true): ApprovalDraft {
+    fun draft(asked: BigInteger, permit: Boolean = false, editable: Boolean = true, otherWarnings: List<String> = emptyList()): ApprovalDraft {
         val approval = Approval(
             chainId = 1L,
             token = ApprovalToken.Named("USDC", 6),
@@ -27,7 +27,7 @@ internal object ApprovalFixture {
             useBy = BigInteger.valueOf(1_797_260_520).takeIf { permit },
         )
         fun choiceOf(amount: BigInteger) = ApprovalChoice(
-            amount, LenslyRequest.Ethereum(SPENDER, 0, 1L, 1L, ByteArray(1)), emptyList(),
+            amount, LenslyRequest.Ethereum(SPENDER, 0, 1L, 1L, ByteArray(1)), otherWarnings,
         ) { SiteAnswer.Signed(JsonNull) }
         return ApprovalDraft(approval, choiceOf(asked), ::choiceOf)
     }

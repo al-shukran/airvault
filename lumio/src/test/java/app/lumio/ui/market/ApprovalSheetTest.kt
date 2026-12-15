@@ -145,6 +145,15 @@ class ApprovalSheetTest {
     }
 
     @Test
+    fun theWarningsOfTheFeeTheNonceAndLenslysReviewAreOnTheSheet() {
+        val others = listOf("The fee can be up to 0.1 ETH. That is 20% of your ETH balance.", "A known drainer.")
+        open(ApprovalFixture.draft(max, otherWarnings = others))
+
+        sees(unlimitedWarning)
+        others.forEach(::sees)
+    }
+
+    @Test
     fun aPermitWithNoAmountHasNoChange() {
         open(ApprovalFixture.draft(max, permit = true, editable = false))
 

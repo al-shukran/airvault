@@ -6,17 +6,21 @@ import app.airvault.chains.evm.signer.EvmRequestParser
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.UnsignedTx
+import app.lensly.core.registry.DenylistEntry
+import app.lensly.core.registry.DenylistSeverity
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.UrScanner
 import app.lumio.CborRobolectricRunner
 import app.lumio.evm.EvmChain
+import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.sign.approval.ApprovalDraft
 import app.lumio.market.sign.approval.ApprovalReader
 import app.lumio.market.sign.approval.ApprovalSigner
+import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.SiteTransactionResult
 import app.lumio.market.sign.transaction.SiteTransactions
 import app.lumio.market.sign.transaction.lenslyRegistry
@@ -28,6 +32,7 @@ import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -69,19 +74,23 @@ class ApprovalRequestTest {
 
     private val reader by lazy { readerWith(registry) }
 
-    private fun readerWith(registry: Registry) =
+    private fun readerWith(
+        registry: Registry,
+        balance: BigInteger = BigInteger.TEN.pow(18),
+        ownPendingWarning: (SiteTransaction) -> String? = { null },
+    ) =
         ApprovalReader(
             reads = reads,
             registry = registry,
-            prepare = { _, account, call ->
+            prepare = { signer, account, call ->
                 val gwei = BigInteger.TEN.pow(9)
                 val tx = UnsignedTx(
-                    TxType.EIP1559, BigInteger.ONE, BigInteger.valueOf(7), call.to, call.value, Numeric.toHexString(call.data),
-                    BigInteger.valueOf(70_000), null, gwei, gwei,
+                    TxType.EIP1559, BigInteger.valueOf(signer.chain.chainId), BigInteger.valueOf(7), call.to, call.value,
+                    Numeric.toHexString(call.data), BigInteger.valueOf(70_000), null, gwei, gwei,
                 )
-                SiteTransactions.read(registry, chain, account, 0, 1L, tx, 7L, BigInteger.TEN.pow(18))
+                SiteTransactions.read(registry, signer.chain, account, 0, 1L, tx, 7L, balance)
             },
-            ownPendingWarning = { null },
+            ownPendingWarning = ownPendingWarning,
         )
 
     private val signer = ApprovalSigner(chain, "Demo 0", 0, 1L)
@@ -113,10 +122,14 @@ class ApprovalRequestTest {
         }
         val open = assertNotNull(flow.open)
 
+        val asked = sent(open.parts).signData
         draft.choose(hundred)
         flow.show()
 
         val request = sent(open.parts)
+        // Only the amount word differs: the nonce, the gas limit, the fees, the contract and the chain stay.
+        fun word(amount: BigInteger) = Erc20.approve(spender, amount).takeLast(64)
+        assertEquals(Numeric.toHexString(asked).replace(word(max), word(hundred)), Numeric.toHexString(request.signData))
         val call = assertIs<ContractCall.Approve>(EvmRequestParser.parsedOf(request).call)
         assertEquals(hundred, call.value)
         assertEquals(spender, call.spender)
@@ -151,11 +164,52 @@ class ApprovalRequestTest {
 
     @Test
     fun aDenylistedSpenderIsWarnedAbout() {
-        val bad = app.lensly.core.registry.DenylistEntry(party = spender, severity = app.lensly.core.registry.DenylistSeverity.WARN, reason = "A known drainer.")
+        val bad = DenylistEntry(party = spender, severity = DenylistSeverity.WARN, reason = "A known drainer.")
         val draft = assertNotNull(
             runBlocking { readerWith(registry.withDenylist(registry.denylistEntries() + bad)).read(transaction(Erc20.approve(spender, max)), signer) },
         )
         assertEquals(listOf("A known drainer."), draft.choice.otherWarnings)
+    }
+
+    @Test
+    fun aFeeWarningOnARollupSaysThatTheTotalCanBeHigher() {
+        val base = ApprovalSigner(EvmChain(8453L, "Base", "ETH", 18, testnet = false, explorerUrl = null), "Demo 0", 0, 1L)
+        val request = SiteRequest.SignTransaction(
+            origin, 8453L, from, Json.parseToJsonElement("""[{"from":"$from","to":"$usdc","data":"${Erc20.approve(spender, max)}"}]""") as JsonArray,
+        )
+        val draft = assertNotNull(runBlocking { readerWith(registry, balance = BigInteger.TEN.pow(14)).read(request, base) })
+        val expected = listOf(
+            "The fee can be up to 0.00007 ETH. That is 70% of your ETH balance.",
+            "L1 data fee is not computable offline; total may be higher",
+        )
+
+        assertEquals(expected, draft.choice.otherWarnings.take(2))
+        draft.choose(hundred)
+        assertEquals(expected, draft.choice.otherWarnings.take(2))
+    }
+
+    @Test
+    fun theVaultIsReadForThePendingWarningOnceAndNotWhenAnAmountIsChosen() {
+        var reads = 0
+        val reader = readerWith(registry, ownPendingWarning = { "Another send holds nonce 7.".also { reads++ } })
+        val draft = assertNotNull(runBlocking { reader.read(transaction(Erc20.approve(spender, max)), signer) })
+
+        draft.choose(hundred)
+
+        assertEquals(1, reads)
+        assertEquals(listOf("Another send holds nonce 7."), draft.choice.otherWarnings)
+    }
+
+    @Test
+    fun aPermitKeepsTheWarningThatNamesItsSpenderAndARefusalAnswersWithItsReason() {
+        fun readWith(severity: DenylistSeverity) = runBlocking {
+            val bad = DenylistEntry(party = spender, severity = severity, reason = "A known drainer.")
+            readerWith(registry.withDenylist(registry.denylistEntries() + bad)).read(permitRequest(max.toString()), signer)
+        }
+
+        // Lensly's warning about permits as a kind is left out, since the sheet states it.
+        assertEquals(listOf("A known drainer."), assertNotNull(readWith(DenylistSeverity.WARN)).choice.otherWarnings)
+        assertEquals("A known drainer.", assertFailsWith<ProviderFailure> { readWith(DenylistSeverity.BLOCK) }.message)
     }
 
     @Test

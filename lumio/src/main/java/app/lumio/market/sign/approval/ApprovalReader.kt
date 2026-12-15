@@ -60,13 +60,16 @@ class ApprovalReader(
         val approve = ApproveCall.of(call.to, call.value, call.data) ?: return null
         val token = ApprovalToken.ofApprove(reads, signer.chain, approve.tokenContract, approve.amount) ?: return null
         val first = (prepare(signer, request.account, call) as? SiteTransactionResult.Ready)?.transaction ?: return null
+        // Read once, here: an edited amount keeps the nonce, and the choice of an amount runs on the main thread, where no vault is read.
+        val ownPending = ownPendingWarning(first)
 
         fun choiceOf(amount: BigInteger, transaction: SiteTransaction) = ApprovalChoice(
             amount = amount,
             request = LenslyRequest.Ethereum(
                 request.account, signer.accountIndex, signer.fingerprint, request.chainId, transaction.payload,
             ),
-            otherWarnings = listOfNotNull(transaction.feeWarning, ownPendingWarning(transaction)) +
+            // The sheet has no fee row, so the fee note, which says when the fee can be higher than the warning names, comes after the warning.
+            otherWarnings = listOfNotNull(transaction.feeWarning, transaction.feeNote.takeIf { transaction.feeWarning != null }, ownPending) +
                 besidesOwn(transaction.lenslyWarnings, amount),
             answer = { SiteAnswer.Signed(JsonPrimitive(Numeric.toHexString(transaction.signedTransaction(it)))) },
         )
