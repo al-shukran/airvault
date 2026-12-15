@@ -106,6 +106,7 @@ class SolanaRequestTest {
     private val flow = SiteSignFlow { valid }
     private val broadcasts = mutableListOf<ByteArray>()
     private var network: (ByteArray) -> String = { Base58.encode(it.copyOfRange(1, 65)) }
+    private var held: CompletableDeferred<Unit>? = null
     private val sent = mutableListOf<JsonObject>()
 
     private lateinit var database: LumioDatabase
@@ -133,6 +134,7 @@ class SolanaRequestTest {
             },
         ) {
             broadcasts += it
+            held?.await()
             network(it)
         }
         val requests = SheetRequestHandler(flow, solana = solana)
@@ -405,6 +407,33 @@ class SolanaRequestTest {
         assertTrue(machine.state.value is SubmitState.Failed)
         assertEquals(PageProvider.INTERNAL, errorCode())
         assertEquals("Solana did not take the transaction.", sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content)
+    }
+
+    @Test
+    fun leavingWhileARetryIsOnItsWayDoesNotAnswerTheSite() = runBlocking {
+        network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        page.solana.tryAgain()
+        until { broadcasts.size == 2 }
+        page.solana.leaveSend()
+
+        // The retry is on its way: Back neither answers the site nor closes the page.
+        assertNotNull(page.solana.sending)
+        assertTrue(sent.isEmpty())
+        gate.complete(Unit)
+        call.join()
+
+        assertEquals(host, page.solana.sentFor)
+        assertNull(page.solana.sending)
+        assertEquals(1, sent.size)
+        assertContentEquals(broadcasts[0].copyOfRange(1, 65), output("signature"))
     }
 
     @Test
