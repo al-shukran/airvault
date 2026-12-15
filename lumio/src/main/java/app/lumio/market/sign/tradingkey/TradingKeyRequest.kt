@@ -142,8 +142,8 @@ private fun asterMessage(msg: String?): TradingKeyReading.Found {
 /**
  * The Lighter message that registers an API key, `ChangePubKey` or `ChangeECDSAPubKey`: github.com/elliottech/lighter-go, types/txtypes/utils.go
  * (TemplateChangePubKey, a 40-byte Schnorr key; TemplateChangeECDSAPubKey, a 33-byte compressed secp256k1 key). Any message headed so is the
- * request; only an exact template names a key. The key can also withdraw to the account's own L1 address and move funds between the owner's own
- * Lighter accounts (docs.lighter.xyz, developers/integration-guides/api-keys), and the message holds no switch for that.
+ * request; only an exact template names a key. The key can also withdraw to the account's own L1 address and move funds between
+ * the Lighter accounts of that address (docs.lighter.xyz, developers/integration-guides/api-keys), and the message holds no switch for that.
  */
 private fun message(text: String): TradingKeyReading {
     if (!text.trimStart().startsWith("Register Lighter Account", ignoreCase = true)) return TradingKeyReading.None
