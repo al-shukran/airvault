@@ -607,6 +607,22 @@ class SolanaRequestTest {
         }
     }
 
+    @Test
+    fun aDriftGrantLoadedFromALookupTableNeverReachesLensly() = runBlocking {
+        val lookup = byteArrayOf(0x80.toByte(), 1, 0, 1, 2) + key + ByteArray(32) { 7 } + blockhash + byteArrayOf(1, 2, 2, 1, 0, 42) + driftGrant.copyOfRange(driftGrant.size - 42, driftGrant.size) +
+            byteArrayOf(1) + ByteArray(32) { 5 } + byteArrayOf(0, 1, 0)
+        listOf("beefy.finance" to false, "app.drift.trade" to true).forEach { (site, listed) ->
+            val solana = SolanaSiteSigning(flow, this, { wallet }, apps = MarketApps.ALL) { error("Nothing is sent.") }
+            val call = async { runCatching { solana.read(driftRequest(site, lookup)) } }
+            until { solana.refused != null }
+
+            assertEquals(TradingKeyRefusal(site, listed), solana.refused!!.key, site)
+            assertNull(flow.open)
+            solana.closeRefusal()
+            assertTrue(call.await().exceptionOrNull() is ProviderFailure)
+        }
+    }
+
     private fun sheetOf(message: ByteArray, tokens: SolanaTokenList = SolanaTokenList.EMPTY): SolanaSheet =
         assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(message), listOf(key), 0, 1L, tokens)).sheet
 

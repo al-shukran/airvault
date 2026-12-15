@@ -6,6 +6,7 @@ import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.TypedValue
 import app.airvault.chains.evm.signer.multicallOf
 import app.airvault.chains.solana.signer.SolanaMessage
+import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.lensly.core.registry.Grant
 import app.lensly.core.registry.OffChainDomain
 import app.lensly.core.registry.offChainDomainOf
@@ -170,9 +171,12 @@ private fun solana(bytes: ByteArray): TradingKeyReading {
 }
 
 private fun solanaGrant(message: SolanaMessage, instruction: SolanaMessage.CompiledInstruction): TradingKeyReading {
-    val program = message.accountKeys.getOrNull(instruction.programIdIndex)?.let(Base58::encode)
     val data = instruction.data
+    val program = programOf(message, instruction)
     return when {
+        // A program loaded from an address lookup table cannot be named from the message, so a call shaped like a grant is read as one with no key.
+        program == null && data.startsWith(DRIFT_UPDATE_USER_DELEGATE) -> found(TradingKeyKind.DRIFT_DELEGATE, null)
+        program == null && data.contentEquals(PHOENIX_DELEGATE_TRADER) -> found(TradingKeyKind.PHOENIX_DELEGATE, null)
         program == DRIFT_PROGRAM && data.startsWith(DRIFT_UPDATE_USER_DELEGATE) -> {
             val key = data.takeIf { it.size == DRIFT_DELEGATE_BYTES }?.copyOfRange(DRIFT_KEY_AT, DRIFT_DELEGATE_BYTES)
             if (key != null && key.all { it == 0.toByte() }) TradingKeyReading.None else found(TradingKeyKind.DRIFT_DELEGATE, key?.let(Base58::encode))
@@ -195,8 +199,13 @@ fun solanaGrantAlone(bytes: ByteArray): Boolean {
     val message = (SolanaMessage.decode(bytes) as? SolanaMessage.Result.Ok)?.message ?: return false
     val grants = message.instructions.filter { solanaGrant(message, it) != TradingKeyReading.None }
     val others = message.instructions.filter { it !in grants }
-    return grants.size == 1 && others.all { message.accountKeys.getOrNull(it.programIdIndex)?.let(Base58::encode) == COMPUTE_BUDGET_PROGRAM }
+    return grants.size == 1 && others.all { programOf(message, it) == COMPUTE_BUDGET_PROGRAM }
 }
+
+/** The address of the program of [instruction], or null when it is loaded from an address lookup table or the index is out of range. */
+private fun programOf(message: SolanaMessage, instruction: SolanaMessage.CompiledInstruction): String? =
+    instruction.programIdIndex.takeIf { it in 0 until message.accountCount }
+        ?.let { (message.account(it) as? SolanaMessageAccount.Static)?.address }
 
 private fun ByteArray.startsWith(prefix: ByteArray): Boolean = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 

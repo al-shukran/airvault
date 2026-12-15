@@ -147,7 +147,7 @@ class TradingKeyTest {
     @Test
     fun anAllowedSiteGetsTheWarningWithTheKeyOfEveryRecordedKind() {
         recorded.forEach { (host, payload, key) ->
-            assertEquals(TradingKeyDecision.Warn(TradingKeyWarning(host, "Demo 0", key)), decide(host, payload), "$host $key")
+            assertEquals(TradingKeyDecision.Warn(TradingKeyWarning(host, "Demo 0", key, onSolana = payload is SignPayload.SolanaTransaction)), decide(host, payload), "$host $key")
         }
     }
 
@@ -318,8 +318,8 @@ class TradingKeyTest {
     @Test
     fun aDriftDelegateOnItsSiteGetsTheWarningWithTheKeyAndAnythingElseIsRefused() {
         val real = MarketApps.ALL
-        assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.drift.trade", "Demo 0", Base58.encode(newKey))), decide("app.drift.trade", driftGrant(), real))
-        assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.drift.trade", "Demo 0", Base58.encode(newKey))), decide("app.drift.trade", driftGrant(sub = 3), real))
+        assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.drift.trade", "Demo 0", Base58.encode(newKey), onSolana = true)), decide("app.drift.trade", driftGrant(), real))
+        assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.drift.trade", "Demo 0", Base58.encode(newKey), onSolana = true)), decide("app.drift.trade", driftGrant(sub = 3), real))
         assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", driftGrant(), real))
         // Another listed Solana site, and a Drift site that is not flagged.
         assertEquals(refused("jup.ag", listed = true), decide("jup.ag", driftGrant(), real))
@@ -365,6 +365,38 @@ class TradingKeyTest {
         assertTrue(!solanaGrantAlone(solanaMessage(keys, grant, grant).message))
         assertTrue(!solanaGrantAlone(solanaMessage(keys, budget).message))
         assertTrue(!solanaGrantAlone(ByteArray(2)))
+    }
+
+    /** A version 0 message of one instruction whose program, index [keys].size, is loaded from an address lookup table. */
+    private fun lookupMessage(keys: List<ByteArray>, accounts: List<Int>, data: ByteArray): SignPayload.SolanaTransaction =
+        SignPayload.SolanaTransaction(
+            byteArrayOf(0x80.toByte(), 1, 0, 1, keys.size.toByte()) + keys.fold(ByteArray(0), ByteArray::plus) + ByteArray(32) { 0x42 } +
+                byteArrayOf(1, keys.size.toByte(), accounts.size.toByte()) + ByteArray(accounts.size) { accounts[it].toByte() } + byteArrayOf(data.size.toByte()) + data +
+                byteArrayOf(1) + ByteArray(32) { 5 } + byteArrayOf(0, 1, 0),
+        )
+
+    @Test
+    fun aGrantWhoseProgramIsLoadedFromALookupTableIsRefusedOnEverySite() {
+        val grants = listOf(
+            "drift" to lookupMessage(listOf(wallet, traderAccount), listOf(1, 0), driftDelegate + byteArrayOf(0, 0) + newKey),
+            "phoenix" to lookupMessage(listOf(wallet, traderAccount, newKey), listOf(2, 2, 2, 0, 1, 2), phoenixDelegate),
+        )
+        grants.forEach { (name, payload) ->
+            assertEquals(refused("app.drift.trade", listed = true), decide("app.drift.trade", payload, MarketApps.ALL), name)
+            assertEquals(refused("www.phoenix.trade", listed = true), decide("www.phoenix.trade", payload, MarketApps.ALL), name)
+            assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", payload, MarketApps.ALL), name)
+        }
+        // An instruction of another shape from a lookup table is not a grant.
+        val other = lookupMessage(listOf(wallet, traderAccount), listOf(1, 0), bytes("8bcd8d8d71245ebc") + ByteArray(34))
+        assertEquals(TradingKeyDecision.NotTradingKey, decide("beefy.finance", other, MarketApps.ALL))
+    }
+
+    @Test
+    fun aSolanaWarningDoesNotSendThePersonToLenslyForAKeyItDoesNotShow() {
+        val solana = decide("app.drift.trade", driftGrant(), MarketApps.ALL) as TradingKeyDecision.Warn
+        assertEquals(listOf("Lumio has not checked what else this key can do.", "Lensly shows this request as raw data and does not name the key."), solana.sheet.notes)
+        assertTrue(solana.sheet.notes.none { "Check the key address on Lensly" in it })
+        assertEquals("Check the key address on Lensly before you sign.", TradingKeyWarning("app.gmx.io", "Demo 0", "0x1").notes.last())
     }
 
     private fun word(value: Int) = "%064x".format(value)

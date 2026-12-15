@@ -64,7 +64,7 @@ internal fun SolanaSignOverlay(solana: SolanaSiteSigning, visit: BrowserVisit, o
     if (refused != null && host != null) {
         val key = refused.key
         if (key != null) {
-            TradingKeyRefusedSheet(key, onBack = solana::closeRefusal)
+            TradingKeyRefusedSheet(key, onBack = solana::closeRefusal, visible = visit.leaving == null)
         } else {
             RefusedSheet(visit.leaving == null, host, refused.refusal.reason, refused.refusal.note, onBack = solana::closeRefusal)
         }
