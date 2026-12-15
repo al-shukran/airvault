@@ -50,6 +50,7 @@ import app.lensly.core.registry.isSystemAddress
 import app.lensly.core.registry.hyperCoreSystemAddressOf
 import app.lensly.core.registry.offChainDomainOf
 import app.lensly.core.registry.offChainLabelOf
+import app.lensly.core.registry.sameTypeName
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.nio.ByteBuffer
@@ -1158,7 +1159,7 @@ private val HYPEREVM_MOVE_TYPES = setOf("HyperliquidTransaction:SpotSend", "Hype
  * other message. The label adds to the review. Every field of the message is still shown, and nothing is refused or changed.
  */
 private fun hyperEvmMoveTitle(primaryType: String, message: TypedValue.StructValue, offChain: OffChainDomain?): String? {
-    if (offChain == null || primaryType !in HYPEREVM_MOVE_TYPES) return null
+    if (offChain == null || HYPEREVM_MOVE_TYPES.none { sameTypeName(it, primaryType) }) return null
     val destination = (message.fields["destination"] as? TypedValue.TextValue)?.value ?: return null
     return MOVE_TO_HYPEREVM.takeIf { isSystemAddress(destination) }
 }

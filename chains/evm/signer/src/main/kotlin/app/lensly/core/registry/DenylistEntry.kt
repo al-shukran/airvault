@@ -103,7 +103,7 @@ fun matchingTypedDenylist(
     parties: List<String> = emptyList(),
 ): List<DenylistEntry> = entries.filter { entry ->
     entry.selector == null && (entry.primaryType != null || entry.party != null) &&
-        (entry.primaryType == null || entry.primaryType == primaryType) &&
+        (entry.primaryType == null || sameTypeName(entry.primaryType, primaryType)) &&
         (chainId == null || entry.chainId == null || entry.chainId == chainId) &&
         (entry.contract == null || (verifyingContract != null && entry.contract.equals(verifyingContract, ignoreCase = true))) &&
         (entry.party == null || parties.any { it.equals(entry.party, ignoreCase = true) })
