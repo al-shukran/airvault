@@ -19,13 +19,14 @@ import kotlinx.coroutines.CompletableDeferred
  */
 class SiteSignJob(
     val origin: SiteOrigin,
-    val request: LenslyRequest,
+    /** What Lensly is asked to sign, or null for a request that is refused: its sheet says why, and nothing of it reaches Lensly. */
+    val request: LenslyRequest?,
     /** What the site gets for the verified signature. */
     val answer: (signature: ByteArray) -> SiteAnswer,
-    /** The sheet that shows the request, with its two answers. Null for a request that has none, such as the timing request. */
-    val sheet: (@Composable (show: () -> Unit, refuse: () -> Unit) -> Unit)? = null,
     /** The send of the signed transaction, when the site asked Lumio to send it: its result answers the site instead of [answer]'s. */
     val send: SiteBroadcast? = null,
+    /** The sheet that shows the request, with its two answers. Null for a request that has none, such as the timing request. */
+    val sheet: (@Composable (show: () -> Unit, refuse: () -> Unit) -> Unit)? = null,
 )
 
 /** The page of an open request. */
@@ -62,6 +63,10 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
     var expiredFor: String? by mutableStateOf(null)
         private set
 
+    /** How often [drop] was called, so a request whose page is dropped before it is read does not open. */
+    var drops = 0
+        private set
+
     private var checking = false
 
     /**
@@ -71,7 +76,7 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
     suspend fun handOff(job: SiteSignJob): SiteAnswer {
         if (open != null) throw ProviderFailure(PageProvider.PENDING, "A request is already open.")
         val requestId = ByteArray(REQUEST_ID_BYTES).also(SecureRandom()::nextBytes)
-        val request = Open(job, requestId, job.request.parts(requestId))
+        val request = Open(job, requestId, job.request?.parts(requestId).orEmpty())
         notice = null
         signedFor = null
         expiredFor = null
@@ -92,7 +97,7 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
 
     /** "Show to Lensly" on the sheet. */
     fun show() {
-        if (page == SignPage.SHEET) page = SignPage.SHOW
+        if (page == SignPage.SHEET && open?.job?.request != null) page = SignPage.SHOW
     }
 
     /** "Next: Scan Lensly's Reply". */
@@ -111,7 +116,13 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
         }
     }
 
-    /** Refuse, Cancel Request, and every way a request is dropped. */
+    /** The page that asked is gone: the open request ends, and one that arrived before this and is still being read does not open. */
+    fun drop() {
+        drops++
+        cancel()
+    }
+
+    /** Refuse and Cancel Request, on the open request only. */
     fun cancel() {
         val request = open ?: return
         open = null
@@ -121,7 +132,7 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
     /** Checks Lensly's reply. A reply that is not taken leaves the scan page with [notice]. */
     suspend fun reply(ur: UR) {
         val request = open?.takeIf { page == SignPage.SCAN && !checking } ?: return
-        val lensly = request.job.request
+        val lensly = request.job.request ?: return
         val signature = try {
             lensly.signature(request.requestId, ur)
         } catch (e: IllegalArgumentException) {

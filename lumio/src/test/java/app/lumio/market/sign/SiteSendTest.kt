@@ -152,7 +152,7 @@ class SiteSendTest {
     private inner class Visit(scope: CoroutineScope) {
         val flow = SiteSignFlow { false }
         val sends = SiteSend(scope)
-        val handler = SheetRequestHandler(flow, sends) { requests.job(it) }
+        val handler = SheetRequestHandler(flow, sends) { (it as? SiteRequest.Signing)?.let { signing -> requests.job(signing) } }
     }
 
     private fun request(method: String, transaction: String = """{"to":"$to","value":"0x1"}"""): SiteRequest.Signing {

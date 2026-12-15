@@ -54,12 +54,12 @@ private const val CODE_REFUSED = "That code could not be used. Scan the signatur
 internal fun SiteSignOverlay(flow: SiteSignFlow, visit: BrowserVisit, onLock: () -> Unit) {
     val host = flow.open?.job?.origin?.shown
     LaunchedEffect(host, visit.host) {
-        if (host != null && host != visit.host) flow.cancel()
+        if (host != null && host != visit.host) flow.drop()
     }
     LaunchedEffect(visit.opened) {
-        if (visit.opened > 0) flow.cancel()
+        if (visit.opened > 0) flow.drop()
     }
-    DisposableEffect(flow) { onDispose { flow.cancel() } }
+    DisposableEffect(flow) { onDispose { flow.drop() } }
     if (visit.leaving == null) SiteSignPages(flow, onLock)
 }
 

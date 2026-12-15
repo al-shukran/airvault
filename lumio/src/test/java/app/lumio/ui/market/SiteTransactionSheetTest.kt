@@ -210,7 +210,7 @@ class SiteTransactionSheetTest {
     /** The sign request that the codes of [job] carry. */
     private fun requestOf(job: SiteSignJob): EthSignRequest {
         val scanner = UrScanner()
-        for (frame in job.request.parts(ByteArray(16))) if (scanner.result() == null) scanner.receive(frame)
+        for (frame in assertNotNull(job.request).parts(ByteArray(16))) if (scanner.result() == null) scanner.receive(frame)
         return (EthSignRequest.decode(assertNotNull(scanner.result())) as EthSignRequest.Result.Ok).request
     }
 

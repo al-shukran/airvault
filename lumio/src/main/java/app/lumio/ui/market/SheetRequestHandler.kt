@@ -10,6 +10,8 @@ import app.lumio.market.provider.SiteRequestHandler
 import app.lumio.market.sign.SiteSend
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -19,6 +21,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** [SiteSignFlow.drops] as it was when a page's message arrived, so that a drop after it ends the request of that message. */
+internal class Arrival(val drops: Int) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<Arrival>
+}
+
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
  * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A signing request goes through [signing]
@@ -27,7 +34,7 @@ import kotlinx.coroutines.ensureActive
 class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
     private val sends: SiteSend? = null,
-    private val job: suspend (SiteRequest.Signing) -> SiteSignJob? = { null },
+    private val job: suspend (SiteRequest) -> SiteSignJob? = { null },
 ) : SiteRequestHandler {
     var pending: SiteRequest.Connect? by mutableStateOf(null)
         private set
@@ -37,17 +44,16 @@ class SheetRequestHandler(
     /** The signing request that [job] is reading, or null. */
     private var reading: Deferred<SiteSignJob?>? = null
 
-    /** How many times [drop] ran: a request that was read before a drop opens no sheet after it, also when its read had already ended. */
-    private var drops = 0
-
     val networks = NetworkRequests()
 
     override suspend fun handle(request: SiteRequest): SiteAnswer {
-        if (request is SiteRequest.Signing) {
+        if (request is SiteRequest.Signing || request is SiteRequest.SolanaMessage) {
+            val dropsBefore = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
+            // A page dropped before the read gets none: a read can put a refusal on screen.
+            if (signing.drops != dropsBefore) return SiteAnswer.Rejected
             if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
                 throw PageProvider.alreadyOpen()
             }
-            val dropsBefore = drops
             val read = try {
                 // Undispatched: a job that does not wait opens its hand-off at once.
                 coroutineScope { async(start = CoroutineStart.UNDISPATCHED) { job(request) }.also { reading = it }.await() }
@@ -58,7 +64,8 @@ class SheetRequestHandler(
             } finally {
                 reading = null
             }
-            if (drops != dropsBefore) return SiteAnswer.Rejected
+            // Also when the read had already ended as the drop ran.
+            if (signing.drops != dropsBefore) return SiteAnswer.Rejected
             val signingJob = read ?: return SiteAnswer.Unsupported
             sends?.closeSent()
             val signed = signing.handOff(signingJob)
@@ -88,9 +95,9 @@ class SheetRequestHandler(
         }
     }
 
-    /** Drops the signing request that is being read, as another document in the view does. */
+    /** Drops the signing request that is open or being read, as another document in the view does. */
     fun drop() {
-        drops++
+        signing.drop()
         reading?.cancel()
     }
 

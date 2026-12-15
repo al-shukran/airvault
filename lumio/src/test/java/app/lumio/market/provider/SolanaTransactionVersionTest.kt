@@ -22,7 +22,7 @@ class SolanaTransactionVersionTest {
         val declared = Regex("""supportedTransactionVersions: (\w+)""").findAll(source).map { it.groupValues[1] }.toList()
         val signing = Regex("""'(solana:\w+)': Object\.freeze""").findAll(source).map { it.groupValues[1] }.toList()
 
-        assertEquals(listOf("solana:signTransaction", "solana:signAndSendTransaction"), signing)
+        assertEquals(listOf("solana:signTransaction", "solana:signAndSendTransaction", "solana:signMessage"), signing)
         assertEquals(listOf("VERSIONS", "VERSIONS"), declared)
         assertTrue("var VERSIONS = Object.freeze(['legacy', 0]);" in source)
         // No legacy provider object, which would be one more interface to declare versions.
