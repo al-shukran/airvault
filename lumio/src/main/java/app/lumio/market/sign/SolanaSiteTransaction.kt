@@ -89,7 +89,8 @@ private const val BASE_UNITS_WARNING = "This token transfer does not name its to
 
 private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
     val me = SolanaMessageAccount.Static(review.signerAddress)
-    val unread = review.instructions.any { it is SolanaInstruction.Raw }
+    // An instruction of a program Lumio reads is shown by its program and withheld; only a program neither app reads makes the sheet unread.
+    val unread = review.instructions.any { it is SolanaInstruction.Raw && !it.knownProgram }
     val blocks = review.instructions.mapNotNull { blockOf(it, me, review::tokenOf) }
         // The same program that Lumio does not read, called twice, is named once.
         .distinctBy { if (it.title == UNREAD_PROGRAM || it.title == UNREAD_INSTRUCTION) it else Any() }

@@ -312,6 +312,24 @@ class SolanaRequestTest {
     }
 
     @Test
+    fun aKnownProgramInstructionLumioDoesNotReadWarnsAsAMoveAndShowsNoAmount() {
+        // A transfer Lumio reads, then a System Allocate (tag 8): an instruction of a program Lumio reads that it does not read.
+        val allocate = byteArrayOf(2, 1, 0, 12) + byteArrayOf(8, 0, 0, 0) + ByteArray(8)
+        val message = byteArrayOf(1, 0, 1, 3) + listOf(key, other, SYSTEM).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(2) + byteArrayOf(2, 2, 0, 1, 12) + transferData(2_000_000) + allocate
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("This request can move funds from this account."), sheet.warnings)
+        assertEquals(listOf(null, "Instruction Lumio does not read"), sheet.blocks.map { it.title })
+        assertEquals(SolanaLine.Value("Amount", "0.002 SOL"), sheet.blocks.first().lines.first())
+        assertEquals(Base58.encode(SYSTEM), (sheet.blocks.last().lines.single() as SolanaLine.Address).address)
+        assertEquals(
+            listOf("These come from the transaction itself, not from the page.", "Check the addresses and the amounts on Lensly before you sign."),
+            sheet.notes,
+        )
+    }
+
+    @Test
     fun aSendShowsItsAmountAndAddress() {
         val sheet = sheetOf(transfer)
 
