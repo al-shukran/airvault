@@ -213,7 +213,10 @@ class KaminoReadTest {
         val doubled = bytes(1) { it.put(5008, 200) }
         serve(obligations, doubled)
         assertEquals("LTV Sentora xStocks Market 142.63", figures(positions(read())).last())
+        // An elevated obligation weighs a debt at 100 only when the borrowed reserve lists the obligation's group (byte 2285 of the obligation).
         serve(obligation { it.put(2285, 1) }, doubled)
+        assertEquals("LTV Sentora xStocks Market 142.63", figures(positions(read())).last())
+        serve(obligation { it.put(2285, 1) }, bytes(1) { it.put(5008, 200).put(5480, 1) })
         assertEquals("LTV Sentora xStocks Market 71.31", figures(positions(read())).last())
     }
 
