@@ -336,12 +336,15 @@ private fun AddCustomNetworkRoute(navController: NavHostController, gate: VaultG
  * Password step, the Hidden Entry Gesture, whose row opens the choice shared through :shared, and the lock. Each choice applies as the owner makes it.
  */
 @Composable
-private fun SecuritySettingsRoute(navController: NavHostController, gate: VaultGate, lockChoices: LockSettingsState, onLock: () -> Unit) {
+internal fun SecuritySettingsRoute(navController: NavHostController, gate: VaultGate, lockChoices: LockSettingsState, onLock: () -> Unit) {
     val session = gate.openSession() ?: return
     val biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock
     val top by navController.currentBackStackEntryAsState()
     val scope = rememberCoroutineScope()
     val canEnable = remember { biometric.canEnable() }
+    // The finish-setup record is read off the main thread. A lock during the read ends it quietly, and the row shows "not set" until it lands.
+    var duressSet by remember { mutableStateOf(false) }
+    LaunchedEffect(top) { screenRead { FinishItem.DURESS in FinishSetupStore.read(session).done }?.let { duressSet = it } }
     // Read again each time this page comes back to the top, because the App Password step may have turned the setting on.
     var on by remember(top) { mutableStateOf(biometric.isOn()) }
     SecuritySettingsPage(
@@ -349,7 +352,7 @@ private fun SecuritySettingsRoute(navController: NavHostController, gate: VaultG
         biometric = BiometricSwitch(on = on, canEnable = canEnable),
         offline = rememberSettingsOffline(),
         onChangePassword = { navController.navigate(LumioRoute.CHANGE_PASSWORD) },
-        duressSet = remember(top) { FinishItem.DURESS in FinishSetupStore.read(session).done },
+        duressSet = duressSet,
         onDuress = { navController.navigate(LumioRoute.DURESS_PASSWORD) },
         onBiometric = { want ->
             if (want) {
