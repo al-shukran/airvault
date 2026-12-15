@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.lensly.core.vault.VaultSession
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -490,9 +491,18 @@ internal class PairDraft {
  * screens read the side, so the testnet strip shows on every Lumio screen while the side is testnet. [choose] applies a side at once, and passes it to
  * [store], which keeps it in the vault. [walletId] is null until the owner chooses a wallet, and the first paired wallet is the active one until then.
  */
-internal class NetworkSelection(private val store: (NetworkMode) -> Unit = {}) {
+internal class NetworkSelection(
+    private val session: () -> VaultSession? = { null },
+    private val store: (NetworkMode) -> Unit = {},
+) {
     var mode by mutableStateOf(NetworkMode.MAINNET)
     var walletId by mutableStateOf<String?>(null)
+
+    /** The open vault session, or null while the vault is locked. */
+    fun openSession(): VaultSession? = session()
+
+    /** The session whose stored side [mode] holds. The side in memory starts as mainnet each time the screens are made anew, as after a turn of the phone. */
+    var sideReadFor by mutableStateOf<VaultSession?>(null)
 
     /** Applies [next] at once, and keeps it. */
     fun choose(next: NetworkMode) {
@@ -532,9 +542,14 @@ internal class LockSettingsState(private val store: LockSettingsStore) {
 @Composable
 internal fun LumioBackdrop(
     selection: NetworkSelection,
-    testSide: Boolean = selection.mode == NetworkMode.TESTNET,
+    testSide: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
+    // With a vault open, the screen waits for the side the owner stored, so no screen shows or acts on the default side first.
+    val session = selection.openSession()
+    val sideRead = rememberSideRead(session, selection)
+    // The side in memory may still be the one of an earlier session until the stored side is in, so the band waits for it too.
+    val bandShown = testSide ?: (selection.mode == NetworkMode.TESTNET && (session == null || sideRead))
     LumenTheme {
         ClearAirTheme {
             MirrorNavMotion()
@@ -543,9 +558,11 @@ internal fun LumioBackdrop(
                     // The band takes the status bar's height, and the hatch sits under it. The screen below consumes the same inset, so its own
                     // top bar meets the band with no second gap.
                     Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
-                        if (testSide) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                        if (bandShown) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
                     }
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) { content() }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) {
+                        if (session == null || sideRead) content()
+                    }
                 }
             }
         }
@@ -621,7 +638,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
     val appHolder = LocalContext.current.vaultGate()
     val scope = rememberCoroutineScope()
     val selection = remember {
-        NetworkSelection(store = { next ->
+        NetworkSelection(session = { appHolder.openSession() }, store = { next ->
             scope.launch {
                 onVault(Unit) {
                     val session = appHolder.openSession()

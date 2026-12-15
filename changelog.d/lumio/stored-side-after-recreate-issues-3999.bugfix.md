@@ -1,0 +1,1 @@
+Every Lumio screen now shows and acts on the side (Main or Testnet) that is stored in the vault from its first frame, also after a turn of the phone and after an unlock. Before, only the Accounts and Explore tabs read it back, so the other screens could show the Main side and no testnet band while Testnet was stored.
