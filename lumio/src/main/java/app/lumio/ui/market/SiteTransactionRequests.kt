@@ -85,7 +85,7 @@ internal class SiteTransactionRequests(
         }
         // A grant of a trading key is decided before anything is read from the network. The account's name is set once the signer is known.
         val key = TradingKeyCheck.decide(request.origin, "", SignPayload.Transaction(call.data), apps)
-        // The warning sheet shows no amount and no other call, so only a single call that sends nothing gets it.
+        // The trading-key warning says nothing of a payment or of another call, so only a single call that sends nothing gets it.
         val keyWarning = (key as? TradingKeyDecision.Warn)?.sheet?.takeIf { call.value.signum() == 0 && MulticallShape.of(call.data) == null }
         if (key != TradingKeyDecision.NotTradingKey && keyWarning == null) {
             return refusedKeyJob(request.origin, (key as? TradingKeyDecision.Refused)?.notice ?: TradingKeyRefusal(host, listed = true))
@@ -120,8 +120,10 @@ internal class SiteTransactionRequests(
                 if (keyWarning == null) {
                     SiteTransactionSheet(host, signer.name, transaction, ownPending, token, onShow = show, onRefuse = refuse)
                 } else {
-                    val more = listOfNotNull(transaction.warning, ownPending, transaction.feeWarning) + transaction.lenslyWarnings
-                    TradingKeySheet(keyWarning.copy(accountName = signer.name), show, refuse, markOf(host), more)
+                    val warnings = transactionWarnings(transaction, ownPending)
+                    TradingKeySheet(keyWarning.copy(accountName = signer.name), show, refuse, markOf(host), warnings) {
+                        TransactionRows(transaction, token)
+                    }
                 }
             },
         )

@@ -89,7 +89,8 @@ fun SiteSignSheet(sheet: SignSheet, account: String, onShow: () -> Unit, onRefus
 
 /**
  * "Allow Trading Without Lensly?": the warning ahead of a request that lets a key trade, on a listed site that may have one. Closing the sheet
- * refuses. [mark] is the listed app's logo, and [more] holds the further warnings of the request, shown after the trading-key warning.
+ * refuses. [mark] is the listed app's logo. A transaction gives [more], its own warnings, shown after the trading-key warning, and [rows], what its
+ * bytes give, shown after the key.
  */
 @Composable
 fun TradingKeySheet(
@@ -98,6 +99,7 @@ fun TradingKeySheet(
     onRefuse: () -> Unit,
     mark: (@Composable () -> Unit)? = null,
     more: List<String> = emptyList(),
+    rows: @Composable ColumnScope.() -> Unit = {},
 ) {
     RequestSheet(onClose = onRefuse) {
         val palette = LocalClearAirPalette.current
@@ -116,6 +118,7 @@ fun TradingKeySheet(
             more.forEach { Warning(it, first = false) }
             Fact(warning.accountLabel, warning.accountName, ClearAirType.rowTitle)
             Block(warning.keyLabel) { GroupedAddress(warning.key, Modifier) }
+            rows()
             Text(text = warning.notes.first(), style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             if (large) FooterNote(footnote)
         }

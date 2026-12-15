@@ -187,6 +187,7 @@ class SiteTransactionSheetTest {
                 val job = jobOf(request)
 
                 assertNull(job.request, "$method $data")
+                assertEquals(0, server.requestCount, "a grant is refused before the network is read")
                 sheetOf(job)
                 assertShows("Trading Key Refused", "From app.aave.com", "Lumio does not allow that request from this site")
                 assertHides("Show to Lensly")
@@ -196,6 +197,8 @@ class SiteTransactionSheetTest {
 
     @Test
     fun aListedSiteThatMayHaveAKeyGetsTheWarningOfALoneGrant() {
+        EvmSentNonces.add(session, "wallet", 1L, from, 7L)
+
         val job = allowedGrant(delegate)
 
         assertNotNull(job.request)
@@ -205,12 +208,19 @@ class SiteTransactionSheetTest {
             "After you sign, whoever holds this key can trade for your account without asking Lensly. Those trades can lose your funds.",
             "Demo 0", "Trading key", "Lumio has not checked what else this key can do.", "Show to Lensly", "Refuse",
         )
+        // The transaction's own warnings and rows stay on the sheet.
+        assertShows(
+            "Lumio cannot read this request", "This send uses nonce 7", "Ethereum", "Contract", "Data · 36 bytes", delegate, "Network Fee",
+            "Lensly refuses a call it cannot read if its Unknown Contract Calls setting is Refuse.",
+        )
+        assertHides("Lensly does not read this call")
     }
 
     @Test
     fun aGrantThatSendsAValueOrSitsInABatchIsRefusedAlsoWhereAKeyIsAllowed() {
         for (job in listOf(allowedGrant(delegate, "0x1"), allowedGrant(batch(delegate)))) {
             assertNull(job.request)
+            assertEquals(0, server.requestCount)
             sheetOf(job)
             assertShows("Trading Key Refused")
         }
