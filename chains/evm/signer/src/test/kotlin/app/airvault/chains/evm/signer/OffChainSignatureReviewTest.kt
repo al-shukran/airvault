@@ -1020,6 +1020,17 @@ class OffChainSignatureReviewTest {
     }
 
     @Test
+    fun anUpdateAgentOrApproveAgentOnAnyDomainIsTheAgentApprovalDangerWithItsTick() {
+        for (type in listOf("ApproveAgent", "UpdateAgent")) {
+            val json = asterOther(type).replace("AsterSignTransaction", "SomethingElse")
+            val review = reviewed(json, BNB)
+
+            assertEquals(listOf(APPROVE_TEXT), dangersOf(review).map { it.message }, type)
+            assertEquals(listOf("I understand this lets another key act for this account."), dangersOf(review).map { it.acknowledge }, type)
+        }
+    }
+
+    @Test
     fun anotherAsterDexTypeOnChain56IsACautionWithATickAndAnAsterDexTypeOnChain1666IsNotWarned() {
         for (type in listOf("DelAgent", "DelBuilder", "Surprise")) {
             val review = reviewed(asterOther(type), BNB)
