@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -380,6 +381,7 @@ class SiteTransactionSheetTest {
 
     private val visit = BrowserVisit("https://app.aave.com/") { it == "app.aave.com" }
     private val sent = mutableListOf<String>()
+    private var overlays by mutableStateOf(true)
     private lateinit var site: SiteSession
 
     private fun browse() {
@@ -407,8 +409,8 @@ class SiteTransactionSheetTest {
                 onOpenLink = {},
                 account = "Demo 0",
                 sheet = {
-                    SiteSignOverlay(site.signing, visit, onLock = {})
-                    SiteRefusal(requests, site, visit)
+                    if (overlays) SiteSignOverlay(site.signing, visit, onLock = {})
+                    if (overlays) SiteRefusal(requests, site, visit)
                 },
             ) { Box(it) }
         }
@@ -430,16 +432,34 @@ class SiteTransactionSheetTest {
         await { sent.any { "4200" in it } && !shows("Request Refused") }
     }
 
-    @Test
-    fun anotherDocumentDropsTheRefusal() {
+    /** Shows the refusal of a raw hash, and checks that [leave] drops it: the site is answered as for a rejected request. */
+    private fun assertDropsTheRefusal(leave: () -> Unit) {
         browse()
         send("eth_sign", """["$from","0x${"11".repeat(32)}"]""")
         await { shows("Request Refused") }
 
-        compose.runOnIdle { site.documentLeft() }
+        compose.runOnIdle {
+            leave()
+            Snapshot.sendApplyNotifications()
+        }
 
-        await { sent.any { "4001" in it } && !shows("Request Refused") }
+        await { sent.any { "4001" in it } && requests.refused == null }
     }
+
+    @Test
+    fun anotherDocumentDropsTheRefusal() = assertDropsTheRefusal { site.documentLeft() }
+
+    @Test
+    fun openingAHeldLinkDropsTheRefusal() = assertDropsTheRefusal {
+        visit.link("https://other.example/")
+        visit.open()
+    }
+
+    @Test
+    fun anotherSiteInTheViewDropsTheRefusal() = assertDropsTheRefusal { visit.committed("https://other.example/") }
+
+    @Test
+    fun leavingTheScreenDropsTheRefusal() = assertDropsTheRefusal { overlays = false }
 
     @Test
     fun aTransactionOfThePageOpensItsSheetAndRefuseRejectsIt() {

@@ -188,7 +188,7 @@ class EvmProvider(
         val NETWORK_CHANGES = setOf("wallet_switchEthereumChain", "wallet_addEthereumChain")
         val CHAIN_ID = Regex("0x[0-9a-fA-F]+")
 
-        /** The methods that need a signature. Every other way to sign, such as `eth_sign`, is unsupported. */
+        /** The methods that go to the handler as signing requests. `eth_sign` is one so that it is refused on screen. Every other method is unsupported. */
         val SIGNING = setOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4", "eth_sign")
     }
 }

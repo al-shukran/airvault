@@ -35,11 +35,15 @@ class SheetRequestHandler(
     /** The signing request that [job] is reading, or null. */
     private var reading: Deferred<SiteSignJob?>? = null
 
+    /** How many times [drop] ran: a request that was read before a drop opens no sheet after it, also when its read had already ended. */
+    private var drops = 0
+
     val networks = NetworkRequests()
 
     override suspend fun handle(request: SiteRequest): SiteAnswer {
         if (request is SiteRequest.Signing) {
             if (answer != null || networks.pending != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+            val dropsBefore = drops
             val read = try {
                 // Undispatched: a job that does not wait opens its hand-off at once.
                 coroutineScope { async(start = CoroutineStart.UNDISPATCHED) { job(request) }.also { reading = it }.await() }
@@ -50,6 +54,7 @@ class SheetRequestHandler(
             } finally {
                 reading = null
             }
+            if (drops != dropsBefore) return SiteAnswer.Rejected
             return signing.handOff(read ?: return SiteAnswer.Unsupported)
         }
         if (request is SiteRequest.SwitchNetwork || request is SiteRequest.UnknownNetwork) {
@@ -72,6 +77,7 @@ class SheetRequestHandler(
 
     /** Drops the signing request that is being read, as another document in the view does. */
     fun drop() {
+        drops++
         reading?.cancel()
     }
 
