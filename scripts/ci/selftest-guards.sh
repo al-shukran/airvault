@@ -2576,6 +2576,43 @@ printf -- '- fs-990-fixture.md %s 2026-12-01 Accepted.\n' P2 C1 L1 >>"$work/clai
 expect_pass "--closable on a document with every gap accepted" "$claims_copy" --closable fs-990-fixture.md "$work/claims"
 expect_pass "the repository FS documents" "$claims"
 
+# --- check-manifest.sh (#3889): a copy runs in a scratch tree with a stub gradlew that leaves the prewritten merged manifests alone.
+manifest_tree() {
+    # manifest_tree <extra :lumio release permission, or none> <allowBackup attribute text>
+    rm -rf "$work/mf"
+    mkdir -p "$work/mf/scripts/ci"
+    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$work/mf/scripts/ci/"
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$work/mf/gradlew"
+    chmod +x "$work/mf/gradlew"
+    local module variant task extra
+    for module in app lumio; do
+        for variant in debug release; do
+            [ "$module" = app ] && [ "$variant" = release ] && continue
+            task=processDebugMainManifest
+            [ "$variant" = release ] && task=processReleaseMainManifest
+            extra=""
+            if [ "$module" = lumio ] && [ "$variant" = release ] && [ "$1" != none ]; then
+                extra="<uses-permission android:name=\"$1\"/>"
+            fi
+            mkdir -p "$work/mf/$module/build/intermediates/merged_manifest/$variant/$task"
+            printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android">%s<application %s/></manifest>\n' "$extra" "$2" \
+                >"$work/mf/$module/build/intermediates/merged_manifest/$variant/$task/AndroidManifest.xml"
+        done
+    done
+}
+manifest_guard=$work/mf/scripts/ci/check-manifest.sh
+manifest_tree none 'android:allowBackup="false"'
+expect_pass "merged manifests that match the allow-list" "$manifest_guard"
+manifest_tree android.permission.CAMERA 'android:allowBackup="false"'
+expect_pass "an allow-listed permission in the :lumio release manifest" "$manifest_guard"
+manifest_tree android.permission.READ_CONTACTS 'android:allowBackup="false"'
+expect_fail "a permission outside the allow-list in the :lumio release manifest" "$manifest_guard"
+manifest_tree none 'android:allowBackup="true"'
+expect_fail "allowBackup true in the merged manifests" "$manifest_guard"
+manifest_tree none 'android:allowBackup="false"'
+rm "$work/mf/lumio/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+expect_fail "a missing :lumio release manifest" "$manifest_guard"
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi

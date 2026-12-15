@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Guard the merged debug manifests (docs/testing/guideline.md 1.8).
+# Guard the merged manifests (docs/testing/guideline.md 1.8): debug for :app and :lumio, and release for :lumio (#3889). The release merge of
+# :app is read by the manifest step of run-step.sh.
 # Libraries add permissions during the merge, so the checks run on the merged output.
 #   :app (Lensly) is offline: no android.permission.INTERNET and no android.permission.ACCESS_NETWORK_STATE.
 #   :lumio (the companion) is the one app that uses the network. It may request only the permissions on the allow-list below.
-#   Both merged manifests set android:allowBackup to exactly "false".
+#   Every merged manifest set android:allowBackup to exactly "false".
 #   Cleartext HTTP is allowed only in a src/debug/ source set of any module. check-cleartext-sources.sh reads the sources, so no release build is needed.
 set -euo pipefail
 
@@ -16,12 +17,13 @@ cd "$ROOT"
 # Lumio's window hide other apps' overlay windows (#3653); it grants no access to data or the network.
 LUMIO_ALLOWED_PERMISSIONS="android.permission.INTERNET android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.VIBRATE android.permission.USE_BIOMETRIC android.permission.POST_NOTIFICATIONS android.permission.HIDE_OVERLAY_WINDOWS"
 
-# Prints the merged debug manifest of one module, or nothing. AGP has moved this intermediate before, so a search is the fallback.
+# Prints the merged manifest of one module and variant (debug or release), or nothing. AGP has moved this intermediate before, so a search is the fallback.
 merged_manifest() {
-    local module="$1"
-    local path="$ROOT/$module/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+    local module="$1" variant="${2:-debug}"
+    local task="process$(printf '%s' "${variant:0:1}" | tr '[:lower:]' '[:upper:]')${variant:1}MainManifest"
+    local path="$ROOT/$module/build/intermediates/merged_manifest/$variant/$task/AndroidManifest.xml"
     if [ ! -f "$path" ]; then
-        path="$(find "$ROOT/$module/build/intermediates" -type f -name AndroidManifest.xml -path '*merged_manifest*/debug/*' 2>/dev/null | head -n 1 || true)"
+        path="$(find "$ROOT/$module/build/intermediates" -type f -name AndroidManifest.xml -path "*merged_manifest*/$variant/*" 2>/dev/null | head -n 1 || true)"
     fi
     printf '%s' "$path"
 }
@@ -59,11 +61,12 @@ check_allow_backup() {
 
 # Always run the tasks. Reusing whatever intermediate happens to be in a build directory can check a manifest built from older
 # inputs and pass a change it never saw.
-echo "check-manifest: building the merged debug manifests"
-./gradlew --offline :app:processDebugMainManifest :lumio:processDebugMainManifest
+echo "check-manifest: building the merged manifests"
+./gradlew --offline :app:processDebugMainManifest :lumio:processDebugMainManifest :lumio:processReleaseMainManifest
 
 MERGED="$(merged_manifest app)"
 LUMIO_MERGED="$(merged_manifest lumio)"
+LUMIO_RELEASE_MERGED="$(merged_manifest lumio release)"
 
 if [ -z "$MERGED" ] || [ ! -f "$MERGED" ]; then
     echo "check-manifest: error: merged debug manifest of :app not found under app/build/intermediates" >&2
@@ -71,6 +74,10 @@ if [ -z "$MERGED" ] || [ ! -f "$MERGED" ]; then
 fi
 if [ -z "$LUMIO_MERGED" ] || [ ! -f "$LUMIO_MERGED" ]; then
     echo "check-manifest: error: merged debug manifest of :lumio not found under lumio/build/intermediates" >&2
+    exit 1
+fi
+if [ -z "$LUMIO_RELEASE_MERGED" ] || [ ! -f "$LUMIO_RELEASE_MERGED" ]; then
+    echo "check-manifest: error: merged release manifest of :lumio not found under lumio/build/intermediates" >&2
     exit 1
 fi
 
@@ -85,17 +92,19 @@ for permission in android.permission.INTERNET android.permission.ACCESS_NETWORK_
 done
 check_allow_backup "$MERGED" ":app" || status=1
 
-echo "check-manifest: checking $LUMIO_MERGED"
-for permission in $(requested_permissions "$LUMIO_MERGED"); do
-    case " $LUMIO_ALLOWED_PERMISSIONS " in
-        *" $permission "*) ;;
-        *)
-            echo "check-manifest: error: $permission is not on the allow-list for :lumio" >&2
-            status=1
-            ;;
-    esac
+for lumio_manifest in "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED"; do
+    echo "check-manifest: checking $lumio_manifest"
+    for permission in $(requested_permissions "$lumio_manifest"); do
+        case " $LUMIO_ALLOWED_PERMISSIONS " in
+            *" $permission "*) ;;
+            *)
+                echo "check-manifest: error: $permission is not on the allow-list for :lumio ($lumio_manifest)" >&2
+                status=1
+                ;;
+        esac
+    done
+    check_allow_backup "$lumio_manifest" ":lumio ($lumio_manifest)" || status=1
 done
-check_allow_backup "$LUMIO_MERGED" ":lumio" || status=1
 
 echo "check-manifest: checking cleartext allowances in every module's src"
 "$ROOT/scripts/ci/check-cleartext-sources.sh" "$ROOT" || status=1
@@ -105,4 +114,4 @@ if [ "$status" -ne 0 ]; then
     exit 1
 fi
 
-echo "check-manifest: ok (:app has no network permissions; :lumio requests only allow-listed permissions; allowBackup=false in both; cleartext only in src/debug/)"
+echo "check-manifest: ok (:app has no network permissions; :lumio requests only allow-listed permissions in debug and release; allowBackup=false in all three; cleartext only in src/debug/)"
