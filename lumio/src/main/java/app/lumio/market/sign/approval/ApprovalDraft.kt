@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.sign.EditableRequest
 import app.lumio.market.sign.LenslyRequest
+import app.lumio.market.sign.transaction.SiteTransaction
 import java.math.BigInteger
 
 /** One amount of an approval, ready to sign. */
@@ -14,6 +15,8 @@ class ApprovalChoice(
     val request: LenslyRequest,
     /** The warnings of Lumio's fee and nonce checks and of Lensly's review for these bytes, shown after the approval's own. */
     val otherWarnings: List<String>,
+    /** The transaction of an approve call, which a send of the site signs and sends; null for a permit. */
+    val transaction: SiteTransaction? = null,
     /** What the site gets for the verified signature. */
     val answer: (signature: ByteArray) -> SiteAnswer,
 )

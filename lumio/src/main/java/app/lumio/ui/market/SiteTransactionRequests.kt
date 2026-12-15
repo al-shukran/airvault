@@ -41,6 +41,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
+/**
+ * The warning of the nonce of [transaction] that [session]'s record of Lumio's sends gives. A record that cannot be read or kept is not a clear nonce,
+ * so it gives the unreadable warning, for a transaction and for an approval alike. Call it off the main thread.
+ */
+internal fun ownPendingOf(transaction: SiteTransaction, session: VaultSession): String? = try {
+    transaction.ownPendingWarning(session)
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    EvmOwnPending.warningOf(OwnPendingCheck.UNREADABLE, transaction.tx.nonce.toLong())
+}
+
 /** The account that signs a site's request: its name, its account number, and the ID and fingerprint of its wallet. */
 internal class SiteSigner(val name: String, val index: Int, val fingerprint: Long, val walletId: String)
 
@@ -81,7 +93,11 @@ internal class SiteTransactionRequests(
      * screen, as any other is.
      */
     suspend fun jobAfter(request: SiteRequest.Signing, approvals: suspend (SiteRequest.Signing) -> SiteSignJob?): SiteSignJob? {
-        val approval = if (request is SiteRequest.SignTransaction) built(request.origin.shown) { approvals(request) } else approvals(request)
+        val approval = if (request is SiteRequest.SignTransaction || request is SiteRequest.SendTransaction) {
+            built(request.origin.shown) { approvals(request) }
+        } else {
+            approvals(request)
+        }
         return approval ?: job(request)
     }
 
@@ -110,7 +126,7 @@ internal class SiteTransactionRequests(
             is SiteTransactionResult.Ready -> result.transaction
             is SiteTransactionResult.Refused -> refuse(host, result.refusal.reason(host), result.refusal.note, PageProvider.UNSUPPORTED)
         }
-        val ownPending = withContext(Dispatchers.IO) { ownPendingOf(transaction) }
+        val ownPending = withContext(Dispatchers.IO) { ownPendingOf(transaction, session) }
         val token = (transaction.details as? TransactionDetails.Call)?.let { details ->
             details.token?.let { tokenIconOf(transaction.chain, details.contract, it) }
         }
@@ -163,15 +179,6 @@ internal class SiteTransactionRequests(
         val chain = requireNotNull(chainOf(request.chainId)) { "Lumio does not have this network, or it is switched off." }
         val signer = signerOf(request.account) ?: throw ProviderFailure(PageProvider.UNAUTHORIZED, "Connect to Lumio first.")
         return Prepared(signer, SiteTransactions.prepare(reads, registry(), chain, request.account, request.origin.shown, signer.index, signer.fingerprint, call))
-    }
-
-    /** A record that cannot be read is not a clear nonce. */
-    private fun ownPendingOf(transaction: SiteTransaction): String? = try {
-        transaction.ownPendingWarning(session)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        EvmOwnPending.warningOf(OwnPendingCheck.UNREADABLE, transaction.tx.nonce.toLong())
     }
 
     /** Shows the refusal until it is closed, then answers the site with [code]. */

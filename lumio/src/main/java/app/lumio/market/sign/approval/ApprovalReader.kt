@@ -46,17 +46,18 @@ class ApprovalReader(
     private val ownPendingWarning: (SiteTransaction) -> String?,
 ) {
     /**
-     * The approval in [request], or null when it holds none. Null also for a request that Lensly's checks refuse, and for eth_sendTransaction,
-     * which Lumio does not send yet: the request's own kind decides what happens to those. A failed network read is thrown.
+     * The approval in [request], or null when it holds none. Null also for a request that Lensly's checks refuse: the request's own kind decides
+     * what happens to those. A failed network read is thrown.
      */
     suspend fun read(request: SiteRequest.Signing, signer: ApprovalSigner): ApprovalDraft? = when (request) {
-        is SiteRequest.SignTransaction -> approve(request, signer)
+        is SiteRequest.SignTransaction, is SiteRequest.SendTransaction -> approve(request, signer)
         is SiteRequest.TypedData -> permit(request, signer)
-        is SiteRequest.SendTransaction, is SiteRequest.PersonalSign, is SiteRequest.SignHash -> null
+        is SiteRequest.PersonalSign, is SiteRequest.SignHash -> null
     }
 
-    private suspend fun approve(request: SiteRequest.SignTransaction, signer: ApprovalSigner): ApprovalDraft? {
-        val call = SiteTransactionParams.parse("eth_signTransaction", request.params, request.account, request.chainId)
+    private suspend fun approve(request: SiteRequest.Signing, signer: ApprovalSigner): ApprovalDraft? {
+        val method = if (request is SiteRequest.SendTransaction) "eth_sendTransaction" else "eth_signTransaction"
+        val call = SiteTransactionParams.parse(method, request.params, request.account, request.chainId)
             as? SiteTransactionParams.Call ?: return null
         val approve = ApproveCall.of(call.to, call.value, call.data) ?: return null
         val token = ApprovalToken.ofApprove(reads, signer.chain, approve.tokenContract, approve.amount) ?: return null
@@ -73,6 +74,7 @@ class ApprovalReader(
             otherWarnings = listOfNotNull(transaction.feeWarning, transaction.feeNote.takeIf { transaction.feeWarning != null }, ownPending) +
                 besidesOwn(transaction.lenslyWarnings, amount),
             answer = { SiteAnswer.Signed(JsonPrimitive(Numeric.toHexString(transaction.signedTransaction(it)))) },
+            transaction = transaction,
         )
 
         val approval = approve.approval(request.chainId, token)
