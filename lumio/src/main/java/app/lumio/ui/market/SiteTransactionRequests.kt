@@ -67,6 +67,15 @@ internal class SiteTransactionRequests(
         closed?.complete(Unit)
     }
 
+    /**
+     * The job of [request]: [approvals] is asked first, then this reader. A transaction that cannot be built for its approval sheet is refused on
+     * screen, as any other is.
+     */
+    suspend fun jobAfter(request: SiteRequest.Signing, approvals: suspend (SiteRequest.Signing) -> SiteSignJob?): SiteSignJob? {
+        val approval = if (request is SiteRequest.SignTransaction) built(request.origin.shown) { approvals(request) } else approvals(request)
+        return approval ?: job(request)
+    }
+
     /** The job of a transaction or raw hash request, or null for a request of another kind. */
     suspend fun job(request: SiteRequest.Signing): SiteSignJob? {
         val method = when (request) {
@@ -80,14 +89,7 @@ internal class SiteTransactionRequests(
             is SiteTransactionParams.Call -> params
             is SiteTransactionParams.Refused -> refuse(host, params.refusal.reason(host), params.refusal.note, PageProvider.UNSUPPORTED)
         }
-        val prepared = try {
-            withContext(Dispatchers.IO) { prepare(request, call) }
-        } catch (e: IllegalArgumentException) {
-            refuse(host, e.message.orEmpty(), NOTHING_SIGNED, PageProvider.INTERNAL)
-        } catch (e: RpcFailure) {
-            // The endpoint's words stay on the phone: the site is told only what Lumio did.
-            refuse(host, "$NOT_BUILT ${e.message}", NOTHING_SIGNED, PageProvider.INTERNAL, siteMessage = NOT_BUILT)
-        }
+        val prepared = built(host) { withContext(Dispatchers.IO) { prepare(request, call) } }
         val transaction = when (val result = prepared.result) {
             is SiteTransactionResult.Ready -> result.transaction
             is SiteTransactionResult.Refused -> refuse(host, result.refusal.reason(host), result.refusal.note, PageProvider.UNSUPPORTED)
@@ -118,6 +120,16 @@ internal class SiteTransactionRequests(
                 }
             },
         )
+    }
+
+    /** What [build] makes of a transaction, or the refusal of one that it cannot build. */
+    private suspend fun <T> built(host: String, build: suspend () -> T): T = try {
+        build()
+    } catch (e: IllegalArgumentException) {
+        refuse(host, e.message.orEmpty(), NOTHING_SIGNED, PageProvider.INTERNAL)
+    } catch (e: RpcFailure) {
+        // The endpoint's words stay on the phone: the site is told only what Lumio did.
+        refuse(host, "$NOT_BUILT ${e.message}", NOTHING_SIGNED, PageProvider.INTERNAL, siteMessage = NOT_BUILT)
     }
 
     private class Prepared(val signer: SiteSigner, val result: SiteTransactionResult)

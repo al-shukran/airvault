@@ -77,6 +77,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         val networkName: suspend (Long) -> String? = { chainId ->
             withContext(Dispatchers.IO) { EvmCatalog.chains(app.registry, EvmSettingsStore.read(vault.session)).firstOrNull { it.chainId == chainId }?.name }
         }
+        val approvals = approvalJobs(app, vault, selection)
         SiteSession(
             connections = ConnectionStore(vault.cache),
             readWallet = { family ->
@@ -94,7 +95,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
                 val wallets = withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }
                 wallets.active(selection) { it.id }?.siteSigner(family, address)
             },
-            signingJob = { request -> transactions?.job(request) },
+            signingJob = { request -> transactions?.jobAfter(request, approvals) },
         )
     }
     val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }

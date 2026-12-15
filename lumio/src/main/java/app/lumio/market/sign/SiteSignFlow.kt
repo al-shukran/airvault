@@ -40,7 +40,9 @@ enum class SignPage { SHEET, SHOW, SCAN }
  * names a blockhash, is still in time by [blockhashValid].
  */
 class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
-    class Open(val job: SiteSignJob, val requestId: ByteArray, val parts: List<String>) {
+    class Open(val job: SiteSignJob, val requestId: ByteArray, parts: List<String>) {
+        var parts: List<String> = parts
+            internal set
         internal val signature = CompletableDeferred<ByteArray?>()
     }
 
@@ -97,7 +99,11 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
 
     /** "Show to Lensly" on the sheet. */
     fun show() {
-        if (page == SignPage.SHEET && open?.job?.request != null) page = SignPage.SHOW
+        val request = open?.takeIf { page == SignPage.SHEET } ?: return
+        val lensly = request.job.request ?: return
+        // The sheet can change what is signed, as an edited amount does.
+        request.parts = lensly.parts(request.requestId)
+        page = SignPage.SHOW
     }
 
     /** "Next: Scan Lensly's Reply". */
