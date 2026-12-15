@@ -165,6 +165,19 @@ class TradingKeyTest {
     }
 
     @Test
+    fun anAgentUpdateOnADomainNamedOtherThanAsterIsRefusedForEverySite() {
+        // The AsterDex labelled branch reads UpdateAgent only on AsterSignTransaction; any other domain name must still be refused.
+        val updates = listOf(
+            typed("UpdateAgent", listOf(Triple("AgentAddress", "string", AGENT_LOWER), Triple("CanWithdraw", "bool", false)), "SomethingElse"),
+            typed("UpdateAgent", listOf(Triple("agentAddress", "address", AGENT_LOWER)), "SomethingElse", 1666),
+        )
+        updates.forEachIndexed { index, payload ->
+            assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", payload), "unlisted case $index")
+            assertEquals(refused(ASTER_HOST, listed = true), decide(ASTER_HOST, payload), "listed case $index")
+        }
+    }
+
+    @Test
     fun aKeyThatCannotBeReadIsRefused() {
         val unread = listOf(
             HL_HOST to hyperliquid("string", "not an address"),
