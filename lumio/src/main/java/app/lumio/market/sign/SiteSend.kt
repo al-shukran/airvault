@@ -56,13 +56,19 @@ class SiteSend(private val scope: CoroutineScope) {
     var sending: Sending? by mutableStateOf(null)
         private set
 
+    /** True while the bytes of a send are on their way, also after its page was closed: no second send starts before that one ends. */
+    private var inFlight = false
+
+    /** True while a send has its page open or its bytes are on their way. */
+    val busy: Boolean get() = sending != null || inFlight
+
     /** The last send the network accepted, until the person closes that line. */
     var sent: Sent? by mutableStateOf(null)
         private set
 
     /** Sends [transaction] for the site on [host] and returns the site's answer. @throws ProviderFailure when the site is told that it was not sent. */
     suspend fun send(host: String, transaction: SiteBroadcast): SiteAnswer {
-        if (sending != null) throw PageProvider.alreadyOpen()
+        if (busy) throw PageProvider.alreadyOpen()
         sent = null
         val open = Sending(host, transaction.network, SubmitMachine(transaction, { it.broadcast() }, ::failure))
         sending = open
@@ -111,7 +117,12 @@ class SiteSend(private val scope: CoroutineScope) {
         scope.launch {
             // The page was left before this ran: the site has its answer, so nothing more is sent.
             if (sending !== open) return@launch
-            open.machine.submit()
+            inFlight = true
+            try {
+                open.machine.submit()
+            } finally {
+                inFlight = false
+            }
             when (val state = open.machine.state.value) {
                 is SubmitState.Sent -> {
                     sent = Sent(open.host, open.network)

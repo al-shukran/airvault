@@ -1,5 +1,9 @@
 package app.lumio.market.sign
 
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignResponse
 import app.airvault.chains.solana.signer.SolanaRequestCheck
@@ -32,6 +36,8 @@ import app.lumio.data.db.LumioDatabase
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.rpc.JsonRpc
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
 import app.lumio.market.MarketApps
 import app.lumio.market.provider.ProviderFailure
@@ -47,6 +53,7 @@ import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallet
 import app.lumio.send.SubmitState
 import app.lumio.ui.market.SheetRequestHandler
+import app.lumio.ui.market.SolanaSignOverlay
 import app.lumio.ui.market.SolanaSiteSigning
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
@@ -90,6 +97,9 @@ import org.robolectric.RuntimeEnvironment
  */
 @RunWith(CborRobolectricRunner::class)
 class SolanaRequestTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -434,6 +444,73 @@ class SolanaRequestTest {
             sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
         )
         gate.complete(Unit)
+    }
+
+    private fun closedOnTheOverlay(close: () -> Unit) = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        compose.setContent { ClearAirTheme { SolanaSignOverlay(page.solana, BrowserVisit("https://$host/") { false }, onLock = {}) } }
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 && page.solana.sending != null }
+        compose.waitForIdle()
+
+        close()
+        call.join()
+
+        assertNull(page.solana.sending)
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun closeOnTheSolanaSendingOverlayAnswersTheSiteNotConfirmed() = closedOnTheOverlay { compose.onNodeWithContentDescription("Close").performClick() }
+
+    @Test
+    fun systemBackOnTheSolanaSendingOverlayAnswersTheSiteNotConfirmed() =
+        closedOnTheOverlay { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() } }
+
+    @Test
+    fun closingTheSendingPageOfAFailedSendAnswersAsLeavingDoes() = runBlocking<Unit> {
+        network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+
+        page.solana.closeSending()
+        call.join()
+
+        assertNull(page.solana.sending)
+        assertEquals("Solana did not take the transaction.", sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content)
+    }
+
+    @Test
+    fun aSecondSendWaitsWhileTheBytesOfAClosedSendAreOnTheirWay() = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 }
+        page.solana.closeSending()
+        call.join()
+        assertTrue(page.solana.busy)
+
+        val request = SiteRequest.SignSolanaTransaction(origin, address, transactionOf(transfer), send = true)
+        val second = runCatching { page.requests.handle(request) }
+
+        assertEquals(PageProvider.alreadyOpen().message, (second.exceptionOrNull() as ProviderFailure).message)
+        assertEquals(1, broadcasts.size)
+        gate.complete(Unit)
+        until { page.solana.sentFor != null }
+        assertFalse(page.solana.busy)
     }
 
     @Test
