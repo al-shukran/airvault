@@ -313,6 +313,28 @@ class SiteSendTest {
     }
 
     @Test
+    fun closingTheSendingPageAnswersTheSiteNotConfirmedAndTheSendGoesOn() = runBlocking<Unit> {
+        val gate = CountDownLatch(1)
+        held = gate
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { broadcasts.size == 1 && visit.sends.sending != null }
+
+        visit.sends.close()
+
+        assertNull(visit.sends.sending)
+        assertEquals("Lumio could not confirm that the transaction was sent. It may have reached Ethereum.", messageOf(answer.await()))
+        gate.countDown()
+        until { visit.sends.sent != null }
+        assertEquals(1, broadcasts.size)
+    }
+
+    @Test
+    fun closeDoesNothingWhenNoSendIsOpen() = runBlocking<Unit> {
+        Visit(this).sends.close()
+    }
+
+    @Test
     fun tryAgainSendsTheSameBytesWithNoNewSignature() = runBlocking<Unit> {
         network = Network.SILENT
         val visit = Visit(this)

@@ -41,17 +41,16 @@ internal fun SiteSendOverlay(sends: SiteSend, onLock: () -> Unit) {
                 onDone = sends::leave,
                 onLock = onLock,
             )
-            else -> SiteSendingPage(sending.network, onLock)
+            else -> SiteSendingPage(sending.network, onClose = sends::close, onLock = onLock)
         }
     }
 }
 
-/** The signed transaction is on its way to [network]. */
+/** The signed transaction is on its way to [network]. [onClose] ends the page and tells the site that the send is not confirmed. */
 @Composable
-internal fun SiteSendingPage(network: String, onLock: () -> Unit) {
-    // Back does nothing while the outcome is not known.
-    BackHandler {}
-    SendPage(title = "", backLabel = "Close", offline = null, close = true, onBack = {}, onLock = onLock) {
+internal fun SiteSendingPage(network: String, onClose: () -> Unit, onLock: () -> Unit) {
+    BackHandler(onBack = onClose)
+    SendPage(title = "", backLabel = "Close", offline = null, close = true, onBack = onClose, onLock = onLock) {
         TransferMark(arrived = false, size = 66.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs).align(Alignment.CenterHorizontally))
         SendHeading(text = "Sending to $network", top = 18.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
     }

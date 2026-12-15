@@ -415,6 +415,28 @@ class SolanaRequestTest {
     }
 
     @Test
+    fun closingTheSendingPageAnswersTheSiteNotConfirmed() = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 }
+
+        page.solana.closeSending()
+        call.join()
+
+        assertNull(page.solana.sending)
+        assertEquals(PageProvider.INTERNAL, errorCode())
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        gate.complete(Unit)
+    }
+
+    @Test
     fun leavingWhileARetryIsOnItsWayDoesNotAnswerTheSite() = runBlocking {
         network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
         val page = Page(this)

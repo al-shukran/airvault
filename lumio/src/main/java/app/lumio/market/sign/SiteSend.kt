@@ -82,16 +82,22 @@ class SiteSend(private val scope: CoroutineScope) {
     fun leave() {
         val open = sending ?: return
         val failed = open.machine.state.value as? SubmitState.Failed ?: return
-        fail(
-            open,
-            if (failed.unknown) {
-                "Lumio could not confirm that the transaction was sent. It may have reached ${open.network}."
-            } else {
-                "${open.network} did not take the transaction."
-            },
-        )
+        fail(open, if (failed.unknown) notConfirmed(open) else "${open.network} did not take the transaction.")
         sending = null
     }
+
+    /**
+     * Back to the site from the page of a send that is on its way. The bytes may still reach the network, so the site is told that the send is not
+     * confirmed, never that it failed or succeeded. The send goes on. A send that already failed is left as [leave] does.
+     */
+    fun close() {
+        val open = sending ?: return
+        if (open.machine.state.value is SubmitState.Failed) return leave()
+        fail(open, notConfirmed(open))
+        sending = null
+    }
+
+    private fun notConfirmed(open: Sending) = "Lumio could not confirm that the transaction was sent. It may have reached ${open.network}."
 
     private fun fail(open: Sending, words: String) {
         open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, words))
