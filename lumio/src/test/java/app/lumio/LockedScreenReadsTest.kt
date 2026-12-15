@@ -116,6 +116,25 @@ class LockedScreenReadsTest {
         showOverClosedSession { PortfolioTab(it, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) }
     }
 
+    /** The Network page of a locked vault goes to the gate, as the other pushed pages do. Closing the session alone leaves the gate open. */
+    @Test
+    fun networkPageGoesToTheGateWhenTheVaultIsLocked() {
+        openVault()
+        app.vaultGate.lock()
+        var nav: NavHostController? = null
+        compose.setContent {
+            ClearAirTheme {
+                val controller = rememberNavController()
+                nav = controller
+                NavHost(navController = controller, startDestination = START) {
+                    composable(START) { NetworkRoute(controller, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) }
+                    composable(GateRoutes.GATE) {}
+                }
+            }
+        }
+        compose.waitUntil(timeoutMillis = 2_000) { nav?.currentBackStackEntry?.destination?.route == GateRoutes.GATE }
+    }
+
     private fun row(account: String) = LumioTx(
         id = TX_ID, network = NetworkId(Networks.evm(1), testnet = false), account = account, hash = TX_ID, timestampMs = 0L,
         asset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18), amount = BigInteger.ONE, direction = TxDirection.OUT,

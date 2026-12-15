@@ -43,6 +43,8 @@ import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
 import app.lumio.ui.market.exploreShowsMarket
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -419,6 +421,10 @@ internal fun MoreRoute(navController: NavHostController, chip: MarketChip, onLoc
 /** The Network page, pushed from the Explore tab: its chains and its data providers, under a page header and without the tab bar. */
 @Composable
 internal fun NetworkRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
     val reads = rememberExploreReads(gate, selection, listVersion)
     SettingsFrame(
         title = "Network",
