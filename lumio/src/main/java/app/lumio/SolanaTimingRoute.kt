@@ -12,12 +12,10 @@ import androidx.compose.ui.platform.LocalContext
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.sign.LARGEST_TRANSACTION_BYTES
-import app.lumio.market.sign.LUMIO_ORIGIN
-import app.lumio.market.sign.LenslyRequest
 import app.lumio.market.sign.NORMAL_TRANSACTION_BYTES
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
-import app.lumio.market.sign.timingMessage
+import app.lumio.market.sign.timingRequest
 import app.lumio.pair.PairedWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.SiteSignPages
@@ -54,7 +52,7 @@ internal fun SolanaTimingRoute(selection: NetworkSelection, backLabel: String, o
     fun start(bytes: Int) {
         val held = wallet ?: return
         val key = held.solana.firstOrNull() ?: return
-        val request = LenslyRequest.Solana(0, key, held.fingerprint, timingMessage(key, bytes), LUMIO_ORIGIN)
+        val request = timingRequest(key, held.fingerprint, bytes)
         result = null
         scope.launch {
             val started = SystemClock.elapsedRealtime()

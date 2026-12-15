@@ -447,10 +447,11 @@ class SiteSignFlowTest {
         for (size in listOf(NORMAL_TRANSACTION_BYTES, LARGEST_TRANSACTION_BYTES)) {
             val bytes = timingMessage(publicKey, size)
             val scanner = UrScanner()
-            val frames = LenslyRequest.Solana(0, publicKey, 1L, bytes, origin.shown).parts(ByteArray(16))
+            val frames = timingRequest(publicKey, 1L, size).parts(ByteArray(16))
             for (frame in frames) if (scanner.result() == null) scanner.receive(frame)
             val request = (SolSignRequest.decode(assertNotNull(scanner.result())) as SolSignRequest.Result.Ok).request
 
+            assertEquals("Lumio", request.origin)
             assertEquals(size, 1 + 64 + bytes.size)
             assertContentEquals(bytes, request.signData)
             val checked = SolanaRequestCheck.check(request, listOf(publicKey))
