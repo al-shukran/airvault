@@ -17,6 +17,7 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.BrowserRoute
 import app.lumio.LumioApp
 import app.lumio.NetworkSelection
+import app.lumio.network.NetworkMode
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 private const val SITE = "https://app.aave.com/"
 private const val BAR = 48
 
-/** The in-app browser ends above the navigation bar, as with three-button navigation: the site's page, and the footer of the page that did not load. */
+/** The in-app browser ends above the navigation bar, as with three-button navigation: the site's page, and the footer of the page that did not load, and the page of the Testnet side. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LumioApp::class, qualifiers = "w360dp-h740dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,9 +57,16 @@ class BrowserInsetsTest {
         assertEndsAboveTheBar(compose.onNodeWithText("Close").getUnclippedBoundsInRoot().bottom.value)
     }
 
-    private fun start() {
+    @Test
+    fun theBackActionOfTheTestnetPageEndsAboveTheNavigationBar() {
+        start(NetworkSelection().apply { mode = NetworkMode.TESTNET })
+
+        assertEndsAboveTheBar(compose.onNodeWithText("Back").getUnclippedBoundsInRoot().bottom.value)
+    }
+
+    private fun start(selection: NetworkSelection = NetworkSelection()) {
         compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
-        compose.setContent { ClearAirTheme { BrowserRoute(SITE, NetworkSelection(), onClose = {}, onLock = {}, ready = true) } }
+        compose.setContent { ClearAirTheme { BrowserRoute(SITE, selection, onClose = {}, onLock = {}, ready = true) } }
         compose.runOnUiThread {
             val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, BAR)).build()
             ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)

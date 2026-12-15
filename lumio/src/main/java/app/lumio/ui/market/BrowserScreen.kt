@@ -209,8 +209,11 @@ private fun DidNotLoad(host: String, onTryAgain: () -> Unit, onClose: () -> Unit
  */
 @Composable
 internal fun SitesOnMainOnly(onBack: () -> Unit) {
-    NoticePage(EXCLAMATION, "Sites open on the main side only", "Switch Lumio to the main side to open apps.") {
-        SheetButton("Back", filled = true, onClick = onBack)
+    // The browser screen keeps its footer above the navigation bar; this page stands on its own, so it does the same.
+    Box(modifier = Modifier.fillMaxSize().background(LocalClearAirPalette.current.background).windowInsetsPadding(WindowInsets.navigationBars)) {
+        NoticePage(EXCLAMATION, "Sites open on the main side only", "Switch Lumio to the main side to open apps.") {
+            SheetButton("Back", filled = true, onClick = onBack)
+        }
     }
 }
 

@@ -4,6 +4,7 @@ import android.view.View
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,9 +13,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
+import app.lensly.app.vaultGate
 import app.lumio.market.BrowserVisit
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettingsStore
@@ -68,6 +71,13 @@ import kotlinx.coroutines.withContext
 internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
     if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    // The side in memory is the default (main) again when the screen is made anew, as after a turn of the phone, so the owner's stored side is read
+    // before a web view can be made. With no open vault there is no stored side and no provider.
+    val session = LocalContext.current.vaultGate().openSession()
+    if (!rememberSideRead(session, selection) && session != null) {
+        Box(Modifier.fillMaxSize())
         return
     }
     // The providers answer on mainnet only. On the Testnet side no web view is made, and a site that is open when the side changes is dropped with its
