@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -196,6 +197,26 @@ private fun DoneStrip(title: String, line: String, onDismiss: () -> Unit) {
 /** What stands over the web view when the page did not load. The host wraps and is never cut. */
 @Composable
 private fun DidNotLoad(host: String, onTryAgain: () -> Unit, onClose: () -> Unit) {
+    NoticePage(OFFLINE, "$host Did Not Load", "Check your connection, then try again.") {
+        SheetButton("Try Again", filled = true, onClick = onTryAgain)
+        SheetButton("Close", filled = false, onClick = onClose)
+    }
+}
+
+/**
+ * The page that stands in for the browser while Lumio is on its Testnet side. Sites sign and send on the main side only, so no web view is made,
+ * no provider is given and no request is read. [onBack] leaves it.
+ */
+@Composable
+internal fun SitesOnMainOnly(onBack: () -> Unit) {
+    NoticePage(EXCLAMATION, "Sites open on the main side only", "Switch Lumio to the main side to open apps.") {
+        SheetButton("Back", filled = true, onClick = onBack)
+    }
+}
+
+/** A full page with a glyph, a heading, a line under it and the buttons of [buttons] at the foot. */
+@Composable
+private fun NoticePage(glyph: String, title: String, body: String, buttons: @Composable ColumnScope.() -> Unit) {
     val palette = LocalClearAirPalette.current
     Column(modifier = Modifier.fillMaxSize().background(palette.background)) {
         Column(
@@ -203,28 +224,25 @@ private fun DidNotLoad(host: String, onTryAgain: () -> Unit, onClose: () -> Unit
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(modifier = Modifier.size(66.dp).clip(CircleShape).background(palette.raised), contentAlignment = Alignment.Center) {
-                Glyph(OFFLINE, palette.ink, size = 22.dp, width = 1.7f)
+                Glyph(glyph, palette.ink, size = 22.dp, width = 1.7f)
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "$host Did Not Load",
+                text = title,
                 modifier = Modifier.semantics { heading() },
                 style = ClearAirType.titleL,
                 color = palette.ink,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "Check your connection, then try again.",
+                text = body,
                 modifier = Modifier.padding(top = 8.dp),
                 style = ClearAirType.body,
                 color = palette.ink2,
                 textAlign = TextAlign.Center,
             )
         }
-        Column(modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp)) {
-            SheetButton("Try Again", filled = true, onClick = onTryAgain)
-            SheetButton("Close", filled = false, onClick = onClose)
-        }
+        Column(modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp), content = buttons)
     }
 }
 
