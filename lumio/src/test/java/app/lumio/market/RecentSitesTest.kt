@@ -26,6 +26,8 @@ import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -176,13 +178,26 @@ class RecentSitesTest {
 
     @Test
     fun theListSurvivesLockAndUnlockWithTheSameVaultKey() = runBlocking {
-        val database = LumioDatabase.open(context, File(tmp.root, "lock.db"))
-        RecentSites.record(cacheOf(database), "w1", "a.example", 1L)
-        database.close()
+        val layout = VaultLayout(File(tmp.root, "data"), File(tmp.root, "photos"))
+        val vault = Vault(layout, MemoryKeystore(), app.lensly.core.vault.FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val database = LumioDatabase.open(context, lumioDatabaseFile(layout).apply { parentFile!!.mkdirs() })
+        val gate = LumioGate(vault, attach = { session -> LumioVault(session, database) })
+        suspend fun unlock() {
+            val session = (vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked).session
+            assertTrue(gate.gate.adopt(session, gate.gate.unlockEpoch()))
+        }
 
-        val reopened = LumioDatabase.open(context, File(tmp.root, "lock.db"))
-        assertEquals(listOf("a.example"), RecentSites.read(cacheOf(reopened), "w1").map { it.origin })
-        reopened.close()
+        unlock()
+        RecentSites.record((gate.gate.sessionAttachment() as LumioVault).cache, "w1", "a.example", 1L)
+        gate.gate.lock()
+        assertNull("The lock closes the session.", gate.gate.openSession())
+
+        unlock()
+        val cache = (gate.gate.sessionAttachment() as LumioVault).cache
+        cache.purgeUnreadable()
+        assertEquals(listOf("a.example"), RecentSites.read(cache, "w1").map { it.origin })
+        database.close()
     }
 
     @Test
