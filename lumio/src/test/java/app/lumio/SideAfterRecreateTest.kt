@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -118,15 +119,30 @@ class SideAfterRecreateTest {
     fun aNewSessionReadsItsOwnSide() {
         val first = plainSession(NetworkMode.TESTNET, "first")
         val second = plainSession(NetworkMode.MAINNET, "second")
-        var current by mutableStateOf<VaultSession?>(first)
-        val selection = NetworkSelection(session = { current })
-        compose.setContent { CoverTheme { LumioBackdrop(selection) { Text("Screen body") } } }
+        assertTrue(app.vaultGate.adopt(first, app.vaultGate.unlockEpoch()))
+        val selection = NetworkSelection(session = { app.vaultGate.openSession() })
+        var switched = false
+        val seenAfter = mutableListOf<NetworkMode>()
+        compose.setContent {
+            CoverTheme {
+                LumioBackdrop(selection) {
+                    if (switched) seenAfter += selection.mode
+                    Text("Screen body")
+                }
+            }
+        }
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty() }
 
-        compose.runOnUiThread { current = second }
+        switched = true
+        compose.runOnIdle {
+            app.vaultGate.lock()
+            assertTrue(app.vaultGate.adopt(second, app.vaultGate.unlockEpoch()))
+        }
+        Snapshot.sendApplyNotifications()
         compose.waitUntil(timeoutMillis = 5_000) { selection.sideReadFor === second }
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Screen body").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(NetworkMode.MAINNET, selection.mode)
+        assertEquals(setOf(NetworkMode.MAINNET), seenAfter.toSet())
         compose.onNodeWithTag(TESTNET_HATCH_TAG).assertDoesNotExist()
     }
 
