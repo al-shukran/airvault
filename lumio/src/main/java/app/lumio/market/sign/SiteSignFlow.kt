@@ -23,6 +23,8 @@ class SiteSignJob(
     val request: LenslyRequest?,
     /** What the site gets for the verified signature. */
     val answer: (signature: ByteArray) -> SiteAnswer,
+    /** The send of the signed transaction, when the site asked Lumio to send it: its result answers the site instead of [answer]'s. */
+    val send: SiteBroadcast? = null,
     /** The sheet that shows the request, with its two answers. Null for a request that has none, such as the timing request. */
     val sheet: (@Composable (show: () -> Unit, refuse: () -> Unit) -> Unit)? = null,
 )

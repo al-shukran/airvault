@@ -1,0 +1,155 @@
+package app.lumio.market.sign
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.lensly.core.vault.VaultSession
+import app.lumio.data.net.NetworkId
+import app.lumio.data.provider.ProviderError
+import app.lumio.data.rpc.JsonRpc
+import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
+import app.lumio.data.tx.recordBroadcast
+import app.lumio.evm.EvmOwnPending
+import app.lumio.evm.EvmReads
+import app.lumio.evm.EvmSend
+import app.lumio.evm.EvmSentNonces
+import app.lumio.market.provider.PageProvider
+import app.lumio.market.provider.ProviderFailure
+import app.lumio.market.provider.SiteAnswer
+import app.lumio.market.sign.transaction.SiteTransaction
+import app.lumio.send.SubmitFailure
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import app.lumio.send.causes
+import app.lumio.transactions.evmNetwork
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import org.web3j.crypto.Keys
+
+/**
+ * The transaction a site asked Lumio to send, on [network] by name. [broadcast] sends the signed bytes and returns the hash the network reported; it
+ * sends the same bytes on every call, so a retry never signs again.
+ */
+class SiteBroadcast(val network: String, val broadcast: suspend () -> String)
+
+/**
+ * The sends of the transactions a site asked Lumio to send (#3872). A send the network accepted is answered with its hash. One it did not take is
+ * answered with an error at once, and one that it may have taken is answered when the person leaves its page: the site is never told that a send
+ * that may have left did not happen as a refusal of the network. Call everything on one thread; [scope] runs the sends.
+ */
+class SiteSend(private val scope: CoroutineScope) {
+    /** A send while its page is open. */
+    class Sending(val host: String, val network: String, val machine: SubmitMachine<SiteBroadcast, String>) {
+        internal val answer = CompletableDeferred<SiteAnswer>()
+    }
+
+    /** The host and network of a send the network accepted. */
+    class Sent(val host: String, val network: String)
+
+    var sending: Sending? by mutableStateOf(null)
+        private set
+
+    /** The last send the network accepted, until the person closes that line. */
+    var sent: Sent? by mutableStateOf(null)
+        private set
+
+    /** Sends [transaction] for the site on [host] and returns the site's answer. @throws ProviderFailure when the site is told that it was not sent. */
+    suspend fun send(host: String, transaction: SiteBroadcast): SiteAnswer {
+        if (sending != null) throw PageProvider.alreadyOpen()
+        sent = null
+        val open = Sending(host, transaction.network, SubmitMachine(transaction, { it.broadcast() }, ::failure))
+        sending = open
+        attempt(open)
+        return open.answer.await()
+    }
+
+    /** Sends the same signed bytes again. */
+    fun tryAgain() {
+        sending?.let(::attempt)
+    }
+
+    /** Back to the site. A send whose outcome is not known is answered as not confirmed. */
+    fun leave() {
+        val open = sending ?: return
+        open.answer.completeExceptionally(
+            ProviderFailure(PageProvider.INTERNAL, "Lumio could not confirm that the transaction was sent. It may have reached ${open.network}."),
+        )
+        sending = null
+    }
+
+    fun closeSent() {
+        sent = null
+    }
+
+    private fun attempt(open: Sending) {
+        scope.launch {
+            open.machine.submit()
+            when (val state = open.machine.state.value) {
+                is SubmitState.Sent -> {
+                    sent = Sent(open.host, open.network)
+                    if (sending === open) sending = null
+                    open.answer.complete(SiteAnswer.Signed(JsonPrimitive(state.id)))
+                }
+                // The page says that the site was told, so it is told now.
+                is SubmitState.Failed -> if (!state.unknown) {
+                    open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, "${open.network} did not take the transaction."))
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /**
+     * The words under "What the network said". Lumio keeps none of an endpoint's own words, so only a refusal it can name has any: the balance.
+     */
+    private fun failure(error: Throwable, unknown: Boolean): SubmitFailure = SubmitFailure(
+        JsonRpc.INSUFFICIENT_FUNDS_MESSAGE.takeIf { words -> causes(error).any { it is ProviderError.Fatal && it.message == words } }.orEmpty(),
+    )
+}
+
+/**
+ * Sends [raw], the signed bytes of [transaction], as Lumio's own send does, and returns its hash. Once the network accepted it, or may hold it, its
+ * nonce is recorded for the wallet [walletId], so a later send with it warns, and it is stored as an attempt of the send [sendId], once. A plain send
+ * of the network's coin is stored with what it moves; a contract call is stored without, so no page rebuilds it as a transfer.
+ */
+suspend fun broadcastSiteTransaction(
+    session: VaultSession,
+    walletId: String,
+    reads: EvmReads,
+    attempts: TxAttemptStore,
+    transaction: SiteTransaction,
+    raw: ByteArray,
+    sendId: String = UUID.randomUUID().toString(),
+): String = EvmOwnPending.recordingBroadcast(
+    record = {
+        val tx = transaction.tx
+        val chain = transaction.chain
+        val nonce = tx.nonce.toLong()
+        // The attempt is history only: a failure to read or write it still records the nonce, so a later send with it warns.
+        afterBroadcast {
+            val txid = EvmSend.txidOf(raw)
+            if (attempts.attempts(sendId).any { it.txid == txid }) return@afterBroadcast
+            val plain = tx.data == "0x"
+            val maxFeePerGas = checkNotNull(tx.maxFeePerGas)
+            val network: NetworkId = evmNetwork(chain)
+            attempts.recordBroadcast(
+                sendId, transaction.from, network, txid, transaction.maxFeeWei, AttemptSlot.Evm(nonce),
+                amount = tx.value.takeIf { plain },
+                asset = TxAsset(contract = null, symbol = chain.symbol, name = chain.name, decimals = chain.decimals).takeIf { plain },
+                recipient = tx.to?.takeIf { plain }?.let(Keys::toChecksumAddress),
+                feeDetail = AttemptFeeDetail.Evm(checkNotNull(tx.maxPriorityFeePerGas), tx.gasLimit, legacy = false),
+                maxFeePerGas = maxFeePerGas,
+                raw = raw,
+            )
+        }
+        EvmSentNonces.add(session, walletId, chain.chainId, transaction.from, nonce)
+    },
+    broadcast = { EvmSend.reportedHashOf(raw, reads.broadcast(transaction.chain, raw)) },
+)

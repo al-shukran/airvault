@@ -80,7 +80,7 @@ private const val OFFLINE = "M3 3l18 18M8.5 8.7C6.7 9.3 5.1 10.3 4 11.5M2 8.6a15
 /**
  * The frame of the in-app browser: the bar with the site's host, the strip of a site that is not in Lumio's list, the site's own page in [web], and
  * the Leave sheet. There is no tab bar. [account] is null while the site is not connected. [signed] says that the site was given a signature, until
- * [onDismissSigned].
+ * [onDismissSigned]. [sentTo] names the network that accepted a transaction the site asked Lumio to send, until [onDismissSent].
  */
 @Composable
 internal fun BrowserScreen(
@@ -94,6 +94,8 @@ internal fun BrowserScreen(
     account: String? = null,
     signed: Boolean = false,
     onDismissSigned: () -> Unit = {},
+    sentTo: String? = null,
+    onDismissSent: () -> Unit = {},
     sheet: @Composable () -> Unit = {},
     web: @Composable (Modifier) -> Unit,
 ) {
@@ -102,7 +104,9 @@ internal fun BrowserScreen(
         Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
             BrowserBar(visit.host, visit.unlisted, network, networkIcon, account, onClose, onLock)
             if (visit.unlisted) UnlistedStrip()
-            if (signed) SignedStrip(visit.host, onDismissSigned)
+            // The line states no result of a signature, which only the site knows.
+            if (signed) DoneStrip("Signature Given to ${visit.host}", "Check the result on the site.", onDismissSigned)
+            sentTo?.let { DoneStrip("Sent to $it", "The network accepted it. It can still fail to confirm.", onDismissSent) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 web(Modifier.fillMaxSize())
                 if (visit.failed != null) DidNotLoad(visit.host, onTryAgain = { visit.retry()?.let(onOpenLink) }, onClose = onClose)
@@ -172,9 +176,9 @@ private fun UnlistedStrip() {
     }
 }
 
-/** The line under the bar after the site was given a signature. It states no result, which only the site knows. */
+/** The line under the bar after a request: what Lumio did. */
 @Composable
-private fun SignedStrip(host: String, onDismiss: () -> Unit) {
+private fun DoneStrip(title: String, line: String, onDismiss: () -> Unit) {
     val palette = LocalClearAirPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().background(palette.raised).padding(start = 20.dp, top = 4.dp, end = 7.dp, bottom = 4.dp),
@@ -182,8 +186,8 @@ private fun SignedStrip(host: String, onDismiss: () -> Unit) {
     ) {
         ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, modifier = Modifier.padding(top = 7.dp), size = 18.dp)
         Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-            Text(text = "Signature Given to $host", style = ClearAirType.rowTitle, color = palette.ink)
-            Text(text = "Check the result on the site.", style = ClearAirType.caption, color = palette.ink2)
+            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = line, style = ClearAirType.caption, color = palette.ink2)
         }
         ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Dismiss", onClick = onDismiss)
     }

@@ -38,6 +38,7 @@ import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
 import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteRefusal
+import app.lumio.ui.market.SiteSendOverlay
 import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.SiteSigner
@@ -115,11 +116,14 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         account = account,
         signed = site?.signing?.signedFor == visit.host,
         onDismissSigned = { site?.signing?.closeSigned() },
+        sentTo = site?.sends?.sent?.takeIf { it.host == visit.host }?.network,
+        onDismissSent = { site?.sends?.closeSent() },
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
                 SiteNetworkSheet(site, visit, iconOf)
                 SiteSignOverlay(site.signing, visit, onLock)
+                SiteSendOverlay(site.sends, onLock)
                 transactions?.let { SiteRefusal(it, site, visit) }
             }
         },
@@ -152,6 +156,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
 private fun siteTransactions(app: LumioApp, vault: LumioVault, selection: NetworkSelection) = SiteTransactionRequests(
     session = vault.session,
     reads = app.evmReadsFor(vault.session),
+    attempts = vault.attempts,
     chainOf = { chainId ->
         val settings = EvmSettingsStore.read(vault.session)
         EvmCatalog.chains(app.registry, settings).firstOrNull { it.chainId == chainId && chainId in settings.enabled }
@@ -159,7 +164,7 @@ private fun siteTransactions(app: LumioApp, vault: LumioVault, selection: Networ
     signerOf = { address ->
         val wallet = PairedWallets.list(vault.session).active(selection) { it.id }
         wallet?.evmAccounts?.firstOrNull { it.address.equals(address, ignoreCase = true) }?.let {
-            SiteSigner(wallet.siteWallet().accounts.first { account -> account.address == it.address }.name, it.index, wallet.fingerprint)
+            SiteSigner(wallet.siteWallet().accounts.first { account -> account.address == it.address }.name, it.index, wallet.fingerprint, wallet.id)
         }
     },
     registry = { lenslyRegistry(app.assets) },

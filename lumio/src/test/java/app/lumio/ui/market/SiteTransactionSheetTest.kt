@@ -26,6 +26,8 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalReducedMotion
 import app.lumio.LumioVault
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.TxKeys
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
@@ -145,8 +147,9 @@ class SiteTransactionSheetTest {
         requests = SiteTransactionRequests(
             session = session,
             reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString())))),
+            attempts = TxAttemptStore(database.attempts(), TxKeys.from(session)),
             chainOf = { ethereum.takeIf { chain -> chain.chainId == it } },
-            signerOf = { SiteSigner("Demo 0", 3, 9L).takeIf { _ -> it == from } },
+            signerOf = { SiteSigner("Demo 0", 3, 9L, "wallet").takeIf { _ -> it == from } },
             registry = { registry },
             tokenIconOf = { _, _, symbol -> AssetIconSpec.Letter(symbol.take(1)) },
         )
@@ -237,16 +240,6 @@ class SiteTransactionSheetTest {
         val answer = job.answer(signed(request.signData)) as SiteAnswer.Signed
         val raw = Numeric.hexStringToByteArray((answer.result as JsonPrimitive).content)
         assertEquals(2, raw[0].toInt())
-    }
-
-    @Test
-    fun aSendToTheNetworkIsNotAnsweredAsSent() {
-        val job = jobOf(SiteRequest.SendTransaction(origin, 1L, from, params("""[{"to":"$to","value":"0x1"}]""")))
-
-        val failure = assertFailsWith<ProviderFailure> { job.answer(signed(requestOf(job).signData)) }
-
-        assertEquals(PageProvider.INTERNAL, failure.code)
-        assertEquals("Lumio does not send a transaction to the network yet. Nothing was sent.", failure.message)
     }
 
     @Test

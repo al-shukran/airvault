@@ -15,22 +15,26 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
+import app.lumio.data.tx.TxAttemptStore
 import app.lumio.market.sign.LenslyRequest
+import app.lumio.market.sign.SiteBroadcast
 import app.lumio.market.sign.SiteSignJob
+import app.lumio.market.sign.broadcastSiteTransaction
 import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.SiteTransactionParams
 import app.lumio.market.sign.transaction.SiteTransactionResult
 import app.lumio.market.sign.transaction.SiteTransactions
 import app.lumio.market.sign.transaction.TransactionDetails
 import app.lumio.ui.home.AssetIconSpec
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
-/** The account that signs a site's request: its name, its account number, and the fingerprint of its wallet. */
-internal class SiteSigner(val name: String, val index: Int, val fingerprint: Long)
+/** The account that signs a site's request: its name, its account number, and the ID and fingerprint of its wallet. */
+internal class SiteSigner(val name: String, val index: Int, val fingerprint: Long, val walletId: String)
 
 /** A request that does not reach Lensly, in the words of the Request Refused sheet. */
 internal class RefusedRequest(val host: String, val reason: String, val note: String?)
@@ -42,6 +46,8 @@ internal class RefusedRequest(val host: String, val reason: String, val note: St
 internal class SiteTransactionRequests(
     private val session: VaultSession,
     private val reads: EvmReads,
+    /** Where a send's broadcast attempts are stored. */
+    private val attempts: TxAttemptStore,
     /** The network with a chain ID that is switched on, or null. */
     private val chainOf: (Long) -> EvmChain?,
     /** The account of the current wallet with this address, or null. */
@@ -93,16 +99,26 @@ internal class SiteTransactionRequests(
             details.token?.let { tokenIconOf(transaction.chain, details.contract, it) }
         }
         val signer = prepared.signer
+        var raw: ByteArray? = null
+        val sendId = UUID.randomUUID().toString()
         return SiteSignJob(
             origin = request.origin,
             request = LenslyRequest.Ethereum(request.account, signer.index, signer.fingerprint, request.chainId, transaction.payload),
             answer = { signature ->
-                val raw = transaction.signedTransaction(signature)
-                // Sending to the network is #3872. Until then a send is not answered with a hash of a transaction that no network has.
-                if (method == "eth_sendTransaction") throw ProviderFailure(PageProvider.INTERNAL, NOT_SENT)
-                SiteAnswer.Signed(JsonPrimitive("0x" + raw.toHex()))
+                val bytes = transaction.signedTransaction(signature)
+                raw = bytes
+                SiteAnswer.Signed(JsonPrimitive("0x" + bytes.toHex()))
             },
             sheet = { show, refuse -> SiteTransactionSheet(host, signer.name, transaction, ownPending, token, onShow = show, onRefuse = refuse) },
+            send = if (method != "eth_sendTransaction") {
+                null
+            } else {
+                SiteBroadcast(transaction.chain.name) {
+                    withContext(Dispatchers.IO) {
+                        broadcastSiteTransaction(session, signer.walletId, reads, attempts, transaction, checkNotNull(raw), sendId)
+                    }
+                }
+            },
         )
     }
 
@@ -150,6 +166,5 @@ internal class SiteTransactionRequests(
     private companion object {
         const val NOTHING_SIGNED = "Nothing was signed."
         const val NOT_BUILT = "Lumio did not build the transaction."
-        const val NOT_SENT = "Lumio does not send a transaction to the network yet. Nothing was sent."
     }
 }
