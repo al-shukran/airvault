@@ -347,12 +347,14 @@ class LumioApp : Application(), VaultApplication {
 
     /**
      * Makes the website data safe for a web view under [vault]: the data of another vault goes, and the marker of this one is written. It returns true,
-     * and throws rather than let a web view open on data it could not check.
+     * and throws rather than let a web view open on data it could not check. It returns false when [vault] is no longer the open one: a lock can
+     * come after the last key use, while the marker is written, and then no web view may open.
      */
     internal suspend fun openWebsiteData(vault: LumioVault): Boolean = purges.withLock {
         check(websiteData.deletePending()) { "Website data marked for deletion is still on disk." }
         websiteData.purge(vault.cache)
         websiteData.mark(vault.cache)
+        if (lumioVault() !== vault) return@withLock false
         websiteData.webViewMade()
         true
     }

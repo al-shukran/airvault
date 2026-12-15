@@ -16,11 +16,14 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.BrowserRoute
 import app.lumio.LumioApp
+import app.lumio.LumioVault
 import app.lumio.NetworkSelection
+import app.lumio.data.db.LumioDatabase
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallets
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -60,7 +63,9 @@ class BrowserLockedWebsiteDataTest {
         openVault()
         checkNotNull(app.lumioVault()).wipe()
 
-        compose.setContent { ClearAirTheme { BrowserRoute(SITE, NetworkSelection(), onClose = {}, onLock = {}) } }
+        // The side is read already, so the route reaches the browser, where the website data decides whether a web view opens.
+        val selection = NetworkSelection().also { it.sideReadFor = app.vaultGate.openSession() }
+        compose.setContent { ClearAirTheme { BrowserRoute(SITE, selection, onClose = {}, onLock = {}) } }
         try {
             compose.waitUntil(timeoutMillis = 2_000) { false }
         } catch (expected: ComposeTimeoutException) {
@@ -68,6 +73,17 @@ class BrowserLockedWebsiteDataTest {
         }
 
         assertNull(webView(), "A web view opened over a vault whose keys were wiped.")
+    }
+
+    @Test
+    fun websiteDataIsNotReadyForAVaultThatIsNoLongerTheOpenOne() = runBlocking {
+        openVault()
+        val open = checkNotNull(app.lumioVault())
+        assertTrue(app.openWebsiteData(open), "The website data of the open vault was not ready.")
+        // Live keys but not the attached vault: what a lock leaves after the last key use, while the marker is written.
+        val detached = LumioVault(checkNotNull(app.vaultGate.openSession()), LumioDatabase.open(app, File(tmp.root, "detached.db")))
+
+        assertFalse(app.openWebsiteData(detached), "The website data was ready for a vault the lock had detached.")
     }
 
     private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
