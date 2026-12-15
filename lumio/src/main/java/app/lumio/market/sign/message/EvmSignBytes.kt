@@ -32,9 +32,10 @@ class EvmSignBytes internal constructor(
     private val dataType: DataType,
     internal val signData: ByteArray,
     private val digest: ByteArray,
+    private val origin: String,
 ) : SignBytes {
     override fun parts(requestId: ByteArray): List<String> =
-        partsOf(EthSignRequestEncoder.encode(ethRequest(requestId, from, accountIndex, fingerprint, chainId, dataType, signData)))
+        partsOf(EthSignRequestEncoder.encode(ethRequest(requestId, from, accountIndex, fingerprint, chainId, dataType, signData, origin)))
 
     override fun signature(requestId: ByteArray, reply: UR): ByteArray {
         val answer = (EthSignature.decode(reply) as? EthSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
@@ -55,6 +56,7 @@ internal fun ethRequest(
     chainId: Long?,
     dataType: DataType,
     signData: ByteArray,
+    origin: String,
 ) = EthSignRequest(
     requestId = requestId,
     signData = signData,
@@ -63,7 +65,7 @@ internal fun ethRequest(
     derivationPath = EvmWallet.pathOf(accountIndex),
     sourceFingerprint = fingerprint.toInt(),
     address = Numeric.hexStringToByteArray(from),
-    origin = ORIGIN,
+    origin = origin,
 )
 
 /**

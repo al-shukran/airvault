@@ -59,7 +59,7 @@ class SiteSignPagesTest {
         }
         val job = SiteSignJob(
             origin = SiteOrigin.of("https://jup.ag")!!,
-            request = LenslyRequest.Solana(0, key, 1L, message),
+            request = LenslyRequest.Solana(0, key, 1L, message, "jup.ag"),
             answer = { SiteAnswer.Signed(JsonNull) },
             sheet = { show, refuse ->
                 Column {

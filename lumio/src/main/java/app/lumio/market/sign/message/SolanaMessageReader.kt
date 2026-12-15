@@ -21,7 +21,7 @@ import kotlinx.serialization.json.put
  * other form.
  */
 fun readSolanaMessage(host: String, message: ByteArray, accountKeys: List<ByteArray>, accountIndex: Int, fingerprint: Long): SignReading {
-    val signing = SolanaSignBytes(accountKeys[accountIndex], accountIndex, fingerprint, message.copyOf())
+    val signing = SolanaSignBytes(accountKeys[accountIndex], accountIndex, fingerprint, message.copyOf(), host)
     val parsed = when (val result = SolanaOffchainMessage.parse(message)) {
         is SolanaOffchainMessage.Result.Ok -> result.message
         // Bytes in the off-chain format that cannot be read are not a plain message.
@@ -42,6 +42,7 @@ class SolanaSignBytes internal constructor(
     private val accountIndex: Int,
     private val fingerprint: Long,
     private val message: ByteArray,
+    private val origin: String,
 ) : SignBytes {
     internal fun request(requestId: ByteArray) = SolSignRequest(
         requestId = requestId,
@@ -49,7 +50,7 @@ class SolanaSignBytes internal constructor(
         derivationPath = SolanaWallet.pathOf(accountIndex),
         sourceFingerprint = fingerprint.toInt(),
         address = key,
-        origin = ORIGIN,
+        origin = origin,
         signType = SolSignType.MESSAGE,
         cluster = null,
     )

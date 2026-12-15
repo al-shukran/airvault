@@ -50,6 +50,7 @@ sealed interface LenslyRequest {
         private val fingerprint: Long,
         private val chainId: Long,
         private val transaction: ByteArray,
+        private val origin: String,
     ) : LenslyRequest {
         override fun parts(requestId: ByteArray): List<String> = partsOf(
             EthSignRequestEncoder.encode(
@@ -61,7 +62,7 @@ sealed interface LenslyRequest {
                     derivationPath = EvmWallet.pathOf(accountIndex),
                     sourceFingerprint = fingerprint.toInt(),
                     address = Numeric.hexStringToByteArray(from),
-                    origin = ORIGIN,
+                    origin = origin,
                 ),
             ),
         )
@@ -75,7 +76,13 @@ sealed interface LenslyRequest {
     }
 
     /** A legacy or version 0 [message], for the Solana account at [accountIndex] with the public key [key]. */
-    class Solana(private val accountIndex: Int, private val key: ByteArray, private val fingerprint: Long, private val message: ByteArray) : LenslyRequest {
+    class Solana(
+        private val accountIndex: Int,
+        private val key: ByteArray,
+        private val fingerprint: Long,
+        private val message: ByteArray,
+        private val origin: String,
+    ) : LenslyRequest {
         /**
          * The blockhash that the reply must still be in time for, or null when there is none to read: a transaction whose first instruction advances a
          * durable nonce holds the nonce value there, which does not run out with time.
@@ -97,7 +104,7 @@ sealed interface LenslyRequest {
             derivationPath = SolanaWallet.pathOf(accountIndex),
             sourceFingerprint = fingerprint.toInt(),
             address = key,
-            origin = ORIGIN,
+            origin = origin,
             signType = SolSignType.TRANSACTION,
             cluster = SolCluster.MAINNET_BETA,
         )
@@ -116,7 +123,8 @@ sealed interface LenslyRequest {
     }
 }
 
-private const val ORIGIN = "Lumio"
+/** The origin of Lumio's own requests: its sends and cancels, and the Solana timing check. */
+internal const val LUMIO_ORIGIN = "Lumio"
 private const val EVM_SIGNATURE_BYTES = 65
 private const val NOT_A_SIGNATURE = "This code is not a signature from Lensly."
 private const val OTHER_REQUEST = "This signature is for a different request."

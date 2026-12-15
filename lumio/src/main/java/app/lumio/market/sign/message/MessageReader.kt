@@ -30,11 +30,11 @@ fun readPersonalSign(request: SiteRequest.PersonalSign, accountIndex: Int, finge
     val host = request.origin.shown
     val unreadable = SignReading.Refused(SignRefusal.unreadable(host))
     val bytes = messageBytes(request.params.getOrNull(0)) ?: return unreadable
-    val eth = ethRequest(ByteArray(16), request.account, accountIndex, fingerprint, null, DataType.PERSONAL_MESSAGE, bytes)
+    val eth = ethRequest(ByteArray(16), request.account, accountIndex, fingerprint, null, DataType.PERSONAL_MESSAGE, bytes, host)
     readAsLensly(eth) ?: return unreadable
     val text = printableText(bytes)
     val signing = EvmSignBytes(
-        request.account, accountIndex, fingerprint, null, DataType.PERSONAL_MESSAGE, bytes, Sign.getEthereumMessageHash(bytes),
+        request.account, accountIndex, fingerprint, null, DataType.PERSONAL_MESSAGE, bytes, Sign.getEthereumMessageHash(bytes), host,
     )
     val sheet = MessageSheet(
         title = messageTitle(host),

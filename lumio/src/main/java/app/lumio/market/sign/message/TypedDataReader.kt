@@ -32,13 +32,13 @@ fun readTypedData(request: SiteRequest.TypedData, networkName: String, accountIn
     val host = request.origin.shown
     val unreadable = SignReading.Refused(SignRefusal.unreadable(host))
     val document = documentOf(request.params.getOrNull(1)) ?: return unreadable
-    val eth = ethRequest(ByteArray(16), request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document)
+    val eth = ethRequest(ByteArray(16), request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document, host)
     val typed = (readAsLensly(eth)?.typed as? TypedDataParser.Result.Ok)?.data ?: return unreadable
     val domainChain = typed.domainChainId
     if (domainChain != null && domainChain != BigInteger.valueOf(request.chainId)) {
         return SignReading.Refused(SignRefusal.otherNetwork(host, domainChain, networkName))
     }
-    val signing = EvmSignBytes(request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document, typed.digest())
+    val signing = EvmSignBytes(request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document, typed.digest(), host)
     return SignReading.Ready(signing, sheetOf(typed, host, if (domainChain == null) ANY_CHAIN else networkName))
 }
 

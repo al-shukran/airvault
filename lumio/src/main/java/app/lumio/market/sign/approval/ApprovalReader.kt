@@ -42,7 +42,7 @@ class ApprovalSigner(val chain: EvmChain, val accountName: String, val accountIn
 class ApprovalReader(
     private val reads: ContractReads,
     private val registry: Registry,
-    private val prepare: suspend (ApprovalSigner, from: String, SiteTransactionParams.Call) -> SiteTransactionResult,
+    private val prepare: suspend (ApprovalSigner, from: String, host: String, SiteTransactionParams.Call) -> SiteTransactionResult,
     private val ownPendingWarning: (SiteTransaction) -> String?,
 ) {
     /**
@@ -60,14 +60,14 @@ class ApprovalReader(
             as? SiteTransactionParams.Call ?: return null
         val approve = ApproveCall.of(call.to, call.value, call.data) ?: return null
         val token = ApprovalToken.ofApprove(reads, signer.chain, approve.tokenContract, approve.amount) ?: return null
-        val first = (prepare(signer, request.account, call) as? SiteTransactionResult.Ready)?.transaction ?: return null
+        val first = (prepare(signer, request.account, request.origin.shown, call) as? SiteTransactionResult.Ready)?.transaction ?: return null
         // Read once, here: an edited amount keeps the nonce, and the choice of an amount runs on the main thread, where no vault is read.
         val ownPending = ownPendingWarning(first)
 
         fun choiceOf(amount: BigInteger, transaction: SiteTransaction) = ApprovalChoice(
             amount = amount,
             request = LenslyRequest.Ethereum(
-                request.account, signer.accountIndex, signer.fingerprint, request.chainId, transaction.payload,
+                request.account, signer.accountIndex, signer.fingerprint, request.chainId, transaction.payload, request.origin.shown,
             ),
             // The sheet has no fee row, so the fee note, which says when the fee can be higher than the warning names, comes after the warning.
             otherWarnings = listOfNotNull(transaction.feeWarning, transaction.feeNote.takeIf { transaction.feeWarning != null }, ownPending) +
@@ -77,7 +77,7 @@ class ApprovalReader(
 
         val approval = approve.approval(request.chainId, token)
         return ApprovalDraft(approval, choiceOf(approve.amount, first)) { amount ->
-            val edited = first.withData(registry, signer.accountIndex, signer.fingerprint, approve.dataFor(amount))
+            val edited = first.withData(registry, signer.accountIndex, signer.fingerprint, approve.dataFor(amount), request.origin.shown)
             (edited as? SiteTransactionResult.Ready)?.let { choiceOf(amount, it.transaction) }
         }
     }
@@ -110,7 +110,7 @@ class ApprovalReader(
     /** The warnings of Lensly's review of the typed data [document]. A document it refuses answers the site with its reason. */
     private fun typedWarnings(request: SiteRequest.TypedData, signer: ApprovalSigner, document: ByteArray, amount: BigInteger): List<String> {
         val eth = ethRequest(
-            ByteArray(REQUEST_ID_BYTES), request.account, signer.accountIndex, signer.fingerprint, request.chainId, DataType.TYPED_DATA, document,
+            ByteArray(REQUEST_ID_BYTES), request.account, signer.accountIndex, signer.fingerprint, request.chainId, DataType.TYPED_DATA, document, request.origin.shown,
         )
         val parsed = readAsLensly(eth) ?: throw ProviderFailure(PageProvider.INTERNAL, "Lumio could not read this request.")
         val builder = EvmReviewBuilder(registry, AbiDecoder::decode, unknownCalls = UnknownCallPolicy.WARN)
