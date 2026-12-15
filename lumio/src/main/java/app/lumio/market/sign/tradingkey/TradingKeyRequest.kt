@@ -139,15 +139,42 @@ private fun message(text: String): TradingKeyReading {
 /**
  * The calldata of a transaction: one call, or a batch that [multicallOf] reads, as Lensly's review does, to any depth. GMX sends its approval in
  * such a batch, its router's `multicall(bytes[])`. A batch that grants two different keys names none, so it is refused. So is a batch that cannot
- * be read and holds the selector of a grant. A grant inside any other wrapper is not recognised.
+ * be read and holds the selector of a grant. A call of any other shape is searched by [wrapped], so a grant carried as an argument of an unknown
+ * wrapper (an `execute(address,bytes)`, a smart account, a Safe) is read as well.
  */
 private fun transaction(data: ByteArray): TradingKeyReading {
-    if (MulticallShape.of(data) == null) return call(data)
+    if (MulticallShape.of(data) == null) return call(data).takeIf { it is TradingKeyReading.Found } ?: wrapped(data)
     val batch = multicallOf(data)
         ?: return KEY_CALLS.firstOrNull { data.holds(it.first) }?.let { found(it.second, null) } ?: TradingKeyReading.None
-    val grants = batch.calls.map { transaction(it.calldata) }.filterIsInstance<TradingKeyReading.Found>().distinct()
+    return together(batch.calls.map { transaction(it.calldata) })
+}
+
+/** The one grant among [readings], or a grant with no key when they hold two different ones, or None when they hold none. */
+private fun together(readings: List<TradingKeyReading>): TradingKeyReading {
+    val grants = readings.filterIsInstance<TradingKeyReading.Found>().distinct()
     val first = grants.firstOrNull() ?: return TradingKeyReading.None
     return if (grants.size == 1) first else found(first.kind, null)
+}
+
+/**
+ * A grant call carried as a `bytes` argument of a call that is not a recognised batch, at any depth. An ABI `bytes` value is its length as a
+ * 32-byte word, then its content, so a grant is a length word of at least four followed by the selector of a grant, wherever it sits. That form
+ * is exactly what a wrapper such as `execute(address,bytes)` or Safe's `execTransaction` writes, and what an ordinary call has no reason to
+ * hold, so every hit is a request to grant the key. The key is read only when the content is exactly a grant call.
+ */
+private fun wrapped(data: ByteArray): TradingKeyReading = together(
+    (0..data.size - (WORD_BYTES + SELECTOR_BYTES)).mapNotNull { at ->
+        val length = lengthWordAt(data, at) ?: return@mapNotNull null
+        if (length < SELECTOR_BYTES || length > data.size - at - WORD_BYTES) return@mapNotNull null
+        val content = data.copyOfRange(at + WORD_BYTES, at + WORD_BYTES + length)
+        call(content).takeIf { it is TradingKeyReading.Found }
+    },
+)
+
+/** The value of the 32-byte word at [at] when it fits in an int, or null. */
+private fun lengthWordAt(data: ByteArray, at: Int): Int? {
+    if ((0 until WORD_BYTES - SELECTOR_BYTES).any { data[at + it] != 0.toByte() }) return null
+    return (WORD_BYTES - SELECTOR_BYTES until WORD_BYTES).fold(0) { sum, i -> (sum shl 8) or (data[at + i].toInt() and 0xff) }.takeIf { it >= 0 }
 }
 
 /** One call that names the key it grants in its only argument. */
@@ -187,6 +214,7 @@ private val KEY_CALLS = listOf(
     byteArrayOf(0x39, 0x14, 0xf2.toByte(), 0x17) to TradingKeyKind.GMX_SUBACCOUNT,
 )
 private const val SELECTOR_BYTES = 4
+private const val WORD_BYTES = 32
 private const val ADDRESS_BYTES = 20
 private const val ADDRESS_AT = 16
 private const val CALL_BYTES = 36
