@@ -32,13 +32,16 @@ internal object KaminoLayout {
     private const val ELEVATION_GROUPS = 20
 
     /**
-     * LendingMarket.elevation_groups: 32 entries of 72 bytes from byte 128, indexed by group number. An entry is max_liquidation_bonus_bps (2),
-     * id (1), five more bytes, then debt_reserve (32) at 8 and 32 bytes of padding. Group 0 is none. Read on the main market of Kamino (KaminoReadTest).
+     * LendingMarket.elevation_groups: 32 entries of 72 bytes from byte 200; group n is entry n - 1. An entry is max_liquidation_bonus_bps (2), id (1),
+     * ltv_pct, liquidation_threshold_pct, allow_new_loans, max_reserves_as_collateral and one pad byte, then debt_reserve (32) at 8 and 32 bytes of
+     * padding. Group 0 is none. Read on the main market of Kamino (KaminoReadTest).
      */
-    private const val GROUPS_AT = 128
+    private const val GROUPS_AT = 200
     private const val GROUP_SIZE = 72
     private const val GROUP_COUNT = 32
     private const val GROUP_ID = 2
+    private const val GROUP_LTV = 3
+    private const val GROUP_THRESHOLD = 4
     private const val GROUP_DEBT_AT = 8
 
     /** One deposit of an obligation: [shares] of the reserve's collateral token. */
@@ -106,9 +109,12 @@ internal object KaminoLayout {
 
     fun market(owner: String, data: ByteArray): Market {
         check(owner, data, MARKET_SIZE, "LendingMarket")
-        // A group is named by its number, so an entry that carries another id, or no debt reserve, allows no debt.
-        val debtReserves = (1 until GROUP_COUNT).map { it to GROUPS_AT + it * GROUP_SIZE }
-            .filter { (group, at) -> (data[at + GROUP_ID].toInt() and 0xff) == group && data.hasKey(at + GROUP_DEBT_AT) }
+        // klend refuses a group with no loan to value or no liquidation threshold. A group with another id, or no debt reserve, allows no debt.
+        val debtReserves = (1..GROUP_COUNT).map { it to GROUPS_AT + (it - 1) * GROUP_SIZE }
+            .filter { (group, at) ->
+                (data[at + GROUP_ID].toInt() and 0xff) == group && data[at + GROUP_LTV].toInt() != 0 && data[at + GROUP_THRESHOLD].toInt() != 0 &&
+                    data.hasKey(at + GROUP_DEBT_AT)
+            }
             .associate { (group, at) -> group to data.key(at + GROUP_DEBT_AT) }
         return Market(data.text(3248), debtReserves)
     }

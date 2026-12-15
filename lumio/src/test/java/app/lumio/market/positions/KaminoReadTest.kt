@@ -236,28 +236,52 @@ class KaminoReadTest {
         assertEquals("LTV Sentora xStocks Market 71.31", figures(positions(read())).last())
     }
 
-    /** klend also needs the market to name the borrowed reserve as the group's debt reserve. */
+    /** klend also needs the market to name the borrowed reserve as the group's debt reserve, and the reserve to list the group. */
     @Test
     fun theElevationFactorNeedsTheMarketsDebtReserveToBeTheBorrowedReserve() {
         listOf(
             groupOne(debt = SUPPLY_RESERVE),
             groupOne(debt = null),
             groupOne(debt = BORROW_RESERVE, id = 2),
+            groupOne(debt = BORROW_RESERVE, ltv = 0),
+            groupOne(debt = BORROW_RESERVE, threshold = 0),
+            groupOne(debt = BORROW_RESERVE, listed = 0),
         ).forEach {
             serve(obligation { data -> data.put(2285, 1) }, it)
             assertEquals("LTV Sentora xStocks Market 142.63", figures(positions(read())).last())
         }
     }
 
-    /** The borrow reserve lists group 1 and has a borrow factor of 200; the market's group 1 has [debt] as debt reserve, or none. */
-    private fun groupOne(debt: String?, id: Int = 1): JsonObject {
+    @Test
+    fun theLastGroupOfAMarketIsRead() {
+        serve(obligation { it.put(2285, 32) }, groupOne(group = 32, debt = BORROW_RESERVE))
+        assertEquals("LTV Sentora xStocks Market 71.31", figures(positions(read())).last())
+        val market = Base64.getDecoder().decode(groupOne(group = 32, debt = null).let { reply ->
+            reply.getValue("result").jsonObject.getValue("value").jsonArray[2].jsonObject.getValue("data").jsonArray.first().jsonPrimitive.content
+        })
+        assertEquals(emptySet(), KaminoLayout.market(KaminoLayout.PROGRAM, market).debtReserves.keys)
+    }
+
+    /**
+     * The borrow reserve lists [listed] as an elevation group and has a borrow factor of 200; the market's group [group] has [debt] as debt reserve,
+     * or none, under the id [id] and with the given loan to value and liquidation threshold.
+     */
+    private fun groupOne(
+        debt: String?,
+        group: Int = 1,
+        id: Int = group,
+        listed: Int = group,
+        ltv: Int = 85,
+        threshold: Int = 92,
+    ): JsonObject {
         val result = accounts.getValue("result").jsonObject
         val value = result.getValue("value").jsonArray.mapIndexed { i, it ->
             when (i) {
-                1 -> patched(it.jsonObject) { data -> data.put(5008, 200).put(5480, 1) }
+                1 -> patched(it.jsonObject) { data -> data.put(5008, 200).put(5480, listed) }
                 2 -> patched(it.jsonObject) { data ->
                     val key = debt?.let { d -> Base58.decode(d).map { b -> b.toInt() and 0xff } } ?: List(32) { 0 }
-                    data.put(128 + 72 + 2, id).put(128 + 72 + 8, *key.toIntArray())
+                    val at = 200 + (group - 1) * 72
+                    data.put(at + 2, id, ltv, threshold).put(at + 8, *key.toIntArray())
                 }
                 else -> it
             }
@@ -267,7 +291,7 @@ class KaminoReadTest {
 
     /**
      * The market's groups are read from the offsets the layout names. The market is Kamino's main market (7u3HeHxYDLhnCoErrtycNokbQYbWGzLs6JSDqGAv5PfF),
-     * recorded from Solana mainnet at slot 481959355 on 2026-12-16 (resources/positions/kamino-market-main.json). Each debt reserve below was read at
+     * recorded from Solana mainnet at slot 481959355 on 2026-12-16 (resources/positions/kamino-market-main.json); its group n is at byte 200 + 72 * (n - 1). Each debt reserve below was read at
      * slot 481959504 to 481959512 and lists its groups at bytes 5480 and on: USDC (D6q6...) 1, 3, 6, 8; SOL (d4A2..., the reserve of the test above) 2, 4,
      * 7; USDT (H3t6...) 1, 3; PYUSD (2gc9...) 4, 5, 8. Each group's debt reserve below lists that group.
      */
@@ -283,7 +307,7 @@ class KaminoReadTest {
             KaminoLayout.market(KaminoLayout.PROGRAM, data).debtReserves,
         )
         // A group entry whose id is not its number names no debt reserve.
-        assertEquals(setOf(1, 2, 3, 4, 5, 6, 7), KaminoLayout.market(KaminoLayout.PROGRAM, data.put(128 + 8 * 72 + 2, 0)).debtReserves.keys)
+        assertEquals(setOf(1, 2, 3, 4, 5, 6, 7), KaminoLayout.market(KaminoLayout.PROGRAM, data.put(200 + 7 * 72 + 2, 0)).debtReserves.keys)
     }
 
     @Test
