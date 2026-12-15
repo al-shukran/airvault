@@ -1,22 +1,30 @@
 package app.lumio.ui.market
 
+import app.airvault.chains.evm.signer.MulticallShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.lensly.core.registry.Registry
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.toHex
+import app.lumio.BuildConfig
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmReads
 import app.lumio.evm.OwnPendingCheck
 import app.lumio.evm.RpcFailure
+import app.lumio.market.MarketApp
+import app.lumio.market.MarketApps
 import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.sign.LenslyRequest
 import app.lumio.market.sign.SiteSignJob
+import app.lumio.market.sign.tradingkey.SignPayload
+import app.lumio.market.sign.tradingkey.TradingKeyCheck
+import app.lumio.market.sign.tradingkey.TradingKeyDecision
+import app.lumio.market.sign.tradingkey.TradingKeyRefusal
 import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.SiteTransactionParams
 import app.lumio.market.sign.transaction.SiteTransactionResult
@@ -49,6 +57,7 @@ internal class SiteTransactionRequests(
     /** Lensly's registry, as [app.lumio.market.sign.transaction.lenslyRegistry] reads it. */
     private val registry: () -> Registry,
     private val tokenIconOf: (EvmChain, String, String) -> AssetIconSpec,
+    private val apps: List<MarketApp> = MarketApps.listed(BuildConfig.DEBUG),
 ) {
     /** The refusal on screen, or null. */
     var refused: RefusedRequest? by mutableStateOf(null)
@@ -73,6 +82,13 @@ internal class SiteTransactionRequests(
         val call = when (val params = SiteTransactionParams.parse(method, request.params, request.account, request.chainId)) {
             is SiteTransactionParams.Call -> params
             is SiteTransactionParams.Refused -> refuse(host, params.refusal.reason(host), params.refusal.note, PageProvider.UNSUPPORTED)
+        }
+        // A grant of a trading key is decided before anything is read from the network. The account's name is set once the signer is known.
+        val key = TradingKeyCheck.decide(request.origin, "", SignPayload.Transaction(call.data), apps)
+        // The warning sheet shows no amount and no other call, so only a single call that sends nothing gets it.
+        val keyWarning = (key as? TradingKeyDecision.Warn)?.sheet?.takeIf { call.value.signum() == 0 && MulticallShape.of(call.data) == null }
+        if (key != TradingKeyDecision.NotTradingKey && keyWarning == null) {
+            return refusedKeyJob(request.origin, (key as? TradingKeyDecision.Refused)?.notice ?: TradingKeyRefusal(host, listed = true))
         }
         val prepared = try {
             withContext(Dispatchers.IO) { prepare(request, call) }
@@ -100,7 +116,14 @@ internal class SiteTransactionRequests(
                 if (method == "eth_sendTransaction") throw ProviderFailure(PageProvider.INTERNAL, NOT_SENT)
                 SiteAnswer.Signed(JsonPrimitive("0x" + raw.toHex()))
             },
-            sheet = { show, refuse -> SiteTransactionSheet(host, signer.name, transaction, ownPending, token, onShow = show, onRefuse = refuse) },
+            sheet = { show, refuse ->
+                if (keyWarning == null) {
+                    SiteTransactionSheet(host, signer.name, transaction, ownPending, token, onShow = show, onRefuse = refuse)
+                } else {
+                    val more = listOfNotNull(transaction.warning, ownPending, transaction.feeWarning) + transaction.lenslyWarnings
+                    TradingKeySheet(keyWarning.copy(accountName = signer.name), show, refuse, markOf(host), more)
+                }
+            },
         )
     }
 

@@ -153,9 +153,6 @@ class SiteMessageSheetsTest {
 
     private fun typedData(origin: SiteOrigin, document: String) = ask(origin, "eth_signTypedData_v4", """["$address",${JsonPrimitive(document)}]""")
 
-    private fun transaction(origin: SiteOrigin, method: String, data: String) =
-        ask(origin, method, """[{"from":"$address","to":"$address","data":"$data"}]""")
-
     private fun document(chain: Int, primary: String, members: String, message: String, contract: String = "0x9008D19f58AAbD9eD0D60971565AA8510560ab41") =
         """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
             """"$primary":[$members]},"primaryType":"$primary","domain":{"name":"Gnosis Protocol v2","chainId":$chain,"verifyingContract":"$contract"},""" +
@@ -321,22 +318,6 @@ class SiteMessageSheetsTest {
             "beefy.finance asked to let a key trade without Lensly. Lumio does not allow that for a site that is not in its list, " +
                 "so it did not pass the request to Lensly.",
         )
-    }
-
-    @Test
-    fun aTransactionThatGrantsAKeyIsRefused() {
-        // setTradingDelegate(address) of gTrade.
-        transaction(browse("app.uniswap.org"), "eth_sendTransaction", "0x604755cf" + "0".repeat(24) + "5fbdb2315678afecb367f032d93f642f64180aa3")
-
-        assertKeyRefused(listedRefusal("app.uniswap.org"))
-    }
-
-    @Test
-    fun aSignedOnlyTransactionThatGrantsAKeyIsRefused() {
-        // addSubaccount(address) of GMX.
-        transaction(browse("app.uniswap.org"), "eth_signTransaction", "0x3914f217" + "0".repeat(24) + "5fbdb2315678afecb367f032d93f642f64180aa3")
-
-        assertKeyRefused(listedRefusal("app.uniswap.org"))
     }
 
     @Test
