@@ -1,0 +1,1 @@
+A site's eth_sendTransaction call that approves a token spender now opens the Approval sheet, as eth_signTransaction already did, instead of the generic transaction sheet. The sheet shows the token, the amount and the approval warnings, and Lumio sends the signed approval.

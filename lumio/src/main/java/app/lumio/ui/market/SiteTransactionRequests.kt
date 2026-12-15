@@ -81,7 +81,11 @@ internal class SiteTransactionRequests(
      * screen, as any other is.
      */
     suspend fun jobAfter(request: SiteRequest.Signing, approvals: suspend (SiteRequest.Signing) -> SiteSignJob?): SiteSignJob? {
-        val approval = if (request is SiteRequest.SignTransaction) built(request.origin.shown) { approvals(request) } else approvals(request)
+        val approval = if (request is SiteRequest.SignTransaction || request is SiteRequest.SendTransaction) {
+            built(request.origin.shown) { approvals(request) }
+        } else {
+            approvals(request)
+        }
         return approval ?: job(request)
     }
 
