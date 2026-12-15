@@ -13,7 +13,7 @@ import app.lumio.market.sign.message.SignRefusal
 import app.lumio.market.sign.readSolanaTransaction
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
-import app.lumio.ui.market.SignRefusedSheet
+import app.lumio.ui.market.RefusedSheet
 import app.lumio.ui.market.SiteSendFailedPage
 import app.lumio.ui.market.SiteSendingPage
 import app.lumio.ui.market.SolanaSignSheet
@@ -149,7 +149,7 @@ private fun ComposeContentTestRule.sheetFrame(name: String, sheet: SolanaSheet, 
     frame(name, large) { Browser { SolanaSignSheet(HOST, "Demo 0", sheet, onShow = {}, onRefuse = {}) } }
 
 private fun ComposeContentTestRule.refusedFrame(name: String, large: Boolean = false) =
-    frame(name, large) { Browser { SignRefusedSheet(HOST, LOOKUP_REFUSAL, onDone = {}) } }
+    frame(name, large) { Browser { RefusedSheet(true, HOST, LOOKUP_REFUSAL.reason, LOOKUP_REFUSAL.note, onBack = {}) } }
 
 private fun ComposeContentTestRule.sendingFrame(name: String, large: Boolean = false) =
     frame(name, large) { SiteSendingPage("Solana", onLock = {}) }

@@ -58,6 +58,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,6 +101,7 @@ class SolanaRequestTest {
     private val memo = timingMessage(key, NORMAL_TRANSACTION_BYTES)
 
     private var valid = true
+    private var walletRead = CompletableDeferred(Unit)
     private val flow = SiteSignFlow { valid }
     private val broadcasts = mutableListOf<ByteArray>()
     private var network: (ByteArray) -> String = { Base58.encode(it.copyOfRange(1, 65)) }
@@ -121,11 +123,19 @@ class SolanaRequestTest {
 
     /** One page of [host] with the providers, the handler and the hand-off that the browser wires, served in [scope]. */
     private inner class Page(private val scope: CoroutineScope) {
-        val solana = SolanaSiteSigning(flow, scope, { wallet }) {
+        val solana = SolanaSiteSigning(
+            flow,
+            scope,
+            {
+                walletRead.await()
+                wallet
+            },
+        ) {
             broadcasts += it
             network(it)
         }
-        private val provider = SolanaProvider(connections, { wallet.solanaSiteWallet() }, { "https://$host/" }, SheetRequestHandler(flow, solana))
+        val requests = SheetRequestHandler(flow, solana = solana)
+        private val provider = SolanaProvider(connections, { wallet.solanaSiteWallet() }, { "https://$host/" }, requests)
 
         fun call(transaction: ByteArray, method: String = "signTransaction", extra: String = "", account: String = address) = scope.launch {
             val input = """{"account":"$account","transaction":"${Base64.getEncoder().encodeToString(transaction)}"$extra}"""
@@ -417,6 +427,27 @@ class SolanaRequestTest {
         }
         assertEquals(4, sent.size)
         assertNull(flow.open)
+    }
+
+    @Test
+    fun aRequestWhoseDocumentIsLeftWhileItIsReadOrRefusedOpensNoSheet() = runBlocking {
+        val page = Page(this)
+        walletRead = CompletableDeferred()
+        val read = page.call(transactionOf(transfer), "signAndSendTransaction")
+        delay(50)
+        page.requests.drop()
+        walletRead.complete(Unit)
+        withTimeout(5_000) { read.join() }
+        assertEquals(PageProvider.REJECTED, errorCode())
+        assertNull(flow.open)
+
+        val refused = page.call(transactionOf(byteArrayOf(0x81.toByte()) + transfer + byteArrayOf(0)))
+        until { page.solana.refused != null }
+        page.requests.drop()
+        withTimeout(5_000) { refused.join() }
+        assertEquals(PageProvider.REJECTED, errorCode())
+        assertNull(page.solana.refused)
+        assertFalse(page.solana.busy)
     }
 
     @Test

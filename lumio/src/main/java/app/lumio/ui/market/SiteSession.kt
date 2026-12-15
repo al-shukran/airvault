@@ -21,9 +21,11 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteReads
+import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SolanaProvider
 import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SiteSignFlow
+import app.lumio.market.sign.SiteSignJob
 import app.lumio.pair.PairedWallet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +50,7 @@ internal class SiteSession(
     private val scope: CoroutineScope,
     blockhashValid: suspend (ByteArray) -> Boolean,
     private val networkName: suspend (Long) -> String? = { null },
+    signingJob: suspend (SiteRequest.Signing) -> SiteSignJob? = { null },
     solanaWallet: suspend () -> PairedWallet? = { null },
     broadcastSolana: suspend (ByteArray) -> String = { error("This visit sends nothing.") },
     solanaTokens: suspend () -> SolanaTokenList = { SolanaTokenList.EMPTY },
@@ -58,7 +61,7 @@ internal class SiteSession(
     /** This visit's Solana transactions. */
     val solana = SolanaSiteSigning(signing, scope, solanaWallet, solanaTokens, broadcastSolana)
 
-    val requests = SheetRequestHandler(signing, solana)
+    val requests = SheetRequestHandler(signing, solana, signingJob)
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 
@@ -99,6 +102,12 @@ internal class SiteSession(
             providerOf(origin).onMessage(message, channel)
             readConnected()
         }
+    }
+
+    /** The view holds another document: the signing request of the last one is dropped. */
+    fun documentLeft() {
+        requests.drop()
+        signing.cancel()
     }
 
     /** The web view shows another page. */

@@ -382,7 +382,7 @@ class EvmProviderTest {
 
     @Test
     fun signingAnswers4200AndOnlyAConnectedOriginReachesTheHandler() = runBlocking {
-        val signing = listOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4")
+        val signing = listOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4", "eth_sign")
         signing.forEach { assertEquals(4200, call(it, "[]").code(), it) }
         assertEquals(emptyList(), asked)
 
@@ -399,6 +399,7 @@ class EvmProviderTest {
                 SiteRequest.SendTransaction(origin, 1, first, params),
                 SiteRequest.PersonalSign(origin, 1, first, params),
                 SiteRequest.TypedData(origin, 1, first, params),
+                SiteRequest.SignHash(origin, 1, first, params),
             ),
             asked,
         )
@@ -408,7 +409,7 @@ class EvmProviderTest {
     fun everyOtherMethodAnswers4200EvenWhenConnected() = runBlocking {
         call("eth_requestAccounts")
         listOf(
-            "eth_sign", "eth_signTypedData", "eth_signTypedData_v3", "eth_sendRawTransaction", "wallet_requestPermissions", "wallet_sendCalls", "eth_subscribe", "net_version",
+            "eth_signTypedData", "eth_signTypedData_v3", "eth_sendRawTransaction", "wallet_requestPermissions", "wallet_sendCalls", "eth_subscribe", "net_version",
         ).forEach { assertEquals(4200, call(it, "[]").code(), it) }
         assertEquals(emptyList(), read)
     }

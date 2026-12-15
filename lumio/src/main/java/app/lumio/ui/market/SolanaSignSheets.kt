@@ -36,7 +36,6 @@ import app.lumio.market.MarketChainFamily
 import app.lumio.market.sign.SolanaBlock
 import app.lumio.market.sign.SolanaLine
 import app.lumio.market.sign.SolanaSheet
-import app.lumio.market.sign.message.SignRefusal
 import app.lumio.send.SubmitState
 import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.ClearAirGlyph
@@ -70,7 +69,9 @@ internal fun SolanaSignOverlay(solana: SolanaSiteSigning, visit: BrowserVisit, o
     LaunchedEffect(visit.opened) {
         if (visit.opened > 0) solana.closeRefusal()
     }
-    if (refused != null && host != null && visit.leaving == null) SignRefusedSheet(host, refused.refusal, solana::closeRefusal)
+    if (refused != null && host != null) {
+        RefusedSheet(visit.leaving == null, host, refused.refusal.reason, refused.refusal.note, onBack = solana::closeRefusal)
+    }
     val sending = solana.sending ?: return
     val state by sending.machine.state.collectAsState()
     Surface(modifier = Modifier.fillMaxSize(), color = LocalClearAirPalette.current.background) {
@@ -128,23 +129,6 @@ internal fun SolanaSignSheet(host: String, account: String, sheet: SolanaSheet, 
                 ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow)
                 ClearAirTextAction(text = "Refuse", onClick = onRefuse)
             }
-        }
-    }
-}
-
-/** A request of the site on [host] that did not reach Lensly, with why. */
-@Composable
-internal fun SignRefusedSheet(host: String, refusal: SignRefusal, onDone: () -> Unit) {
-    val large = LocalDensity.current.fontScale >= LARGE_TEXT
-    val palette = LocalClearAirPalette.current
-    ClearAirSheet(visible = true, onClose = onDone, top = if (large) SHEET_TOP_LARGE_TEXT else SHEET_TOP) {
-        Column {
-            Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = ClearAirSpacing.gutter)) {
-                SheetHead("Request Refused", line = "From $host")
-                Text(text = refusal.reason, style = ClearAirType.body, color = palette.ink)
-                Text(text = refusal.note, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-            }
-            Footer { ClearAirPrimaryButton(text = "Back to $host", onClick = onDone, wraps = true) }
         }
     }
 }
@@ -236,20 +220,12 @@ private fun ColumnScope.Centred(text: String, strong: Boolean = false) {
 }
 
 @Composable
-private fun SheetHead(title: String, line: String? = null, drawn: String = title, mark: (@Composable () -> Unit)? = null) {
+private fun SheetHead(title: String, drawn: String, mark: (@Composable () -> Unit)?) {
     val palette = LocalClearAirPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp)) {
         ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
         Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                text = drawn,
-                style = ClearAirType.titleL,
-                color = palette.ink,
-                modifier = Modifier.semantics { heading() }.saysWhole(title),
-            )
-            if (line != null) Text(text = line, style = ClearAirType.caption, color = palette.ink2)
-        }
+        Text(text = drawn, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() }.saysWhole(title))
     }
 }
 

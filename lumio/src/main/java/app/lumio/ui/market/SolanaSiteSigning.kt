@@ -64,27 +64,26 @@ internal class SolanaSiteSigning(
     var sentFor: String? by mutableStateOf(null)
         private set
 
-    private var handling = false
+    /** Whether a refusal or the page of a send is open. */
+    val busy: Boolean get() = refused != null || sending != null
 
-    /** Whether a request or the page of its send is open. */
-    val busy: Boolean get() = handling || sending != null
+    /** A transaction that is ready for Lensly, for the account named [account]. */
+    class Read(val reading: SolanaReading.Ready, val account: String)
 
-    suspend fun handle(request: SiteRequest.SignSolanaTransaction): SiteAnswer {
-        if (busy) throw PageProvider.alreadyOpen()
-        handling = true
-        try {
-            sentFor = null
-            val open = wallet()
-            val accounts = open?.solanaSiteWallet()?.accounts.orEmpty()
-            val index = accounts.indexOfFirst { it.address == request.account }
-            if (open == null || index < 0) throw ProviderFailure(PageProvider.UNAUTHORIZED, "The connected account is not in this wallet.")
-            val host = request.origin.shown
-            return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint, tokens())) {
-                is SolanaReading.Refused -> refuse(Refusal(request.origin, reading.refusal))
-                is SolanaReading.Ready -> sign(request, reading, accounts[index].name)
-            }
-        } finally {
-            handling = false
+    /**
+     * Reads the transaction of [request]. One that does not reach Lensly shows its refusal until it is closed, then throws. Cancelling the call, as
+     * leaving the page does, closes the refusal.
+     */
+    suspend fun read(request: SiteRequest.SignSolanaTransaction): Read {
+        sentFor = null
+        val open = wallet()
+        val accounts = open?.solanaSiteWallet()?.accounts.orEmpty()
+        val index = accounts.indexOfFirst { it.address == request.account }
+        if (open == null || index < 0) throw ProviderFailure(PageProvider.UNAUTHORIZED, "The connected account is not in this wallet.")
+        val host = request.origin.shown
+        return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint, tokens())) {
+            is SolanaReading.Refused -> refuse(Refusal(request.origin, reading.refusal))
+            is SolanaReading.Ready -> Read(reading, accounts[index].name)
         }
     }
 
@@ -103,7 +102,10 @@ internal class SolanaSiteSigning(
         refused?.closed?.complete(Unit)
     }
 
-    private suspend fun sign(request: SiteRequest.SignSolanaTransaction, reading: SolanaReading.Ready, account: String): SiteAnswer {
+    /** Hands [read] to Lensly and, when the site asked Lumio to send, sends the signed bytes. It opens the sheet before it first waits. */
+    suspend fun sign(request: SiteRequest.SignSolanaTransaction, read: Read): SiteAnswer {
+        val reading = read.reading
+        val account = read.account
         val host = request.origin.shown
         var signed: ByteArray? = null
         val answer = signing.handOff(
