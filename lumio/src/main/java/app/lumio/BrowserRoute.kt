@@ -218,7 +218,8 @@ private fun websiteDataReady(): Boolean {
     val app = LocalContext.current.applicationContext as LumioApp
     val vault = app.lumioVault()
     val ready by produceState(initialValue = false, vault) {
-        if (vault != null) value = withContext(Dispatchers.IO) { app.openWebsiteData(vault) }
+        // A lock can close the vault while the data is prepared: the page then stays empty under the lock cover.
+        if (vault != null) value = screenRead { app.openWebsiteData(vault) } ?: false
     }
     return ready
 }
