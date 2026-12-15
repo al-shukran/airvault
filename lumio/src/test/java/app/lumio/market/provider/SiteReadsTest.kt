@@ -39,6 +39,17 @@ class SiteReadsTest {
     }
 
     @Test
+    fun aRevertUnderAnotherCodeIsARevertWhenTheNodeSaysItRan() {
+        val body = """{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"execution reverted","data":"0xdeadbeef"}}"""
+        assertEquals(ChainAnswer.Reverted(JsonPrimitive("0xdeadbeef")), read(body))
+    }
+
+    @Test
+    fun aRevertWithoutDataUnderAnotherCodeIsARevert() {
+        assertEquals(ChainAnswer.Reverted(null), read("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"invalid opcode: INVALID"}}"""))
+    }
+
+    @Test
     fun anyOtherErrorIsTheEndpointsFailure() {
         assertFailsWith<ProviderError.JsonRpcError> { read("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"boom"}}""") }
     }
