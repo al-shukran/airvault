@@ -164,11 +164,11 @@ private fun together(readings: List<TradingKeyReading>): TradingKeyReading {
  * mention, so the key is never named and the request is refused.
  */
 private fun wrapped(data: ByteArray): TradingKeyReading = together(
+    // The selector is compared in place and nothing is copied, so the work is linear in the calldata, which a page controls.
     (0..data.size - (WORD_BYTES + SELECTOR_BYTES)).mapNotNull { at ->
+        val kind = kindAt(data, at + WORD_BYTES) ?: return@mapNotNull null
         val length = lengthWordAt(data, at) ?: return@mapNotNull null
-        if (length < SELECTOR_BYTES || length > data.size - at - WORD_BYTES) return@mapNotNull null
-        val content = data.copyOfRange(at + WORD_BYTES, at + WORD_BYTES + length)
-        (call(content) as? TradingKeyReading.Found)?.copy(key = null)
+        if (length < SELECTOR_BYTES || length > data.size - at - WORD_BYTES) null else found(kind, null)
     },
 )
 
@@ -180,12 +180,16 @@ private fun lengthWordAt(data: ByteArray, at: Int): Int? {
 
 /** One call that names the key it grants in its only argument. */
 private fun call(data: ByteArray): TradingKeyReading {
-    val kind = KEY_CALLS.firstOrNull { data.size >= SELECTOR_BYTES && data.copyOf(SELECTOR_BYTES).contentEquals(it.first) }?.second
-        ?: return TradingKeyReading.None
+    val kind = kindAt(data, 0) ?: return TradingKeyReading.None
     val key = data.takeIf { it.size == CALL_BYTES && it.copyOfRange(SELECTOR_BYTES, ADDRESS_AT).all { byte -> byte == 0.toByte() } }
         ?.copyOfRange(ADDRESS_AT, CALL_BYTES)
     return found(kind, key?.let(::checksummed))
 }
+
+/** The kind of grant whose selector is at [at] in [data], or null. Compares in place and copies nothing. */
+private fun kindAt(data: ByteArray, at: Int): TradingKeyKind? =
+    if (at < 0 || at + SELECTOR_BYTES > data.size) null
+    else KEY_CALLS.firstOrNull { (selector, _) -> (0 until SELECTOR_BYTES).all { data[at + it] == selector[it] } }?.second
 
 private fun ByteArray.holds(part: ByteArray): Boolean = (0..size - part.size).any { copyOfRange(it, it + part.size).contentEquals(part) }
 

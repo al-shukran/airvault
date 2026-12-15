@@ -322,6 +322,24 @@ class TradingKeyTest {
         assertEquals(TradingKeyDecision.NotTradingKey, decide("app.gmx.io", call(notALength)))
     }
 
+    @Test(timeout = 10_000)
+    fun aLargeCraftedCalldataIsReadInLinearTime() {
+        // Every 32-byte word is a length that reaches the end of the data, the worst case of a scan that copies each announced length.
+        val size = 4 * 1024 * 1024
+        val crafted = ByteArray(size)
+        for (at in 0 until size - 32 step 32) {
+            val length = size - at - 32
+            for (i in 0 until 4) crafted[at + 28 + i] = (length shr (8 * (3 - i))).toByte()
+        }
+        assertEquals(TradingKeyDecision.NotTradingKey, decide("app.gmx.io", SignPayload.Transaction(crafted)))
+        // A grant at the end of the same data is still found.
+        val grant = bytes(addSubaccount)
+        val withGrant = crafted.copyOf(size - grant.size) + grant
+        withGrant.fill(0, size - grant.size - 32, size - grant.size)
+        for (i in 0 until 4) withGrant[size - grant.size - 4 + i] = (grant.size shr (8 * (3 - i))).toByte()
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", SignPayload.Transaction(withGrant)))
+    }
+
     @Test
     fun aWrapperWithTwoDifferentKeysNamesNoneAndAWrapperWithoutAGrantStaysNormal() {
         assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(executeBatch(addSubaccount, otherSubaccount))))
