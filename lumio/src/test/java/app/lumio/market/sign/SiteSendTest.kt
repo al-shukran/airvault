@@ -24,6 +24,7 @@ import app.lumio.market.sign.transaction.lenslyRegistry
 import app.lumio.send.SubmitState
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.SheetRequestHandler
+import app.lumio.ui.market.SolanaSiteSigning
 import app.lumio.ui.market.SiteSigner
 import app.lumio.ui.market.SiteTransactionRequests
 import com.sparrowwallet.hummingbird.URDecoder
@@ -160,7 +161,8 @@ class SiteSendTest {
     private inner class Visit(scope: CoroutineScope) {
         val flow = SiteSignFlow { false }
         val sends = SiteSend(scope)
-        val handler = SheetRequestHandler(flow, sends) { (it as? SiteRequest.Signing)?.let { signing -> requests.job(signing) } }
+        val solana = SolanaSiteSigning(flow, scope, wallet = { null }) { error("Nothing is sent.") }
+        val handler = SheetRequestHandler(flow, sends, solana) { (it as? SiteRequest.Signing)?.let { signing -> requests.job(signing) } }
     }
 
     private fun request(method: String, transaction: String = """{"to":"$to","value":"0x1"}"""): SiteRequest.Signing {
@@ -368,7 +370,8 @@ class SiteSendTest {
         val answer = asked(visit, request("eth_sendTransaction"))
         until { visit.failed() != null }
 
-        listOf(request("eth_signTransaction"), SiteRequest.Connect(origin, 1L), SiteRequest.UnknownNetwork(origin, 5L)).forEach {
+        val solana = SiteRequest.SignSolanaTransaction(origin, "account", ByteArray(1), send = true)
+        listOf(request("eth_signTransaction"), solana, SiteRequest.Connect(origin, 1L), SiteRequest.UnknownNetwork(origin, 5L)).forEach {
             val refused = runCatching { withTimeout(5_000) { visit.handler.handle(it) } }.exceptionOrNull()
             assertTrue(refused is ProviderFailure, "$it: $refused")
             assertEquals(PageProvider.PENDING, refused.code, "$it")

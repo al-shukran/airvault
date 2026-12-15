@@ -197,10 +197,10 @@ class SolanaProviderTest {
     }
 
     @Test
-    fun everySigningMethodIsUnsupported() = runBlocking<Unit> {
+    fun aSigningMethodLumioDoesNotServeIsUnsupported() = runBlocking<Unit> {
         send("connect")
 
-        for (method in listOf("signTransaction", "signAndSendTransaction", "signIn")) {
+        for (method in listOf("signIn", "signAllTransactions")) {
             send(method)
             assertEquals(PageProvider.UNSUPPORTED, error())
         }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.airvault.chains.solana.signer.SolanaTokenList
 import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.evm.EvmCatalog
@@ -27,6 +28,7 @@ import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SiteSend
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
+import app.lumio.pair.PairedWallet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,9 @@ internal class SiteSession(
     private val networkName: suspend (Long) -> String? = { null },
     signer: suspend (MarketChainFamily, String) -> SiteSigner? = { _, _ -> null },
     signingJob: suspend (SiteRequest.Signing) -> SiteSignJob? = { null },
+    solanaWallet: suspend () -> PairedWallet? = { null },
+    broadcastSolana: suspend (ByteArray) -> String = { error("This visit sends nothing.") },
+    solanaTokens: suspend () -> SolanaTokenList = { SolanaTokenList.EMPTY },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
@@ -59,10 +64,13 @@ internal class SiteSession(
     /** The sends of this visit's signed transactions. */
     val sends = SiteSend(scope)
 
+    /** This visit's Solana transactions. */
+    val solana = SolanaSiteSigning(signing, scope, solanaWallet, solanaTokens, broadcastSolana)
+
     private val messages = MessageSignJobs(signer, networkName)
 
     /** [signingJob] is asked first. It and the message reader take different request types, so neither answers for the other. */
-    val requests = SheetRequestHandler(signing, sends) { request -> (request as? SiteRequest.Signing)?.let { signingJob(it) } ?: messages.job(request) }
+    val requests = SheetRequestHandler(signing, sends, solana) { request -> (request as? SiteRequest.Signing)?.let { signingJob(it) } ?: messages.job(request) }
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 

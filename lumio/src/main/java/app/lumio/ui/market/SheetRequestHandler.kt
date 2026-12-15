@@ -28,12 +28,14 @@ internal class Arrival(val drops: Int) : AbstractCoroutineContextElement(Key) {
 
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
- * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A signing request goes through [signing]
- * when [job] reads it; one that gets no job is unsupported and never reaches Lensly. One request is open at a time, also while [job] reads one.
+ * that is cancelled, as the app lock does, leaves the screen. A request about a network goes to [networks]. A Solana transaction goes to [solana].
+ * Another signing request goes through [signing] when [job] reads it; one that gets no job is unsupported and never reaches Lensly. One request is
+ * open at a time, also while one is read.
  */
-class SheetRequestHandler(
+internal class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
     private val sends: SiteSend? = null,
+    private val solana: SolanaSiteSigning? = null,
     private val job: suspend (SiteRequest) -> SiteSignJob? = { null },
 ) : SiteRequestHandler {
     var pending: SiteRequest.Connect? by mutableStateOf(null)
@@ -41,33 +43,24 @@ class SheetRequestHandler(
 
     private var answer: CompletableDeferred<SiteAnswer>? = null
 
-    /** The signing request that [job] is reading, or null. */
-    private var reading: Deferred<SiteSignJob?>? = null
+    /** The signing request that is being read, or null. */
+    private var reading: Deferred<*>? = null
 
     val networks = NetworkRequests()
 
     override suspend fun handle(request: SiteRequest): SiteAnswer {
+        // A Solana refusal and the page of a send are open requests too.
+        if (solana?.busy == true) throw PageProvider.alreadyOpen()
+        if (request is SiteRequest.SignSolanaTransaction) {
+            val solana = solana ?: return SiteAnswer.Unsupported
+            val read = readUnlessDropped { solana.read(request) } ?: return SiteAnswer.Rejected
+            closeSent()
+            return solana.handOff(request, read.value)
+        }
         if (request is SiteRequest.Signing || request is SiteRequest.SolanaMessage) {
-            val dropsBefore = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
-            // A page dropped before the read gets none: a read can put a refusal on screen.
-            if (signing.drops != dropsBefore) return SiteAnswer.Rejected
-            if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
-                throw PageProvider.alreadyOpen()
-            }
-            val read = try {
-                // Undispatched: a job that does not wait opens its hand-off at once.
-                coroutineScope { async(start = CoroutineStart.UNDISPATCHED) { job(request) }.also { reading = it }.await() }
-            } catch (e: CancellationException) {
-                // A request that is dropped while it is read was given nothing, so it reads as a rejected one.
-                currentCoroutineContext().ensureActive()
-                return SiteAnswer.Rejected
-            } finally {
-                reading = null
-            }
-            // Also when the read had already ended as the drop ran.
-            if (signing.drops != dropsBefore) return SiteAnswer.Rejected
-            val signingJob = read ?: return SiteAnswer.Unsupported
-            sends?.closeSent()
+            val read = readUnlessDropped { job(request) } ?: return SiteAnswer.Rejected
+            val signingJob = read.value ?: return SiteAnswer.Unsupported
+            closeSent()
             val signed = signing.handOff(signingJob)
             val send = signingJob.send
             if (send == null || signed !is SiteAnswer.Signed) return signed
@@ -93,6 +86,36 @@ class SheetRequestHandler(
             answer = null
             pending = null
         }
+    }
+
+    private class Read<T>(val value: T)
+
+    /** What [read] gives, or null when the request was dropped before it, while it was read or as its read ended. */
+    private suspend fun <T> readUnlessDropped(read: suspend () -> T): Read<T>? {
+        val dropsBefore = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
+        // A page dropped before the read gets none: a read can put a refusal on screen.
+        if (signing.drops != dropsBefore) return null
+        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+            throw PageProvider.alreadyOpen()
+        }
+        val value = try {
+            // Undispatched: a read that does not wait opens its hand-off at once.
+            coroutineScope { async(start = CoroutineStart.UNDISPATCHED) { read() }.also { reading = it }.await() }
+        } catch (e: CancellationException) {
+            // A request that is dropped while it is read was given nothing, so it reads as a rejected one.
+            currentCoroutineContext().ensureActive()
+            return null
+        } finally {
+            reading = null
+        }
+        // Also when the read had already ended as the drop ran.
+        return if (signing.drops == dropsBefore) Read(value) else null
+    }
+
+    /** Closes the line of an earlier send, so the bar never speaks of two. */
+    private fun closeSent() {
+        sends?.closeSent()
+        solana?.closeSent()
     }
 
     /** Drops the signing request that is open or being read, as another document in the view does. */

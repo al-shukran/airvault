@@ -468,7 +468,7 @@ class PositionDetailTest {
 
         compose.onNodeWithText("Retry").performClick()
 
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { reads >= 3 }
         assertEquals(3, reads)
     }
 

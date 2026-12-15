@@ -45,9 +45,23 @@ object SolanaProviderScript {
             });
           }
 
-          function sign(method) {
+          function sign(method, field) {
             return function () {
-              return request(method);
+              var inputs;
+              try {
+                inputs = Array.prototype.map.call(arguments, function (input) {
+                  return { account: input.account.address, chain: input.chain, transaction: encode(input.transaction) };
+                });
+              } catch (e) {
+                return Promise.reject(failure(-32602, 'Invalid request.'));
+              }
+              return request(method, { inputs: inputs }).then(function (result) {
+                return result.outputs.map(function (output) {
+                  var signed = {};
+                  signed[field] = decode(output[field]);
+                  return signed;
+                });
+              });
             };
           }
 
@@ -104,12 +118,12 @@ object SolanaProviderScript {
               'solana:signTransaction': Object.freeze({
                 version: '1.0.0',
                 supportedTransactionVersions: VERSIONS,
-                signTransaction: sign('signTransaction')
+                signTransaction: sign('signTransaction', 'signedTransaction')
               }),
               'solana:signAndSendTransaction': Object.freeze({
                 version: '1.0.0',
                 supportedTransactionVersions: VERSIONS,
-                signAndSendTransaction: sign('signAndSendTransaction')
+                signAndSendTransaction: sign('signAndSendTransaction', 'signature')
               }),
               'solana:signMessage': Object.freeze({
                 version: '1.1.0',
