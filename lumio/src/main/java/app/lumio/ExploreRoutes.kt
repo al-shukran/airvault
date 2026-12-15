@@ -313,6 +313,9 @@ internal fun CategoryRoute(
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
     val positions =
@@ -378,6 +381,9 @@ internal fun PositionRoute(
     }
     if (listed == null) return
     val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
     val positions = rememberPagePositions(navController, gate, selection, listVersion, readers, attempt)

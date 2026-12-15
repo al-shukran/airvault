@@ -27,6 +27,9 @@ import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.net.NetworkId
+import app.lumio.market.MarketApps
+import app.lumio.market.MarketCategory
+import app.lumio.market.MarketChip
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
@@ -172,6 +175,50 @@ class LockedScreenReadsTest {
                 nav = controller
                 NavHost(navController = controller, startDestination = START) {
                     composable(START) { NetworkRoute(controller, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) }
+                    composable(GateRoutes.GATE) {}
+                }
+            }
+        }
+        compose.waitUntil(timeoutMillis = 2_000) { nav?.currentBackStackEntry?.destination?.route == GateRoutes.GATE }
+    }
+
+    /** The marketplace pages and the search sheet of a locked vault go to the gate, as the Network page does. */
+    @Test
+    fun categoryPageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        CategoryRoute(it, app.vaultGate, NetworkSelection(), listVersion = 0, category = MarketCategory.values().first(), chip = MarketChip.values().first(), onLock = {})
+    }
+
+    @Test
+    fun positionPageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        PositionRoute(it, app.vaultGate, NetworkSelection(), listVersion = 0, name = MarketApps.listed(BuildConfig.DEBUG).first().name, onLock = {})
+    }
+
+    @Test
+    fun marketExplorePageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        ExploreRoute(navController = it, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {}, market = true)
+    }
+
+    @Test
+    fun searchSheetGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        SearchRoute(navController = it, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onClose = {})
+    }
+
+    @Test
+    fun watchlistAddPageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        WatchlistAddRoute(navController = it, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {})
+    }
+
+    /** Composes [screen] as the start page of a vault that is locked, and waits for the gate. */
+    private fun goesToGateWhenLocked(screen: @Composable (NavHostController) -> Unit) {
+        openVault()
+        app.vaultGate.lock()
+        var nav: NavHostController? = null
+        compose.setContent {
+            ClearAirTheme {
+                val controller = rememberNavController()
+                nav = controller
+                NavHost(navController = controller, startDestination = START) {
+                    composable(START) { screen(controller) }
                     composable(GateRoutes.GATE) {}
                 }
             }
