@@ -81,7 +81,7 @@ class BrowserNavigationTest {
                     LumioRoute.BROWSER,
                     arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
                 ) {
-                    BrowserRoute(SITE, NetworkSelection(), onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                    BrowserRoute(SITE, NetworkSelection(), onClose = { nav.closeBrowser() }, onLock = {}, onLocked = {}, ready = true)
                 }
             }
         }
@@ -200,7 +200,7 @@ class BrowserNavigationTest {
                         LumioRoute.BROWSER,
                         arguments = listOf(navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType }),
                     ) {
-                        BrowserRoute(SITE, NetworkSelection(), onClose = { nav.closeBrowser() }, onLock = {}, ready = true)
+                        BrowserRoute(SITE, NetworkSelection(), onClose = { nav.closeBrowser() }, onLock = {}, onLocked = {}, ready = true)
                     }
                 }
             }

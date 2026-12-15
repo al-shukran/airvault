@@ -25,6 +25,7 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.net.NetworkId
 import app.lumio.market.MarketApps
@@ -206,6 +207,67 @@ class LockedScreenReadsTest {
     @Test
     fun watchlistAddPageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
         WatchlistAddRoute(navController = it, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {})
+    }
+
+    @Test
+    fun morePageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        MoreRoute(it, app.vaultGate, MarketChip.values().first(), onLock = {})
+    }
+
+    @Test
+    fun unlistedPositionPageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        PositionRoute(it, app.vaultGate, NetworkSelection(), listVersion = 0, name = "not-a-listed-app", onLock = {})
+    }
+
+    @Test
+    fun securityPageGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        SecuritySettingsRoute(it, app.vaultGate, LockSettingsState(app.lockSettings), onLock = {})
+    }
+
+    @Test
+    fun pairReviewGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        PairReviewRoute(it, app.vaultGate, PairDraft(), onChanged = {}, onLock = {})
+    }
+
+    @Test
+    fun firstSyncGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        FirstSyncRoute(it, app.vaultGate, walletId = "w", mode = NetworkMode.MAINNET, onLock = {})
+    }
+
+    @Test
+    fun browserGoesToTheGateWhenTheVaultIsLocked() = goesToGateWhenLocked {
+        BrowserRoute("https://example.com", NetworkSelection(), onClose = {}, onLock = {}, onLocked = { it.openHidden(GateRoutes.GATE) })
+    }
+
+    /** A locked vault draws no page content, not even for the frame before the gate opens. */
+    @Test
+    fun categoryPageDrawsNothingWhenTheVaultIsLocked() {
+        val category = MarketCategory.values().first()
+        drawsNothingWhenLocked(category.label) {
+            CategoryRoute(it, app.vaultGate, NetworkSelection(), 0, category, MarketChip.values().first(), onLock = {})
+        }
+    }
+
+    @Test
+    fun positionPageDrawsNothingWhenTheVaultIsLocked() {
+        val listed = MarketApps.listed(BuildConfig.DEBUG).first()
+        drawsNothingWhenLocked(listed.name) { PositionRoute(it, app.vaultGate, NetworkSelection(), 0, listed.name, onLock = {}) }
+    }
+
+    private fun drawsNothingWhenLocked(title: String, screen: @Composable (NavHostController) -> Unit) {
+        openVault()
+        app.vaultGate.lock()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ClearAirTheme {
+                val controller = rememberNavController()
+                NavHost(navController = controller, startDestination = START) {
+                    composable(START) { screen(controller) }
+                    composable(GateRoutes.GATE) {}
+                }
+            }
+        }
+        assertEquals("$title drew while locked", 0, compose.onAllNodesWithText(title).fetchSemanticsNodes().size)
     }
 
     /** Composes [screen] as the start page of a vault that is locked, and waits for the gate. */

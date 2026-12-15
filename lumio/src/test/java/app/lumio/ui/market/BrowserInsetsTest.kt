@@ -66,7 +66,7 @@ class BrowserInsetsTest {
 
     private fun start(selection: NetworkSelection = NetworkSelection()) {
         compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
-        compose.setContent { ClearAirTheme { BrowserRoute(SITE, selection, onClose = {}, onLock = {}, ready = true) } }
+        compose.setContent { ClearAirTheme { BrowserRoute(SITE, selection, onClose = {}, onLock = {}, onLocked = {}, ready = true) } }
         compose.runOnUiThread {
             val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, BAR)).build()
             ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)

@@ -41,10 +41,12 @@ import app.lensly.app.export.PairingPayload
 import app.lensly.app.vaultGate
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.navigation.CoverNavHost
+import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.HiddenBackdrop
 import app.lensly.ui.navigation.MirrorNavMotion
 import app.lensly.ui.navigation.hiddenArea
 import app.lensly.ui.navigation.leaveHidden
+import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.approvals.ApprovalKey
@@ -727,6 +729,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                             selection = selection,
                             onClose = { navController.closeBrowser() },
                             onLock = { lock() },
+                            onLocked = { navController.openHidden(GateRoutes.GATE) },
                         )
                     }
                 }
