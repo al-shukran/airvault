@@ -37,6 +37,15 @@ class LearnArticlesTest {
     }
 
     @Test
+    fun theTradingKeySentenceShowsOnlyWhereTheMarketplaceIsReachable() {
+        fun airGap(market: Boolean) = LearnArticles.articles(market).first { it.id == "air-gap" }.paragraphs.joinToString(" ")
+        assertTrue(airGap(market = true).contains("trading key"))
+        val off = airGap(market = false)
+        assertFalse(off.contains("trading"))
+        assertTrue(off.contains("Lumio never holds your wallet keys, so it cannot sign a payment without Lensly. Lensly asks Android for no network access"))
+    }
+
+    @Test
     fun everyDataAndPriceProviderStatesWhatItSupplies() {
         (ProviderCatalog.dataProviders() + ProviderCatalog.priceProviders()).forEach { assertNotNull(it.id, providerCoverage(it.id)) }
     }
