@@ -55,7 +55,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.web3j.crypto.ECKeyPair
 import org.web3j.crypto.Hash
@@ -66,7 +65,7 @@ import org.web3j.utils.Numeric
  * A token approval of a site (#3982), from its request through [approvalJobs] and Lensly's reply: Lumio broadcasts the one the site asked it
  * to send and answers with its hash, and only signs the one the site asked it to sign.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(CborRobolectricRunner::class)
 @Config(application = LumioApp::class)
 class ApprovalSendTest {
     @get:Rule
