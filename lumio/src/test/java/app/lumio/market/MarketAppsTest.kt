@@ -90,7 +90,9 @@ class MarketAppsTest {
 
     @Test
     fun noEntryIsMarkedAsPassedOrAllowedATradingKey() {
-        assertTrue(MarketApps.ALL.none { it.passedPhoneTest || it.tradingKeyAllowed })
+        assertTrue(MarketApps.ALL.none { it.passedPhoneTest })
+        // Only a key that can only trade is allowed (#3876): GMX and Drift. Phoenix stays off, its position authority can swap collateral away.
+        assertEquals(listOf("GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
     }
 
     @Test

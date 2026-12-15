@@ -5,9 +5,11 @@ import app.airvault.chains.evm.signer.TypedData
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.TypedValue
 import app.airvault.chains.evm.signer.multicallOf
+import app.airvault.chains.solana.signer.SolanaMessage
 import app.lensly.core.registry.Grant
 import app.lensly.core.registry.OffChainDomain
 import app.lensly.core.registry.offChainDomainOf
+import fr.acinq.bitcoin.Base58
 import org.web3j.crypto.Keys
 
 /** What a site asks to have signed, as the bytes the request for Lensly carries. */
@@ -20,6 +22,9 @@ sealed interface SignPayload {
 
     /** The calldata of a transaction. */
     class Transaction(val data: ByteArray) : SignPayload
+
+    /** The message bytes of a serialized Solana transaction, as the site built it. */
+    class SolanaTransaction(val message: ByteArray) : SignPayload
 }
 
 /**
@@ -32,6 +37,8 @@ enum class TradingKeyKind(val domain: String?) {
     LIGHTER_API_KEY("app.lighter.xyz"),
     GMX_SUBACCOUNT("app.gmx.io"),
     GAINS_DELEGATE("gains.trade"),
+    DRIFT_DELEGATE("app.drift.trade"),
+    PHOENIX_DELEGATE("www.phoenix.trade"),
     UNKNOWN_AGENT(null),
     DYDX_DERIVATION(null),
 }
@@ -55,6 +62,7 @@ sealed interface TradingKeyReading {
             is SignPayload.Typed -> (TypedDataParser.parse(payload.document) as? TypedDataParser.Result.Ok)?.let { typed(it.data) } ?: Unreadable
             is SignPayload.Message -> message(payload.bytes.toString(Charsets.UTF_8))
             is SignPayload.Transaction -> transaction(payload.data)
+            is SignPayload.SolanaTransaction -> solana(payload.message)
         }
     }
 }
@@ -149,6 +157,49 @@ private fun transaction(data: ByteArray): TradingKeyReading {
     return together(batch.calls.map { transaction(it.calldata) })
 }
 
+/**
+ * The Solana grants of a transaction, read from its top-level instructions only. Drift: `update_user_delegate(sub_account_id: u16, delegate: Pubkey)`,
+ * github.com/drift-labs/protocol-v2, programs/drift/src/instructions/user.rs (handle_update_user_delegate), program dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH
+ * (lib.rs declare_id); an Anchor discriminator, the u16 and the 32-byte key. A zero key removes the delegate, so it is no grant. Phoenix: `DelegateTrader`,
+ * github.com/Ellipsis-Labs/rise-public, rust/ix/src/delegate_trader.rs and test-fixtures/sdk-instruction-fixtures.json: eight bytes of data and six accounts,
+ * the new position authority the last; the trader's own wallet there resets the delegation. A grant that is read in another shape names no key.
+ */
+private fun solana(bytes: ByteArray): TradingKeyReading {
+    val message = (SolanaMessage.decode(bytes) as? SolanaMessage.Result.Ok)?.message ?: return TradingKeyReading.None
+    return together(message.instructions.map { solanaGrant(message, it) })
+}
+
+private fun solanaGrant(message: SolanaMessage, instruction: SolanaMessage.CompiledInstruction): TradingKeyReading {
+    val program = message.accountKeys.getOrNull(instruction.programIdIndex)?.let(Base58::encode)
+    val data = instruction.data
+    return when {
+        program == DRIFT_PROGRAM && data.startsWith(DRIFT_UPDATE_USER_DELEGATE) -> {
+            val key = data.takeIf { it.size == DRIFT_DELEGATE_BYTES }?.copyOfRange(DRIFT_KEY_AT, DRIFT_DELEGATE_BYTES)
+            if (key != null && key.all { it == 0.toByte() }) TradingKeyReading.None else found(TradingKeyKind.DRIFT_DELEGATE, key?.let(Base58::encode))
+        }
+        program == PHOENIX_PROGRAM && data.startsWith(PHOENIX_DELEGATE_TRADER) -> {
+            val accounts = instruction.accountIndices.takeIf { data.size == PHOENIX_DELEGATE_TRADER.size && it.size == PHOENIX_ACCOUNTS }
+            val wallet = accounts?.get(PHOENIX_WALLET_AT)?.let(message.accountKeys::getOrNull)
+            val next = accounts?.get(PHOENIX_NEW_AUTHORITY_AT)?.let(message.accountKeys::getOrNull)
+            if (wallet != null && next != null && wallet.contentEquals(next)) TradingKeyReading.None else found(TradingKeyKind.PHOENIX_DELEGATE, next?.let(Base58::encode))
+        }
+        else -> TradingKeyReading.None
+    }
+}
+
+/**
+ * Whether the transaction holds a Solana grant and nothing else but compute budget settings, whose whole effect is in the network fee. The warning says
+ * nothing of a payment or another call, so a grant with any other instruction is refused.
+ */
+fun solanaGrantAlone(bytes: ByteArray): Boolean {
+    val message = (SolanaMessage.decode(bytes) as? SolanaMessage.Result.Ok)?.message ?: return false
+    val grants = message.instructions.filter { solanaGrant(message, it) != TradingKeyReading.None }
+    val others = message.instructions.filter { it !in grants }
+    return grants.size == 1 && others.all { message.accountKeys.getOrNull(it.programIdIndex)?.let(Base58::encode) == COMPUTE_BUDGET_PROGRAM }
+}
+
+private fun ByteArray.startsWith(prefix: ByteArray): Boolean = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+
 /** The one grant among [readings], or a grant with no key when they hold two different ones, or None when they hold none. */
 private fun together(readings: List<TradingKeyReading>): TradingKeyReading {
     val grants = readings.filterIsInstance<TradingKeyReading.Found>().distinct()
@@ -218,6 +269,22 @@ private val KEY_CALLS = listOf(
     byteArrayOf(0x60, 0x47, 0x55, 0xcf.toByte()) to TradingKeyKind.GAINS_DELEGATE,
     byteArrayOf(0x39, 0x14, 0xf2.toByte(), 0x17) to TradingKeyKind.GMX_SUBACCOUNT,
 )
+private const val DRIFT_PROGRAM = "dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH"
+private const val PHOENIX_PROGRAM = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+private const val COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111"
+
+/** sha256("global:update_user_delegate") first 8 bytes, as Anchor writes it, and Drift's idl (sdk/src/idl/drift.json). */
+private val DRIFT_UPDATE_USER_DELEGATE = hexBytes("8bcd8d8d71245ebb")
+
+/** Phoenix's `DelegateTrader` discriminator, from test-fixtures/sdk-instruction-fixtures.json of rise-public. */
+private val PHOENIX_DELEGATE_TRADER = hexBytes("03a4c06a775b7ae0")
+private const val DRIFT_KEY_AT = 10
+private const val DRIFT_DELEGATE_BYTES = 42
+private const val PHOENIX_ACCOUNTS = 6
+private const val PHOENIX_WALLET_AT = 3
+private const val PHOENIX_NEW_AUTHORITY_AT = 5
+
+private fun hexBytes(hex: String): ByteArray = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 private const val SELECTOR_BYTES = 4
 private const val WORD_BYTES = 32
 private const val ADDRESS_BYTES = 20

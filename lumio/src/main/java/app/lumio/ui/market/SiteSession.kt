@@ -65,7 +65,7 @@ internal class SiteSession(
     val sends = SiteSend(scope)
 
     /** This visit's Solana transactions. */
-    val solana = SolanaSiteSigning(signing, scope, solanaWallet, solanaTokens, broadcastSolana)
+    val solana = SolanaSiteSigning(signing, scope, solanaWallet, solanaTokens, broadcast = broadcastSolana)
 
     private val messages = MessageSignJobs(signer, networkName)
 

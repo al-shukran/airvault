@@ -33,6 +33,10 @@ import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.market.ConnectionStore
+import app.lumio.market.MarketApps
+import app.lumio.market.provider.ProviderFailure
+import app.lumio.market.provider.SiteRequest
+import app.lumio.market.sign.tradingkey.TradingKeyRefusal
 import app.lumio.market.provider.PageChannel
 import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.PageProvider
@@ -60,6 +64,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -554,6 +559,52 @@ class SolanaRequestTest {
         val reading = assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(transfer), listOf(key), 0, 1L))
         val request = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(requestOf(reading.request.parts(ByteArray(16))))).request
         assertEquals(host, request.origin)
+    }
+
+    private val driftProgram = Base58.decode("dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH")
+
+    /** Drift's update_user_delegate: the Anchor tag, a u16 sub account and the new delegate. */
+    private val driftGrant = message(
+        keys = listOf(key, ByteArray(32) { 7 }, driftProgram),
+        accounts = listOf(1, 0),
+        data = byteArrayOf(0x8b.toByte(), 0xcd.toByte(), 0x8d.toByte(), 0x8d.toByte(), 0x71, 0x24, 0x5e, 0xbb.toByte(), 0, 0) + ByteArray(32) { 7 },
+    )
+
+    private fun driftRequest(site: String, message: ByteArray = driftGrant) =
+        SiteRequest.SignSolanaTransaction(SiteOrigin.of("https://$site")!!, address, transactionOf(message), send = false)
+
+    @Test
+    fun aDriftDelegateOnItsSiteIsReadWithTheKeyWarning() = runBlocking {
+        val solana = SolanaSiteSigning(flow, this, { wallet }, apps = MarketApps.ALL) { error("Nothing is sent.") }
+
+        val read = solana.read(driftRequest("app.drift.trade"))
+
+        assertEquals(Base58.encode(ByteArray(32) { 7 }), read.keyWarning!!.key)
+        assertEquals("app.drift.trade", read.keyWarning!!.host)
+    }
+
+    @Test
+    fun aTradingKeyGrantThatIsNotAllowedIsRefusedWithTheKeySheetAndNoCode() = runBlocking {
+        val grant = driftGrant.copyOfRange(driftGrant.size - 42, driftGrant.size)
+        val keys = listOf(key, ByteArray(32) { 7 }, SYSTEM, driftProgram)
+        val withTransfer = byteArrayOf(1, 0, 2, keys.size.toByte()) + keys.fold(ByteArray(0), ByteArray::plus) + blockhash + byteArrayOf(2) +
+            byteArrayOf(3, 2, 1, 0, 42) + grant + byteArrayOf(2, 2, 0, 1, 12) + transferData(5)
+        // The same grant from an unlisted site, from another listed site, and with a payment beside it on its own site.
+        val cases = listOf(
+            "beefy.finance" to (driftGrant to TradingKeyRefusal("beefy.finance", listed = false)),
+            "jup.ag" to (driftGrant to TradingKeyRefusal("jup.ag", listed = true)),
+            "app.drift.trade" to (withTransfer to TradingKeyRefusal("app.drift.trade", listed = true)),
+        )
+        cases.forEach { (site, case) ->
+            val solana = SolanaSiteSigning(flow, this, { wallet }, apps = MarketApps.ALL) { error("Nothing is sent.") }
+            val call = async { runCatching { solana.read(driftRequest(site, case.first)) } }
+            until { solana.refused != null }
+
+            assertEquals(case.second, solana.refused!!.key, site)
+            assertNull(flow.open)
+            solana.closeRefusal()
+            assertTrue(call.await().exceptionOrNull() is ProviderFailure)
+        }
     }
 
     private fun sheetOf(message: ByteArray, tokens: SolanaTokenList = SolanaTokenList.EMPTY): SolanaSheet =

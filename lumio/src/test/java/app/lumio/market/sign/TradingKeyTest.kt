@@ -13,6 +13,8 @@ import app.lumio.market.sign.tradingkey.TradingKeyKind
 import app.lumio.market.sign.tradingkey.TradingKeyReading
 import app.lumio.market.sign.tradingkey.TradingKeyRefusal
 import app.lumio.market.sign.tradingkey.TradingKeyWarning
+import app.lumio.market.sign.tradingkey.solanaGrantAlone
+import fr.acinq.bitcoin.Base58
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -24,7 +26,7 @@ private const val HL_HOST = "app.hyperliquid.xyz"
 private const val ASTER_HOST = "www.asterdex.com"
 
 class TradingKeyTest {
-    private val none = MarketApps.ALL
+    private val none = MarketApps.ALL.map { it.copy(tradingKeyAllowed = false) }
     private val all = MarketApps.ALL.map { it.copy(tradingKeyAllowed = true) }
 
     private fun typed(
@@ -92,6 +94,32 @@ class TradingKeyTest {
         return encodeMulticall(shape, null, inner)!!.joinToString("") { "%02x".format(it) }
     }
 
+    private val wallet = ByteArray(32) { 1 }
+    private val traderAccount = ByteArray(32) { 2 }
+    private val newKey = ByteArray(32) { 7 }
+    private val program = { text: String -> Base58.decode(text) }
+    private val drift = program("dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH")
+    private val phoenix = program("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih")
+    private val computeBudget = program("ComputeBudget111111111111111111111111111111")
+    private val system = ByteArray(32)
+    private val driftDelegate = bytes("8bcd8d8d71245ebb")
+    private val phoenixDelegate = bytes("03a4c06a775b7ae0")
+
+    /** A legacy Solana message: [keys], then the instructions as (program index, account indices, data). */
+    private fun solanaMessage(keys: List<ByteArray>, vararg instructions: Triple<Int, List<Int>, ByteArray>): SignPayload.SolanaTransaction {
+        val header = byteArrayOf(1, 0, 0, keys.size.toByte()) + keys.fold(ByteArray(0), ByteArray::plus) + ByteArray(32) { 0x42 }
+        val body = instructions.fold(byteArrayOf(instructions.size.toByte())) { sum, (index, accounts, data) ->
+            sum + byteArrayOf(index.toByte(), accounts.size.toByte()) + ByteArray(accounts.size) { accounts[it].toByte() } + byteArrayOf(data.size.toByte()) + data
+        }
+        return SignPayload.SolanaTransaction(header + body)
+    }
+
+    private fun driftGrant(delegate: ByteArray = newKey, sub: Int = 0) =
+        solanaMessage(listOf(wallet, traderAccount, drift), Triple(2, listOf(1, 0), driftDelegate + byteArrayOf(sub.toByte(), 0) + delegate))
+
+    private fun phoenixGrant(accounts: List<Int> = listOf(2, 2, 2, 0, 1, 3), data: ByteArray = phoenixDelegate) =
+        solanaMessage(listOf(wallet, traderAccount, phoenix, newKey), Triple(2, accounts, data))
+
     private val dydx = typed("dYdX", listOf(Triple("action", "string", "dYdX Chain Onboarding")), "dYdX Chain", 1)
 
     /** Every recorded kind with a readable trade-only key, and the listed host it belongs to. */
@@ -107,6 +135,8 @@ class TradingKeyTest {
         Triple("gains.trade", call(delegate), AGENT),
         Triple("app.gmx.io", call(addSubaccount), AGENT),
         Triple("app.gmx.io", call(batch(transfer, addSubaccount, addSubaccount)), AGENT),
+        Triple("app.drift.trade", driftGrant(), Base58.encode(newKey)),
+        Triple("www.phoenix.trade", phoenixGrant(), Base58.encode(newKey)),
     )
 
     private fun decide(host: String, payload: SignPayload, apps: List<MarketApp> = all) =
@@ -275,8 +305,66 @@ class TradingKeyTest {
         assertEquals(TradingKeyReading.Found(TradingKeyKind.DYDX_DERIVATION, null), TradingKeyReading.of(dydx))
         val recordedDomains = TradingKeyKind.entries.mapNotNull { it.domain }.toSet()
         assertEquals(recorded.map { it.first }.toSet(), recordedDomains)
+        assertTrue(MarketApps.ALL.filter { it.tradingKeyAllowed }.all { app -> recorded.any { it.first == app.domain } })
         assertTrue(MarketApps.ALL.filter { it.tradingKeyAllowed }.all { it.domain in recordedDomains })
         assertTrue(MarketApps.ALL.map { it.domain }.containsAll(recordedDomains))
+    }
+
+    @Test
+    fun theFlagIsSetOnlyForGmxAndDrift() {
+        assertEquals(listOf("GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
+    }
+
+    @Test
+    fun aDriftDelegateOnItsSiteGetsTheWarningWithTheKeyAndAnythingElseIsRefused() {
+        val real = MarketApps.ALL
+        assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.drift.trade", "Demo 0", Base58.encode(newKey))), decide("app.drift.trade", driftGrant(), real))
+        assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.drift.trade", "Demo 0", Base58.encode(newKey))), decide("app.drift.trade", driftGrant(sub = 3), real))
+        assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", driftGrant(), real))
+        // Another listed Solana site, and a Drift site that is not flagged.
+        assertEquals(refused("jup.ag", listed = true), decide("jup.ag", driftGrant(), real))
+        assertEquals(refused("app.drift.trade", listed = true), decide("app.drift.trade", driftGrant(), none))
+        // A grant that is not exactly the recorded shape names no key.
+        val short = solanaMessage(listOf(wallet, traderAccount, drift), Triple(2, listOf(1, 0), driftDelegate + ByteArray(33)))
+        val long = solanaMessage(listOf(wallet, traderAccount, drift), Triple(2, listOf(1, 0), driftDelegate + ByteArray(35)))
+        assertEquals(refused("app.drift.trade", listed = true), decide("app.drift.trade", short, real))
+        assertEquals(refused("app.drift.trade", listed = true), decide("app.drift.trade", long, real))
+    }
+
+    @Test
+    fun aDriftDelegateThatIsRemovedOrAnotherDriftCallIsANormalSignRequest() {
+        val removal = driftGrant(ByteArray(32))
+        val other = solanaMessage(listOf(wallet, traderAccount, drift), Triple(2, listOf(1, 0), bytes("8bcd8d8d71245ebc") + ByteArray(34)))
+        val elsewhere = solanaMessage(listOf(wallet, traderAccount, newKey), Triple(2, listOf(1, 0), driftDelegate + ByteArray(34)))
+        listOf(removal, other, elsewhere, SignPayload.SolanaTransaction(ByteArray(3))).forEachIndexed { index, it ->
+            assertEquals(TradingKeyDecision.NotTradingKey, decide("beefy.finance", it, MarketApps.ALL), "case $index")
+        }
+    }
+
+    @Test
+    fun aPhoenixPositionAuthorityIsRefusedOnEverySiteBecauseItsSwapCanMoveCollateral() {
+        val real = MarketApps.ALL
+        assertEquals(refused("www.phoenix.trade", listed = true), decide("www.phoenix.trade", phoenixGrant(), real))
+        assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", phoenixGrant(), real))
+        // A grant of another shape names no key: the account list is not the six accounts, the data holds more than the tag, .
+        listOf(phoenixGrant(accounts = listOf(2, 2, 2, 0, 1)), phoenixGrant(data = phoenixDelegate + byteArrayOf(0)))
+            .forEachIndexed { index, it -> assertEquals(refused("www.phoenix.trade", listed = true), decide("www.phoenix.trade", it, all), "case $index") }
+        // The wallet as its own position authority resets the delegation: it grants nothing.
+        assertEquals(TradingKeyDecision.NotTradingKey, decide("www.phoenix.trade", phoenixGrant(accounts = listOf(2, 2, 2, 0, 1, 0)), real))
+    }
+
+    @Test
+    fun aSolanaGrantWithAnotherInstructionIsNeverAlone() {
+        val budget = Triple(3, listOf<Int>(), byteArrayOf(2, 1, 0, 0, 0))
+        val transfer = Triple(4, listOf(0, 1), byteArrayOf(2, 0, 0, 0) + ByteArray(8))
+        val grant = Triple(2, listOf(1, 0), driftDelegate + byteArrayOf(0, 0) + newKey)
+        val keys = listOf(wallet, traderAccount, drift, computeBudget, system)
+        assertTrue(solanaGrantAlone(solanaMessage(keys, grant).message))
+        assertTrue(solanaGrantAlone(solanaMessage(keys, budget, grant, budget).message))
+        assertTrue(!solanaGrantAlone(solanaMessage(keys, grant, transfer).message))
+        assertTrue(!solanaGrantAlone(solanaMessage(keys, grant, grant).message))
+        assertTrue(!solanaGrantAlone(solanaMessage(keys, budget).message))
+        assertTrue(!solanaGrantAlone(ByteArray(2)))
     }
 
     private fun word(value: Int) = "%064x".format(value)
