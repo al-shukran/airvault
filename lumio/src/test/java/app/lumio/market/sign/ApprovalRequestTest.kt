@@ -220,13 +220,19 @@ class ApprovalRequestTest {
         assertNull(read(send), "Lumio sends nothing yet")
     }
 
-    private fun permitRequest(value: String): SiteRequest.TypedData {
+    @Test
+    fun aPermitThatIsARecordedTradingKeyRequestIsLeftToTheTradingKeyRule() {
+        // A domain named "dYdX Chain" makes the document a recorded request (#3876), whatever its type.
+        assertNull(read(permitRequest(max.toString(), domainName = "dYdX Chain")))
+    }
+
+    private fun permitRequest(value: String, domainName: String = "USD Coin"): SiteRequest.TypedData {
         fun members(vararg pairs: String) =
             pairs.joinToString(",", "[", "]") { """{"name":"${it.substringBefore(':')}","type":"${it.substringAfter(':')}"}""" }
         val domainType = members("name:string", "version:string", "chainId:uint256", "verifyingContract:address")
         val permit = members("owner:address", "spender:address", "value:uint256", "nonce:uint256", "deadline:uint256")
         val document = """{"types":{"EIP712Domain":$domainType,"Permit":$permit},"primaryType":"Permit",""" +
-            """"domain":{"name":"USD Coin","version":"2","chainId":1,"verifyingContract":"$usdc"},""" +
+            """"domain":{"name":"$domainName","version":"2","chainId":1,"verifyingContract":"$usdc"},""" +
             """"message":{"owner":"$from","spender":"$spender","value":"$value","nonce":0,"deadline":1797260520}}"""
         return SiteRequest.TypedData(origin, 1L, from, JsonArray(listOf(JsonPrimitive(from), JsonPrimitive(document))))
     }

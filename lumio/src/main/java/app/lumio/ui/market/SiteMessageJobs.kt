@@ -1,5 +1,9 @@
 package app.lumio.ui.market
 
+import androidx.compose.runtime.Composable
+import app.lumio.BuildConfig
+import app.lumio.market.MarketApp
+import app.lumio.market.MarketApps
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.SiteSigner
 import app.lumio.market.provider.SiteAnswer
@@ -11,6 +15,7 @@ import app.lumio.market.sign.approval.Permit
 import app.lumio.market.sign.message.EvmSignBytes
 import app.lumio.market.sign.message.SignBytes
 import app.lumio.market.sign.message.SignReading
+import app.lumio.market.sign.message.SignRefusal
 import app.lumio.market.sign.message.SolanaSignBytes
 import app.lumio.market.sign.message.readPersonalSign
 import app.lumio.market.sign.message.readSolanaMessage
@@ -18,16 +23,19 @@ import app.lumio.market.sign.message.readTypedData
 import app.lumio.market.sign.tradingkey.SignPayload
 import app.lumio.market.sign.tradingkey.TradingKeyCheck
 import app.lumio.market.sign.tradingkey.TradingKeyDecision
+import app.lumio.market.sign.tradingkey.TradingKeyRefusal
 import kotlinx.serialization.json.JsonElement
 
 /**
  * The hand-off jobs of the message and typed data requests of a visit. [signer] reads what the connected account of a chain family signs with, and
- * [networkName] the name of an Ethereum chain. A request that is refused gets a job that shows why and has nothing for Lensly. A request that is a
- * trading-key approval or a permit gets no job: the generic sheet does not say what those allow, so they stay unsupported.
+ * [networkName] the name of an Ethereum chain. A request that is refused gets a job that shows why and has nothing for Lensly. A recorded
+ * trading-key request gets the warning sheet or the refusal of [TradingKeyCheck], by the [apps] that are listed. A permit gets no job: the generic
+ * sheet does not say what it allows, so it stays unsupported.
  */
 internal class MessageSignJobs(
     private val signer: suspend (MarketChainFamily, String) -> SiteSigner?,
     private val networkName: suspend (Long) -> String?,
+    private val apps: List<MarketApp> = MarketApps.listed(BuildConfig.DEBUG),
 ) {
     suspend fun job(request: SiteRequest): SiteSignJob? = when (request) {
         is SiteRequest.PersonalSign -> signer(MarketChainFamily.ETHEREUM, request.account)?.let { personal(request, it) }
@@ -38,19 +46,16 @@ internal class MessageSignJobs(
 
     private fun personal(request: SiteRequest.PersonalSign, signer: SiteSigner): SiteSignJob? {
         val reading = readPersonalSign(request, signer.accountIndex, signer.fingerprint)
-        val bytes = ((reading as? SignReading.Ready)?.request as? EvmSignBytes)?.signData
-        if (bytes != null && isTradingKey(request.origin, signer, SignPayload.Message(bytes))) return null
-        return jobOf(request.origin, signer, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
+        return tradingKey(request.origin, signer, reading, SignPayload::Message)
+            ?: jobOf(request.origin, signer, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
     }
 
     private suspend fun typed(request: SiteRequest.TypedData, signer: SiteSigner): SiteSignJob? {
         val network = networkName(request.chainId) ?: "chain ${request.chainId}"
         val reading = readTypedData(request, network, signer.accountIndex, signer.fingerprint)
+        tradingKey(request.origin, signer, reading, SignPayload::Typed)?.let { return it }
         val document = ((reading as? SignReading.Ready)?.request as? EvmSignBytes)?.signData
-        if (document != null) {
-            if (isTradingKey(request.origin, signer, SignPayload.Typed(document))) return null
-            if (Permit.read(document, request.account, request.chainId) is Permit.Read.Known) return null
-        }
+        if (document != null && Permit.read(document, request.account, request.chainId) is Permit.Read.Known) return null
         return jobOf(request.origin, signer, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
     }
 
@@ -59,8 +64,21 @@ internal class MessageSignJobs(
         return jobOf(request.origin, signer, MarketChainFamily.SOLANA, reading) { signature, bytesOf -> (bytesOf as SolanaSignBytes).result(signature) }
     }
 
-    private fun isTradingKey(origin: SiteOrigin, signer: SiteSigner, payload: SignPayload) =
-        TradingKeyCheck.decide(origin, signer.name, payload) != TradingKeyDecision.NotTradingKey
+    /** The job of [reading] when the bytes it would hand to Lensly are a recorded trading-key request, and null otherwise. */
+    private fun tradingKey(origin: SiteOrigin, signer: SiteSigner, reading: SignReading, payloadOf: (ByteArray) -> SignPayload): SiteSignJob? {
+        val request = (reading as? SignReading.Ready)?.request as? EvmSignBytes ?: return null
+        return when (val decision = TradingKeyCheck.decide(origin, signer.name, payloadOf(request.signData), apps)) {
+            TradingKeyDecision.NotTradingKey -> null
+            TradingKeyDecision.Unreadable -> refusedJob(origin) { back -> RefusedSheet(origin.shown, SignRefusal.unreadable(origin.shown), back) }
+            is TradingKeyDecision.Refused -> refusedKeyJob(origin, decision.notice)
+            is TradingKeyDecision.Warn -> {
+                val mark = markOf(origin.shown)
+                SiteSignJob(origin, LenslyRequest.Read(request), answer = { SiteAnswer.Signed(request.result(it)) }) { show, refuse ->
+                    TradingKeySheet(decision.sheet, onShow = show, onRefuse = refuse, mark = mark)
+                }
+            }
+        }
+    }
 
     private fun jobOf(
         origin: SiteOrigin,
@@ -69,9 +87,7 @@ internal class MessageSignJobs(
         reading: SignReading,
         result: (ByteArray, SignBytes) -> JsonElement,
     ): SiteSignJob = when (reading) {
-        is SignReading.Refused -> SiteSignJob(origin, request = null, answer = { SiteAnswer.Rejected }) { _, back ->
-            RefusedSheet(origin.shown, reading.refusal, back)
-        }
+        is SignReading.Refused -> refusedJob(origin) { back -> RefusedSheet(origin.shown, reading.refusal, back) }
         is SignReading.Ready -> {
             val mark = markOf(origin.shown, family)
             SiteSignJob(origin, LenslyRequest.Read(reading.request), answer = { SiteAnswer.Signed(result(it, reading.request)) }) { show, refuse ->
@@ -80,3 +96,11 @@ internal class MessageSignJobs(
         }
     }
 }
+
+/** The job of a request that does not reach Lensly: [sheet] says why, and closing it rejects the request. */
+private fun refusedJob(origin: SiteOrigin, sheet: @Composable (back: () -> Unit) -> Unit) =
+    SiteSignJob(origin, request = null, answer = { SiteAnswer.Rejected }) { _, back -> sheet(back) }
+
+/** The job of a trading-key request that is refused. */
+internal fun refusedKeyJob(origin: SiteOrigin, notice: TradingKeyRefusal) =
+    refusedJob(origin) { back -> TradingKeyRefusedSheet(notice, back) }

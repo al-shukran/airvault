@@ -21,11 +21,19 @@ import kotlinx.serialization.json.put
  * other form.
  */
 fun readSolanaMessage(host: String, message: ByteArray, accountKeys: List<ByteArray>, accountIndex: Int, fingerprint: Long): SignReading {
-    val refused = SignReading.Refused(SignRefusal.solanaMessage(host))
     val signing = SolanaSignBytes(accountKeys[accountIndex], accountIndex, fingerprint, message.copyOf())
-    if (SolanaRequestCheck.check(signing.request(ByteArray(16)), accountKeys) !is SolanaRequestCheck.Result.Ok) return refused
-    val parsed = SolanaOffchainMessage.parse(message) as? SolanaOffchainMessage.Result.Ok ?: return refused
-    return SignReading.Ready(signing, offchainSheet(host, parsed.message.text))
+    val parsed = when (val result = SolanaOffchainMessage.parse(message)) {
+        is SolanaOffchainMessage.Result.Ok -> result.message
+        // Bytes in the off-chain format that cannot be read are not a plain message.
+        is SolanaOffchainMessage.Result.Rejected -> return SignReading.Refused(
+            if (result.reason == SolanaOffchainMessage.NOT_OFF_CHAIN) SignRefusal.solanaMessage(host) else SignRefusal.unreadable(host),
+        )
+    }
+    // A well-formed off-chain message is refused only for its list of signers.
+    if (SolanaRequestCheck.check(signing.request(ByteArray(16)), accountKeys) !is SolanaRequestCheck.Result.Ok) {
+        return SignReading.Refused(SignRefusal.solanaSigners(host))
+    }
+    return SignReading.Ready(signing, offchainSheet(host, parsed.text))
 }
 
 /** An off-chain [message] for the Solana account at [accountIndex] with the public key [key]. */
