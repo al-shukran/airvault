@@ -135,11 +135,14 @@ internal class SolanaSiteSigning(
         sending?.let(::attempt)
     }
 
-    /** Back to the site, which gives the send up. One the network did not take is answered as that, any other as not confirmed. */
+    /**
+     * Back to the site from the page of a failed send, which gives the send up. One the network did not take is answered as that, any other as not
+     * confirmed. It does nothing while the bytes are on their way: a tap on that page can still arrive just after a retry started.
+     */
     fun leaveSend() {
         val open = sending ?: return
-        val notTaken = (open.machine.state.value as? SubmitState.Failed)?.unknown == false
-        fail(open, if (notTaken) NOT_TAKEN else "Lumio could not confirm that the transaction was sent. It may have reached Solana.")
+        val failed = open.machine.state.value as? SubmitState.Failed ?: return
+        fail(open, if (failed.unknown) "Lumio could not confirm that the transaction was sent. It may have reached Solana." else NOT_TAKEN)
         sending = null
     }
 
