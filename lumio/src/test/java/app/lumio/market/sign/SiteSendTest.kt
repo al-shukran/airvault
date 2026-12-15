@@ -306,7 +306,8 @@ class SiteSendTest {
         until { visit.failed() != null }
 
         listOf(request("eth_signTransaction"), SiteRequest.Connect(origin, 1L), SiteRequest.UnknownNetwork(origin, 5L)).forEach {
-            val refused = runCatching { visit.handler.handle(it) }.exceptionOrNull() as ProviderFailure
+            val refused = runCatching { withTimeout(5_000) { visit.handler.handle(it) } }.exceptionOrNull()
+            assertTrue(refused is ProviderFailure, "$it: $refused")
             assertEquals(PageProvider.PENDING, refused.code, "$it")
         }
 
