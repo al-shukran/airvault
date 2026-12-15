@@ -50,8 +50,12 @@ sealed interface TransactionDetails {
      */
     class Call(val function: String, val contract: String, val token: String?, val sections: List<ReviewSection>) : TransactionDetails
 
-    /** A call of [contract] that the reader does not read, in whole or in part. [data] is all of its data. */
-    class Unread(val contract: String, val data: ByteArray) : TransactionDetails
+    /**
+     * A call of [contract] that the reader does not read, in whole or in part. [data] is all of its data. [unknownCallWarning] is the reader's
+     * warning of a call outside the signed list, which Lensly's Unknown Contract Calls setting can refuse, or null for a call on the list that
+     * is read only in part, which that setting does not refuse.
+     */
+    class Unread(val contract: String, val data: ByteArray, val unknownCallWarning: String?) : TransactionDetails
 }
 
 /**
@@ -130,7 +134,7 @@ object SiteTransactions {
     private const val NO_ESTIMATE = "The gas for this transaction could not be estimated, so Lumio did not build it."
 
     /** The codes of the review's warnings on a call it does not read: one outside the signed list, and one on it that it cannot describe. */
-    private val UNREAD_CALL_CODES = setOf("evm.unknown-call", "evm.whitelisted-call")
+    private val UNREAD_CALL_CODES = setOf(UNKNOWN_CALL_CODE, "evm.whitelisted-call")
 
     /** The start of the check the review asks for a part it does not read: a router's command or call, or a Bulker action. */
     private const val UNREAD_PART_CHECK = "I understand Lensly cannot read "
@@ -140,6 +144,7 @@ object SiteTransactions {
     private const val FROM_ROW = "From"
     private const val FEE_NOTE_LABEL = "Fee Note"
     private const val REQUEST_ID_BYTES = 16
+    private const val UNKNOWN_CALL_CODE = "evm.unknown-call"
 
     /** Large enough that every request Lensly reads fits one frame. */
     private const val ONE_FRAME = 1 shl 20
@@ -246,7 +251,7 @@ object SiteTransactions {
         val data = Numeric.hexStringToByteArray(tx.data)
         val details = when {
             data.isEmpty() -> TransactionDetails.Send(to)
-            review.warnings.any(::saysUnread) -> TransactionDetails.Unread(to, data)
+            review.warnings.any(::saysUnread) -> TransactionDetails.Unread(to, data, review.warnings.firstOrNull { it.code == UNKNOWN_CALL_CODE }?.message)
             else -> TransactionDetails.Call(review.title, to, registry.token(chain.chainId, to)?.symbol, callSections(review.sections))
         }
         val warning = when (details) {

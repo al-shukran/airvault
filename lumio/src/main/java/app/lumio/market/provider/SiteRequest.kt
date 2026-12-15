@@ -19,6 +19,9 @@ sealed interface SiteRequest {
     /** A site asks for a network with a chain ID that Lumio does not have. The owner is told; no answer of theirs adds it. */
     data class UnknownNetwork(override val origin: SiteOrigin, val chainId: Long) : SiteRequest
 
+    /** A connected Solana site asks to have [message], the bytes it sent, signed by [account]. */
+    class SolanaMessage(override val origin: SiteOrigin, val account: String, val message: ByteArray) : SiteRequest
+
     /** A request that needs a signature from [account], the account the origin is connected to. [params] are the site's own, unchecked. */
     sealed interface Signing : SiteRequest {
         val chainId: Long
@@ -33,6 +36,9 @@ sealed interface SiteRequest {
     data class PersonalSign(override val origin: SiteOrigin, override val chainId: Long, override val account: String, override val params: JsonArray) : Signing
 
     data class TypedData(override val origin: SiteOrigin, override val chainId: Long, override val account: String, override val params: JsonArray) : Signing
+
+    /** `eth_sign`: a signature on a raw hash. No handler passes it to Lensly. */
+    data class SignHash(override val origin: SiteOrigin, override val chainId: Long, override val account: String, override val params: JsonArray) : Signing
 }
 
 /** How a [SiteRequest] ended. */

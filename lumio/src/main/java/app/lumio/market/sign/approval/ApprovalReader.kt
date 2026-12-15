@@ -15,7 +15,6 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
-import app.lumio.market.sign.BytesRequest
 import app.lumio.market.sign.LenslyRequest
 import app.lumio.market.sign.message.EvmSignBytes
 import app.lumio.market.sign.message.SignReading
@@ -51,7 +50,7 @@ class ApprovalReader(
     suspend fun read(request: SiteRequest.Signing, signer: ApprovalSigner): ApprovalDraft? = when (request) {
         is SiteRequest.SignTransaction -> approve(request, signer)
         is SiteRequest.TypedData -> permit(request, signer)
-        is SiteRequest.SendTransaction, is SiteRequest.PersonalSign -> null
+        is SiteRequest.SendTransaction, is SiteRequest.PersonalSign, is SiteRequest.SignHash -> null
     }
 
     private suspend fun approve(request: SiteRequest.SignTransaction, signer: ApprovalSigner): ApprovalDraft? {
@@ -94,7 +93,7 @@ class ApprovalReader(
             val signing = (reading as? SignReading.Ready)?.request as? EvmSignBytes ?: return null
             return ApprovalChoice(
                 amount = amount,
-                request = BytesRequest(signing),
+                request = LenslyRequest.Read(signing),
                 otherWarnings = typedWarnings(request, signer, bytes, amount),
                 answer = { SiteAnswer.Signed(signing.result(it)) },
             )

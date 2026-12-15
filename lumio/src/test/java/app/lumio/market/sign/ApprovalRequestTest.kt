@@ -259,12 +259,12 @@ class ApprovalRequestTest {
         val reading = CompletableDeferred<Unit>()
         val handler = SheetRequestHandler(flow) { request ->
             reading.await()
-            reader.read(request, signer)?.let { SiteSignJob(origin, it.request, it::answer, sheet = { _, _ -> }) }
+            reader.read(assertIs<SiteRequest.Signing>(request), signer)?.let { SiteSignJob(origin, it.request, it::answer, sheet = { _, _ -> }) }
         }
         val answer = async(start = CoroutineStart.UNDISPATCHED) { handler.handle(transaction(Erc20.approve(spender, max))) }
 
         // A new document, or the app lock, while the token and the fee are read.
-        flow.cancel()
+        flow.drop()
         reading.complete(Unit)
 
         assertEquals(SiteAnswer.Rejected, answer.await())
