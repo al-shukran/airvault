@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
@@ -71,7 +72,8 @@ class SiteMessageSheetsTest {
 
     private val key = ECKeyPair.create(BigInteger.valueOf(7_654_321L))
     private val address = Keys.toChecksumAddress(Keys.getAddress(key))
-    private val solanaKey = Ed25519Signer.publicKeyOf(SolanaAccount.node(ByteArray(64) { it.toByte() }, 0).use { it.privateKey() })
+    private val solanaPrivateKey = SolanaAccount.node(ByteArray(64) { it.toByte() }, 0).use { it.privateKey() }
+    private val solanaKey = Ed25519Signer.publicKeyOf(solanaPrivateKey)
     private val solanaAddress = Base58.encode(solanaKey)
 
     private val sent = mutableListOf<String>()
@@ -132,11 +134,14 @@ class SiteMessageSheetsTest {
         return origin
     }
 
-    private fun ask(origin: SiteOrigin, method: String, params: String) = compose.runOnIdle {
-        site.receive(PageMessage("""{"id":"1","method":"$method","params":$params}""", origin.value, true), PageChannel { sent.add(it) })
-    }
+    private fun ask(origin: SiteOrigin, method: String, params: String, id: String = "1") = compose.runOnIdle { send(origin, method, params, id) }
 
-    private fun personalSign(origin: SiteOrigin, text: String) = ask(origin, "personal_sign", """["${Numeric.toHexString(text.toByteArray())}","$address"]""")
+    private fun send(origin: SiteOrigin, method: String, params: String, id: String = "1") =
+        site.receive(PageMessage("""{"id":"$id","method":"$method","params":$params}""", origin.value, true), PageChannel { sent.add(it) })
+
+    private fun personalSignParams(text: String) = """["${Numeric.toHexString(text.toByteArray())}","$address"]"""
+
+    private fun personalSign(origin: SiteOrigin, text: String, id: String = "1") = ask(origin, "personal_sign", personalSignParams(text), id)
 
     private fun typedData(origin: SiteOrigin, document: String) = ask(origin, "eth_signTypedData_v4", """["$address",${JsonPrimitive(document)}]""")
 
@@ -243,6 +248,37 @@ class SiteMessageSheetsTest {
     }
 
     @Test
+    fun anOffChainSolanaMessageForTheAccountIsSignedAndAnswered() {
+        val body = "Sign in to Jupiter".toByteArray()
+        // Off-chain version 0: preamble, application domain, format, one signer, the length and the text.
+        val message = byteArrayOf(-1) + "solana offchain".toByteArray() + byteArrayOf(0) + ByteArray(32) + byteArrayOf(1, 1) + solanaKey +
+            byteArrayOf(body.size.toByte(), 0) + body
+        val encoded = Base64.getEncoder().encodeToString(message)
+        ask(browse("jup.ag"), "signMessage", """{"account":"$solanaAddress","message":"$encoded"}""")
+        await { shows("Sign a Message from jup.ag?") }
+
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        val signature = Ed25519Signer.sign(solanaPrivateKey, message)
+        compose.runOnIdle {
+            val reply = scanned(SolSignatureEncoder.encode(assertNotNull(site.signing.open).requestId, signature).take(1).toList())
+            scope.launch { site.signing.reply(reply) }
+        }
+
+        answered(""""result":{"signedMessage":"$encoded","signature":"${Base64.getEncoder().encodeToString(signature)}"}""")
+    }
+
+    @Test
+    fun aTypedDataTradingKeyRequestStaysUnsupported() {
+        val members = """{"name":"action","type":"string"}"""
+
+        typedData(browse("app.uniswap.org"), document(1, "dYdX", members, """{"action":"dYdX Chain Onboarding"}"""))
+
+        answered("4200")
+        compose.runOnIdle { assertNull(site.signing.open) }
+    }
+
+    @Test
     fun aTradingKeyRequestAndAPermitStayUnsupported() {
         val origin = browse("app.uniswap.org")
 
@@ -274,11 +310,44 @@ class SiteMessageSheetsTest {
         await { reading }
 
         compose.runOnIdle {
-            site.signing.cancel()
+            site.signing.drop()
             gate.complete(Unit)
         }
 
         answered("4001")
         compose.runOnIdle { assertNull(site.signing.open) }
+    }
+
+    @Test
+    fun aRequestDroppedBeforeItIsReadDoesNotOpen() {
+        val origin = browse("app.uniswap.org")
+
+        compose.runOnIdle {
+            send(origin, "personal_sign", personalSignParams("Sign in"))
+            // The view starts another document of the same site before the message is read.
+            site.signing.drop()
+        }
+
+        answered("4001")
+        compose.runOnIdle { assertNull(site.signing.open) }
+    }
+
+    @Test
+    fun refusingOneRequestDoesNotRejectOneThatIsStillRead() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var reads = 0
+        val origin = browse("app.uniswap.org") { if (++reads == 2) gate.await() }
+        personalSign(origin, "First")
+        await { shows("First") }
+        personalSign(origin, "Second", id = "2")
+        await { reads == 2 }
+
+        compose.onNodeWithText("Refuse").performClick()
+        answered("4001")
+        sent.clear()
+        compose.runOnIdle { gate.complete(Unit) }
+
+        await { shows("Second") }
+        compose.runOnIdle { assertEquals(emptyList<String>(), sent) }
     }
 }

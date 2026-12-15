@@ -119,7 +119,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
-                        browse(visit, onGone = onClose, onShown = { site?.pageShown() }, onLeft = { site?.signing?.cancel() })
+                        browse(visit, onGone = onClose, onShown = { site?.pageShown() }, onLeft = { site?.signing?.drop() })
                         site?.let { provide(it) }
                         web = this
                         loadUrl(visit.startUrl)

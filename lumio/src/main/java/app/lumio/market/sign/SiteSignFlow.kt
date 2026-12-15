@@ -61,7 +61,7 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
     var expiredFor: String? by mutableStateOf(null)
         private set
 
-    /** How often [cancel] was called, so a request that is still being read when its page is dropped does not open. */
+    /** How often [drop] was called, so a request whose page is dropped before it is read does not open. */
     var drops = 0
         private set
 
@@ -114,9 +114,14 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
         }
     }
 
-    /** Refuse, Cancel Request, and every way a request is dropped. */
-    fun cancel() {
+    /** The page that asked is gone: the open request ends, and one that arrived before this and is still being read does not open. */
+    fun drop() {
         drops++
+        cancel()
+    }
+
+    /** Refuse and Cancel Request, on the open request only. */
+    fun cancel() {
         val request = open ?: return
         open = null
         request.signature.complete(null)

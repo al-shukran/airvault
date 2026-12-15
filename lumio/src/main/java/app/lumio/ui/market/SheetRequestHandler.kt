@@ -9,7 +9,15 @@ import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteRequestHandler
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+
+/** [SiteSignFlow.drops] as it was when a page's message arrived, so that a drop after it ends the request of that message. */
+internal class Arrival(val drops: Int) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<Arrival>
+}
 
 /**
  * Puts a connect request on screen: [pending] is the request the Connect sheet shows, and the sheet answers it with [connect] or [decline]. A request
@@ -29,7 +37,7 @@ class SheetRequestHandler(
 
     override suspend fun handle(request: SiteRequest): SiteAnswer {
         if (request is SiteRequest.Signing || request is SiteRequest.SolanaMessage) {
-            val drops = signing.drops
+            val drops = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
             val reading = job(request) ?: return SiteAnswer.Unsupported
             if (signing.drops != drops) return SiteAnswer.Rejected
             if (answer != null || networks.pending != null) throw PageProvider.alreadyOpen()

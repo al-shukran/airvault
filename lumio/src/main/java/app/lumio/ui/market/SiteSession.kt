@@ -91,7 +91,7 @@ internal class SiteSession(
     /** Passes one message of the page to the provider of its family. A message of no https origin is dropped, as each provider would drop it. */
     fun receive(message: PageMessage, channel: PageChannel) {
         val origin = SiteOrigin.of(message.sourceOrigin) ?: return
-        scope.launch {
+        scope.launch(Arrival(signing.drops)) {
             providerOf(origin).onMessage(message, channel)
             readConnected()
         }
