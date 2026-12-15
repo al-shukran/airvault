@@ -7,6 +7,11 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import app.airvault.core.model.AccountId
@@ -93,6 +98,60 @@ class SideAfterRecreateTest {
         compose.onNodeWithTag(TESTNET_HATCH_TAG).assertDoesNotExist()
     }
 
+    /** The side in memory can still be testnet from an earlier session: a session that stores mainnet shows no testnet band, not even before its side is read. */
+    @Test
+    fun noBandOfAnEarlierSessionShowsBeforeTheStoredSide() {
+        val session = openVault(NetworkMode.MAINNET).first
+        val selection = NetworkSelection(session = { session })
+        selection.mode = NetworkMode.TESTNET
+        compose.mainClock.autoAdvance = false
+        compose.setContent { CoverTheme { LumioBackdrop(selection) { Text("Screen body") } } }
+        compose.onNodeWithTag(TESTNET_HATCH_TAG).assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Screen body").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(TESTNET_HATCH_TAG).assertDoesNotExist()
+    }
+
+    /** A new session (after a lock and an unlock) reads its own side: the side of the session before does not stay. */
+    @Test
+    fun aNewSessionReadsItsOwnSide() {
+        val first = plainSession(NetworkMode.TESTNET, "first")
+        val second = plainSession(NetworkMode.MAINNET, "second")
+        var current by mutableStateOf<VaultSession?>(first)
+        val selection = NetworkSelection(session = { current })
+        compose.setContent { CoverTheme { LumioBackdrop(selection) { Text("Screen body") } } }
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.runOnUiThread { current = second }
+        compose.waitUntil(timeoutMillis = 5_000) { selection.sideReadFor === second }
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Screen body").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(NetworkMode.MAINNET, selection.mode)
+        compose.onNodeWithTag(TESTNET_HATCH_TAG).assertDoesNotExist()
+    }
+
+    /** A screen that comes after the first reads nothing: a side chosen since, whose write may not have landed, is not put back. */
+    @Test
+    fun aLaterScreenDoesNotReadTheSideAgain() {
+        val session = plainSession(NetworkMode.MAINNET, "once")
+        val selection = NetworkSelection(session = { session })
+        var screen by mutableStateOf("first")
+        compose.setContent { CoverTheme { key(screen) { LumioBackdrop(selection) { Text(screen) } } } }
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("first").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.runOnUiThread { selection.mode = NetworkMode.TESTNET }
+        compose.runOnUiThread { screen = "second" }
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("second").fetchSemanticsNodes().isNotEmpty() }
+        val putBack = try {
+            compose.waitUntil(timeoutMillis = 2_000) { selection.mode == NetworkMode.MAINNET }
+            true
+        } catch (none: ComposeTimeoutException) {
+            false
+        }
+        assertEquals(false, putBack)
+        assertEquals(NetworkMode.TESTNET, selection.mode)
+    }
+
     @Test
     fun homeShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.HOME }
 
@@ -133,6 +192,15 @@ class SideAfterRecreateTest {
         assertEquals(shown, nav.currentBackStackEntry?.destination?.route)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** An open session of a vault of its own that stores [side]. */
+    private fun plainSession(side: NetworkMode, name: String): VaultSession = runBlocking {
+        val vault = Vault(VaultLayout(File(tmp.root, name)), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val unlocked = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
+        NetworkModeStore.write(unlocked.session, side)
+        unlocked.session
     }
 
     private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp

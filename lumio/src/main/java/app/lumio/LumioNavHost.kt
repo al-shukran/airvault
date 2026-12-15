@@ -542,12 +542,14 @@ internal class LockSettingsState(private val store: LockSettingsStore) {
 @Composable
 internal fun LumioBackdrop(
     selection: NetworkSelection,
-    testSide: Boolean = selection.mode == NetworkMode.TESTNET,
+    testSide: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
     // With a vault open, the screen waits for the side the owner stored, so no screen shows or acts on the default side first.
     val session = selection.openSession()
     val sideRead = rememberSideRead(session, selection)
+    // The side in memory may still be the one of an earlier session until the stored side is in, so the band waits for it too.
+    val bandShown = testSide ?: (selection.mode == NetworkMode.TESTNET && (session == null || sideRead))
     LumenTheme {
         ClearAirTheme {
             MirrorNavMotion()
@@ -556,7 +558,7 @@ internal fun LumioBackdrop(
                     // The band takes the status bar's height, and the hatch sits under it. The screen below consumes the same inset, so its own
                     // top bar meets the band with no second gap.
                     Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
-                        if (testSide) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                        if (bandShown) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) {
                         if (session == null || sideRead) content()
