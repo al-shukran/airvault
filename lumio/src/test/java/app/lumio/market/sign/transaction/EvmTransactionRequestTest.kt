@@ -340,7 +340,8 @@ class EvmTransactionRequestTest {
         val listed = registry(AAVE_SUPPLY.replace(pool.lowercase(), to.lowercase()))
         val transaction = ready(parse("""[{"to":"$to","data":"${supply()}"}]"""), registry = listed)
         assertTrue(transaction.lenslyWarnings.toString(), transaction.lenslyWarnings.any { it.startsWith("Lensly cannot read this call.") })
-        assertTrue(transaction.details is TransactionDetails.Unread)
+        // Lensly's Unknown Contract Calls setting does not refuse a call on the list.
+        assertNull((transaction.details as TransactionDetails.Unread).unknownCallWarning)
     }
 
     @Test

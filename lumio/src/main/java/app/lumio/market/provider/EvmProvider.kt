@@ -152,6 +152,7 @@ class EvmProvider(
             "eth_signTransaction" -> SiteRequest.SignTransaction(origin, chain, account, params)
             "eth_sendTransaction" -> SiteRequest.SendTransaction(origin, chain, account, params)
             "personal_sign" -> SiteRequest.PersonalSign(origin, chain, account, params)
+            "eth_sign" -> SiteRequest.SignHash(origin, chain, account, params)
             else -> SiteRequest.TypedData(origin, chain, account, params)
         }
         return when (val answer = handler.handle(request)) {
@@ -188,6 +189,6 @@ class EvmProvider(
         val CHAIN_ID = Regex("0x[0-9a-fA-F]+")
 
         /** The methods that need a signature. Every other way to sign, such as `eth_sign`, is unsupported. */
-        val SIGNING = setOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4")
+        val SIGNING = setOf("eth_signTransaction", "eth_sendTransaction", "personal_sign", "eth_signTypedData_v4", "eth_sign")
     }
 }
