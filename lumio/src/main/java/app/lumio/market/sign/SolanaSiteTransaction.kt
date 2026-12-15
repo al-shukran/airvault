@@ -82,6 +82,7 @@ private fun refusalOf(reason: String) = SignRefusal(
 )
 
 private const val UNREAD_WARNING = "Neither Lumio nor Lensly can confirm the amounts. This request can move funds from this account."
+private const val KNOWN_UNREAD_WARNING = "Lumio could not read this instruction, so it cannot confirm what it moves."
 private const val SEND_WARNING = "This sends your SOL to the address below. A sent amount cannot be taken back."
 private const val MOVE_WARNING = "This request can move funds from this account."
 private const val UNNAMED_TOKEN_WARNING = "Lumio cannot name this token. Check its mint address on Lensly."
@@ -89,14 +90,18 @@ private const val BASE_UNITS_WARNING = "This token transfer does not name its to
 
 private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
     val me = SolanaMessageAccount.Static(review.signerAddress)
-    val unread = review.instructions.any { it is SolanaInstruction.Raw }
+    // Any instruction Lumio does not read keeps the sheet unread: its amount is not shown, whatever its program.
+    val raw = review.instructions.filterIsInstance<SolanaInstruction.Raw>()
+    val unread = raw.isNotEmpty()
     val blocks = review.instructions.mapNotNull { blockOf(it, me, review::tokenOf) }
         // The same program that Lumio does not read, called twice, is named once.
         .distinctBy { if (it.title == UNREAD_PROGRAM || it.title == UNREAD_INSTRUCTION) it else Any() }
     val transfer = review.instructions.filterIsInstance<SolanaInstruction.SystemTransfer>().singleOrNull()
     val onlySend = transfer != null && transfer.from == me && blocks.size == 1
     val first = when {
-        unread -> UNREAD_WARNING
+        // Lensly reads a known program's other instructions, so "neither app" is true only when a program neither reads is called.
+        raw.any { !it.knownProgram } -> UNREAD_WARNING
+        unread -> KNOWN_UNREAD_WARNING
         onlySend -> SEND_WARNING
         else -> MOVE_WARNING
     }
