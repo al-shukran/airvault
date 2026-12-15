@@ -745,10 +745,12 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     ExploreRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
-            lumioComposable(LumioRoute.EXPLORE_NETWORK) {
-                LumioBackdrop(selection) { NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() }) }
-            }
             if (BuildConfig.DEBUG) {
+                lumioComposable(LumioRoute.EXPLORE_NETWORK) {
+                    LumioBackdrop(selection) {
+                        NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    }
+                }
                 marketRoutes(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
             }
             lumioComposable(
