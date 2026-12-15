@@ -22,6 +22,8 @@ import app.lumio.market.sign.message.documentOf
 import app.lumio.market.sign.message.ethRequest
 import app.lumio.market.sign.message.readAsLensly
 import app.lumio.market.sign.message.readTypedData
+import app.lumio.market.sign.tradingkey.SignPayload
+import app.lumio.market.sign.tradingkey.TradingKeyReading
 import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.SiteTransactionParams
 import app.lumio.market.sign.transaction.SiteTransactionResult
@@ -82,6 +84,8 @@ class ApprovalReader(
 
     private suspend fun permit(request: SiteRequest.TypedData, signer: ApprovalSigner): ApprovalDraft? {
         val document = documentOf(request.params.getOrNull(1)) ?: return null
+        // A recorded trading-key request is not a permit: the message reader shows its warning or refuses it (#3876).
+        if (TradingKeyReading.of(SignPayload.Typed(document)) != TradingKeyReading.None) return null
         val permit = (Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit ?: return null
         val approvalOf = permit.approval(ApprovalToken.ofPermit(reads, signer.chain, permit.tokenContract))
         val asked = approvalOf.asked
