@@ -34,6 +34,8 @@ import app.lumio.market.sign.message.SignField
 import app.lumio.market.sign.message.SignRefusal
 import app.lumio.market.sign.message.SignSheet
 import app.lumio.market.sign.message.TypedDataSheet
+import app.lumio.market.sign.tradingkey.TradingKeyRefusal
+import app.lumio.market.sign.tradingkey.TradingKeyWarning
 import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirPrimaryButton
@@ -84,6 +86,73 @@ fun SiteSignSheet(sheet: SignSheet, account: String, onShow: () -> Unit, onRefus
         }
     }
 }
+
+/**
+ * "Allow Trading Without Lensly?": the warning ahead of a request that lets a key trade, on a listed site that may have one. Closing the sheet
+ * refuses. [mark] is the listed app's logo.
+ */
+@Composable
+fun TradingKeySheet(warning: TradingKeyWarning, onShow: () -> Unit, onRefuse: () -> Unit, mark: (@Composable () -> Unit)? = null) {
+    RequestSheet(onClose = onRefuse) {
+        val palette = LocalClearAirPalette.current
+        val large = LocalDensity.current.fontScale >= LARGE_TEXT
+        val footnote = warning.notes.last()
+        SheetBody {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
+                ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(text = warning.title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
+                    Origin(warning.requestedBy)
+                }
+            }
+            Warning(warning.warning, first = true)
+            Fact(warning.accountLabel, warning.accountName, ClearAirType.rowTitle)
+            Block(warning.keyLabel) { GroupedAddress(warning.key, Modifier) }
+            Text(text = warning.notes.first(), style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            if (large) FooterNote(footnote)
+        }
+        SheetFooter {
+            if (!large) FooterNote(footnote)
+            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow)
+            ClearAirTextAction(text = "Refuse", onClick = onRefuse)
+        }
+    }
+}
+
+/** "Trading Key Refused": the request did not reach Lensly. [onBack] closes the sheet, and the site gets an error. */
+@Composable
+fun TradingKeyRefusedSheet(refusal: TradingKeyRefusal, onBack: () -> Unit) {
+    RequestSheet(onClose = onBack) {
+        val palette = LocalClearAirPalette.current
+        SheetBody {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
+                ClearAirDisc { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(text = refusal.title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
+                    Origin(refusal.from)
+                }
+            }
+            Text(
+                text = refusal.body.breakableHost(),
+                style = ClearAirType.body,
+                color = palette.ink,
+                modifier = Modifier.padding(vertical = 4.dp).saysWhole(refusal.body),
+            )
+        }
+        SheetFooter { SheetButton("Back to the Site", filled = true, onClick = onBack) }
+    }
+}
+
+/** The line under a title that names the site: a long address breaks at its dots and is read whole. */
+@Composable
+private fun Origin(text: String) = Text(
+    text = text.breakableHost(),
+    style = ClearAirType.caption,
+    color = LocalClearAirPalette.current.ink2,
+    modifier = Modifier.saysWhole(text),
+)
 
 /** "Request Refused" of a message or typed data request. */
 @Composable

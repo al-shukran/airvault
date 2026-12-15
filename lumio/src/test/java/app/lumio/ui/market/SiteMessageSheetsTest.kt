@@ -3,10 +3,13 @@ package app.lumio.ui.market
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.airvault.chains.evm.signer.EthSignRequest
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.SolSignatureEncoder
@@ -22,6 +25,7 @@ import app.lumio.LumioVault
 import app.lumio.data.db.LumioDatabase
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
+import app.lumio.market.MarketApps
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.SiteSigner
 import app.lumio.market.provider.PageChannel
@@ -29,6 +33,7 @@ import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.SiteAccount
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteReads
+import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SignPage
 import app.lumio.ui.home.AssetIconSpec
@@ -37,12 +42,15 @@ import fr.acinq.bitcoin.Base58
 import java.io.File
 import java.math.BigInteger
 import java.util.Base64
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Before
@@ -144,6 +152,9 @@ class SiteMessageSheetsTest {
     private fun personalSign(origin: SiteOrigin, text: String, id: String = "1") = ask(origin, "personal_sign", personalSignParams(text), id)
 
     private fun typedData(origin: SiteOrigin, document: String) = ask(origin, "eth_signTypedData_v4", """["$address",${JsonPrimitive(document)}]""")
+
+    private fun transaction(origin: SiteOrigin, method: String, data: String) =
+        ask(origin, method, """[{"from":"$address","to":"$address","data":"$data"}]""")
 
     private fun document(chain: Int, primary: String, members: String, message: String, contract: String = "0x9008D19f58AAbD9eD0D60971565AA8510560ab41") =
         """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
@@ -268,27 +279,116 @@ class SiteMessageSheetsTest {
         answered(""""result":{"signedMessage":"$encoded","signature":"${Base64.getEncoder().encodeToString(signature)}"}""")
     }
 
+    /** The refusal of a trading key: no code for Lensly, and the site gets an error once the sheet is closed. */
+    private fun assertKeyRefused(body: String) {
+        await { shows("Trading Key Refused") }
+        assertEquals(true, shows(body))
+        assertEquals(false, shows("Show to Lensly"))
+        compose.runOnIdle {
+            assertEquals(emptyList<String>(), site.signing.open?.parts)
+            site.signing.show()
+            assertEquals(SignPage.SHEET, site.signing.page)
+        }
+        assertEquals(emptyList<String>(), sent)
+
+        compose.onNodeWithText("Back to the Site").performClick()
+
+        answered("4001")
+        await { !shows("Trading Key Refused") }
+    }
+
+    private fun listedRefusal(host: String) =
+        "$host asked to let a key trade without Lensly. Lumio does not allow that request from this site, so it did not pass the request to Lensly."
+
     @Test
-    fun aTypedDataTradingKeyRequestStaysUnsupported() {
+    fun aKeyDerivationSignatureIsRefusedOnAListedSite() {
         val members = """{"name":"action","type":"string"}"""
 
         typedData(browse("app.uniswap.org"), document(1, "dYdX", members, """{"action":"dYdX Chain Onboarding"}"""))
 
-        answered("4200")
-        compose.runOnIdle { assertNull(site.signing.open) }
+        assertKeyRefused(listedRefusal("app.uniswap.org"))
     }
 
     @Test
-    fun aTradingKeyRequestAndAPermitStayUnsupported() {
-        val origin = browse("app.uniswap.org")
-
+    fun aKeyMessageIsRefusedOnASiteThatIsNotInTheList() {
         personalSign(
-            origin,
+            browse("beefy.finance"),
             "Register Lighter Account\n\npubkey: 0x${"ab".repeat(40)}\nnonce: 0x${"0".repeat(16)}\naccount index: 0x${"0".repeat(16)}\n" +
                 "api key index: 0x${"0".repeat(16)}\nOnly sign this message for a trusted client!",
         )
-        answered("4200")
-        sent.clear()
+
+        assertKeyRefused(
+            "beefy.finance asked to let a key trade without Lensly. Lumio does not allow that for a site that is not in its list, " +
+                "so it did not pass the request to Lensly.",
+        )
+    }
+
+    @Test
+    fun aTransactionThatGrantsAKeyIsRefused() {
+        // setTradingDelegate(address) of gTrade.
+        transaction(browse("app.uniswap.org"), "eth_sendTransaction", "0x604755cf" + "0".repeat(24) + "5fbdb2315678afecb367f032d93f642f64180aa3")
+
+        assertKeyRefused(listedRefusal("app.uniswap.org"))
+    }
+
+    @Test
+    fun aSignedOnlyTransactionThatGrantsAKeyIsRefused() {
+        // addSubaccount(address) of GMX.
+        transaction(browse("app.uniswap.org"), "eth_signTransaction", "0x3914f217" + "0".repeat(24) + "5fbdb2315678afecb367f032d93f642f64180aa3")
+
+        assertKeyRefused(listedRefusal("app.uniswap.org"))
+    }
+
+    @Test
+    fun aListedSiteThatMayHaveAKeyGetsTheWarningAheadOfLensly() {
+        val jobs = MessageSignJobs(
+            signer = { _, _ -> SiteSigner("Demo 0", 0, 0x01020304L, emptyList()) },
+            networkName = { "Arbitrum" },
+            apps = MarketApps.ALL.map { it.copy(tradingKeyAllowed = true) },
+        )
+        val origin = assertNotNull(SiteOrigin.of("https://app.hyperliquid.xyz"))
+        val agent = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+        val document = """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
+            """{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
+            """"HyperliquidTransaction:ApproveAgent":[{"name":"agentAddress","type":"address"}]},""" +
+            """"primaryType":"HyperliquidTransaction:ApproveAgent","domain":{"name":"HyperliquidSignTransaction","version":"1",""" +
+            """"chainId":42161,"verifyingContract":"0x0000000000000000000000000000000000000000"},"message":{"agentAddress":"$agent"}}"""
+        val job = assertNotNull(
+            runBlocking {
+                jobs.job(SiteRequest.TypedData(origin, 42161L, address, JsonArray(listOf(JsonPrimitive(address), JsonPrimitive(document)))))
+            },
+        )
+        val request = assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(scanned(assertNotNull(job.request).parts(ByteArray(16))))).request
+        assertContentEquals(document.toByteArray(), request.signData)
+        var shown = 0
+        var refused = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalReducedMotion provides true) {
+                ClearAirTheme { assertNotNull(job.sheet).invoke({ shown++ }, { refused++ }) }
+            }
+        }
+
+        for (text in listOf(
+            "Allow Trading Without Lensly?",
+            "Requested by app.hyperliquid.xyz",
+            "After you sign, whoever holds this key can trade for your account without asking Lensly. Those trades can lose your funds.",
+            "Demo 0",
+            "Trading key",
+            "Lumio has not checked what else this key can do.",
+            "Check the key address on Lensly before you sign.",
+        )) {
+            assertEquals(true, shows(text), text)
+        }
+        compose.onNodeWithTag(CONNECT_ADDRESS_TAG, useUnmergedTree = true).assertContentDescriptionContains("5FbD", substring = true)
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.onNodeWithText("Refuse").performClick()
+        compose.runOnIdle { assertEquals(1 to 1, shown to refused) }
+    }
+
+    @Test
+    fun aPermitStaysUnsupported() {
+        val origin = browse("app.uniswap.org")
+
         val permit = document(
             chain = 1,
             primary = "Permit",
