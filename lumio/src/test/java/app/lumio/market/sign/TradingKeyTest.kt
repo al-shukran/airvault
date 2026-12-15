@@ -208,6 +208,20 @@ class TradingKeyTest {
     }
 
     @Test
+    fun aNamespacePrefixOnAnAsterDexOrHyperliquidApprovalIsStillARequestButOfNoKnownProduct() {
+        val prefixed = listOf(
+            asterMsg(goodMsg).let { SignPayload.Typed(String(( it as SignPayload.Typed).document).replace("\"Message\"", "\"Ns:Message\"").toByteArray()) },
+            aster("Ns:ApproveAgent"),
+            aster("Ns:UpdateAgent"),
+            typed("Ns:ApproveAgent", listOf(Triple("agentAddress", "address", AGENT_LOWER))),
+        )
+        prefixed.forEachIndexed { index, payload ->
+            val reading = TradingKeyReading.of(payload)
+            assertEquals(TradingKeyKind.UNKNOWN_AGENT, (reading as? TradingKeyReading.Found)?.kind, "case $index: $reading")
+        }
+    }
+
+    @Test
     fun aKeyThatCannotBeReadIsRefused() {
         val unread = listOf(
             HL_HOST to hyperliquid("string", "not an address"),

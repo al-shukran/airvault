@@ -79,7 +79,8 @@ private fun typed(data: TypedData): TradingKeyReading {
     return when (data.primaryType.substringAfterLast(':')) {
         "ApproveAgent", "UpdateAgent" -> {
             // Only Hyperliquid's own type on its user-signed domains is its agent approval. Every other ApproveAgent or UpdateAgent is of no known product.
-            val known = domain?.isAgentApproval(data.primaryType, data.message) == true
+            // A namespace prefix on the name still reads as an approval (no hiding), but it is not Hyperliquid's own exact type, so it is no known product.
+            val known = domain?.isAgentApproval(data.primaryType, data.message) == true && data.primaryType == domain.agentApprovalType
             found(if (known) TradingKeyKind.HYPERLIQUID_AGENT else TradingKeyKind.UNKNOWN_AGENT, addressOf(fields["agentAddress"]))
         }
         "SubaccountApproval" -> gmx(domainName, fields)
@@ -94,9 +95,11 @@ private fun typed(data: TypedData): TradingKeyReading {
  */
 private fun aster(data: TypedData, domain: OffChainDomain?): TradingKeyReading? {
     val fields = data.message.fields
-    return when (data.primaryType) {
+    // A namespace prefix ("Ns:Message") does not hide the approval: the type is read by its bare name. Only the exact registered name is a known product.
+    val exact = ':' !in data.primaryType
+    return when (data.primaryType.substringAfterLast(':')) {
         "ApproveAgent", "UpdateAgent" -> {
-            val kind = if (domain?.grantTypes?.get(data.primaryType) == Grant.AGENT) TradingKeyKind.ASTER_AGENT else TradingKeyKind.UNKNOWN_AGENT
+            val kind = if (exact && domain?.grantTypes?.get(data.primaryType) == Grant.AGENT) TradingKeyKind.ASTER_AGENT else TradingKeyKind.UNKNOWN_AGENT
             val canWithdraw = (fields["CanWithdraw"] as? TypedValue.FlagValue)?.value != false
             TradingKeyReading.Found(kind, addressOf(fields["AgentAddress"]), canWithdraw)
         }
@@ -105,7 +108,7 @@ private fun aster(data: TypedData, domain: OffChainDomain?): TradingKeyReading? 
             // A parameter name, not a value: a name chosen by a user may hold the word.
             val namesAgent = msg?.split('&')?.any { it.substringBefore('=').contains("agentAddress", ignoreCase = true) } == true
             if (!namesAgent && domain?.isAgentApproval(data.primaryType, data.message) != true) return null
-            asterMessage(msg).let { if (domain == null) it.copy(kind = TradingKeyKind.UNKNOWN_AGENT) else it }
+            asterMessage(msg).let { if (domain == null || !exact) it.copy(kind = TradingKeyKind.UNKNOWN_AGENT) else it }
         }
         else -> null
     }

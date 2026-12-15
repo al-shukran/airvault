@@ -20,6 +20,7 @@ import app.lumio.market.sign.message.SignReading
 import app.lumio.market.sign.message.SignRefusal
 import app.lumio.market.sign.message.readPersonalSign
 import app.lumio.market.sign.message.readSolanaMessage
+import app.lumio.market.sign.message.signerOf
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
@@ -35,6 +36,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.web3j.crypto.ECKeyPair
+import org.web3j.crypto.ECDSASignature
+import org.web3j.crypto.Hash
 import org.web3j.crypto.Keys
 import org.web3j.crypto.Sign
 import org.web3j.utils.Numeric
@@ -202,6 +205,21 @@ class MessageRequestTest {
         assertEquals(otherAccount, refusal(answer(data) { it + 0 }))
         val solanaReply = scanned(SolSignatureEncoder.encode(requestId, ByteArray(64)).take(1).toList())
         assertEquals("This code is not a signature from Lensly.", refusal(solanaReply))
+    }
+
+    @Test
+    fun aRecoveryByteOf29Or30IsRefusedWhereWeb3jWouldRecoverAKey() {
+        // web3j recovers a key for recovery ids 2 and 3 when r + n is a point on the curve, which a small r gives.
+        // Only the guard in signerOf refuses these bytes, so the test asserts that recovery would succeed first.
+        val digest = Hash.sha3("Sign in".toByteArray())
+        val r = (1L..1000L).map { BigInteger.valueOf(it) }.first {
+            runCatching { Sign.recoverFromSignature(2, ECDSASignature(it, BigInteger.ONE), digest) }.getOrNull() != null
+        }
+        for (v in listOf(29, 30)) {
+            assertNotNull(Sign.recoverFromSignature(v - 27, ECDSASignature(r, BigInteger.ONE), digest))
+            val signature = Numeric.toBytesPadded(r, 32) + Numeric.toBytesPadded(BigInteger.ONE, 32) + byteArrayOf(v.toByte())
+            assertNull(signerOf(digest, signature), "v=$v")
+        }
     }
 
     /** The bytes of an off-chain message, in the limited UTF-8 format. */

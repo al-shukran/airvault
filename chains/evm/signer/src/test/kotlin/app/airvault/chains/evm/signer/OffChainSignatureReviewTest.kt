@@ -17,6 +17,7 @@ import app.lensly.core.registry.FeeModel
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.Registry
+import app.lensly.core.registry.sameTypeName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1043,6 +1044,125 @@ class OffChainSignatureReviewTest {
                 assertTrue(cautionsOf(review).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
             }
         }
+    }
+
+    /** An EIP-3009 authorization of [primaryType] on the domain [name] at [chainId]. */
+    private fun authorizationOn(primaryType: String, name: String, chainId: Int) =
+        """{"types":{"EIP712Domain":[$DOMAIN_TYPES],"$primaryType":[{"name":"from","type":"address"},{"name":"to","type":"address"},""" +
+            """{"name":"value","type":"uint256"},{"name":"validAfter","type":"uint256"},{"name":"validBefore","type":"uint256"},""" +
+            """{"name":"nonce","type":"bytes32"}]},"primaryType":"$primaryType",""" +
+            """"domain":{"name":"$name","version":"1","chainId":$chainId,"verifyingContract":"$ZERO"},""" +
+            """"message":{"from":"$AGENT","to":"$AGENT","value":"1","validAfter":"0","validBefore":"1900000000",""" +
+            """"nonce":"0x${"11".repeat(32)}"}}"""
+
+    /** #4035: a namespace prefix does not hide an EIP-3009 authorization from its DANGER, whichever labelled domain it is on. */
+    @Test
+    fun aNamespacedEip3009AuthorizationOnALabelledDomainIsTheTransferAuthorizationDangerWithItsTick() {
+        for (type in listOf("TransferWithAuthorization", "ReceiveWithAuthorization", "Foo:TransferWithAuthorization", "Foo:ReceiveWithAuthorization")) {
+            val cases = listOf(
+                Triple("AsterSignTransaction", 56, BNB),
+                Triple("AsterSignTransaction", 1666, BNB),
+                Triple("HyperliquidSignTransaction", 42161, ARBITRUM),
+            )
+            for ((name, domainChain, chain) in cases) {
+                val review = reviewed(authorizationOn(type, name, domainChain), chain)
+
+                val dangers = dangersOf(review).filter { it.code == "evm.transfer-authorization" }
+                assertEquals(1, dangers.size, "$type on $name $domainChain: ${review.warnings}")
+                assertEquals("I understand this signature can move tokens.", dangers.single().acknowledge, "$type on $name $domainChain")
+            }
+        }
+    }
+
+    /** #4035: the namespace prefix changes no warning of an EIP-3009 authorization: the other-type CAUTION is as for the bare name, true for both. The token-registry CAUTION is left out: only the exact names have a layout read. */
+    @Test
+    fun aNamespacedEip3009AuthorizationHasTheSameWarningsAsTheBareName() {
+        for (type in listOf("TransferWithAuthorization", "ReceiveWithAuthorization")) {
+            for ((name, domainChain, chain) in listOf(Triple("AsterSignTransaction", 56, BNB), Triple("AsterSignTransaction", 1666, BNB), Triple("HyperliquidSignTransaction", 42161, ARBITRUM))) {
+                val bare = reviewed(authorizationOn(type, name, domainChain), chain).warnings.filter { it.code != "evm.registry" }.map { it.code to it.level }.sortedBy { it.first }
+                val namespaced = reviewed(authorizationOn("Foo:$type", name, domainChain), chain).warnings.filter { it.code != "evm.registry" }.map { it.code to it.level }.sortedBy { it.first }
+                assertEquals(bare, namespaced, "$type on $name $domainChain")
+            }
+        }
+    }
+
+    @Test
+    fun aNamespacedAsterDexBuilderOrMigrationTypeOnChain56IsADangerWithATickAndNoOtherTypeCaution() {
+        for (type in listOf("Ns:ApproveBuilder", "Ns:UpdateBuilder", "Ns:UserAssetMigrate")) {
+            val review = reviewed(asterOther(type), BNB)
+
+            val dangers = dangersOf(review)
+            assertEquals(1, dangers.size, "$type needs exactly one DANGER: ${review.warnings}")
+            assertNotNull(dangers.single().acknowledge)
+            assertEquals(dangersOf(reviewed(asterOther(type.substringAfter(':')), BNB)).map { it.message }, dangers.map { it.message }, type)
+            assertTrue(cautionsOf(review).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
+            assertNoStoppingWarning(review)
+        }
+        // A namespaced name that is not a grant stays an unknown type, and chain 1666 stays unwarned.
+        assertTrue(cautionsOf(reviewed(asterOther("Ns:DelBuilder"), BNB)).any { it.code == "evm.typed.other-type" })
+        assertTrue(cautionsOf(reviewed(asterOther("Ns:UserAssetMigrate", 1666), BNB)).none { it.code == "evm.typed.other-type" })
+    }
+
+    /** #4034 class: the warnings with their codes, levels and ticks, to compare a namespaced message with its bare twin. */
+    private fun warningsOf(review: Review) = review.warnings.map { listOf(it.level, it.code, it.message, it.acknowledge) }
+
+    @Test
+    fun aNamespacedAsterDexAgentApprovalMessageIsTheAgentApprovalDangerOnChain56() {
+        for (msg in listOf(ASTER_APPROVE_MESSAGE, ASTER_MASTER_MESSAGE)) {
+            val bare = reviewed(asterMessage(56, msg), BNB)
+            val namespaced = reviewed(asterMessage(56, msg).replace("\"Message\"", "\"Ns:Message\""), BNB)
+
+            assertEquals(warningsOf(bare), warningsOf(namespaced), msg)
+            assertTrue(cautionsOf(namespaced).none { it.code == "evm.typed.other-type" }, "an other-type CAUTION for $msg")
+        }
+        val approval = reviewed(asterMessage(56, ASTER_APPROVE_MESSAGE).replace("\"Message\"", "\"Ns:Message\""), BNB)
+        assertEquals(listOf(APPROVE_TEXT), dangersOf(approval).map { it.message })
+        assertEquals(listOf("I understand this lets another key act for this account."), dangersOf(approval).map { it.acknowledge })
+    }
+
+    @Test
+    fun aNamespacePrefixOnALabelledDomainTypeReviewsAsTheBareTypeDoes() {
+        val cases = listOf(
+            Triple(l1Agent("a", "0x" + "11".repeat(32)), "\"Agent\"" to "\"Ns:Agent\"", ARBITRUM),
+            Triple(asterMessage(1666, ASTER_APPROVE_MESSAGE), "\"Message\"" to "\"Ns:Message\"", BNB),
+            Triple(spotSend(HYPE_SYSTEM), "HyperliquidTransaction:SpotSend" to "Ns:SpotSend", ARBITRUM),
+            Triple(userSigned("HyperliquidTransaction:SendMultiSig", """{"name":"hyperliquidChain","type":"string"}""", """"hyperliquidChain":"Mainnet""""), "HyperliquidTransaction:SendMultiSig" to "Ns:SendMultiSig", ARBITRUM),
+        )
+        for ((json, rename, chain) in cases) {
+            val bare = reviewed(json, chain)
+            val namespaced = reviewed(json.replace(rename.first, rename.second), chain)
+
+            assertEquals(warningsOf(bare), warningsOf(namespaced), rename.second)
+            assertEquals(bare.facts.map { it.label }, namespaced.facts.map { it.label }, rename.second)
+            assertEquals(bare.title.replace(rename.first.trim('"'), rename.second.trim('"')), namespaced.title, rename.second)
+        }
+    }
+
+    @Test
+    fun aNamespacedPrimaryTypeMatchesAPrimaryTypeDenylistEntryOfItsBareName() {
+        val block = REGISTRY.withDenylist(listOf(DenylistEntry(primaryType = "Message", severity = DenylistSeverity.BLOCK, reason = "Blocked message.")))
+        val warn = REGISTRY.withDenylist(listOf(DenylistEntry(primaryType = "Message", severity = DenylistSeverity.WARN, reason = "Warned message.")))
+        val json = asterMessage(56, ASTER_APPROVE_MESSAGE)
+        val namespaced = json.replace("\"Message\"", "\"Ns:Message\"")
+        fun review(json: String, registry: Registry) = reviewOf(
+            json.toByteArray(Charsets.UTF_8), 56, builder = EvmReviewBuilder(registry, { _, _ -> error("no call") }),
+        )
+
+        assertEquals("Blocked message.", assertIs<EvmReviewResult.Refused>(review(json, block)).reason)
+        assertEquals("Blocked message.", assertIs<EvmReviewResult.Refused>(review(namespaced, block)).reason)
+        val warned = assertIs<EvmReviewResult.Ok>(review(namespaced, warn)).review
+        assertTrue(warned.warnings.any { it.message == "Warned message." })
+    }
+
+    @Test
+    fun aPrimaryTypeEntryNamesTheTypeNotItsNeighbours() {
+        assertTrue(sameTypeName("Message", "Message"))
+        assertTrue(sameTypeName("Message", "Ns:Message"))
+        assertTrue(sameTypeName("HyperliquidTransaction:ApproveAgent", "Ns:ApproveAgent"))
+        // A name with no prefix is compared as it is, so the behaviour of every bare name is unchanged.
+        assertFalse(sameTypeName("HyperliquidTransaction:ApproveAgent", "ApproveAgent"))
+        assertFalse(sameTypeName("Message", "Ns:Messages"))
+        assertFalse(sameTypeName("Message", "Messages"))
     }
 
     @Test
