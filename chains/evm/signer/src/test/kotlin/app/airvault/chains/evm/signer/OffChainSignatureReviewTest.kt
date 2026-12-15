@@ -1020,6 +1020,32 @@ class OffChainSignatureReviewTest {
     }
 
     @Test
+    fun anUpdateAgentOrApproveAgentOnAnyDomainIsTheAgentApprovalDangerWithItsTick() {
+        for (type in listOf("ApproveAgent", "UpdateAgent")) {
+            val json = asterOther(type).replace("AsterSignTransaction", "SomethingElse")
+            val review = reviewed(json, BNB)
+
+            assertEquals(listOf(APPROVE_TEXT), dangersOf(review).map { it.message }, type)
+            assertEquals(listOf("I understand this lets another key act for this account."), dangersOf(review).map { it.acknowledge }, type)
+        }
+    }
+
+    @Test
+    fun aNamespacedUpdateAgentOrApproveAgentOnALabelledDomainIsTheAgentApprovalDangerWithItsTick() {
+        for (type in listOf("Ns:UpdateAgent", "Ns:ApproveAgent")) {
+            val aster = asterOther(type)
+            val hyperliquid = asterOther(type, 42161).replace("AsterSignTransaction", "HyperliquidSignTransaction")
+            for ((json, chain) in listOf(aster to BNB, hyperliquid to ARBITRUM)) {
+                val review = reviewed(json, chain)
+
+                assertEquals(listOf(APPROVE_TEXT), dangersOf(review).map { it.message }, type)
+                assertEquals(listOf("I understand this lets another key act for this account."), dangersOf(review).map { it.acknowledge }, type)
+                assertTrue(cautionsOf(review).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
+            }
+        }
+    }
+
+    @Test
     fun anotherAsterDexTypeOnChain56IsACautionWithATickAndAnAsterDexTypeOnChain1666IsNotWarned() {
         for (type in listOf("DelAgent", "DelBuilder", "Surprise")) {
             val review = reviewed(asterOther(type), BNB)

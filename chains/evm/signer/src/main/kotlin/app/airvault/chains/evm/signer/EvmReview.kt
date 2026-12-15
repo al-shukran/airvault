@@ -1163,12 +1163,15 @@ private fun hyperEvmMoveTitle(primaryType: String, message: TypedValue.StructVal
     return MOVE_TO_HYPEREVM.takeIf { isSystemAddress(destination) }
 }
 
+/** The primary types that approve an agent key on any domain: the review gives each the agent-approval DANGER. */
+internal val AGENT_GRANT_TYPES = setOf("ApproveAgent", "UpdateAgent")
+
 /**
  * The DANGER of a message that lets a key act for the account or moves its funds, or null for any other primary type. An agent approval is
- * an ApproveAgent on any domain, or a message that the labelled product names as its approval and that carries the agent.
+ * an ApproveAgent or UpdateAgent on any domain, or a message that the labelled product names as its approval and that carries the agent.
  */
 private fun actionWarning(primaryType: String, message: TypedValue.StructValue, offChain: OffChainDomain?): Warning? = when {
-    offChain?.isAgentApproval(primaryType, message) == true || primaryType.substringAfterLast(':') == "ApproveAgent" ->
+    offChain?.isAgentApproval(primaryType, message) == true || primaryType.substringAfterLast(':') in AGENT_GRANT_TYPES ->
         Warning(Danger.DANGER, CODE_TYPED_ACTION, APPROVE_AGENT_TEXT, acknowledge = ACK_APPROVE_AGENT)
     primaryType.substringAfterLast(':') == "ConvertToMultiSigUser" ->
         Warning(Danger.DANGER, CODE_TYPED_ACTION, MULTI_SIG_TEXT, acknowledge = ACK_MULTI_SIG)
