@@ -24,18 +24,26 @@ internal object KaminoLayout {
     private const val KEY = 32
     private const val MAX_DECIMALS = 18
 
+    /**
+     * ReserveConfig.elevation_groups, 20 bytes. It follows token_info (384 bytes) and the two withdrawal caps (32 bytes each), which start
+     * at borrow_factor_pct (5008) plus 24 bytes, so it is at 5480 in klend c3258aaa. A mainnet reserve lists its groups there (KaminoReadTest).
+     */
+    private const val ELEVATION_GROUPS_AT = 5480
+    private const val ELEVATION_GROUPS = 20
+
     /** One deposit of an obligation: [shares] of the reserve's collateral token. */
     class Deposit(val reserve: String, val shares: BigInteger)
 
     /** One borrow of an obligation: [amountSf] base units as of the cumulative borrow rate [rate]. */
     class Borrow(val reserve: String, val amountSf: BigInteger, val rate: BigInteger)
 
-    /** An account's lending account in one market. In an elevation group, no borrow factor applies. */
-    class Obligation(val market: String, val owner: String, val elevated: Boolean, val deposits: List<Deposit>, val borrows: List<Borrow>)
+    /** An account's lending account in one market. [elevationGroup] is 0 when the account is in no elevation group. */
+    class Obligation(val market: String, val owner: String, val elevationGroup: Int, val deposits: List<Deposit>, val borrows: List<Borrow>)
 
     /**
      * One token of a market. The collateral token stands for [liquiditySf] / [shareSupply] base units each. [priceSf] is the price of one whole
-     * token in the market's quote currency, last updated at [pricedAtS], and [borrowFactorPct] weighs a debt of this token.
+     * token in the market's quote currency, last updated at [pricedAtS], and [borrowFactorPct] weighs a debt of this token, unless the
+     * obligation's elevation group is one of [elevationGroups] (0 is none).
      */
     class Reserve(
         val market: String,
@@ -48,6 +56,7 @@ internal object KaminoLayout {
         val priceSf: BigInteger,
         val pricedAtS: Long,
         val borrowFactorPct: BigInteger,
+        val elevationGroups: Set<Int>,
     )
 
     fun obligation(owner: String, data: ByteArray): Obligation {
@@ -56,7 +65,7 @@ internal object KaminoLayout {
             .map { Deposit(data.key(it), data.uint(it + KEY, 8)) }
         val borrows = (0 until 5).map { 1208 + it * 200 }.filter { data.hasKey(it) }
             .map { Borrow(data.key(it), data.uint(it + 88, 16), data.uint(it + KEY, 32)) }
-        return Obligation(data.key(32), data.key(OBLIGATION_OWNER_AT), data[2285].toInt() != 0, deposits, borrows)
+        return Obligation(data.key(32), data.key(OBLIGATION_OWNER_AT), data[2285].toInt() and 0xff, deposits, borrows)
     }
 
     fun reserve(owner: String, data: ByteArray): Reserve {
@@ -78,6 +87,7 @@ internal object KaminoLayout {
             priceSf = data.uint(248, 16),
             pricedAtS = data.uint(264, 8).toLong(),
             borrowFactorPct = data.uint(5008, 8),
+            elevationGroups = (ELEVATION_GROUPS_AT until ELEVATION_GROUPS_AT + ELEVATION_GROUPS).map { data[it].toInt() and 0xff }.filter { it != 0 }.toSet(),
         )
     }
 
