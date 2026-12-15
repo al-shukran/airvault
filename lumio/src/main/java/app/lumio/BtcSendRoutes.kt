@@ -194,7 +194,7 @@ private sealed interface BtcSendLoad {
 
 /**
  * A Bitcoin send from the paired [account] of the wallet [walletId], which is fixed. The send runs on the shared Clear Air pages: the recipient, the
- * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no key.
+ * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no wallet key.
  * It builds the unsigned transaction from public reads, and it broadcasts only a signed answer that carries the same transaction, with every input signed.
  * The coins are read through [readCoins], the account's send attempts through [readStoredAttempts] and the fee estimates through [readFeeEstimates] when
  * they are given (tests give them), else from the network and the vault.

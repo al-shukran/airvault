@@ -35,7 +35,7 @@ enum class PairChain { EVM, BITCOIN, SOLANA, ALGORAND }
 data class PairedAccount(val index: Int, val address: String, val name: String?, val label: String?, val group: String?)
 
 /**
- * A paired wallet: one Lensly wallet, identified by its master fingerprint, with the public data of its Apps. It holds no key material.
+ * A paired wallet: one Lensly wallet, identified by its master fingerprint, with the public data of its Apps. It holds no wallet key material.
  * [evmAccounts] are the Ethereum accounts, each with its address. [bitcoin] holds the watch-only Bitcoin Accounts, if any.
  * [autoNameBase] is the base of the Auto-Name of an account, which Lensly keeps when the wallet is renamed, so it can differ from [name].
  * [addressBook] is the Address Book that Lensly sent with the pairing, in the order it was sent. It is empty when there is none.

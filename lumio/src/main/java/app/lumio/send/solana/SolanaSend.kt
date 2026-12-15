@@ -127,7 +127,7 @@ internal const val NONCE_MOVED = "The nonce no longer matches this send. Prepare
 internal const val NONCE_UNUSABLE = "The nonce account of this account cannot be used for a send."
 
 /**
- * A send from one Solana account. Lumio reads the balance and a recent blockhash, builds the legacy message of the transfer, and holds no key. It
+ * A send from one Solana account. Lumio reads the balance and a recent blockhash, builds the legacy message of the transfer, and holds no wallet key. It
  * broadcasts only a signature that Lensly made for this message, after the signature has been checked against the account's public key.
  */
 object SolanaSend {

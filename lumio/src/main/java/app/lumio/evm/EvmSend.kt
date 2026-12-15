@@ -30,7 +30,7 @@ import java.util.UUID
 
 /**
  * A send as far as Lumio can build it without a key: the inputs the owner gave, checked, and the unsigned EIP-1559 transaction they make.
- * The wallet signs [payload]. Lumio holds no key, so it can only show the request and check the answer.
+ * The wallet signs [payload]. Lumio holds no wallet key, so it can only show the request and check the answer.
  *
  * With no [token] the send moves the native coin: [valueWei] goes to [to]. With a [token] it moves that ERC-20 token: the transaction calls the
  * token contract with transfer([to], [valueWei]) and no value, so [valueWei] is in the token's base units.

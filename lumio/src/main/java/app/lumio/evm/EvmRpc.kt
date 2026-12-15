@@ -5,7 +5,7 @@ import app.lumio.data.rpc.EvmCalls
 import app.lumio.data.rpc.JsonRpc
 import okhttp3.OkHttpClient
 
-/** A read that Lumio could not complete. The message is for the owner, and it holds no key and no address. */
+/** A read that Lumio could not complete. The message is for the owner, and it holds no wallet key and no address. */
 class RpcFailure(val reason: Reason, message: String, cause: Throwable? = null) : Exception(message, cause) {
     enum class Reason { UNREACHABLE, REFUSED, MALFORMED, ERROR, WRONG_CHAIN }
 }

@@ -283,7 +283,7 @@ private const val COIN_NOT_OFFERED = "This asset cannot be sent from here."
  * and the transaction that is sent, whose status is read from the pool after it. The account is fixed by the caller, and the network is the side the
  * owner chose. The coins are ALGO and the assets the account holds, and the send starts on the coin with the key [startKey]: it holds the recipient page
  * until that coin is offered, so it never starts on another coin. With [optInAssetId] the route opens the opt-in of that asset instead: its review
- * comes first, and the signing and the sending are the same. Lumio holds no key. The network is read through [readScheduler] when it is given (tests
+ * comes first, and the signing and the sending are the same. Lumio holds no wallet key. The network is read through [readScheduler] when it is given (tests
  * pass one on a local server), else through the app's scheduler of the session, and [newRequestId] makes the ID of each sign request.
  *
  * The Amount page's Network Fee row opens the Lease sheet (Decision 2026-12-10, #2797 OPEN-3) while a send of the account holds a lease it can take.
