@@ -312,6 +312,48 @@ class SolanaRequestTest {
     }
 
     @Test
+    fun aKnownProgramInstructionLumioDoesNotReadWarnsItIsUnreadWithoutNamingLensly() {
+        // A transfer Lumio reads, then a System Allocate (tag 8): an instruction of a program Lumio reads that it does not read.
+        val allocate = byteArrayOf(2, 1, 0, 12) + byteArrayOf(8, 0, 0, 0) + ByteArray(8)
+        val message = byteArrayOf(1, 0, 1, 3) + listOf(key, other, SYSTEM).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(2) + byteArrayOf(2, 2, 0, 1, 12) + transferData(2_000_000) + allocate
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("Lumio could not read this instruction, so it cannot confirm what it moves."), sheet.warnings)
+        assertEquals(listOf(null, "Instruction Lumio does not read"), sheet.blocks.map { it.title })
+        assertEquals(SolanaLine.Value("Amount", "0.002 SOL"), sheet.blocks.first().lines.first())
+        assertEquals(Base58.encode(SYSTEM), (sheet.blocks.last().lines.single() as SolanaLine.Address).address)
+        assertEquals(listOf("Amounts shown on $host are the site's own claim.", "Lensly can show warnings and raw data instead of amounts."), sheet.notes)
+    }
+
+    @Test
+    fun aLoneAllocateIsUnreadWithTruthfulTextAndNoMoveClaim() {
+        val message = byteArrayOf(1, 0, 1, 2) + listOf(key, SYSTEM).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(1) + byteArrayOf(1, 1, 0, 12) + byteArrayOf(8, 0, 0, 0) + ByteArray(8)
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("Lumio could not read this instruction, so it cannot confirm what it moves."), sheet.warnings)
+        assertEquals(listOf("Instruction Lumio does not read"), sheet.blocks.map { it.title })
+    }
+
+    @Test
+    fun aToken2022TransferCheckedWithAHookAccountStillWarnsItsAmountIsUnread() {
+        val token2022 = Base58.decode("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+        val source = ByteArray(32) { 3 }
+        val mint = ByteArray(32) { 4 }
+        val hook = ByteArray(32) { 6 }
+        val data = byteArrayOf(12) + ByteArray(8) { 1 } + byteArrayOf(6)
+        // keys: signer, source, mint, other (destination), hook, Token-2022; five accounts, so the decoder leaves it Raw.
+        val message = byteArrayOf(1, 0, 1, 6) + listOf(key, source, mint, other, hook, token2022).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(1) + byteArrayOf(5, 5, 1, 2, 3, 0, 4, data.size.toByte()) + data
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("Lumio could not read this instruction, so it cannot confirm what it moves."), sheet.warnings)
+        assertEquals("Instruction Lumio does not read", sheet.blocks.single().title)
+        assertEquals(listOf("Amounts shown on $host are the site's own claim.", "Lensly can show warnings and raw data instead of amounts."), sheet.notes)
+    }
+
+    @Test
     fun aSendShowsItsAmountAndAddress() {
         val sheet = sheetOf(transfer)
 
