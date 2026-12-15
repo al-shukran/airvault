@@ -102,6 +102,11 @@ class TypedDataRequestTest {
         assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(scanned(reading.request.parts(requestId)))).request
 
     @Test
+    fun theRequestNamesTheSiteHostNotLumio() {
+        assertEquals("swap.cow.fi", sent(ready(document())).origin)
+    }
+
+    @Test
     fun typedDataThatLenslyReadsButCannotCarryIsRefused() {
         // A member type longer than a request body holds: the typed data parser reads it, and Lensly's request parser refuses the request.
         val document = document().replace("int8[]", "int8" + "[]".repeat(130)).replace("[-1,2]", "[]")

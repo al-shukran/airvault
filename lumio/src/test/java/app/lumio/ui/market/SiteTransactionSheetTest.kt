@@ -301,6 +301,7 @@ class SiteTransactionSheetTest {
     fun aSendIsShownFromItsBytesAndGoesToLensly() {
         val job = jobOf("""{"to":"$to","value":"${hex(tenthEther)}"}""")
         val request = requestOf(job)
+        assertEquals("app.aave.com", request.origin)
         assertEquals(from, Keys.toChecksumAddress(Numeric.toHexString(request.address!!)))
         assertEquals(EvmWallet.pathOf(3), request.derivationPath)
         assertEquals(listOf<Any?>(9, 1L, DataType.TYPED_TRANSACTION), listOf(request.sourceFingerprint, request.chainId, request.dataType))

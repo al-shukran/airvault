@@ -121,6 +121,20 @@ class JsonRpcTest {
     }
 
     @Test
+    fun aRevertWhoseReasonUsesAFilterWordIsStillARevert() {
+        fun refusalOf(code: Int, message: String) = refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":$code,"message":"$message"}}""").build())
+        for ((code, message) in listOf(
+            -32000 to "execution reverted: not supported",
+            3 to "not supported",
+            -32000 to "execution reverted: insufficient balance",
+            -32000 to "execution reverted: rate limit exceeded",
+        )) {
+            val error = refusalOf(code, message)
+            assertTrue("$code $message", error is ProviderError.JsonRpcError && error.reverted)
+        }
+    }
+
+    @Test
     fun aRefusalForTheBalanceSaysSo() {
         for (message in listOf("insufficient funds for gas * price + value: balance 0", "Signer had insufficient balance")) {
             val failure = refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"$message"}}""").build())

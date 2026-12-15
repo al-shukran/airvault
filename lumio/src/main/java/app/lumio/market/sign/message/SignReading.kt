@@ -92,7 +92,6 @@ data class SignField(val name: String, val value: String, val kind: Kind, val no
     enum class Kind { TEXT, ADDRESS, NUMBER, BOOL, BYTES, EMPTY }
 }
 
-internal const val ORIGIN = "Lumio"
 internal const val NOT_A_SIGNATURE = "This code is not a signature from Lensly."
 private const val OTHER_REQUEST = "This signature is for a different request."
 private const val OTHER_ACCOUNT = "This signature does not match the account. Scan the reply Lensly shows for this request."

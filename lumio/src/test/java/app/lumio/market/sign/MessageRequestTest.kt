@@ -91,6 +91,18 @@ class MessageRequestTest {
         assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(scanned(reading.request.parts(requestId)))).request
 
     @Test
+    fun theRequestNamesTheSiteHostNotLumio() {
+        assertEquals("app.uniswap.org", sent(ready(hex("gm".toByteArray()))).origin)
+    }
+
+    @Test
+    fun anOffChainMessageRequestNamesTheSiteHostNotLumio() {
+        val reading = assertIs<SignReading.Ready>(readSolana(offchain("Sign in to Jupiter\nNonce 7", publicKeys[1])))
+        val request = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(scanned(reading.request.parts(requestId)))).request
+        assertEquals("jup.ag", request.origin)
+    }
+
+    @Test
     fun printableTextIsShownAsSentAndTheSameBytesGoToLensly() {
         val text = "app.uniswap.org wants you to sign in:\n" + address + "\n\nNonce: 8Hc2kQ7pLm"
         val bytes = text.toByteArray()

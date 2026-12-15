@@ -106,6 +106,7 @@ class SolanaRequestTest {
     private val flow = SiteSignFlow { valid }
     private val broadcasts = mutableListOf<ByteArray>()
     private var network: (ByteArray) -> String = { Base58.encode(it.copyOfRange(1, 65)) }
+    private var held: CompletableDeferred<Unit>? = null
     private val sent = mutableListOf<JsonObject>()
 
     private lateinit var database: LumioDatabase
@@ -133,6 +134,7 @@ class SolanaRequestTest {
             },
         ) {
             broadcasts += it
+            held?.await()
             network(it)
         }
         val requests = SheetRequestHandler(flow, solana = solana)
@@ -408,6 +410,33 @@ class SolanaRequestTest {
     }
 
     @Test
+    fun leavingWhileARetryIsOnItsWayDoesNotAnswerTheSite() = runBlocking {
+        network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        page.solana.tryAgain()
+        until { broadcasts.size == 2 }
+        page.solana.leaveSend()
+
+        // The retry is on its way: Back neither answers the site nor closes the page.
+        assertNotNull(page.solana.sending)
+        assertTrue(sent.isEmpty())
+        gate.complete(Unit)
+        call.join()
+
+        assertEquals(host, page.solana.sentFor)
+        assertNull(page.solana.sending)
+        assertEquals(1, sent.size)
+        assertContentEquals(broadcasts[0].copyOfRange(1, 65), output("signature"))
+    }
+
+    @Test
     fun aSendThatMayHaveLeftIsAnsweredOnlyWhenThePersonLeaves() = runBlocking {
         network = { throw ProviderError.Transient() }
         val page = Page(this)
@@ -519,6 +548,13 @@ class SolanaRequestTest {
         accounts = listOf(1, 3, 2, 0),
         data = byteArrayOf(12) + ByteArray(8) { (2_500_000L ushr (8 * it)).toByte() } + byteArrayOf(6),
     )
+
+    @Test
+    fun theTransactionRequestNamesTheSiteHostNotLumio() {
+        val reading = assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(transfer), listOf(key), 0, 1L))
+        val request = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(requestOf(reading.request.parts(ByteArray(16))))).request
+        assertEquals(host, request.origin)
+    }
 
     private fun sheetOf(message: ByteArray, tokens: SolanaTokenList = SolanaTokenList.EMPTY): SolanaSheet =
         assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(message), listOf(key), 0, 1L, tokens)).sheet

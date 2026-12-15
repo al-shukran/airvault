@@ -27,7 +27,7 @@ internal object ApprovalFixture {
             useBy = BigInteger.valueOf(1_797_260_520).takeIf { permit },
         )
         fun choiceOf(amount: BigInteger) = ApprovalChoice(
-            amount, LenslyRequest.Ethereum(SPENDER, 0, 1L, 1L, ByteArray(1)), otherWarnings,
+            amount, LenslyRequest.Ethereum(SPENDER, 0, 1L, 1L, ByteArray(1), "app.aave.com"), otherWarnings,
         ) { SiteAnswer.Signed(JsonNull) }
         return ApprovalDraft(approval, choiceOf(asked), ::choiceOf)
     }

@@ -100,8 +100,8 @@ class SiteTransaction internal constructor(
     }
 
     /** This transaction with [data] for its data, read again from its new bytes. Its nonce, gas and fees stay. */
-    fun withData(registry: Registry, index: Int, fingerprint: Long, data: ByteArray): SiteTransactionResult =
-        SiteTransactions.read(registry, chain, from, index, fingerprint, tx.copy(data = "0x" + data.toHex()), confirmedNonce, balance)
+    fun withData(registry: Registry, index: Int, fingerprint: Long, data: ByteArray, origin: String): SiteTransactionResult =
+        SiteTransactions.read(registry, chain, from, origin, index, fingerprint, tx.copy(data = "0x" + data.toHex()), confirmedNonce, balance)
 
     /**
      * The signed raw transaction of [signature]. Throws IllegalArgumentException when [signature] is not an EIP-1559 signature of
@@ -160,6 +160,7 @@ object SiteTransactions {
         registry: Registry,
         chain: EvmChain,
         from: String,
+        origin: String,
         index: Int,
         fingerprint: Long,
         call: SiteTransactionParams.Call,
@@ -185,7 +186,7 @@ object SiteTransactions {
             "The balance is ${EvmFormat.amount(balance, chain.decimals, chain.symbol)}, but this transaction can cost up to " +
                 EvmFormat.amount(cost, chain.decimals, chain.symbol) + "."
         }
-        return read(registry, chain, from, index, fingerprint, tx, counts.confirmed, balance)
+        return read(registry, chain, from, origin, index, fingerprint, tx, counts.confirmed, balance)
     }
 
     private suspend fun gasLimit(reads: EvmReads, chain: EvmChain, from: String, call: SiteTransactionParams.Call): BigInteger {
@@ -208,6 +209,7 @@ object SiteTransactions {
         registry: Registry,
         chain: EvmChain,
         from: String,
+        origin: String,
         index: Int,
         fingerprint: Long,
         tx: UnsignedTx,
@@ -225,7 +227,7 @@ object SiteTransactions {
                 derivationPath = EvmWallet.pathOf(index),
                 sourceFingerprint = fingerprint.toInt(),
                 address = Numeric.hexStringToByteArray(from),
-                origin = EvmSend.ORIGIN,
+                origin = origin,
             )
             // The encoder refuses a request Lensly would not read, with that reason.
             val frame = try {

@@ -39,6 +39,25 @@ class SiteReadsTest {
     }
 
     @Test
+    fun aRevertUnderAnotherCodeIsARevertWhenTheNodeSaysItRan() {
+        val body = """{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"execution reverted","data":"0xdeadbeef"}}"""
+        assertEquals(ChainAnswer.Reverted(JsonPrimitive("0xdeadbeef")), read(body))
+    }
+
+    @Test
+    fun aRevertWithoutDataUnderAnotherCodeIsARevert() {
+        assertEquals(ChainAnswer.Reverted(null), read("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"invalid opcode: INVALID"}}"""))
+    }
+
+    @Test
+    fun aRevertWhoseReasonUsesAFilterWordIsStillARevert() {
+        for (reason in listOf("not supported", "insufficient balance", "rate limit exceeded")) {
+            val body = """{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"execution reverted: $reason","data":"0xdeadbeef"}}"""
+            assertEquals(ChainAnswer.Reverted(JsonPrimitive("0xdeadbeef")), read(body), reason)
+        }
+    }
+
+    @Test
     fun anyOtherErrorIsTheEndpointsFailure() {
         assertFailsWith<ProviderError.JsonRpcError> { read("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"boom"}}""") }
     }
