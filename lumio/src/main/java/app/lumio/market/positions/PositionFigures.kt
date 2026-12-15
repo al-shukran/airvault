@@ -153,7 +153,6 @@ object PositionFigures {
         }
         val health = positions.filterIsInstance<Position.HealthFactor>()
         val manyMarkets = health.distinctBy { it.market }.size > 1
-        val manyAccounts = health.distinctBy { it.account }.size > 1
         val loanAccounts = positions.filter { it is Position.HealthFactor || it is Position.LoanToValue }.distinctBy { it.account }.size > 1
         val rest = positions.mapNotNull {
             when (it) {
@@ -165,7 +164,7 @@ object PositionFigures {
                 }
                 // Both round towards the riskier figure.
                 is Position.HealthFactor -> PositionLine(
-                    listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, nameAndAddress(it.account).takeIf { manyAccounts }).joinToString(" · "),
+                    listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, nameAndAddress(it.account).takeIf { loanAccounts }).joinToString(" · "),
                     healthFactor(it.value),
                 )
                 is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${if (loanAccounts) nameAndAddress(it.account) else it.account.name}", loanToValue(it.percent))

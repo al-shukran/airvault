@@ -158,6 +158,10 @@ class PositionFiguresTest {
             listOf("Loan to value · V3 Core · Main · 0x1020…1020", "Loan to value · V3 Core · Main · 0x3040…3040"),
             labels(Position.LoanToValue(first, "V3 Core", BigDecimal("50")), Position.LoanToValue(second, "V3 Core", BigDecimal("50"))),
         )
+        assertEquals(
+            listOf("Health factor · Main · 0x1020…1020", "Loan to value · V3 Core · Main · 0x3040…3040"),
+            labels(Position.HealthFactor(first, "V3 Core", BigDecimal("2")), Position.LoanToValue(second, "V3 Core", BigDecimal("50"))),
+        )
     }
 
     @Test
