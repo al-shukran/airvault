@@ -37,6 +37,7 @@ import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
 import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteRefusal
+import app.lumio.ui.market.SiteSendOverlay
 import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.SiteSigner
@@ -109,11 +110,14 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         account = account,
         signed = site?.signing?.signedFor == visit.host,
         onDismissSigned = { site?.signing?.closeSigned() },
+        sentTo = site?.sends?.sent?.takeIf { it.host == visit.host }?.network,
+        onDismissSent = { site?.sends?.closeSent() },
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
                 SiteNetworkSheet(site, visit, iconOf)
                 SiteSignOverlay(site.signing, visit, onLock)
+                SiteSendOverlay(site.sends, onLock)
                 transactions?.let { SiteRefusal(it, site, visit) }
             }
         },
