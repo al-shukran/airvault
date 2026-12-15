@@ -380,6 +380,42 @@ class TradingKeyTest {
         assertEquals(TradingKeyDecision.NotTradingKey, decide("www.phoenix.trade", phoenixGrant(accounts = listOf(2, 2, 2, 0, 1, 0)), real))
     }
 
+    private fun instruction(program: ByteArray, data: ByteArray) = solanaMessage(listOf(wallet, traderAccount, program), Triple(2, listOf(0, 1), data))
+
+    private val wsInit = bytes("288460dbb8c15008")
+    private val wsChange = bytes("fccafcdbb31b548a")
+    private val setPermission = bytes("467e29c2f5bd8008")
+    private val setPermissionDelegated = bytes("23193944ff1aa1e5")
+    private val setCapabilities = bytes("cfaa111535235897")
+
+    /** Each other permission instruction: its program, a form that grants, and a form that only takes away. */
+    private val permissions = listOf(
+        Triple(drift, wsInit + byteArrayOf(1, 0, 0, 0) + newKey, wsInit + ByteArray(4)),
+        Triple(drift, wsChange + newKey + byteArrayOf(1), wsChange + newKey + byteArrayOf(0)),
+        Triple(phoenix, setPermission + byteArrayOf(0, 32, 0, 0, 0, 0, 0, 0, 0, 0), setPermission + ByteArray(10)),
+        Triple(phoenix, setPermissionDelegated + byteArrayOf(16, 0, 0, 0, 0, 0, 0, 0, 0, 0), setPermissionDelegated + ByteArray(10)),
+        Triple(phoenix, setCapabilities + byteArrayOf(2, 0, 0, 0, 0, 0, 1, 1), setCapabilities + byteArrayOf(2, 0, 0, 0, 0, 0, 1, 0)),
+    )
+
+    @Test
+    fun everyOtherSolanaPermissionGrantIsRefusedOnEverySite() {
+        permissions.forEachIndexed { index, (program, grant, _) ->
+            listOf("app.drift.trade" to true, "www.phoenix.trade" to true, "beefy.finance" to false).forEach { (host, listed) ->
+                assertEquals(refused(host, listed), decide(host, instruction(program, grant), all), "case $index $host")
+                val fromTable = lookupMessage(listOf(wallet, traderAccount), listOf(1, 0), grant)
+                assertEquals(refused(host, listed), decide(host, fromTable, all), "lookup $index $host")
+            }
+        }
+    }
+
+    @Test
+    fun aSolanaPermissionThatOnlyTakesAwayOrIsOfAnotherProgramIsANormalSignRequest() {
+        permissions.forEachIndexed { index, (program, grant, removal) ->
+            assertEquals(TradingKeyDecision.NotTradingKey, decide("beefy.finance", instruction(program, removal), all), "removal $index")
+            assertEquals(TradingKeyDecision.NotTradingKey, decide("beefy.finance", instruction(newKey, grant), all), "other program $index")
+        }
+    }
+
     @Test
     fun aSolanaGrantWithAnotherInstructionIsNeverAlone() {
         val budget = Triple(3, listOf<Int>(), byteArrayOf(2, 1, 0, 0, 0))
