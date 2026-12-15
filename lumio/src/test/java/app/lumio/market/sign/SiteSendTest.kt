@@ -355,6 +355,9 @@ class SiteSendTest {
         val second = runCatching { visit.handler.handle(request("eth_sendTransaction")) }
 
         assertEquals(PageProvider.alreadyOpen().message, messageOf(second))
+        // Whoever calls the send itself is turned away too, and cannot overwrite the line of the first.
+        val direct = runCatching { visit.sends.send("evil.example", SiteBroadcast("Ethereum") { error("Nothing is sent.") }) }
+        assertEquals(PageProvider.alreadyOpen().message, messageOf(direct))
         assertEquals(1, broadcasts.size)
         gate.countDown()
         until { visit.sends.sent != null }

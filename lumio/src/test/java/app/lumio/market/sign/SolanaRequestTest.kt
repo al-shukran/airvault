@@ -458,7 +458,7 @@ class SolanaRequestTest {
         compose.waitForIdle()
 
         close()
-        call.join()
+        withTimeout(5_000) { call.join() }
 
         assertNull(page.solana.sending)
         assertEquals(
