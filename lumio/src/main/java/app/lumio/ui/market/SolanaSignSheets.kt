@@ -82,7 +82,7 @@ internal fun SolanaSignOverlay(solana: SolanaSiteSigning, visit: BrowserVisit, o
                 onDone = solana::leaveSend,
                 onLock = onLock,
             )
-            else -> SiteSendingPage("Solana", onLock)
+            else -> SiteSendingPage("Solana", onClose = solana::closeSending, onLock = onLock)
         }
     }
 }

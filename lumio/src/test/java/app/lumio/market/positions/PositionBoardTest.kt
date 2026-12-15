@@ -36,6 +36,14 @@ class PositionBoardTest {
 
     private fun state(app: String) = board.positions.value.of(app)
 
+    /** Before the first read, a reader's app is being read: its first frame never says that it is not read. */
+    @Test
+    fun beforeTheFirstReadEveryAppWithAReaderIsLoading() {
+        assertEquals(PositionState.Loading, state("Aave"))
+        assertEquals(PositionState.Loading, state("Lido"))
+        assertEquals(PositionState.NotRead, state("Morpho"))
+    }
+
     @Test
     fun eachAnswerHasItsState() = runTest {
         aave.next = { PositionRead.Read(listOf(supplied), 7) }

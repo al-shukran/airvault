@@ -209,7 +209,25 @@ class ExploreMarketScreenTest {
     @Test
     fun theCategoryRouteMarksTheAppsThatTheNoteCounts() {
         fakeAave()
+        openVault(wallet = true)
+        showCategoryRoute()
+
+        compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
+        // Aave has a reader and a wallet to read, so its row is never marked as not read.
+        compose.onAllNodesWithText("app.aave.com · Positions not read").assertCountEquals(0)
+    }
+
+    /** With no paired wallet nothing is read, so a row of an app with a reader says so too. */
+    @Test
+    fun theCategoryRouteWithNoWalletSaysEveryAppIsNotRead() {
+        fakeAave()
         openVault()
+        showCategoryRoute()
+
+        compose.onNodeWithText("app.aave.com · Positions not read").fetchSemanticsNode()
+    }
+
+    private fun showCategoryRoute() {
         compose.setContent {
             ClearAirTheme {
                 CategoryRoute(
@@ -223,9 +241,6 @@ class ExploreMarketScreenTest {
                 )
             }
         }
-
-        compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
-        compose.onNodeWithText("app.aave.com").fetchSemanticsNode()
     }
 
     /** A reader that exists but is not built here would leave its app "Positions not read". */

@@ -1,5 +1,9 @@
 package app.lumio.market.sign
 
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignResponse
 import app.airvault.chains.solana.signer.SolanaRequestCheck
@@ -32,6 +36,8 @@ import app.lumio.data.db.LumioDatabase
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.rpc.JsonRpc
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
 import app.lumio.market.MarketApps
 import app.lumio.market.provider.ProviderFailure
@@ -47,6 +53,7 @@ import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallet
 import app.lumio.send.SubmitState
 import app.lumio.ui.market.SheetRequestHandler
+import app.lumio.ui.market.SolanaSignOverlay
 import app.lumio.ui.market.SolanaSiteSigning
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
@@ -90,6 +97,9 @@ import org.robolectric.RuntimeEnvironment
  */
 @RunWith(CborRobolectricRunner::class)
 class SolanaRequestTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -302,6 +312,48 @@ class SolanaRequestTest {
     }
 
     @Test
+    fun aKnownProgramInstructionLumioDoesNotReadWarnsItIsUnreadWithoutNamingLensly() {
+        // A transfer Lumio reads, then a System Allocate (tag 8): an instruction of a program Lumio reads that it does not read.
+        val allocate = byteArrayOf(2, 1, 0, 12) + byteArrayOf(8, 0, 0, 0) + ByteArray(8)
+        val message = byteArrayOf(1, 0, 1, 3) + listOf(key, other, SYSTEM).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(2) + byteArrayOf(2, 2, 0, 1, 12) + transferData(2_000_000) + allocate
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("Lumio could not read this instruction, so it cannot confirm what it moves."), sheet.warnings)
+        assertEquals(listOf(null, "Instruction Lumio does not read"), sheet.blocks.map { it.title })
+        assertEquals(SolanaLine.Value("Amount", "0.002 SOL"), sheet.blocks.first().lines.first())
+        assertEquals(Base58.encode(SYSTEM), (sheet.blocks.last().lines.single() as SolanaLine.Address).address)
+        assertEquals(listOf("Amounts shown on $host are the site's own claim.", "Lensly can show warnings and raw data instead of amounts."), sheet.notes)
+    }
+
+    @Test
+    fun aLoneAllocateIsUnreadWithTruthfulTextAndNoMoveClaim() {
+        val message = byteArrayOf(1, 0, 1, 2) + listOf(key, SYSTEM).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(1) + byteArrayOf(1, 1, 0, 12) + byteArrayOf(8, 0, 0, 0) + ByteArray(8)
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("Lumio could not read this instruction, so it cannot confirm what it moves."), sheet.warnings)
+        assertEquals(listOf("Instruction Lumio does not read"), sheet.blocks.map { it.title })
+    }
+
+    @Test
+    fun aToken2022TransferCheckedWithAHookAccountStillWarnsItsAmountIsUnread() {
+        val token2022 = Base58.decode("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+        val source = ByteArray(32) { 3 }
+        val mint = ByteArray(32) { 4 }
+        val hook = ByteArray(32) { 6 }
+        val data = byteArrayOf(12) + ByteArray(8) { 1 } + byteArrayOf(6)
+        // keys: signer, source, mint, other (destination), hook, Token-2022; five accounts, so the decoder leaves it Raw.
+        val message = byteArrayOf(1, 0, 1, 6) + listOf(key, source, mint, other, hook, token2022).fold(ByteArray(0), ByteArray::plus) + blockhash +
+            byteArrayOf(1) + byteArrayOf(5, 5, 1, 2, 3, 0, 4, data.size.toByte()) + data
+        val sheet = sheetOf(message)
+
+        assertEquals(listOf("Lumio could not read this instruction, so it cannot confirm what it moves."), sheet.warnings)
+        assertEquals("Instruction Lumio does not read", sheet.blocks.single().title)
+        assertEquals(listOf("Amounts shown on $host are the site's own claim.", "Lensly can show warnings and raw data instead of amounts."), sheet.notes)
+    }
+
+    @Test
     fun aSendShowsItsAmountAndAddress() {
         val sheet = sheetOf(transfer)
 
@@ -412,6 +464,118 @@ class SolanaRequestTest {
         assertTrue(machine.state.value is SubmitState.Failed)
         assertEquals(PageProvider.INTERNAL, errorCode())
         assertEquals("Solana did not take the transaction.", sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content)
+    }
+
+    @Test
+    fun closingTheSendingPageAnswersTheSiteNotConfirmed() = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 }
+
+        page.solana.closeSending()
+        call.join()
+
+        assertNull(page.solana.sending)
+        assertEquals(PageProvider.INTERNAL, errorCode())
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        gate.complete(Unit)
+    }
+
+    /** The view starts another document while the page of a Solana send that may have reached the network is open: the send is closed as Back closes it. */
+    @Test
+    fun aDocumentChangeClosesTheSolanaSendAsBackDoes() = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 }
+
+        page.requests.documentLeft()
+        withTimeout(5_000) { call.join() }
+
+        assertNull(page.solana.sending)
+        assertEquals(PageProvider.INTERNAL, errorCode())
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        gate.complete(Unit)
+    }
+
+    private fun closedOnTheOverlay(close: () -> Unit) = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        compose.setContent { ClearAirTheme { SolanaSignOverlay(page.solana, BrowserVisit("https://$host/") { false }, onLock = {}) } }
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 && page.solana.sending != null }
+        compose.waitForIdle()
+
+        close()
+        withTimeout(5_000) { call.join() }
+
+        assertNull(page.solana.sending)
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun closeOnTheSolanaSendingOverlayAnswersTheSiteNotConfirmed() = closedOnTheOverlay { compose.onNodeWithContentDescription("Close").performClick() }
+
+    @Test
+    fun systemBackOnTheSolanaSendingOverlayAnswersTheSiteNotConfirmed() =
+        closedOnTheOverlay { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() } }
+
+    @Test
+    fun closingTheSendingPageOfAFailedSendAnswersAsLeavingDoes() = runBlocking<Unit> {
+        network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+
+        page.solana.closeSending()
+        call.join()
+
+        assertNull(page.solana.sending)
+        assertEquals("Solana did not take the transaction.", sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content)
+    }
+
+    @Test
+    fun aSecondSendWaitsWhileTheBytesOfAClosedSendAreOnTheirWay() = runBlocking<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        held = gate
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { broadcasts.size == 1 }
+        page.solana.closeSending()
+        call.join()
+        assertTrue(page.solana.busy)
+
+        val request = SiteRequest.SignSolanaTransaction(origin, address, transactionOf(transfer), send = true)
+        val second = runCatching { page.requests.handle(request) }
+
+        assertEquals(PageProvider.alreadyOpen().message, (second.exceptionOrNull() as ProviderFailure).message)
+        assertEquals(1, broadcasts.size)
+        gate.complete(Unit)
+        until { page.solana.sentFor != null }
+        assertFalse(page.solana.busy)
     }
 
     @Test

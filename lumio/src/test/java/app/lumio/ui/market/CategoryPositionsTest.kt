@@ -57,7 +57,6 @@ class CategoryPositionsTest {
     private fun show(
         positions: Positions,
         category: MarketCategory = MarketCategory.LEND_AND_BORROW,
-        readers: Set<String> = setOf("Aave", "Spark", "Compound", "Kamino"),
         hidden: Boolean = false,
     ) {
         shown = positions
@@ -69,7 +68,6 @@ class CategoryPositionsTest {
                         category = category,
                         initialChip = MarketChip.ALL,
                         registry = app.registry,
-                        readerApps = readers,
                         positions = shown,
                         hidden = hidden,
                         onRetry = { retried++ },
@@ -123,11 +121,12 @@ class CategoryPositionsTest {
         assertEquals(emptyList<String>(), opened)
     }
 
-    /** The testnet side reads nothing, so a row of an app with a reader has no state, and it still opens. */
+    /** The testnet side reads nothing, so a row of an app with a reader has no state, says that its positions are not read, and still opens. */
     @Test
-    fun aRowOfAnAppWithNoStateOpensIt() {
+    fun aRowOfAnAppWithNoStateSaysItIsNotReadAndOpensIt() {
         show(Positions())
 
+        compose.onNodeWithText("app.aave.com · Positions not read").fetchSemanticsNode()
         compose.onNodeWithText("Aave").performClick()
         assertEquals(listOf("Aave"), opened)
     }
@@ -152,11 +151,11 @@ class CategoryPositionsTest {
 
     @Test
     fun nothingFoundIsSaidOnlyOfAnAppThatWasRead() {
-        show(Positions(mapOf("Aave" to PositionState.None)), readers = setOf("Aave", "Spark"))
+        show(Positions(mapOf("Aave" to PositionState.None, "Spark" to PositionState.Loading)))
 
         says("No position found", times = 1)
         compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
-        // Spark has a reader and no answer yet, so nothing is claimed about it.
+        // Spark is being read and has no answer yet, so nothing is claimed about it.
         compose.onNodeWithText("app.spark.finance").fetchSemanticsNode()
     }
 
@@ -171,7 +170,7 @@ class CategoryPositionsTest {
 
     @Test
     fun aCategoryWithoutPositionsShowsNoneAndSwapSaysWhy() {
-        show(Positions(mapOf("Uniswap" to supplied(10.0))), category = MarketCategory.SWAP, readers = emptySet())
+        show(Positions(mapOf("Uniswap" to supplied(10.0))), category = MarketCategory.SWAP)
 
         says("A swap leaves no standing position. Lumio does not read open limit orders; an app can still hold one.")
         says("Positions not read", times = 0)

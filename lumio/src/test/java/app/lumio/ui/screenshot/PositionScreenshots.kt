@@ -146,7 +146,6 @@ abstract class PositionScreenshots(private val prefix: String, private val fontS
         category = category,
         initialChip = MarketChip.ALL,
         registry = registry,
-        readerApps = ExplorePositions.READERS,
         positions = positions,
         hidden = hidden,
         nowMs = NOW,

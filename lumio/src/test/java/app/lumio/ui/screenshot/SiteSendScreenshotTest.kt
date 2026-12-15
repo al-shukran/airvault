@@ -80,7 +80,7 @@ private fun ComposeContentTestRule.frame(name: String, large: Boolean, content: 
     )
 
 private fun ComposeContentTestRule.sendingFrame(name: String, large: Boolean = false) =
-    frame(name, large) { SiteSendingPage("Ethereum", onLock = {}) }
+    frame(name, large) { SiteSendingPage("Ethereum", onClose = {}, onLock = {}) }
 
 private fun ComposeContentTestRule.sentFrame(name: String, large: Boolean = false) = frame(name, large) {
     BrowserScreen(

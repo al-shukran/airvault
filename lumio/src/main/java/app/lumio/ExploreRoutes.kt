@@ -234,7 +234,8 @@ private fun rememberPositions(
     }
     // Keyed, so the first frame of another board does not show the last one's figures. The key is never null: a null key here makes the page
     // lose its saved state, such as the chip and the typed text, when a screen pushed over it closes.
-    return if (board == null) Positions() else key(board) { board.positions.collectAsState().value }
+    // With no board nothing is read, and each app says so.
+    return if (board == null) Positions(readers.associate { it.app to PositionState.NotRead }) else key(board) { board.positions.collectAsState().value }
 }
 
 /** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
@@ -353,7 +354,6 @@ internal fun CategoryRoute(
             category = category,
             initialChip = chip,
             registry = app.registry,
-            readerApps = readers.map { it.app }.toSet(),
             positions = positions,
             hidden = hidden,
             onRetry = { attempt++ },
@@ -401,7 +401,7 @@ internal fun PositionRoute(
     ) {
         PositionDetailScreen(
             app = listed,
-            state = positions.states[listed.name],
+            state = positions.of(listed.name),
             hidden = hidden,
             offline = positions.offline,
             reading = positions.reading,

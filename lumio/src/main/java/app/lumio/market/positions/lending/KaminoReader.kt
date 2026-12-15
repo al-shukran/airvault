@@ -119,7 +119,7 @@ class KaminoReader(
                 // The rate only grows. A reserve behind the obligation would shrink the debt.
                 if (borrow.rate.signum() == 0 || reserve.rate < borrow.rate) throw KaminoLayoutException()
                 val base = BigDecimal(borrow.amountSf * reserve.rate).divide(BigDecimal(borrow.rate.shiftLeft(SF_BITS)), SCALE, RoundingMode.UP)
-                val factor = if (one.obligation.elevated) HUNDRED else reserve.borrowFactorPct.max(HUNDRED)
+                val factor = if (one.obligation.elevationGroup in reserve.elevationGroups) HUNDRED else reserve.borrowFactorPct.max(HUNDRED)
                 owed += value(reserve, base) * BigDecimal(factor)
                 val (amount, usd) = figure(reserve, base, quotes)
                 Position.Borrowed(one.account, symbolOf(reserve), amount, usd)

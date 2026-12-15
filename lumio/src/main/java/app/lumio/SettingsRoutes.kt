@@ -346,6 +346,9 @@ internal fun SecuritySettingsRoute(navController: NavHostController, gate: Vault
     val top by navController.currentBackStackEntryAsState()
     val scope = rememberCoroutineScope()
     val canEnable = remember { biometric.canEnable() }
+    // The finish-setup record is read off the main thread. A lock during the read ends it quietly, and the row shows "not set" until it lands.
+    var duressSet by remember { mutableStateOf(false) }
+    LaunchedEffect(top) { screenRead { FinishItem.DURESS in FinishSetupStore.read(session).done }?.let { duressSet = it } }
     // Read again each time this page comes back to the top, because the App Password step may have turned the setting on.
     var on by remember(top) { mutableStateOf(biometric.isOn()) }
     SecuritySettingsPage(
@@ -353,7 +356,7 @@ internal fun SecuritySettingsRoute(navController: NavHostController, gate: Vault
         biometric = BiometricSwitch(on = on, canEnable = canEnable),
         offline = rememberSettingsOffline(),
         onChangePassword = { navController.navigate(LumioRoute.CHANGE_PASSWORD) },
-        duressSet = remember(top) { FinishItem.DURESS in FinishSetupStore.read(session).done },
+        duressSet = duressSet,
         onDuress = { navController.navigate(LumioRoute.DURESS_PASSWORD) },
         onBiometric = { want ->
             if (want) {

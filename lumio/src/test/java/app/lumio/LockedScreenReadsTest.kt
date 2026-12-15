@@ -164,6 +164,43 @@ class LockedScreenReadsTest {
         showOverClosedSession { PortfolioTab(it, app.vaultGate, NetworkSelection(), listVersion = 0, onLock = {}) }
     }
 
+    @Test
+    fun testNetworksPage() {
+        openVault()
+        showOverClosedSession { TestNetworksRoute(it, app.vaultGate, onLock = {}) }
+    }
+
+    /** An open session fills the list: the read runs, so removing it fails this test. */
+    @Test
+    fun testNetworksPageListsTheNetworksOfAnOpenSession() {
+        openVault()
+        compose.setContent { ClearAirTheme { TestNetworksRoute(rememberNavController(), app.vaultGate, onLock = {}) } }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Monad", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** A switch tapped as the vault locks ends quietly: the write finds a closed session. */
+    @Test
+    fun testNetworksSwitchTappedOverAClosedSession() {
+        openVault()
+        compose.setContent { ClearAirTheme { TestNetworksRoute(rememberNavController(), app.vaultGate, onLock = {}) } }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Monad", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        checkNotNull(app.lumioVault()).scans.cancel()
+        checkNotNull(app.vaultGate.openSession()).close()
+        compose.onAllNodesWithText("Monad", substring = true).onFirst().performClick()
+        try {
+            compose.waitUntil(timeoutMillis = 2_000) { false }
+        } catch (expected: ComposeTimeoutException) {
+            // The write had its time and nothing failed.
+        }
+    }
+
+    /** The Security page reads the finish-setup record off the main thread, so a lock during the read ends it quietly. */
+    @Test
+    fun securityPage() {
+        openVault()
+        showOverClosedSession { SecuritySettingsRoute(it, app.vaultGate, LockSettingsState(app.lockSettings), onLock = {}) }
+    }
+
     /** The Network page of a locked vault goes to the gate, as the other pushed pages do. Closing the session alone leaves the gate open. */
     @Test
     fun networkPageGoesToTheGateWhenTheVaultIsLocked() {

@@ -77,7 +77,10 @@ internal class SolanaSiteSigning(
         private set
 
     /** Whether a refusal or the page of a send is open. */
-    val busy: Boolean get() = refused != null || sending != null
+    val busy: Boolean get() = refused != null || sending != null || inFlight
+
+    /** True while the bytes of a send are on their way, also after its page was closed: no second send starts before that one ends. */
+    private var inFlight = false
 
     /** A transaction that is ready for Lensly, for the account named [account]. [keyWarning] is set when it grants a trading key, and its sheet is shown. */
     class Read(val reading: SolanaReading.Ready, val account: String, val keyWarning: TradingKeyWarning? = null)
@@ -170,7 +173,18 @@ internal class SolanaSiteSigning(
     fun leaveSend() {
         val open = sending ?: return
         val failed = open.machine.state.value as? SubmitState.Failed ?: return
-        fail(open, if (failed.unknown) "Lumio could not confirm that the transaction was sent. It may have reached Solana." else NOT_TAKEN)
+        fail(open, if (failed.unknown) NOT_CONFIRMED else NOT_TAKEN)
+        sending = null
+    }
+
+    /**
+     * Back to the site from the page of a send that is on its way. The bytes may still reach the network, so the site is told that the send is not
+     * confirmed, never that it failed or succeeded. The send goes on. A send that already failed is left as [leaveSend] does.
+     */
+    fun closeSending() {
+        val open = sending ?: return
+        if (open.machine.state.value is SubmitState.Failed) return leaveSend()
+        fail(open, NOT_CONFIRMED)
         sending = null
     }
 
@@ -186,7 +200,12 @@ internal class SolanaSiteSigning(
         scope.launch {
             // The page was left before this ran: the site has its answer, so nothing more is sent.
             if (sending !== open) return@launch
-            open.machine.submit()
+            inFlight = true
+            try {
+                open.machine.submit()
+            } finally {
+                inFlight = false
+            }
             when (val state = open.machine.state.value) {
                 is SubmitState.Sent -> {
                     sentFor = open.host
@@ -223,5 +242,6 @@ internal class SolanaSiteSigning(
 
     private companion object {
         const val NOT_TAKEN = "Solana did not take the transaction."
+        const val NOT_CONFIRMED = "Lumio could not confirm that the transaction was sent. It may have reached Solana."
     }
 }
