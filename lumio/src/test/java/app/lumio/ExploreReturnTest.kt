@@ -1,5 +1,7 @@
 package app.lumio
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.SemanticsActions
@@ -50,6 +52,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -148,6 +151,40 @@ class ExploreReturnTest {
         assertEquals(left, networkRowTop())
     }
 
+    @Test
+    fun theScrollPositionStaysOnACategoryPageWithPositionsAfterTheBrowserCloses() {
+        // Failed reads put two more lines on each of these rows. The page has them only once the wallet is read, after its first layout.
+        app.positionReadersOf = {
+            listOf("Aave", "Spark", "Sky", "Compound").map { name ->
+                object : PositionReader {
+                    override val app = name
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead = PositionRead.Failed
+                }
+            }
+        }
+        // Robolectric starts with no network, and offline nothing is read.
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        shadowOf(manager).setDefaultNetworkActive(true)
+        val internet = NetworkCapabilities()
+        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType).invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(checkNotNull(manager.activeNetwork), internet)
+        openExplore()
+        compose.onNodeWithText(MarketCategory.LEND_AND_BORROW.label).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().size == 4 }
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+        compose.waitForIdle()
+        val left = compose.onNodeWithText("Fluid").fetchSemanticsNode().positionInRoot.y
+        compose.onNodeWithText("Fluid").performClick()
+
+        closeBrowser(to = LumioRoute.EXPLORE_CATEGORY)
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().size == 4 }
+        compose.waitForIdle()
+        assertEquals(left, compose.onNodeWithText("Fluid").fetchSemanticsNode().positionInRoot.y)
+    }
+
     private fun networkRowTop(): Float = compose.onNodeWithText("Network").fetchSemanticsNode().positionInRoot.y
 
     private fun openExplore() {
@@ -171,12 +208,12 @@ class ExploreReturnTest {
         compose.waitForIdle()
     }
 
-    private fun closeBrowser() {
+    private fun closeBrowser(to: String = LumioRoute.EXPLORE) {
         compose.waitUntil(timeoutMillis = 10_000) { nav.currentDestination?.route == LumioRoute.BROWSER }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
-        assertEquals(LumioRoute.EXPLORE, nav.currentDestination?.route)
+        assertEquals(to, nav.currentDestination?.route)
     }
 
     private fun assertSolanaChip() {
