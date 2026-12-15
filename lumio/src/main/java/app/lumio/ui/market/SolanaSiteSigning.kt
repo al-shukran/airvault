@@ -103,7 +103,7 @@ internal class SolanaSiteSigning(
     }
 
     /** Hands [read] to Lensly and, when the site asked Lumio to send, sends the signed bytes. It opens the sheet before it first waits. */
-    suspend fun sign(request: SiteRequest.SignSolanaTransaction, read: Read): SiteAnswer {
+    suspend fun handOff(request: SiteRequest.SignSolanaTransaction, read: Read): SiteAnswer {
         val reading = read.reading
         val account = read.account
         val host = request.origin.shown

@@ -49,7 +49,7 @@ internal class SheetRequestHandler(
             val solana = solana ?: return SiteAnswer.Unsupported
             requireNoneOpen()
             val read = readUnlessDropped { solana.read(request) } ?: return SiteAnswer.Rejected
-            return solana.sign(request, read.value)
+            return solana.handOff(request, read.value)
         }
         if (request is SiteRequest.Signing) {
             requireNoneOpen()
