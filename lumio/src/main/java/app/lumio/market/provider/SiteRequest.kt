@@ -33,6 +33,9 @@ sealed interface SiteRequest {
     data class PersonalSign(override val origin: SiteOrigin, override val chainId: Long, override val account: String, override val params: JsonArray) : Signing
 
     data class TypedData(override val origin: SiteOrigin, override val chainId: Long, override val account: String, override val params: JsonArray) : Signing
+
+    /** `eth_sign`: a signature on a raw hash. No handler passes it to Lensly. */
+    data class SignHash(override val origin: SiteOrigin, override val chainId: Long, override val account: String, override val params: JsonArray) : Signing
 }
 
 /** How a [SiteRequest] ended. */
