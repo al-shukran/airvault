@@ -24,7 +24,7 @@ private fun unknownText(label: String) = "Lensly does not know this kind of $lab
  */
 internal fun otherTypeWarning(domain: OffChainDomain?, primaryType: String): Warning? {
     if (domain == null || !domain.warnsOtherTypes || primaryType in domain.primaryTypes || primaryType.substringAfterLast(':') in AGENT_GRANT_TYPES) return null
-    return when (domain.grantTypes[primaryType]) {
+    return when (domain.grantTypes[primaryType.substringAfterLast(':')]) {
         Grant.AGENT -> Warning(Danger.DANGER, CODE_OTHER_TYPE, APPROVE_AGENT_TEXT, acknowledge = ACK_APPROVE_AGENT)
         Grant.BUILDER -> Warning(Danger.DANGER, CODE_OTHER_TYPE, BUILDER_TEXT, acknowledge = ACK_BUILDER)
         Grant.ASSET_MIGRATION -> Warning(Danger.DANGER, CODE_OTHER_TYPE, MIGRATION_TEXT, acknowledge = ACK_MIGRATION)

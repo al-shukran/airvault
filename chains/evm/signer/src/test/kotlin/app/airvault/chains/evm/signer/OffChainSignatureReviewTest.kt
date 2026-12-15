@@ -1045,6 +1045,47 @@ class OffChainSignatureReviewTest {
         }
     }
 
+    /** An EIP-3009 authorization of [primaryType] on the domain [name] at [chainId]. */
+    private fun authorizationOn(primaryType: String, name: String, chainId: Int) =
+        """{"types":{"EIP712Domain":[$DOMAIN_TYPES],"$primaryType":[{"name":"from","type":"address"},{"name":"to","type":"address"},""" +
+            """{"name":"value","type":"uint256"},{"name":"validAfter","type":"uint256"},{"name":"validBefore","type":"uint256"},""" +
+            """{"name":"nonce","type":"bytes32"}]},"primaryType":"$primaryType",""" +
+            """"domain":{"name":"$name","version":"1","chainId":$chainId,"verifyingContract":"$ZERO"},""" +
+            """"message":{"from":"$AGENT","to":"$AGENT","value":"1","validAfter":"0","validBefore":"1900000000",""" +
+            """"nonce":"0x${"11".repeat(32)}"}}"""
+
+    /** #4035: a namespace prefix does not hide an EIP-3009 authorization from its DANGER, whichever labelled domain it is on. */
+    @Test
+    fun aNamespacedEip3009AuthorizationOnALabelledDomainIsTheTransferAuthorizationDangerWithItsTick() {
+        for (type in listOf("TransferWithAuthorization", "ReceiveWithAuthorization", "Foo:TransferWithAuthorization", "Foo:ReceiveWithAuthorization")) {
+            val cases = listOf(
+                Triple("AsterSignTransaction", 56, BNB),
+                Triple("AsterSignTransaction", 1666, BNB),
+                Triple("HyperliquidSignTransaction", 42161, ARBITRUM),
+            )
+            for ((name, domainChain, chain) in cases) {
+                val review = reviewed(authorizationOn(type, name, domainChain), chain)
+
+                val dangers = dangersOf(review).filter { it.code == "evm.transfer-authorization" }
+                assertEquals(1, dangers.size, "$type on $name $domainChain: ${review.warnings}")
+                assertEquals("I understand this signature can move tokens.", dangers.single().acknowledge, "$type on $name $domainChain")
+            }
+        }
+    }
+
+    /** #4035: the grant types of AsterDex are DANGERs under a namespace prefix too, as the agent approvals are. */
+    @Test
+    fun aNamespacedAsterDexGrantTypeOnChain56IsTheDangerOfItsKind() {
+        for (type in listOf("ApproveBuilder", "UpdateBuilder", "UserAssetMigrate")) {
+            val bare = dangersOf(reviewed(asterOther(type), BNB)).map { it.message }
+            val namespaced = reviewed(asterOther("Foo:$type"), BNB)
+
+            assertEquals(bare, dangersOf(namespaced).map { it.message }, type)
+            assertEquals(1, bare.size, type)
+            assertTrue(cautionsOf(namespaced).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
+        }
+    }
+
     @Test
     fun anotherAsterDexTypeOnChain56IsACautionWithATickAndAnAsterDexTypeOnChain1666IsNotWarned() {
         for (type in listOf("DelAgent", "DelBuilder", "Surprise")) {
