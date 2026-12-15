@@ -113,8 +113,15 @@ internal class SiteSession(
         }
     }
 
-    /** The view holds another document: the signing request of the last one is dropped. */
-    fun documentLeft() = requests.drop()
+    /**
+     * The view holds another document: the signing request of the last one is dropped, and the send of its page is closed as its Back control closes
+     * it. The site is answered, and no page of the old document stays over the new one.
+     */
+    fun documentLeft() {
+        requests.drop()
+        sends.close()
+        solana.closeSending()
+    }
 
     /** The web view shows another page. */
     fun pageShown() {

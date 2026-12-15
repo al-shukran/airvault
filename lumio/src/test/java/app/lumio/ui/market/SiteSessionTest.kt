@@ -19,6 +19,7 @@ import app.lensly.ui.theme.LocalReducedMotion
 import app.lumio.LumioApp
 import app.lumio.LumioVault
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.provider.ProviderError
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.BrowserVisit
@@ -32,12 +33,21 @@ import app.lumio.market.provider.SiteAccount
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.provider.SiteReads
 import app.lumio.market.provider.SiteWallet
+import app.lumio.market.sign.SiteBroadcast
+import app.lumio.send.SubmitState
 import app.lumio.ui.home.AssetIconSpec
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -366,5 +376,33 @@ class SiteSessionTest {
         val failure = assertFailsWith<ProviderFailure> { runBlocking { siteReads(app, vault).read(1, "eth_blockNumber", JsonArray(emptyList())) } }
 
         assertEquals(4901, failure.code)
+    }
+
+    /** A document change while the page of a send that may have reached the network is open gives the send up as Back does (#3974). */
+    @Test
+    fun aDocumentChangeGivesUpAnUnknownOutcomeSendAsBackDoes() = runBlocking {
+        val scope = this + SupervisorJob()
+        try {
+            val site = SiteSession(
+                connections = connections,
+                readWallet = { SiteWallet("w1", listOf(SiteAccount("Demo 0", address))) },
+                pageUrl = { url },
+                reads = SiteReads { _, _, _ -> JsonPrimitive("0x0") },
+                scope = scope,
+                blockhashValid = { true },
+            )
+            val answer = async { runCatching { site.sends.send(origin.shown, SiteBroadcast("Ethereum") { throw ProviderError.Unreadable("The endpoint reported another hash.") }) } }
+            withTimeout(5_000) { while (site.sends.sending?.machine?.state?.value !is SubmitState.Failed) delay(10) }
+            assertEquals(true, (site.sends.sending!!.machine.state.value as SubmitState.Failed).unknown)
+
+            site.documentLeft()
+
+            assertNull(site.sends.sending)
+            assertFalse(site.sends.busy)
+            val failure = withTimeout(5_000) { answer.await() }.exceptionOrNull() as ProviderFailure
+            assertEquals("Lumio could not confirm that the transaction was sent. It may have reached Ethereum.", failure.message)
+        } finally {
+            scope.cancel()
+        }
     }
 }
