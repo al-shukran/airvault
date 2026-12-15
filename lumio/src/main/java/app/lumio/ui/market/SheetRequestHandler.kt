@@ -124,6 +124,13 @@ internal class SheetRequestHandler(
         reading?.cancel()
     }
 
+    /** The view holds another document: [drop] runs, and the send of its page is closed as its Back control closes it. */
+    fun documentLeft() {
+        drop()
+        sends?.close()
+        solana?.closeSending()
+    }
+
     fun connect(address: String) {
         answer?.complete(SiteAnswer.Connected(address))
     }
