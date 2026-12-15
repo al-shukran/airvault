@@ -1,0 +1,159 @@
+package app.lumio
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.material3.Text
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import app.airvault.core.model.AccountId
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.BtcWatchOnly
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.LenslyRoute
+import app.lensly.ui.theme.CoverTheme
+import app.lumio.data.net.Networks
+import app.lumio.network.NetworkMode
+import app.lumio.network.NetworkModeStore
+import app.lumio.pair.PairFixtures
+import app.lumio.pair.PairedWallets
+import app.lumio.ui.kit.TESTNET_HATCH_TAG
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * The side the owner stored is the side every Lumio screen shows and acts on, also after the activity is made anew (a turn of the phone): the side in
+ * memory starts as mainnet then, and a screen must not read it before the stored side is in.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LumioApp::class, qualifiers = "w360dp-h1400dp-xhdpi")
+class SideAfterRecreateTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private lateinit var nav: NavHostController
+
+    @After
+    fun lock() {
+        app.vaultGate.lock()
+    }
+
+    /** A screen that is composed with the open vault never sees the default side while the vault stores testnet: it waits for the read. */
+    @Test
+    fun aScreenWaitsForTheStoredSide() {
+        val session = openVault(NetworkMode.TESTNET).first
+        val selection = NetworkSelection(session = { session })
+        val seen = mutableListOf<NetworkMode>()
+        compose.setContent {
+            CoverTheme {
+                LumioBackdrop(selection) {
+                    seen += selection.mode
+                    Text("Screen body")
+                }
+            }
+        }
+
+        compose.waitUntil(timeoutMillis = 5_000) { seen.isNotEmpty() }
+        assertEquals(setOf(NetworkMode.TESTNET), seen.toSet())
+        compose.onNodeWithTag(TESTNET_HATCH_TAG).assertExists()
+    }
+
+    /** A vault that stores mainnet keeps showing mainnet. */
+    @Test
+    fun aMainnetVaultShowsNoBand() {
+        val session = openVault(NetworkMode.MAINNET).first
+        val selection = NetworkSelection(session = { session })
+        compose.setContent { CoverTheme { LumioBackdrop(selection) { Text("Screen body") } } }
+
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("Screen body").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(TESTNET_HATCH_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun homeShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.HOME }
+
+    @Test
+    fun portfolioShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.PORTFOLIO }
+
+    @Test
+    fun settingsShowTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.SETTINGS }
+
+    @Test
+    fun aSettingsPageShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.SETTINGS_SECURITY }
+
+    @Test
+    fun aWalletShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.wallet(it.walletId) }
+
+    @Test
+    fun aSendShowsTheStoredSideAfterARotation() = shownAfterRotation { LumioRoute.send(it.walletId, it.ethereum, 11155111L) }
+
+    /** Opens [route] over an open vault that stores testnet, turns the phone, and wants the testnet band on the screen that comes back. */
+    private fun shownAfterRotation(route: (Opened) -> String) {
+        val (_, opened) = openVault(NetworkMode.TESTNET)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            nav = rememberNavController()
+            LumioNavHost(navController = nav)
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            nav.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true }
+            nav.navigate(route(opened))
+        }
+        val shown = nav.currentBackStackEntry?.destination?.route
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        assertEquals(shown, nav.currentBackStackEntry?.destination?.route)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithTag(TESTNET_HATCH_TAG).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
+
+    private class Opened(val walletId: String, val ethereum: AccountId)
+
+    /** Opens a vault with one paired wallet that stores [side], and hands it to the app as the open vault. */
+    private fun openVault(side: NetworkMode): Pair<VaultSession, Opened> = runBlocking {
+        val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val unlocked = vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked
+        val bitcoin = BtcWatchOnly.accounts(PairFixtures.seed, BtcNetwork.MAINNET).first()
+        val accounts = listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.bitcoinAccount(bitcoin, "Bitcoin"))
+        PairedWallets.save(unlocked.session, PairFixtures.payloadOf(accounts), nowMs = 100L)
+        NetworkModeStore.write(unlocked.session, side)
+        val wallet = PairedWallets.list(unlocked.session).single()
+        assertTrue(app.vaultGate.adopt(unlocked.session, app.vaultGate.unlockEpoch()))
+        unlocked.session to Opened(wallet.id, AccountId.of(Networks.evm(1L), wallet.evmAddresses.first()))
+    }
+
+    private companion object {
+        const val PASSWORD = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+    }
+}

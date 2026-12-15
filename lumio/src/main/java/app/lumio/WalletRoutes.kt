@@ -111,18 +111,17 @@ internal fun rememberWalletsBoard(app: LumioApp, mode: NetworkMode, listVersion:
 }
 
 /**
- * Reads the side the owner chose from [session], off the main thread, and says when it is read. A screen that shows networks waits for it, so the
- * default side never shows first. Null while the vault is locked, and nothing is read then.
+ * Reads the side the owner chose from [session], off the main thread, once for each session, and says when it is read. A screen that shows networks
+ * waits for it, so the default side never shows first. Null while the vault is locked, and nothing is read then.
  */
 @Composable
 internal fun rememberSideRead(session: VaultSession?, selection: NetworkSelection): Boolean {
-    var read by remember(session) { mutableStateOf(false) }
     LaunchedEffect(session) {
-        if (session == null) return@LaunchedEffect
+        if (session == null || selection.sideReadFor === session) return@LaunchedEffect
         selection.mode = screenRead { NetworkModeStore.read(session) } ?: return@LaunchedEffect
-        read = true
+        selection.sideReadFor = session
     }
-    return read
+    return session != null && selection.sideReadFor === session
 }
 
 /** The Wallets start screen: one row per paired wallet, with its total in dollars or its count of accounts per chain. */
