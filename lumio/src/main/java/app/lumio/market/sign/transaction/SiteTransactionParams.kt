@@ -59,16 +59,17 @@ sealed interface SiteTransactionParams {
         private const val MAX_TYPE = 2L
         private const val OTHER_CHAIN = "The transaction and the request are for different chains."
 
-        /** Reads the [params] of [method], as a page on [chainId] sent them for its connected [account]. */
-        fun parse(method: String, params: JsonArray, account: String, chainId: Long): SiteTransactionParams {
+        /**
+         * Reads the [params] of [method], as a page on [chainId] sent them. The `from` of a transaction is not read: EvmProvider refuses a request that
+         * names another account before any handler sees it.
+         */
+        fun parse(method: String, params: JsonArray, chainId: Long): SiteTransactionParams {
             if (method == "eth_sign") return Refused(TransactionRefusal.RawHash)
             val tx = params.singleOrNull() as? JsonObject
             if (method !in METHODS || tx == null) return unreadable()
             if (UNSUPPORTED.any { tx[it].isFilled() }) return unreadable()
             val type = tx["type"].orNull()?.let { numberOf(it) ?: return unreadable() }
             if (type != null && type > BigInteger.valueOf(MAX_TYPE)) return unreadable()
-            val from = tx["from"].orNull()
-            if (from != null && !stringOf(from).equals(account, ignoreCase = true)) return unreadable()
             val value = tx["value"].orNull()?.let { quantityOf(it) ?: return unreadable() } ?: BigInteger.ZERO
             val data = tx["data"].orNull()?.let { bytesOf(it) ?: return unreadable() }
             val input = tx["input"].orNull()?.let { bytesOf(it) ?: return unreadable() }

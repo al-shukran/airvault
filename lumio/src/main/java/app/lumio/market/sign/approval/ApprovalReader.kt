@@ -57,7 +57,7 @@ class ApprovalReader(
 
     private suspend fun approve(request: SiteRequest.Signing, signer: ApprovalSigner): ApprovalDraft? {
         val method = if (request is SiteRequest.SendTransaction) "eth_sendTransaction" else "eth_signTransaction"
-        val call = SiteTransactionParams.parse(method, request.params, request.account, request.chainId)
+        val call = SiteTransactionParams.parse(method, request.params, request.chainId)
             as? SiteTransactionParams.Call ?: return null
         val approve = ApproveCall.of(call.to, call.value, call.data) ?: return null
         val token = ApprovalToken.ofApprove(reads, signer.chain, approve.tokenContract, approve.amount) ?: return null
