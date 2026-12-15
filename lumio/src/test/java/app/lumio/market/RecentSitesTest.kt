@@ -176,13 +176,23 @@ class RecentSitesTest {
 
     @Test
     fun theListSurvivesLockAndUnlockWithTheSameVaultKey() = runBlocking {
-        val database = LumioDatabase.open(context, File(tmp.root, "lock.db"))
-        RecentSites.record(cacheOf(database), "w1", "a.example", 1L)
-        database.close()
+        val layout = VaultLayout(File(tmp.root, "data"), File(tmp.root, "photos"))
+        val vault = Vault(layout, MemoryKeystore(), app.lensly.core.vault.FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        val databaseFile = lumioDatabaseFile(layout).apply { parentFile!!.mkdirs() }
+        val database = LumioDatabase.open(context, databaseFile)
+        val gate = LumioGate(vault, attach = { LumioVault(it, database) })
+        suspend fun unlockedCache(): Cache {
+            val session = (vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked).session
+            gate.gate.adopt(session, gate.gate.unlockEpoch())
+            return (gate.gate.sessionAttachment() as LumioVault).cache
+        }
+        RecentSites.record(unlockedCache(), "w1", "a.example", 1L)
+        gate.gate.lock()
 
-        val reopened = LumioDatabase.open(context, File(tmp.root, "lock.db"))
-        assertEquals(listOf("a.example"), RecentSites.read(cacheOf(reopened), "w1").map { it.origin })
-        reopened.close()
+        assertEquals(listOf("a.example"), RecentSites.read(unlockedCache(), "w1").map { it.origin })
+        gate.gate.lock()
+        database.close()
     }
 
     @Test

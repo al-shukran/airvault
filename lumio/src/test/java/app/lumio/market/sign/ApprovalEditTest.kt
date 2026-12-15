@@ -214,10 +214,21 @@ class ApprovalEditTest {
     }
 
     @Test
-    fun aContractThatGivesNoDecimalsAndIsNoNftIsReadInBaseUnits() {
-        assertEquals(ApprovalToken.BaseUnits, read(contract()))
-        assertEquals(ApprovalToken.BaseUnits, read(contract(erc721 = { word(0) }, owner = { "0x" })))
-        assertEquals(ApprovalToken.BaseUnits, read(contract(erc721 = { "0x" })))
+    fun aContractThatGivesNoDecimalsIsNoShownTokenAndIsNotEdited() {
+        assertNull(read(contract()), "ownerOf reverts, no decimals, no ERC-165")
+        assertNull(read(contract(erc721 = { word(0) }, owner = { "0x" })))
+        assertNull(read(contract(erc721 = { "0x" })))
+    }
+
+    @Test
+    fun aContractWithZeroDecimalsIsAskedWhetherItIsAnNft() {
+        val zero = { word(0) }
+        assertNull(read(contract(erc721 = { word(1) }, decimals = zero)), "ERC-721 by ERC-165")
+        assertNull(read(contract(owner = { word(0xabc) }, decimals = zero)), "ownerOf answers")
+        // A 0-decimal ERC-20 keeps its approval sheet.
+        assertEquals(ApprovalToken.Named("USDC", 0), read(contract(decimals = zero)))
+        assertEquals(ApprovalToken.Named("USDC", 0), read(contract(erc721 = { word(0) }, owner = { "0x" }, decimals = zero)))
+        assertFailsWith<RpcFailure> { read(contract(erc721 = { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "down") }, decimals = zero)) }
     }
 
     @Test
