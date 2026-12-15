@@ -40,9 +40,9 @@ import org.web3j.crypto.Keys
 class SiteBroadcast(val network: String, val broadcast: suspend () -> String)
 
 /**
- * The sends of the transactions a site asked Lumio to send (#3872). A send the network accepted is answered with its hash. One it did not take is
- * answered with an error at once, and one that it may have taken is answered when the person leaves its page: the site is never told that a send
- * that may have left did not happen as a refusal of the network. Call everything on one thread; [scope] runs the sends.
+ * The sends of the transactions a site asked Lumio to send (#3872). A send the network accepted is answered with its hash. A failed one is answered
+ * with an error only once its signed bytes cannot be sent again (#3972): when the person leaves its page, or at once when no retry is offered.
+ * The error of a send that may have left says so, and never that the network did not take it. Call everything on one thread; [scope] runs the sends.
  */
 class SiteSend(private val scope: CoroutineScope) {
     /** A send while its page is open. */
@@ -75,13 +75,26 @@ class SiteSend(private val scope: CoroutineScope) {
         sending?.let(::attempt)
     }
 
-    /** Back to the site. A send whose outcome is not known is answered as not confirmed. */
+    /**
+     * Back to the site from the page of a failed send, which gives the send up. One the network did not take is answered as that, any other as not
+     * confirmed. It does nothing while the bytes are on their way: a tap on that page can still arrive just after a retry started.
+     */
     fun leave() {
         val open = sending ?: return
-        open.answer.completeExceptionally(
-            ProviderFailure(PageProvider.INTERNAL, "Lumio could not confirm that the transaction was sent. It may have reached ${open.network}."),
+        val failed = open.machine.state.value as? SubmitState.Failed ?: return
+        fail(
+            open,
+            if (failed.unknown) {
+                "Lumio could not confirm that the transaction was sent. It may have reached ${open.network}."
+            } else {
+                "${open.network} did not take the transaction."
+            },
         )
         sending = null
+    }
+
+    private fun fail(open: Sending, words: String) {
+        open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, words))
     }
 
     fun closeSent() {
@@ -90,6 +103,8 @@ class SiteSend(private val scope: CoroutineScope) {
 
     private fun attempt(open: Sending) {
         scope.launch {
+            // The page was left before this ran: the site has its answer, so nothing more is sent.
+            if (sending !== open) return@launch
             open.machine.submit()
             when (val state = open.machine.state.value) {
                 is SubmitState.Sent -> {
@@ -97,10 +112,8 @@ class SiteSend(private val scope: CoroutineScope) {
                     if (sending === open) sending = null
                     open.answer.complete(SiteAnswer.Signed(JsonPrimitive(state.id)))
                 }
-                // The page says that the site was told, so it is told now.
-                is SubmitState.Failed -> if (!state.unknown) {
-                    open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, "${open.network} did not take the transaction."))
-                }
+                // While Try Again is offered the send can still happen, so the site waits. With none, its page says that the site was told.
+                is SubmitState.Failed -> if (!state.unknown && !state.retryable) fail(open, "${open.network} did not take the transaction.")
                 else -> Unit
             }
         }

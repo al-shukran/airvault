@@ -30,6 +30,8 @@ import com.sparrowwallet.hummingbird.URDecoder
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -41,6 +43,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -81,6 +84,10 @@ class SiteSendTest {
     @Volatile
     private var network = Network.ACCEPTS
 
+    /** When set, the endpoint answers a broadcast only once this is counted down. */
+    @Volatile
+    private var held: CountDownLatch? = null
+
     /** The signed bytes of every broadcast the endpoint read. */
     private val broadcasts = CopyOnWriteArrayList<String>()
 
@@ -113,6 +120,7 @@ class SiteSendTest {
                 if (method != "eth_sendRawTransaction") return result(answers[method] ?: return MockResponse.Builder().code(400).build())
                 val raw = Regex("\"params\":\\[\"(0x[0-9a-f]+)\"").find(body)!!.groupValues[1]
                 broadcasts += raw
+                held?.await(10, TimeUnit.SECONDS)
                 return when (network) {
                     Network.ACCEPTS -> result("\"${hashOf(raw)}\"")
                     Network.REFUSES -> MockResponse.Builder()
@@ -214,10 +222,11 @@ class SiteSendTest {
     fun aRefusedSendSaysTheNetworkDidNotTakeItAndRecordsNothing() = runBlocking<Unit> {
         network = Network.REFUSES
         val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
 
-        val answer = asked(visit, request("eth_sendTransaction")).await()
+        until { visit.failed() != null }
 
-        assertEquals("Ethereum did not take the transaction.", messageOf(answer))
+        assertFalse(answer.isCompleted)
         val failed = visit.failed()!!
         assertFalse(failed.unknown)
         assertTrue(failed.retryable)
@@ -227,6 +236,60 @@ class SiteSendTest {
         assertEquals(false, EvmSentNonces.holds(session, 1L, from, 7L))
         visit.sends.leave()
         assertNull(visit.sends.sending)
+        assertEquals("Ethereum did not take the transaction.", messageOf(answer.await()))
+    }
+
+    @Test
+    fun aRefusedSendThatTryAgainGetsAcceptedAnswersTheSiteWithTheHash() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+        assertFalse(answer.isCompleted)
+
+        network = Network.ACCEPTS
+        visit.sends.tryAgain()
+
+        assertEquals(hashOf(broadcasts.first()), hashIn(answer.await()))
+        assertEquals(1, broadcasts.toSet().size)
+    }
+
+    @Test
+    fun leavingBeforeTryAgainRunsSendsNothing() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+        val machine = visit.sends.sending!!.machine
+
+        network = Network.ACCEPTS
+        visit.sends.tryAgain()
+        visit.sends.leave()
+        yield()
+
+        assertTrue(machine.state.value is SubmitState.Failed)
+        assertEquals("Ethereum did not take the transaction.", messageOf(answer.await()))
+    }
+
+    /** The page of the failed send can still take a tap as the retry starts: the bytes are on their way, so the send is not given up. */
+    @Test
+    fun leavingWhileARetryIsOnItsWayDoesNotAnswerTheSite() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+
+        val gate = CountDownLatch(1)
+        held = gate
+        network = Network.ACCEPTS
+        visit.sends.tryAgain()
+        until { broadcasts.size == 2 }
+        visit.sends.leave()
+
+        assertNotNull(visit.sends.sending)
+        assertFalse(answer.isCompleted)
+        gate.countDown()
+        assertEquals(hashOf(broadcasts.first()), hashIn(answer.await()))
     }
 
     @Test
