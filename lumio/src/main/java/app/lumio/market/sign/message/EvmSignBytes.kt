@@ -82,7 +82,7 @@ internal fun readAsLensly(request: EthSignRequest): ParsedRequest? = try {
 }
 
 /** The address whose key made [signature], r || s || v with v of 27 or 28, over [digest]. Null for anything else. */
-private fun signerOf(digest: ByteArray, signature: ByteArray): String? {
+internal fun signerOf(digest: ByteArray, signature: ByteArray): String? {
     if (signature.size != 65) return null
     val recovery = signature[64] - 27
     if (recovery !in 0..1) return null
