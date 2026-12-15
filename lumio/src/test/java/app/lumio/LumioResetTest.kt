@@ -143,7 +143,6 @@ class LumioResetTest {
         File(layout.photoDir(0).apply { mkdirs() }, "photo.bin").writeBytes(byteArrayOf(9))
         assertTrue(databaseFile.isFile)
 
-        // The caller closes the database first, as LumioApp does.
         eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) { websiteDataClears++ }
 
         assertEquals(1, websiteDataClears, "the website data outlived the reset")
@@ -231,6 +230,25 @@ class LumioResetTest {
         eraseLumioStores(lumioGate, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context)) { websiteDataClears++ }
 
         assertEquals(emptyList(), tmp.root.walkTopDown().filter { it.isFile }.toList(), "a file with Recent or connection data outlived the reset")
+        assertEquals(1, websiteDataClears)
+    }
+
+    @Test
+    fun resetErasesEverythingWhenTheDatabaseCloseThrows() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        open()
+        seedMarketplaceData()
+        LockSettingsStore.open(context).save(LockSettings(AutoLock.IMMEDIATELY))
+        shareReceiveCode()
+
+        assertFailsWith<IllegalStateException> {
+            eraseLumioStores(lumioGate, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), { throw IllegalStateException("close failed") }) { websiteDataClears++ }
+        }
+
+        assertNull(gate.openSession(), "the vault stayed unlocked")
+        assertFalse(vault.exists())
+        assertFalse(receiveShares.exists())
+        assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty())
         assertEquals(1, websiteDataClears)
     }
 

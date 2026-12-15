@@ -14,8 +14,9 @@ cd "$ROOT"
 # The permissions Lumio may request. Any other permission in its merged manifest fails the check. USE_BIOMETRIC is the device
 # credential prompt that the shared vault shows before its hardware key is used; it has no network access. POST_NOTIFICATIONS
 # is the arrival notice of a send (#698); Lumio only posts it when the owner has allowed notifications. HIDE_OVERLAY_WINDOWS lets
-# Lumio's window hide other apps' overlay windows (#3653); it grants no access to data or the network.
-LUMIO_ALLOWED_PERMISSIONS="android.permission.INTERNET android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.VIBRATE android.permission.USE_BIOMETRIC android.permission.POST_NOTIFICATIONS android.permission.HIDE_OVERLAY_WINDOWS"
+# Lumio's window hide other apps' overlay windows (#3653); it grants no access to data or the network. app.lumio.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+# is AndroidX's own-package permission for unexported receivers; no other app can hold it.
+LUMIO_ALLOWED_PERMISSIONS="android.permission.INTERNET android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.VIBRATE android.permission.USE_BIOMETRIC android.permission.POST_NOTIFICATIONS android.permission.HIDE_OVERLAY_WINDOWS app.lumio.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
 
 # Prints the merged manifest of one module and variant (debug or release), or nothing. AGP has moved this intermediate before, so a search is the fallback.
 merged_manifest() {
@@ -28,7 +29,7 @@ merged_manifest() {
     printf '%s' "$path"
 }
 
-# Prints the android.permission.* names that the merged manifest requests, one per line. Only <uses-permission> elements count. A
+# Prints every permission name that the merged manifest requests, whatever its prefix, one per line. Only <uses-permission> elements count. A
 # component's android:permission attribute demands a permission from callers, so it is not a request, and it is skipped.
 requested_permissions() {
     awk '
@@ -36,7 +37,7 @@ requested_permissions() {
         inside { text = text " " $0 }
         inside && />/ {
             inside = 0
-            if (match(text, /android:name="android\.permission\.[A-Z_]*"/)) {
+            if (match(text, /android:name="[^"]*"/)) {
                 name = substr(text, RSTART, RLENGTH)
                 sub(/^android:name="/, "", name)
                 sub(/"$/, "", name)

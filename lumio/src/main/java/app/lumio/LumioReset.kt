@@ -14,12 +14,23 @@ import java.io.File
  * books, the Biometric Unlock key and the photos; the chain data database at [databaseFile], with its balances, scan jobs and history; the shared
  * receive code in [receiveShares]; the in-app browser's website data, through [websiteData]; and the lock choices. The camera's Hidden Entry Gesture is kept, so the cover is the same after a reset, and
  * Lensly is not touched. [gate] wipes the vault, and its gate locks first, so its keys are zeroed before any file goes (see [LumioGate.reset]). The
- * caller closes the database first. The stores outside the vault are erased even when the vault cannot be deleted, and then the vault's
+ * [closeDatabase] closes the database first, and a close that throws skips none of the erase. The stores outside the vault are erased even when the vault cannot be deleted, and then the vault's
  * [app.lensly.core.vault.VaultException] reaches the caller. The vault's erase is then finished the next time the gate opens.
  */
-internal fun eraseLumioStores(gate: LumioGate, databaseFile: File, receiveShares: File, lock: LockSettingsStore, websiteData: () -> Unit) {
+internal fun eraseLumioStores(
+    gate: LumioGate,
+    databaseFile: File,
+    receiveShares: File,
+    lock: LockSettingsStore,
+    closeDatabase: () -> Unit = {},
+    websiteData: () -> Unit,
+) {
     try {
-        gate.reset()
+        try {
+            closeDatabase()
+        } finally {
+            gate.reset()
+        }
     } finally {
         eraseOutsideVault(databaseFile, receiveShares, lock, websiteData)
     }

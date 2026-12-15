@@ -168,6 +168,11 @@ run_manifest() {
         fi
     done
     echo "ok: the merged release manifest of :app has no INTERNET and no ACCESS_NETWORK_STATE permission"
+    if ! grep -q 'android:allowBackup="false"' "$merged"; then
+        echo "error: android:allowBackup is not \"false\" in the merged release manifest of :app" >&2
+        exit 1
+    fi
+    echo "ok: allowBackup=false in the merged release manifest of :app"
     # R56: web3j brings OkHttp, the HTTP client, and shared excludes it from web3j. :app never calls it.
     local deps
     deps="$(gradle :app:dependencies --configuration releaseRuntimeClasspath -q)"
