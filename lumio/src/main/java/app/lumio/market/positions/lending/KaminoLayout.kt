@@ -26,7 +26,7 @@ internal object KaminoLayout {
 
     /**
      * ReserveConfig.elevation_groups, 20 bytes. It follows token_info (384 bytes) and the two withdrawal caps (32 bytes each), which start
-     * at borrow_factor_pct (5008) plus 24 bytes, so it is at 5480 in klend c3258aaa.
+     * at borrow_factor_pct (5008) plus 24 bytes, so it is at 5480 in klend c3258aaa. A mainnet reserve lists its groups there (KaminoReadTest).
      */
     private const val ELEVATION_GROUPS_AT = 5480
     private const val ELEVATION_GROUPS = 20

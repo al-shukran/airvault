@@ -8,6 +8,7 @@ import app.lumio.data.provider.Request
 import app.lumio.data.provider.solana.CustomSolanaRpc
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
+import app.lumio.market.positions.lending.KaminoLayout
 import app.lumio.market.positions.lending.KaminoReader
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -111,6 +112,18 @@ class KaminoReadTest {
     }
 
     private fun bytes(index: Int, change: (ByteArray) -> ByteArray) = account(index) { patched(it, change) }
+
+    /**
+     * The elevation groups of a reserve are read from the offset the layout names. The reserve is the SOL reserve of Kamino's main market
+     * (d4A2prbA2whesmvHaL88BH6Ewn5N4bTSU2Ze8P6Bc4Q), recorded from Solana mainnet at slot 481939093 on 2026-12-16 (resources/positions/kamino-reserve-elevated.json).
+     * It lists groups 2, 4 and 7 at bytes 5480 to 5482; the market lists groups 1 to 8.
+     */
+    @Test
+    fun aRealReserveListsItsElevationGroupsAtTheLayoutOffset() {
+        val data = Base64.getDecoder().decode(json("kamino-reserve-elevated.json").getValue("data").jsonPrimitive.content)
+        assertEquals(setOf(2, 4, 7), KaminoLayout.reserve(KaminoLayout.PROGRAM, data).elevationGroups)
+        assertEquals(emptySet(), KaminoLayout.reserve(KaminoLayout.PROGRAM, data.put(5480, 0, 0, 0)).elevationGroups)
+    }
 
     @Test
     fun theRecordedObligationDecodes() {
