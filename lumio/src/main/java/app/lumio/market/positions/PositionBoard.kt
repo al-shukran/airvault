@@ -34,7 +34,7 @@ sealed interface PositionState {
 }
 
 /**
- * The state of every app that has a reader. An app without one is [PositionState.NotRead]. While [reading], the accounts are being read again and
+ * The state of every app that has a reader. An app with no state, such as one without a reader, or any app when nothing is read, is [PositionState.NotRead]. While [reading], the accounts are being read again and
  * [states] are those of the last finished read. [inUseOrder] is true when that read was made offline, so lists stay in order of use.
  */
 data class Positions(
@@ -58,7 +58,8 @@ class PositionBoard(private val readers: List<PositionReader>) {
         require(readers.map { it.app }.toSet().size == readers.size) { "An app has two position readers" }
     }
 
-    private val mutable = MutableStateFlow(Positions())
+    // Before the first read every app is being read, so a first frame never says that an app is not read.
+    private val mutable = MutableStateFlow(Positions(readers.associate { it.app to PositionState.Loading }))
     val positions: StateFlow<Positions> = mutable.asStateFlow()
 
     private var readFor: Map<ChainFamily, List<PositionAccount>>? = null

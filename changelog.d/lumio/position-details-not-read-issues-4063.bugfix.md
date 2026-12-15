@@ -1,1 +1,1 @@
-Position Details says "Positions not read" for a listed app that Lumio does not read, instead of showing no status.
+Position Details and category rows say "Positions not read" only when Lumio does not read the app or reads nothing, and an app being read shows "Reading positions…" on the first frame.

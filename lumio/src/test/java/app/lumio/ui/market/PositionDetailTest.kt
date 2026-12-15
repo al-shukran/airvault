@@ -72,6 +72,8 @@ import app.lumio.ui.kit.RowStack
 import java.io.File
 import java.math.BigDecimal
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -292,7 +294,6 @@ class PositionDetailTest {
                         category = MarketCategory.LEND_AND_BORROW,
                         initialChip = MarketChip.ALL,
                         registry = app.registry,
-                        readerApps = setOf("Aave", "Spark"),
                         positions = states,
                         onOpen = { opened += it.name },
                         onOptions = { options += it.name },
@@ -510,6 +511,32 @@ class PositionDetailTest {
         compose.runOnUiThread { nav.navigate(LumioRoute.position("Rocket Pool")) }
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Rocket Pool").fetchSemanticsNodes().isNotEmpty() }
         says("Positions not read")
+    }
+
+    /** The testnet side reads nothing, so Position Details of an app with a reader says that its positions are not read. */
+    @Test
+    fun positionDetailsOfAReaderAppOnTheTestnetSideSaysItIsNotRead() {
+        showRoutes(waitFor = "Positions not read", side = NetworkMode.TESTNET)
+        compose.runOnUiThread { nav.navigate(LumioRoute.position("Aave")) }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onAllNodesWithText("Positions not read", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    /** While a reader's app is being read, Position Details says so and never that its positions are not read. */
+    @Test
+    fun positionDetailsOfAReaderAppBeingReadNeverSaysItIsNotRead() {
+        val release = CountDownLatch(1)
+        showRoutes(waitFor = "Reading positions…") { accounts ->
+            release.await(30, TimeUnit.SECONDS)
+            PositionRead.Read(listOf(supplied(accounts)), System.currentTimeMillis())
+        }
+        compose.runOnUiThread { nav.navigate(LumioRoute.position("Aave")) }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onAllNodesWithText("Positions not read", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        assertTrue(compose.onAllNodesWithText("Reading positions…", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        release.countDown()
     }
 
     /** The names of apps with a space or a dot reach Position Details whole. */
