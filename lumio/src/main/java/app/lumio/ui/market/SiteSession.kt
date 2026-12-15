@@ -12,6 +12,7 @@ import app.lumio.market.ConnectionStore
 import app.lumio.market.FIRST_CHAIN_ID
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
+import app.lumio.market.SiteSigner
 import app.lumio.market.provider.EvmProvider
 import app.lumio.market.provider.EvmSiteReads
 import app.lumio.market.provider.PageChannel
@@ -46,11 +47,14 @@ internal class SiteSession(
     private val scope: CoroutineScope,
     blockhashValid: suspend (ByteArray) -> Boolean,
     private val networkName: suspend (Long) -> String? = { null },
+    signer: suspend (MarketChainFamily, String) -> SiteSigner? = { _, _ -> null },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
-    val requests = SheetRequestHandler(signing)
+    private val messages = MessageSignJobs(signer, networkName)
+
+    val requests = SheetRequestHandler(signing, messages::job)
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 
@@ -87,7 +91,7 @@ internal class SiteSession(
     /** Passes one message of the page to the provider of its family. A message of no https origin is dropped, as each provider would drop it. */
     fun receive(message: PageMessage, channel: PageChannel) {
         val origin = SiteOrigin.of(message.sourceOrigin) ?: return
-        scope.launch {
+        scope.launch(Arrival(signing.drops)) {
             providerOf(origin).onMessage(message, channel)
             readConnected()
         }

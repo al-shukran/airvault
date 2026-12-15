@@ -26,6 +26,7 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Priority
 import app.lumio.market.hostOf
 import app.lumio.market.provider.SiteNetwork
+import app.lumio.market.siteSigner
 import app.lumio.market.siteWallet
 import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallets
@@ -82,6 +83,10 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
                 app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
             },
             networkName = networkName,
+            signer = { family, address ->
+                val wallets = withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }
+                wallets.active(selection) { it.id }?.siteSigner(family, address)
+            },
         )
     }
     val iconOf = { network: SiteNetwork -> chainIconOf(app.registry, network.chainId, network.name) }
@@ -114,7 +119,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
-                        browse(visit, onGone = onClose, onShown = { site?.pageShown() }, onLeft = { site?.signing?.cancel() })
+                        browse(visit, onGone = onClose, onShown = { site?.pageShown() }, onLeft = { site?.signing?.drop() })
                         site?.let { provide(it) }
                         web = this
                         loadUrl(visit.startUrl)

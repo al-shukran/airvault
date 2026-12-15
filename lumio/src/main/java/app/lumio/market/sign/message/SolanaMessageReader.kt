@@ -10,6 +10,10 @@ import app.lensly.core.ur.SolSignature
 import app.lensly.app.export.partsOf
 import app.lensly.core.wallet.Ed25519Signer
 import com.sparrowwallet.hummingbird.UR
+import java.util.Base64
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Reads a Solana message request of the site [host]: [message] as sent, for the account at [accountIndex] of [accountKeys], the public keys of the
@@ -43,6 +47,12 @@ class SolanaSignBytes internal constructor(
     )
 
     override fun parts(requestId: ByteArray): List<String> = partsOf(SolSignRequestEncoder.encode(request(requestId)))
+
+    /** What the site gets for [signature]: it and the message it signs, each in base64. */
+    fun result(signature: ByteArray): JsonElement = buildJsonObject {
+        put("signedMessage", Base64.getEncoder().encodeToString(message))
+        put("signature", Base64.getEncoder().encodeToString(signature))
+    }
 
     override fun signature(requestId: ByteArray, reply: UR): ByteArray {
         val answer = (SolSignature.decode(reply) as? SolSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
