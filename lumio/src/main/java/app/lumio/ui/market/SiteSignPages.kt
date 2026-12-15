@@ -91,9 +91,9 @@ internal fun SiteSignPages(flow: SiteSignFlow, onLock: () -> Unit) {
     }
 }
 
-/** A page of the hand-off covers the site's page, which stays alive under it to take the answer, and takes every touch. */
+/** A page of the hand-off or of a send covers the site's page, which stays alive under it to take the answer, and takes every touch. */
 @Composable
-private fun Cover(content: @Composable () -> Unit) {
+internal fun Cover(content: @Composable () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = LocalClearAirPalette.current.background, content = content)
 }
 

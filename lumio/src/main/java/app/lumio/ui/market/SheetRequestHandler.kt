@@ -7,6 +7,7 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteRequestHandler
+import app.lumio.market.sign.SiteSend
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -32,6 +33,7 @@ internal class Arrival(val drops: Int) : AbstractCoroutineContextElement(Key) {
  */
 class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
+    private val sends: SiteSend? = null,
     private val job: suspend (SiteRequest) -> SiteSignJob? = { null },
 ) : SiteRequestHandler {
     var pending: SiteRequest.Connect? by mutableStateOf(null)
@@ -49,7 +51,9 @@ class SheetRequestHandler(
             val dropsBefore = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
             // A page dropped before the read gets none: a read can put a refusal on screen.
             if (signing.drops != dropsBefore) return SiteAnswer.Rejected
-            if (answer != null || networks.pending != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+            if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+                throw PageProvider.alreadyOpen()
+            }
             val read = try {
                 // Undispatched: a job that does not wait opens its hand-off at once.
                 coroutineScope { async(start = CoroutineStart.UNDISPATCHED) { job(request) }.also { reading = it }.await() }
@@ -62,15 +66,24 @@ class SheetRequestHandler(
             }
             // Also when the read had already ended as the drop ran.
             if (signing.drops != dropsBefore) return SiteAnswer.Rejected
-            return signing.handOff(read ?: return SiteAnswer.Unsupported)
+            val signingJob = read ?: return SiteAnswer.Unsupported
+            sends?.closeSent()
+            val signed = signing.handOff(signingJob)
+            val send = signingJob.send
+            if (send == null || signed !is SiteAnswer.Signed) return signed
+            // The site asked Lumio to send, so what became of the send is said, not that the site has a signature.
+            signing.closeSigned()
+            return checkNotNull(sends).send(signingJob.origin.shown, send)
         }
         if (request is SiteRequest.SwitchNetwork || request is SiteRequest.UnknownNetwork) {
-            if (answer != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+            if (answer != null || signing.open != null || reading != null || sends?.sending != null) throw PageProvider.alreadyOpen()
             return networks.handle(request)
         }
         if (request !is SiteRequest.Connect) return SiteAnswer.Unsupported
         // One request at a time: a second one never takes the first one's place, and its page is told that one is open.
-        if (answer != null || networks.pending != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+            throw PageProvider.alreadyOpen()
+        }
         val waiting = CompletableDeferred<SiteAnswer>()
         answer = waiting
         pending = request

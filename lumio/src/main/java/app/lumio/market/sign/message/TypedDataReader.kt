@@ -43,7 +43,7 @@ fun readTypedData(request: SiteRequest.TypedData, networkName: String, accountIn
 }
 
 /** The bytes of the document a site sent, as a JSON string or as the object itself. */
-private fun documentOf(param: JsonElement?): ByteArray? = when {
+internal fun documentOf(param: JsonElement?): ByteArray? = when {
     param is JsonObject -> utf8Of(param.toString())
     param is JsonPrimitive && param.isString -> utf8Of(param.content)
     else -> null
