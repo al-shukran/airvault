@@ -44,6 +44,8 @@ import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -75,24 +77,34 @@ class ExploreReturnTest {
 
     private lateinit var nav: NavHostController
 
+    private val positionReads = AtomicInteger()
+
     @Before
     fun openVaultWithARecentSite() = runBlocking<Unit> {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         val session = (vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked).session
         check(app.vaultGate.adopt(session, app.vaultGate.unlockEpoch()))
-        // A position that is read makes the page taller, and no test reads a network.
+        // A position that is read makes the page taller. The reader runs only while the device is online.
         app.positionReadersOf = {
             listOf(
                 object : PositionReader {
                     override val app = "Aave"
                     override val family = ChainFamily.EVM
 
-                    override suspend fun read(accounts: List<PositionAccount>): PositionRead =
-                        PositionRead.Read(listOf(Position.Supplied(accounts.first(), "USDC", BigDecimal("2500"), 2500.0)), 1L)
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        positionReads.incrementAndGet()
+                        return PositionRead.Read(listOf(Position.Supplied(accounts.first(), "USDC", BigDecimal("2500"), 2500.0)), 1L)
+                    }
                 },
             )
         }
+        // Robolectric starts with no network, and offline nothing is read.
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        shadowOf(manager).setDefaultNetworkActive(true)
+        val internet = NetworkCapabilities()
+        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType).invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(checkNotNull(manager.activeNetwork), internet)
         val payload = PairingPayload(
             fingerprint = PairFixtures.fingerprint(PairFixtures.seed).toLong() and 0xFFFFFFFFL,
             name = "Demo",
@@ -139,6 +151,8 @@ class ExploreReturnTest {
     @Test
     fun theScrollPositionStaysAfterARecentSiteCloses() {
         openExplore()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("$2,500.00", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(positionReads.get() > 0, "the positions reader ran")
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
         compose.waitForIdle()
         val left = networkRowTop()
@@ -164,12 +178,6 @@ class ExploreReturnTest {
                 }
             }
         }
-        // Robolectric starts with no network, and offline nothing is read.
-        val manager = app.getSystemService(ConnectivityManager::class.java)
-        shadowOf(manager).setDefaultNetworkActive(true)
-        val internet = NetworkCapabilities()
-        NetworkCapabilities::class.java.getMethod("addCapability", Int::class.javaPrimitiveType).invoke(internet, NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        shadowOf(manager).setNetworkCapabilities(checkNotNull(manager.activeNetwork), internet)
         openExplore()
         compose.onNodeWithText(MarketCategory.LEND_AND_BORROW.label).performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().size == 4 }
