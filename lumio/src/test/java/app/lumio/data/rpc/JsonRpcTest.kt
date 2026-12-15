@@ -128,6 +128,8 @@ class JsonRpcTest {
             3 to "not supported",
             -32000 to "execution reverted: insufficient balance",
             -32000 to "execution reverted: rate limit exceeded",
+            -32000 to "execution reverted: already processed",
+            -32000 to "execution reverted: blockhash not found",
         )) {
             val error = refusalOf(code, message)
             assertTrue("$code $message", error is ProviderError.JsonRpcError && error.reverted)

@@ -51,7 +51,7 @@ class SiteReadsTest {
 
     @Test
     fun aRevertWhoseReasonUsesAFilterWordIsStillARevert() {
-        for (reason in listOf("not supported", "insufficient balance", "rate limit exceeded")) {
+        for (reason in listOf("not supported", "insufficient balance", "rate limit exceeded", "already processed", "blockhash not found")) {
             val body = """{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"execution reverted: $reason","data":"0xdeadbeef"}}"""
             assertEquals(ChainAnswer.Reverted(JsonPrimitive("0xdeadbeef")), read(body), reason)
         }

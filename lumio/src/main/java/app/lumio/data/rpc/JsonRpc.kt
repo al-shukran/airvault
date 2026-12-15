@@ -156,9 +156,9 @@ object JsonRpc {
             val reverted = code == REVERTED_CODE || CONTRACT_FAILED.containsMatchIn(message)
             if (code == RATE_LIMITED_CODE || (!reverted && message.contains("rate limit", ignoreCase = true))) throw ProviderError.RateLimited()
             if (code == METHOD_NOT_FOUND_CODE || (!reverted && NOT_SERVED.containsMatchIn(message))) throw ProviderError.Unsupported()
-            if (ALREADY_KNOWN.containsMatchIn(message)) throw ProviderError.AlreadyKnown()
+            if (!reverted && ALREADY_KNOWN.containsMatchIn(message)) throw ProviderError.AlreadyKnown()
             if (!reverted && INSUFFICIENT_FUNDS.containsMatchIn(message)) throw ProviderError.Fatal(INSUFFICIENT_FUNDS_MESSAGE)
-            if (BLOCKHASH_UNKNOWN.containsMatchIn(message)) throw ProviderError.Fatal(BLOCKHASH_REFUSED_MESSAGE)
+            if (!reverted && BLOCKHASH_UNKNOWN.containsMatchIn(message)) throw ProviderError.Fatal(BLOCKHASH_REFUSED_MESSAGE)
             throw ProviderError.JsonRpcError("The endpoint returned a JSON-RPC error.", code, fields?.get("data"), reverted)
         }
         val result = root["result"] ?: throw ProviderError.Unreadable("The endpoint sent no result.")

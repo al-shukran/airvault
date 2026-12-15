@@ -307,6 +307,15 @@ class EvmSendRpcTest {
     }
 
     @Test
+    fun aBroadcastThatTheNodeRefusesAsARevertIsARefusalNotAHash() {
+        failing.add("eth_sendRawTransaction")
+        failureMessage = "execution reverted: already processed"
+
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), accepted()) } }
+        assertEquals(RpcFailure.Reason.ERROR, failure.reason)
+    }
+
+    @Test
     fun aReplacementOrAStaleNonceIsStillARefusal() {
         failing.add("eth_sendRawTransaction")
         for (wording in listOf("replacement transaction underpriced", "nonce too low")) {
